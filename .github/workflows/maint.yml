@@ -1,4 +1,4 @@
-name: gitHub-pages
+name: Desplegar en GitHub Pages
 
 on:
   push:
@@ -13,8 +13,9 @@ permissions:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
-
-    
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
