@@ -1,0 +1,6 @@
+{
+  "name": "SGM API 653 — Panel Macro de Actividades | Inversora La Experta B.G.",
+  "description": "Panel macro interactivo de órdenes programadas, EDT, procedimientos por niveles I–V y especificaciones técnicas API 653 / API 650 / ASME para tanques T-2303, T-2208 y T-2209.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,3416 @@
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BarChart2,
+  BarChart3,
+  Bell,
+  BellRing,
+  BookOpen,
+  BookOpenCheck,
+  Calculator,
+  CalendarCheck2,
+  CalendarRange,
+  Camera,
+  CheckCircle2,
+  ChevronDown,
+  Clapperboard,
+  ClipboardList,
+  Cpu,
+  Database,
+  FileText,
+  HardDriveDownload,
+  HelpCircle,
+  Kanban,
+  Layers,
+  ListChecks,
+  PackageCheck,
+  Play,
+  Printer,
+  QrCode,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
+  TrendingUp,
+  UserCheck,
+  Users,
+  WifiOff,
+} from 'lucide-react';
+import {
+  ACTIVITY_ARCHETYPES,
+  ActivityArchetype,
+  INSTITUTIONAL_META,
+  Modality,
+  TankId,
+  WorkOrder,
+  addDaysToYmd,
+  buildCampaignWorkOrders,
+  diffDaysYmd,
+  getCampaignEndDate,
+} from './data/activitiesData';
+import {
+  Api653ClosureOverride,
+  CustomActivityRecord,
+  EMPTY_ORDER_STATE,
+  OrderExpiryAlert,
+  OrderFieldState,
+  SignatureRole,
+  buildCustomWorkOrders,
+  doesOrderBelongToModuleScope,
+  evaluateOrderExpiry48h,
+  getOrderStatus,
+  getUserAssignedOrderUpdates,
+  isOrderRecentOrNeedsReview,
+  resolveOrderAssignee,
+} from './types/fieldState';
+import {
+  PersonnelMember,
+  loadPersonnelRoster,
+  loadRealHhOverrides,
+  savePersonnelRoster,
+  saveRealHhOverrides,
+} from './types/personnel';
+import { OrderDetailModal } from './components/OrderDetailModal';
+import { ScheduleView } from './components/ScheduleView';
+import { PdfDocsModal } from './components/PdfDocsModal';
+import {
+  ExportReportContent,
+  PrintableStatusReportModal,
+} from './components/PrintableStatusReport';
+import { TankCircularProgress } from './components/TankCircularProgress';
+import { ModuleWindow } from './components/ModuleWindow';
+import { AddActivityModal } from './components/AddActivityModal';
+import { GuidedActivityRunnerModal } from './components/GuidedActivityRunnerModal';
+import { HorizonProgressTelemetryPanel } from './components/HorizonProgressTelemetryPanel';
+import {
+  ExecutiveSystemHealthDashboard,
+  QuickNavModuleItem,
+} from './components/ExecutiveSystemHealthDashboard';
+import { QrSystemSyncModal } from './components/QrSystemSyncModal';
+import { Api653CalculatorModal } from './components/Api653CalculatorModal';
+import {
+  BudgetModuleView,
+  MaintenanceProgramModuleView,
+  ProcurementModuleView,
+  TanksModuleView,
+  loadBudgetRates,
+  loadProcurementState,
+  resetProcurementAndBudgetStorageToZero,
+  saveBudgetRates,
+  saveProcurementState,
+} from './components/modules/ProcurementBudgetPersonalViews';
+import {
+  FormatsNormsModuleView,
+  KpiModuleView,
+  PlanningModuleView,
+  ProgressTrackingModuleView,
+  loadDailyHhOverrides,
+  resetDailyHhOverridesToZero,
+  saveDailyHhOverrides,
+} from './components/modules/KpiTrackingFormatsViews';
+import { PersonnelHubModuleView } from './components/modules/FullPersonnelModuleView';
+import { MediaGalleryModuleView } from './components/modules/MediaGalleryModuleView';
+import { DigitalTechnicalManualView } from './components/modules/DigitalTechnicalManualView';
+import { ScadaAutomationModuleView } from './components/modules/ScadaAutomationModuleView';
+import { HighPriorityKanbanBoard } from './components/modules/HighPriorityKanbanBoard';
+import { MenuSettingsModal } from './components/MenuSettingsModal';
+import { GlobalOrderSearchBar } from './components/GlobalOrderSearchBar';
+import { DevicePrintModal } from './components/DevicePrintModal';
+import { DesignerCredit } from './components/DesignerCredit';
+import { ModuleDynamicStatusBar, PushToastStack } from './components/PushNotificationOverlay';
+import {
+  ProgramStartModal,
+  ProgramStartState,
+  getTodayLocalYmd,
+} from './components/ProgramStartModal';
+import { ParetoAnalysisContent } from './components/ParetoAnalysisModal';
+import {
+  generateIso9001MasterPdfBlob,
+  generateIso9001MasterPrintHtml,
+} from './utils/iso9001PdfExport';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { IosSafariInstallModal } from './components/IosSafariInstallModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import {
+  COMPLEMENTARY_MAINTENANCE_TASKS,
+  SYSTEM_COMPONENTS,
+} from './data/iso9001MaintenanceData';
+import {
+  OFFICIAL_PDF_PATHS,
+  OfflineCacheStatus,
+  inspectOfflineCacheStatus,
+  subscribeOfflineState,
+  warmOfflineAssetsAndPdfs,
+} from './utils/offlineCache';
+import {
+  buildWeeklyReportSummary,
+  formatMonthKeyLabel,
+  generateConsolidatedHistoryCsv,
+  generateConsolidatedHistoryPdfBlob,
+  generateConsolidatedHistoryPrintHtml,
+  generateMonthlyKpiCsv,
+  generateMonthlyKpiPdfBlob,
+  generateMonthlyKpiPrintHtml,
+  generateReviewDailyClosePdfBlob,
+  generateReviewDailyClosePrintHtml,
+  generateTrackingAuditCsv,
+  generateTrackingAuditPdfBlob,
+  generateTrackingAuditPrintHtml,
+  generateWeeklyReportPdfBlob,
+  generateWeeklyReportPrintHtml,
+} from './utils/mobilePrint';
+import { formatSyncTimestampLabel } from './utils/fieldStateStorage';
+
+import {
+  InAppPushNotification,
+  UserModuleSeenMap,
+  buildUserDirectory,
+  dispatchSystemPushNotification,
+  getBrowserPushPermission,
+  loadActiveUserId,
+  loadUserModuleSeenMap,
+  requestBrowserPushPermission,
+  saveActiveUserId,
+  saveUserModuleSeenMap,
+} from './utils/userNotifications';
+import {
+  AttendanceScanMethod,
+  PersonnelAttendanceRecord,
+  closeAttendanceRecordManually,
+  loadAttendanceRecords,
+  registerMemberQrAttendance,
+  resetAttendanceStorageToZero,
+  saveAttendanceRecords,
+} from './utils/qrAttendance';
+import {
+  ConsumableInventoryOverride,
+  DailyConsumptionLogEntry,
+  evaluateConsumablesInventory,
+  loadBitacoraConsumptionLogs,
+  loadConsumablesConfig,
+  loadReplenishmentOrders,
+  resetConsumablesStorageToZero,
+  saveBitacoraConsumptionLogs,
+  saveConsumablesConfig,
+  saveReplenishmentOrders,
+} from './utils/consumablesInventory';
+import { ModuleTile3D } from './components/ModuleTile3D';
+import { InteractiveTutorialModal } from './components/InteractiveTutorialModal';
+import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleView';
+import {
+  EppInspectionRecord,
+  SiahoIncidentRecord,
+  UnsafeActRecord,
+  loadEppInspections,
+  loadSiahoIncidents,
+  loadUnsafeActs,
+  resetSiahoStorageToZero,
+  saveEppInspections,
+  saveSiahoIncidents,
+  saveUnsafeActs,
+} from './types/siaho';
+import {
+  loadScadaAlarmHistory,
+  resetScadaAlarmHistoryToZero,
+  saveScadaAlarmHistory,
+} from './utils/scadaAlarmHeatmap';
+import {
+  clearAllEvidences,
+  listOtPhotoWitnessCounts,
+  loadOtPhotoEvidencesForPdf,
+} from './utils/evidenceStorage';
+import {
+  QaQualityReportRecord,
+  buildQaQualityReportRecord,
+  createSignatureStampMetadata,
+  generateQaQualityReportPdfBlob,
+  generateQaQualityReportPrintHtml,
+  loadQaQualityReports,
+  resetQaQualityReportsToZero,
+  saveQaQualityReports,
+  upsertQaQualityReport,
+} from './utils/qaReportPdf';
+import {
+  ModuleId,
+  SgmWorkspaceProvider,
+  VALID_MODULE_IDS,
+  useSgmWorkspace,
+} from './context/SgmWorkspaceContext';
+import {
+  SystemSyncSnapshot,
+  importEvidencesWithoutDuplicates,
+  mergeByIdNewest,
+  mergeCustomActivitiesByCode,
+} from './utils/qrSystemSync';
+import {
+  TankApi653EvaluationRecord,
+  TankApi653EvaluationsMap,
+  evaluateApi653OtClosureGate,
+  loadTankApi653Evaluations,
+  normalizeLoadedTankApi653Map,
+  resetTankApi653EvaluationsToZero,
+  saveTankApi653Evaluations,
+} from './utils/api653SystemIntegration';
+
+const CUSTOM_ACTIVITIES_STORAGE_KEY = 'sgm_api653_custom_activities_v1';
+const HIDDEN_MODULES_STORAGE_KEY = 'sgm_api653_hidden_modules_v1';
+const PROGRAM_START_STORAGE_KEY = 'sgm_api653_program_start_v1';
+
+function loadCustomActivities(): CustomActivityRecord[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_ACTIVITIES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed as CustomActivityRecord[];
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+function loadHiddenModules(): ModuleId[] {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_MODULES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (id): id is ModuleId => typeof id === 'string' && VALID_MODULE_IDS.has(id as ModuleId)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function loadProgramStartState(): ProgramStartState {
+  try {
+    const raw = window.localStorage.getItem(PROGRAM_START_STORAGE_KEY);
+    if (!raw) {
+      return {
+        isStarted: false,
+        startDate: INSTITUTIONAL_META.inicioCampana,
+        startedAt: null,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<ProgramStartState>;
+    const validDate =
+      typeof parsed.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.startDate)
+        ? parsed.startDate
+        : INSTITUTIONAL_META.inicioCampana;
+    return {
+      isStarted: parsed.isStarted === true,
+      startDate: validDate,
+      startedAt: typeof parsed.startedAt === 'string' ? parsed.startedAt : null,
+    };
+  } catch {
+    return {
+      isStarted: false,
+      startDate: INSTITUTIONAL_META.inicioCampana,
+      startedAt: null,
+    };
+  }
+}
+
+interface MenuTileConfig {
+  id: ModuleId;
+  group: 'operativo' | 'ingenieria';
+  title: string;
+  subtitle: string;
+  meta: string;
+  badgeCount?: number;
+  badgeLabel?: string;
+  icon: ReactNode;
+  windowIcon: ReactNode;
+  windowSubtitle: string;
+}
+
+export default function App() {
+  return (
+    <SgmWorkspaceProvider>
+      <AppWorkspace />
+    </SgmWorkspaceProvider>
+  );
+}
+
+function AppWorkspace() {
+  const {
+    fieldStateMap,
+    syncMeta,
+    syncClockNow,
+    getLatestOrderState,
+    patchOrderState,
+    assignToDailyPlan,
+    removeFromDailyPlan,
+    reorderDailyPlan,
+    autoPopulateDailyPlan,
+    clearDailyPlanForDate,
+    applyOptimizedDailyRoute,
+    mergeFieldStateMap,
+    replaceFieldStateMap,
+    resetFieldStateToZero,
+    manualSyncVerify,
+    modal,
+    isAnyModalOpen,
+    innerPopupOpen,
+    activeModule,
+    planningInitialTab,
+    isSystemPanelOpen,
+    showAllExpiring48h,
+    pendingQrSyncSnapshot,
+    pendingQrImportError,
+    setInnerPopupOpen,
+    setActiveModule,
+    setSystemPanelOpen,
+    toggleSystemPanel,
+    toggleShowAllExpiring48h,
+    clearPendingQrImport,
+    openOrderDetail,
+    setOrderDetailTank,
+    openAddActivity,
+    openGuidedExecution,
+    openQrSync,
+    openApi653Calculator,
+    openSimpleModal,
+    openDevicePrint,
+    closeModal,
+  } = useSgmWorkspace();
+
+  const [customActivities, setCustomActivities] =
+    useState<CustomActivityRecord[]>(loadCustomActivities);
+  const [personnelRoster, setPersonnelRoster] =
+    useState<PersonnelMember[]>(loadPersonnelRoster);
+  const [hiddenModules, setHiddenModules] = useState<ModuleId[]>(loadHiddenModules);
+  const [programStartState, setProgramStartState] =
+    useState<ProgramStartState>(loadProgramStartState);
+  const [programEpoch, setProgramEpoch] = useState<number>(0);
+
+  const [activeUserId, setActiveUserId] = useState<string>(loadActiveUserId);
+  const [userModuleSeenMap, setUserModuleSeenMap] =
+    useState<UserModuleSeenMap>(loadUserModuleSeenMap);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(
+    getBrowserPushPermission
+  );
+  const [pushToasts, setPushToasts] = useState<InAppPushNotification[]>([]);
+  const [consumablesConfig, setConsumablesConfig] = useState<
+    Record<string, ConsumableInventoryOverride>
+  >(loadConsumablesConfig);
+  const [bitacoraLogs, setBitacoraLogs] = useState<DailyConsumptionLogEntry[]>(
+    loadBitacoraConsumptionLogs
+  );
+  const [siahoIncidents, setSiahoIncidents] =
+    useState<SiahoIncidentRecord[]>(loadSiahoIncidents);
+  const [siahoUnsafeActs, setSiahoUnsafeActs] =
+    useState<UnsafeActRecord[]>(loadUnsafeActs);
+  const [siahoEppInspections, setSiahoEppInspections] =
+    useState<EppInspectionRecord[]>(loadEppInspections);
+  const [attendanceRecords, setAttendanceRecords] =
+    useState<PersonnelAttendanceRecord[]>(loadAttendanceRecords);
+  const attendanceRecordsRef = useRef<PersonnelAttendanceRecord[]>(attendanceRecords);
+  const [qaReports, setQaReports] = useState<QaQualityReportRecord[]>(loadQaQualityReports);
+  const [photoWitnessCountByOt, setPhotoWitnessCountByOt] = useState<Record<string, number>>({});
+  const photoWitnessCountByOtRef = useRef<Record<string, number>>({});
+  const [tankApi653Evaluations, setTankApi653Evaluations] = useState<TankApi653EvaluationsMap>(
+    loadTankApi653Evaluations
+  );
+
+  useEffect(() => {
+    let active = true;
+    void listOtPhotoWitnessCounts().then((counts) => {
+      if (!active) return;
+      photoWitnessCountByOtRef.current = counts;
+      setPhotoWitnessCountByOt(counts);
+    });
+    return () => {
+      active = false;
+    };
+  }, [programEpoch]);
+
+  const handlePhotoWitnessChanged = useCallback((otCode: string, photoCount: number) => {
+    photoWitnessCountByOtRef.current = {
+      ...photoWitnessCountByOtRef.current,
+      [otCode]: photoCount,
+    };
+    setPhotoWitnessCountByOt((prev) => ({
+      ...prev,
+      [otCode]: photoCount,
+    }));
+  }, []);
+  const isOnline = useOnlineStatus();
+  const [offlineStatus, setOfflineStatus] = useState<OfflineCacheStatus>({
+    swRegistered: false,
+    swActive: false,
+    offlineReady: false,
+    cachedPdfCount: 0,
+    totalPdfCount: OFFICIAL_PDF_PATHS.length,
+    isWarming: false,
+    lastWarmedAt: null,
+  });
+
+  const refreshOfflineStatus = useCallback(async () => {
+    const inspected = await inspectOfflineCacheStatus();
+    setOfflineStatus((prev) => ({
+      ...prev,
+      ...inspected,
+    }));
+  }, []);
+
+  const handlePrepareOfflineCache = useCallback(async (force = false) => {
+    setOfflineStatus((prev) => ({ ...prev, isWarming: true }));
+    try {
+      await warmOfflineAssetsAndPdfs(force);
+      const inspected = await inspectOfflineCacheStatus();
+      setOfflineStatus((prev) => ({
+        ...prev,
+        ...inspected,
+        isWarming: false,
+        lastWarmedAt: new Date().toISOString(),
+      }));
+    } catch {
+      setOfflineStatus((prev) => ({ ...prev, isWarming: false }));
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void refreshOfflineStatus();
+    const unsubscribe = subscribeOfflineState(() => {
+      if (active) void refreshOfflineStatus();
+    });
+
+    const warmTimer = window.setTimeout(() => {
+      if (active && navigator.onLine) {
+        void handlePrepareOfflineCache(false);
+      }
+    }, 800);
+
+    return () => {
+      active = false;
+      unsubscribe();
+      window.clearTimeout(warmTimer);
+    };
+  }, [refreshOfflineStatus, handlePrepareOfflineCache]);
+
+  const handleManualSyncVerify = manualSyncVerify;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        CUSTOM_ACTIVITIES_STORAGE_KEY,
+        JSON.stringify(customActivities)
+      );
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+  }, [customActivities]);
+
+  useEffect(() => {
+    savePersonnelRoster(personnelRoster);
+  }, [personnelRoster]);
+
+  useEffect(() => {
+    attendanceRecordsRef.current = attendanceRecords;
+  }, [attendanceRecords]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        HIDDEN_MODULES_STORAGE_KEY,
+        JSON.stringify(hiddenModules)
+      );
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+  }, [hiddenModules]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        PROGRAM_START_STORAGE_KEY,
+        JSON.stringify(programStartState)
+      );
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+  }, [programStartState]);
+
+  const allArchetypes = useMemo<ActivityArchetype[]>(
+    () => [...ACTIVITY_ARCHETYPES, ...customActivities],
+    [customActivities]
+  );
+
+  const campaignBaseWorkOrders = useMemo<WorkOrder[]>(
+    () => buildCampaignWorkOrders(programStartState.startDate),
+    [programStartState.startDate]
+  );
+
+  const allWorkOrders = useMemo<WorkOrder[]>(() => {
+    const customOrders = buildCustomWorkOrders(
+      customActivities,
+      programStartState.startDate
+    );
+    return [...campaignBaseWorkOrders, ...customOrders].sort(
+      (a, b) =>
+        a.startDay - b.startDay ||
+        a.tank.localeCompare(b.tank) ||
+        a.otCode.localeCompare(b.otCode)
+    );
+  }, [campaignBaseWorkOrders, customActivities, programStartState.startDate]);
+
+  const archetypeByCode = useMemo(() => {
+    const map = new Map<string, ActivityArchetype>();
+    allArchetypes.forEach((a) => map.set(a.code, a));
+    return map;
+  }, [allArchetypes]);
+
+  const campaignProgress = useMemo(() => {
+    let completed = 0;
+    let inProgress = 0;
+    let recentOrReview = 0;
+    let totalHh = 0;
+    let prevOt = 0;
+    let predOt = 0;
+    let corrOt = 0;
+
+    allWorkOrders.forEach((wo) => {
+      totalHh += wo.hh;
+      if (wo.modality === 'Preventivo') prevOt += 1;
+      else if (wo.modality === 'Predictivo') predOt += 1;
+      else if (wo.modality === 'Correctivo') corrOt += 1;
+
+      const state = fieldStateMap[wo.otCode];
+      const status = getOrderStatus(state);
+      if (status === 'Completada') completed += 1;
+      else if (status === 'En Ejecución') inProgress += 1;
+
+      if (isOrderRecentOrNeedsReview(state)) {
+        recentOrReview += 1;
+      }
+    });
+
+    return {
+      completed,
+      inProgress,
+      recentOrReview,
+      totalHh,
+      prevOt,
+      predOt,
+      corrOt,
+    };
+  }, [allWorkOrders, fieldStateMap]);
+
+  const weeklySummary = useMemo(
+    () =>
+      buildWeeklyReportSummary({
+        workOrders: allWorkOrders,
+        fieldStateMap,
+        programStartDate: programStartState.startDate,
+      }),
+    [allWorkOrders, fieldStateMap, programStartState.startDate]
+  );
+
+  const expiring48hAlerts = useMemo(() => {
+    if (!programStartState.isStarted) return [];
+    const refNow = new Date(syncClockNow);
+    const list: { wo: WorkOrder; alert: OrderExpiryAlert; status: string }[] = [];
+    allWorkOrders.forEach((wo) => {
+      const st = fieldStateMap[wo.otCode];
+      const alert = evaluateOrderExpiry48h(wo, st, refNow, true);
+      if (alert.isExpiringUnder48h) {
+        list.push({ wo, alert, status: getOrderStatus(st) });
+      }
+    });
+    return list.sort((a, b) => a.alert.hoursRemaining - b.alert.hoursRemaining);
+  }, [allWorkOrders, fieldStateMap, syncClockNow, programStartState.isStarted]);
+
+  const userDirectory = useMemo(
+    () => buildUserDirectory(personnelRoster),
+    [personnelRoster]
+  );
+
+  const activeUserProfile = useMemo(
+    () => userDirectory.find((u) => u.id === activeUserId) ?? userDirectory[0],
+    [userDirectory, activeUserId]
+  );
+
+  const emitPushIfAssignedStatusChanged = useCallback(
+    (otCode: string, prevState: OrderFieldState | undefined, nextState: OrderFieldState) => {
+      const wo = allWorkOrders.find((w) => w.otCode === otCode);
+      if (!wo) return;
+      const prevStatus = getOrderStatus(prevState);
+      const nextStatus = getOrderStatus(nextState);
+      if (prevStatus === nextStatus) return;
+
+      const assignee = resolveOrderAssignee(wo, nextState);
+      if (assignee.userId !== activeUserId) return;
+
+      const notification: InAppPushNotification = {
+        id: `push-${otCode}-${Date.now()}`,
+        otCode,
+        tank: wo.tank,
+        title: wo.name,
+        previousStatus: prevStatus,
+        newStatus: nextStatus,
+        assigneeId: assignee.userId,
+        assigneeName: assignee.userName,
+        updatedAt: nextState.updatedAt ?? new Date().toISOString(),
+      };
+      setPushToasts((prev) => [notification, ...prev].slice(0, 6));
+      void dispatchSystemPushNotification(notification);
+    },
+    [allWorkOrders, activeUserId]
+  );
+
+  const handleSelectActiveUser = (nextId: string) => {
+    setActiveUserId(nextId);
+    saveActiveUserId(nextId);
+  };
+
+  const handleMarkModuleSeen = useCallback(
+    (moduleId: ModuleId) => {
+      const key = `${activeUserId}::${moduleId}`;
+      const nowIso = new Date().toISOString();
+      setUserModuleSeenMap((prev) => {
+        const next = { ...prev, [key]: nowIso };
+        saveUserModuleSeenMap(next);
+        return next;
+      });
+    },
+    [activeUserId]
+  );
+
+  const handleRequestPushNotifications = async () => {
+    const res = await requestBrowserPushPermission();
+    setPushPermission(res);
+  };
+
+  const userModuleUpdatesMap = useMemo(() => {
+    const result = {} as Record<
+      ModuleId,
+      {
+        allItems: ReturnType<typeof getUserAssignedOrderUpdates>;
+        unseenCount: number;
+      }
+    >;
+
+    VALID_MODULE_IDS.forEach((modId) => {
+      const seenKey = `${activeUserId}::${modId}`;
+      const lastSeenAtIso = userModuleSeenMap[seenKey] ?? null;
+      const allForUser = getUserAssignedOrderUpdates({
+        workOrders: allWorkOrders,
+        fieldStateMap,
+        activeUserId,
+        lastSeenAtIso,
+      }).filter((item) => doesOrderBelongToModuleScope(item.wo, modId));
+
+      const unseenCount = allForUser.filter((i) => i.isUnseen).length;
+      result[modId] = { allItems: allForUser, unseenCount };
+    });
+
+    return result;
+  }, [allWorkOrders, fieldStateMap, activeUserId, userModuleSeenMap]);
+
+  const totalUserUnseenOrders = useMemo(() => {
+    const unseenOtCodes = new Set<string>();
+    Object.values(userModuleUpdatesMap).forEach((entry) => {
+      entry.allItems.forEach((item) => {
+        if (item.isUnseen) unseenOtCodes.add(item.wo.otCode);
+      });
+    });
+    return unseenOtCodes.size;
+  }, [userModuleUpdatesMap]);
+
+  const handleMarkAllModulesSeen = useCallback(() => {
+    const nowIso = new Date().toISOString();
+    setUserModuleSeenMap((prev) => {
+      const next = { ...prev };
+      VALID_MODULE_IDS.forEach((modId) => {
+        next[`${activeUserId}::${modId}`] = nowIso;
+      });
+      saveUserModuleSeenMap(next);
+      return next;
+    });
+  }, [activeUserId]);
+
+  const updateOrderFieldStateWithStatusWatch = useCallback(
+    (otCode: string, mutate: (curr: OrderFieldState) => OrderFieldState) => {
+      const { prevEntry, nextOrderState } = patchOrderState(otCode, mutate);
+      emitPushIfAssignedStatusChanged(otCode, prevEntry, nextOrderState);
+      return { prevEntry, nextOrderState };
+    },
+    [patchOrderState, emitPushIfAssignedStatusChanged]
+  );
+
+  const handleToggleStep = (otCode: string, stepKey: string) => {
+    updateOrderFieldStateWithStatusWatch(otCode, (curr) => ({
+      ...curr,
+      checkedSteps: {
+        ...curr.checkedSteps,
+        [stepKey]: !curr.checkedSteps[stepKey],
+      },
+    }));
+  };
+
+  const handleCheckAllSteps = (otCode: string, keys: string[], checked: boolean) => {
+    updateOrderFieldStateWithStatusWatch(otCode, (curr) => {
+      const nextSteps: Record<string, boolean> = { ...curr.checkedSteps };
+      keys.forEach((k) => {
+        nextSteps[k] = checked;
+      });
+      return {
+        ...curr,
+        checkedSteps: nextSteps,
+      };
+    });
+  };
+
+  const handleToggleSignature = (otCode: string, role: SignatureRole) => {
+    const prevEntry = getLatestOrderState(otCode);
+    const curr = prevEntry ?? {
+      ...EMPTY_ORDER_STATE,
+      checkedSteps: {},
+      signatures: { ...EMPTY_ORDER_STATE.signatures },
+    };
+    const nextSigned = !curr.signatures[role];
+    const nextSignatures = {
+      ...curr.signatures,
+      [role]: nextSigned,
+    };
+
+    const wasComplete =
+      curr.signatures.residente &&
+      curr.signatures.siaho &&
+      curr.signatures.qaqc &&
+      curr.signatures.frente;
+    const isNowComplete =
+      nextSignatures.residente &&
+      nextSignatures.siaho &&
+      nextSignatures.qaqc &&
+      nextSignatures.frente;
+
+    const photoCountForOt = photoWitnessCountByOtRef.current[otCode] ?? 0;
+    if (nextSigned && (role === 'frente' || (!wasComplete && isNowComplete)) && photoCountForOt === 0) {
+      const targetWo = allWorkOrders.find((w) => w.otCode === otCode);
+      if (targetWo) {
+        const photoBlockedToast: InAppPushNotification = {
+          id: `photo-lvl4-block-${otCode}-${Date.now()}`,
+          otCode,
+          tank: targetWo.tank,
+          title: `Evidencia fotográfica obligatoria Nivel IV · Capture 1 foto antes de firmar ${otCode}`,
+          previousStatus: getOrderStatus(prevEntry),
+          newStatus: getOrderStatus(prevEntry),
+          assigneeId: activeUserId,
+          assigneeName: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+          updatedAt: new Date().toISOString(),
+        };
+        setPushToasts((prev) => [photoBlockedToast, ...prev].slice(0, 6));
+      }
+      return;
+    }
+
+    if (!wasComplete && isNowComplete) {
+      const targetWo = allWorkOrders.find((w) => w.otCode === otCode);
+      const targetArch = targetWo
+        ? archetypeByCode.get(targetWo.archetypeCode)
+        : undefined;
+      if (targetWo && targetArch) {
+        const gate = evaluateApi653OtClosureGate({
+          workOrder: targetWo,
+          archetype: targetArch,
+          tankRecord: tankApi653Evaluations[targetWo.tank],
+          orderState: curr,
+          allWorkOrders,
+          fieldStateMap,
+        });
+        if (gate.isBlocked) {
+          const blockedToast: InAppPushNotification = {
+            id: `api653-block-${otCode}-${Date.now()}`,
+            otCode,
+            tank: targetWo.tank,
+            title: `Cierre bloqueado por API 653 (t_min) · ${gate.violations.length} hallazgo(s)`,
+            previousStatus: getOrderStatus(prevEntry),
+            newStatus: getOrderStatus(prevEntry),
+            assigneeId: activeUserId,
+            assigneeName: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+            updatedAt: new Date().toISOString(),
+          };
+          setPushToasts((prev) => [blockedToast, ...prev].slice(0, 6));
+          return;
+        }
+      }
+    }
+
+    const nextDetails = { ...(curr.signatureDetails ?? {}) };
+    if (nextSigned) {
+      const customSigner =
+        role === 'residente' ? activeUserProfile?.name : undefined;
+      nextDetails[role] = createSignatureStampMetadata(otCode, role, customSigner);
+    } else {
+      delete nextDetails[role];
+    }
+
+    const { nextOrderState } = updateOrderFieldStateWithStatusWatch(otCode, (latest) => ({
+      ...latest,
+      signatures: nextSignatures,
+      signatureDetails: nextDetails,
+    }));
+
+    if (!wasComplete && isNowComplete) {
+      const wo = allWorkOrders.find((w) => w.otCode === otCode);
+      const arch = wo ? archetypeByCode.get(wo.archetypeCode) : undefined;
+      if (wo && arch) {
+        setQaReports((prevReports) => {
+          const nextRecord = buildQaQualityReportRecord({
+            workOrder: wo,
+            archetype: arch,
+            orderState: nextOrderState,
+            triggerType: 'auto_completion',
+            existingSequence: prevReports.length + 1,
+            witnessCount: photoCountForOt,
+          });
+          const nextReports = upsertQaQualityReport(prevReports, nextRecord);
+          saveQaQualityReports(nextReports);
+          return nextReports;
+        });
+
+        const qaToast: InAppPushNotification = {
+          id: `qa-auto-${otCode}-${Date.now()}`,
+          otCode,
+          tank: wo.tank,
+          title: `Reporte QA/QC Niveles I–IV generado · ${wo.name}`,
+          previousStatus: getOrderStatus(prevEntry),
+          newStatus: 'Completada',
+          assigneeId: activeUserId,
+          assigneeName: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+          updatedAt: new Date().toISOString(),
+        };
+        setPushToasts((prev) => [qaToast, ...prev].slice(0, 6));
+
+        setSiahoEppInspections((prevEpp) => {
+          if (prevEpp.some((e) => e.observations.includes(wo.otCode))) return prevEpp;
+          const created: EppInspectionRecord = {
+            id: `epp-auto-${wo.otCode}-${Date.now()}`,
+            dateYmd: getTodayLocalYmd(),
+            tank: wo.tank,
+            shift: 'Diurno (07:00-15:00)',
+            eppCategory: 'EPP Básico (Casco, FRC, Lentes, Botas)',
+            workersInspected: Math.max(1, wo.headcount),
+            workersCompliant: Math.max(1, wo.headcount),
+            inspector: 'Supervisor SIAHO · Cierre I–IV',
+            observations: `Verificación automática Nivel II al cierre de ${wo.otCode}`,
+            createdAt: new Date().toISOString(),
+          };
+          const nextEpp = [created, ...prevEpp];
+          saveEppInspections(nextEpp);
+          return nextEpp;
+        });
+      }
+    }
+  };
+
+  const handleToggleNeedsReview = (otCode: string) => {
+    updateOrderFieldStateWithStatusWatch(otCode, (curr) => ({
+      ...curr,
+      needsReview: !curr.needsReview,
+    }));
+  };
+
+  const handleUpdateNotes = (otCode: string, notes: string) => {
+    updateOrderFieldStateWithStatusWatch(otCode, (curr) => ({
+      ...curr,
+      notes,
+    }));
+  };
+
+  const handleUpdateExecutedHh = (otCode: string, executedHh?: number) => {
+    updateOrderFieldStateWithStatusWatch(otCode, (curr) => ({
+      ...curr,
+      executedHh,
+    }));
+  };
+
+  const handleAssignUserToOrder = (otCode: string, userId: string, userName: string) => {
+    updateOrderFieldStateWithStatusWatch(otCode, (curr) => ({
+      ...curr,
+      assignedToId: userId,
+      assignedToName: userName,
+      statusChangedAt: new Date().toISOString(),
+    }));
+  };
+
+  const handleAppendStepNote = (otCode: string, noteLine: string) => {
+    const clean = noteLine.trim();
+    if (!clean) return;
+    updateOrderFieldStateWithStatusWatch(otCode, (curr) => ({
+      ...curr,
+      notes: curr.notes.trim() ? `${curr.notes.trim()}\n${clean}` : clean,
+    }));
+  };
+
+  const handleUpdateTankApi653Evaluation = useCallback(
+    (tankId: TankId, nextRecord: TankApi653EvaluationRecord) => {
+      setTankApi653Evaluations((prev) => {
+        const nextMap: TankApi653EvaluationsMap = {
+          ...prev,
+          [tankId]: nextRecord,
+        };
+        saveTankApi653Evaluations(nextMap);
+        return nextMap;
+      });
+    },
+    []
+  );
+
+  const handleSyncApi653ToOrderNotes = useCallback(
+    (otCode: string, summaryText: string) => {
+      const clean = summaryText.trim();
+      if (!otCode || !clean) return;
+      updateOrderFieldStateWithStatusWatch(otCode, (curr) => {
+        const prevNotes = curr.notes.trim();
+        if (prevNotes.includes(clean)) return curr;
+        return {
+          ...curr,
+          notes: prevNotes ? `${prevNotes}\n\n${clean}` : clean,
+        };
+      });
+    },
+    [updateOrderFieldStateWithStatusWatch]
+  );
+
+  const handleSaveApi653ClosureOverride = useCallback(
+    (otCode: string, override: Api653ClosureOverride) => {
+      const modeLabel =
+        override.mode === 'reparacion_previa'
+          ? `Reparación Previa (${override.repairRefOtOrCert ?? 'Ref.'})`
+          : 'Justificación Técnica FFS/API 653';
+      const auditLine = `[API 653 Cierre · ${modeLabel}] ${override.justification} — Aprobado por: ${override.approvedBy}`;
+      updateOrderFieldStateWithStatusWatch(otCode, (curr) => {
+        const prevNotes = curr.notes.trim();
+        return {
+          ...curr,
+          api653ClosureOverride: override,
+          notes: prevNotes ? `${prevNotes}\n${auditLine}` : auditLine,
+          updatedAt: override.recordedAt,
+        };
+      });
+    },
+    [updateOrderFieldStateWithStatusWatch]
+  );
+
+  const handleCompleteActivityAutomatically = (
+    otCode: string,
+    payload: {
+      allStepKeys: string[];
+      executedHh?: number;
+      finalNote?: string;
+      consumableLog?: { consumableId: string; quantity: number };
+    }
+  ) => {
+    const prevEntry = getLatestOrderState(otCode);
+    const curr = prevEntry ?? {
+      ...EMPTY_ORDER_STATE,
+      checkedSteps: {},
+      signatures: { ...EMPTY_ORDER_STATE.signatures },
+    };
+
+    const photoCountForOt = photoWitnessCountByOtRef.current[otCode] ?? 0;
+    const woCheck = allWorkOrders.find((w) => w.otCode === otCode);
+    if (woCheck && photoCountForOt === 0) {
+      const photoBlockedToast: InAppPushNotification = {
+        id: `photo-lvl4-auto-block-${otCode}-${Date.now()}`,
+        otCode,
+        tank: woCheck.tank,
+        title: `Evidencia fotográfica obligatoria Nivel IV · Capture 1 foto antes de completar ${otCode}`,
+        previousStatus: getOrderStatus(prevEntry),
+        newStatus: getOrderStatus(prevEntry),
+        assigneeId: activeUserId,
+        assigneeName: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+        updatedAt: new Date().toISOString(),
+      };
+      setPushToasts((prev) => [photoBlockedToast, ...prev].slice(0, 6));
+      return;
+    }
+
+    const archCheck = woCheck
+      ? archetypeByCode.get(woCheck.archetypeCode)
+      : undefined;
+    if (woCheck && archCheck) {
+      const gate = evaluateApi653OtClosureGate({
+        workOrder: woCheck,
+        archetype: archCheck,
+        tankRecord: tankApi653Evaluations[woCheck.tank],
+        orderState: curr,
+        allWorkOrders,
+        fieldStateMap,
+      });
+      if (gate.isBlocked) {
+        const blockedToast: InAppPushNotification = {
+          id: `api653-auto-block-${otCode}-${Date.now()}`,
+          otCode,
+          tank: woCheck.tank,
+          title: `Cierre automático bloqueado por API 653 (t_min) · ${gate.violations.length} hallazgo(s)`,
+          previousStatus: getOrderStatus(prevEntry),
+          newStatus: getOrderStatus(prevEntry),
+          assigneeId: activeUserId,
+          assigneeName: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+          updatedAt: new Date().toISOString(),
+        };
+        setPushToasts((prev) => [blockedToast, ...prev].slice(0, 6));
+        return;
+      }
+    }
+
+    const nextSteps: Record<string, boolean> = { ...curr.checkedSteps };
+    payload.allStepKeys.forEach((k) => {
+      nextSteps[k] = true;
+    });
+
+    const nextSignatures = {
+      residente: true,
+      siaho: true,
+      qaqc: true,
+      frente: true,
+    };
+
+    const nextDetails = { ...(curr.signatureDetails ?? {}) };
+    (['residente', 'siaho', 'qaqc', 'frente'] as SignatureRole[]).forEach((role) => {
+      if (!nextDetails[role]) {
+        const customSigner =
+          role === 'residente' ? activeUserProfile?.name : undefined;
+        nextDetails[role] = createSignatureStampMetadata(otCode, role, customSigner);
+      }
+    });
+
+    const stamp = new Date().toLocaleTimeString('es-VE', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const autoNoteLine = payload.finalNote
+      ? `[${stamp} · Cierre Guiado I–IV] ${payload.finalNote}`
+      : `[${stamp} · Cierre Guiado] Actividad completada y registrada automáticamente con firmas Niveles I–IV.`;
+    const nextNotes = curr.notes.trim()
+      ? `${curr.notes.trim()}\n${autoNoteLine}`
+      : autoNoteLine;
+
+    const wo = allWorkOrders.find((w) => w.otCode === otCode);
+    const resolvedHh =
+      typeof payload.executedHh === 'number' && Number.isFinite(payload.executedHh)
+        ? payload.executedHh
+        : curr.executedHh ?? wo?.hh;
+
+    const completedState: OrderFieldState = {
+      ...curr,
+      checkedSteps: nextSteps,
+      signatures: nextSignatures,
+      signatureDetails: nextDetails,
+      executedHh: resolvedHh,
+      notes: nextNotes,
+      needsReview: false,
+      updatedAt: new Date().toISOString(),
+    };
+
+    updateOrderFieldStateWithStatusWatch(otCode, () => completedState);
+
+    const arch = wo ? archetypeByCode.get(wo.archetypeCode) : undefined;
+    if (wo && arch) {
+      setQaReports((prevReports) => {
+        const nextRecord = buildQaQualityReportRecord({
+          workOrder: wo,
+          archetype: arch,
+          orderState: completedState,
+          triggerType: 'auto_completion',
+          existingSequence: prevReports.length + 1,
+          witnessCount: photoCountForOt,
+        });
+        const nextReports = upsertQaQualityReport(prevReports, nextRecord);
+        saveQaQualityReports(nextReports);
+        return nextReports;
+      });
+
+      setSiahoEppInspections((prevEpp) => {
+        if (prevEpp.some((e) => e.observations.includes(wo.otCode))) return prevEpp;
+        const created: EppInspectionRecord = {
+          id: `epp-guided-${wo.otCode}-${Date.now()}`,
+          dateYmd: getTodayLocalYmd(),
+          tank: wo.tank,
+          shift: 'Diurno (07:00-15:00)',
+          eppCategory: 'EPP Básico (Casco, FRC, Lentes, Botas)',
+          workersInspected: Math.max(1, wo.headcount),
+          workersCompliant: Math.max(1, wo.headcount),
+          inspector: 'Supervisor SIAHO · Modo Guiado',
+          observations: `Verificación automática Nivel II al cierre guiado de ${wo.otCode}`,
+          createdAt: new Date().toISOString(),
+        };
+        const nextEpp = [created, ...prevEpp];
+        saveEppInspections(nextEpp);
+        return nextEpp;
+      });
+
+      if (payload.consumableLog && payload.consumableLog.quantity > 0) {
+        handleLogConsumableConsumption({
+          dateYmd: getTodayLocalYmd(),
+          tank: wo.tank,
+          otCode: wo.otCode,
+          consumableId: payload.consumableLog.consumableId,
+          quantity: payload.consumableLog.quantity,
+          operator: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+          note: `Consumo registrado en cierre guiado ${wo.otCode}`,
+        });
+      }
+
+      const qaToast: InAppPushNotification = {
+        id: `qa-guided-${otCode}-${Date.now()}`,
+        otCode,
+        tank: wo.tank,
+        title: `Registro automático completo (Todo el Sistema + PDF QA/QC) · ${wo.name}`,
+        previousStatus: getOrderStatus(prevEntry),
+        newStatus: 'Completada',
+        assigneeId: activeUserId,
+        assigneeName: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+        updatedAt: new Date().toISOString(),
+      };
+      setPushToasts((prev) => [qaToast, ...prev].slice(0, 6));
+    }
+  };
+
+  const todayYmd = getTodayLocalYmd();
+
+  const consumablesEval = useMemo(
+    () =>
+      evaluateConsumablesInventory({
+        configMap: consumablesConfig,
+        logEntries: bitacoraLogs,
+        workOrders: allWorkOrders,
+        fieldStateMap,
+        todayYmd,
+      }),
+    [consumablesConfig, bitacoraLogs, allWorkOrders, fieldStateMap, todayYmd]
+  );
+
+  const handleLogConsumableConsumption = useCallback(
+    (entry: Omit<DailyConsumptionLogEntry, 'id' | 'createdAt'>) => {
+      const created: DailyConsumptionLogEntry = {
+        ...entry,
+        id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+      setBitacoraLogs((prev) => {
+        const next = [created, ...prev].slice(0, 300);
+        saveBitacoraConsumptionLogs(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteConsumptionLog = useCallback((id: string) => {
+    setBitacoraLogs((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveBitacoraConsumptionLogs(next);
+      return next;
+    });
+  }, []);
+
+  const handleUpdateReorderPoint = useCallback(
+    (consumableId: string, nextReorderPoint: number) => {
+      setConsumablesConfig((prev) => {
+        const existing = prev[consumableId] ?? {
+          initialStock: 100,
+          reorderPoint: nextReorderPoint,
+          receivedRestock: 0,
+        };
+        const next = {
+          ...prev,
+          [consumableId]: {
+            ...existing,
+            reorderPoint: Math.max(0, nextReorderPoint),
+          },
+        };
+        saveConsumablesConfig(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleReceiveConsumableRestock = useCallback(
+    (consumableId: string, addedQty: number) => {
+      if (addedQty <= 0) return;
+      setConsumablesConfig((prev) => {
+        const existing = prev[consumableId] ?? {
+          initialStock: 100,
+          reorderPoint: 50,
+          receivedRestock: 0,
+        };
+        const next = {
+          ...prev,
+          [consumableId]: {
+            ...existing,
+            receivedRestock: Math.round((existing.receivedRestock + addedQty) * 10) / 10,
+          },
+        };
+        saveConsumablesConfig(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleRegisterQrAttendance = useCallback(
+    (
+      member: PersonnelMember,
+      options: { tank: TankId; otCode?: string; method: AttendanceScanMethod }
+    ) => {
+      const result = registerMemberQrAttendance({
+        records: attendanceRecordsRef.current,
+        member,
+        tankOverride: options.tank,
+        otCode: options.otCode,
+        method: options.method,
+      });
+      attendanceRecordsRef.current = result.nextRecords;
+      setAttendanceRecords(result.nextRecords);
+      saveAttendanceRecords(result.nextRecords);
+      return { action: result.action, record: result.record };
+    },
+    []
+  );
+
+  const handleManualCheckoutAttendance = useCallback((recordId: string) => {
+    const res = closeAttendanceRecordManually(attendanceRecordsRef.current, recordId);
+    if (!res.closedRecord) return;
+    attendanceRecordsRef.current = res.nextRecords;
+    setAttendanceRecords(res.nextRecords);
+    saveAttendanceRecords(res.nextRecords);
+  }, []);
+
+  const handleDeleteAttendanceRecord = useCallback((recordId: string) => {
+    const next = attendanceRecordsRef.current.filter((r) => r.id !== recordId);
+    attendanceRecordsRef.current = next;
+    setAttendanceRecords(next);
+    saveAttendanceRecords(next);
+  }, []);
+
+  const handleAddSiahoIncident = useCallback(
+    (rec: Omit<SiahoIncidentRecord, 'id' | 'code' | 'createdAt'>) => {
+      const tankNum = rec.tank.replace('T-', '');
+      setSiahoIncidents((prev) => {
+        const seq = String(prev.length + 1).padStart(2, '0');
+        const created: SiahoIncidentRecord = {
+          ...rec,
+          id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          code: `INC-${tankNum}-${seq}`,
+          createdAt: new Date().toISOString(),
+        };
+        const next = [created, ...prev];
+        saveSiahoIncidents(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleToggleSiahoIncidentStatus = useCallback((id: string) => {
+    setSiahoIncidents((prev) => {
+      const next = prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              status: item.status === 'Cerrado' ? ('Abierto' as const) : ('Cerrado' as const),
+            }
+          : item
+      );
+      saveSiahoIncidents(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteSiahoIncident = useCallback((id: string) => {
+    setSiahoIncidents((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveSiahoIncidents(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddUnsafeAct = useCallback(
+    (rec: Omit<UnsafeActRecord, 'id' | 'code' | 'createdAt'>) => {
+      const tankNum = rec.tank.replace('T-', '');
+      setSiahoUnsafeActs((prev) => {
+        const seq = String(prev.length + 1).padStart(2, '0');
+        const created: UnsafeActRecord = {
+          ...rec,
+          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          code: `ACT-${tankNum}-${seq}`,
+          createdAt: new Date().toISOString(),
+        };
+        const next = [created, ...prev];
+        saveUnsafeActs(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleToggleUnsafeActStatus = useCallback((id: string) => {
+    setSiahoUnsafeActs((prev) => {
+      const next = prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              status: item.status === 'Corregido' ? ('Pendiente' as const) : ('Corregido' as const),
+            }
+          : item
+      );
+      saveUnsafeActs(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteUnsafeAct = useCallback((id: string) => {
+    setSiahoUnsafeActs((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveUnsafeActs(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddEppInspection = useCallback(
+    (rec: Omit<EppInspectionRecord, 'id' | 'createdAt'>) => {
+      setSiahoEppInspections((prev) => {
+        const created: EppInspectionRecord = {
+          ...rec,
+          id: `epp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: new Date().toISOString(),
+        };
+        const next = [created, ...prev];
+        saveEppInspections(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const siahoOpenAlertCount = useMemo(
+    () =>
+      siahoIncidents.filter((i) => i.status !== 'Cerrado').length +
+      siahoUnsafeActs.filter((a) => a.status === 'Pendiente').length,
+    [siahoIncidents, siahoUnsafeActs]
+  );
+
+  const globalEppCompliancePct = useMemo(() => {
+    const total = siahoEppInspections.reduce((s, e) => s + Math.max(0, e.workersInspected), 0);
+    const ok = siahoEppInspections.reduce(
+      (s, e) => s + Math.min(Math.max(0, e.workersInspected), Math.max(0, e.workersCompliant)),
+      0
+    );
+    return total > 0 ? Math.round((ok / total) * 100) : 0;
+  }, [siahoEppInspections]);
+
+  const handleAssignToDailyPlan = (
+    otCode: string,
+    dateYmd: string,
+    targetIndex?: number
+  ) => {
+    assignToDailyPlan(allWorkOrders, otCode, dateYmd, targetIndex);
+  };
+
+  const handleRemoveFromDailyPlan = (otCode: string) => {
+    removeFromDailyPlan(allWorkOrders, otCode);
+  };
+
+  const handleReorderDailyPlan = (dateYmd: string, orderedOtCodes: string[]) => {
+    reorderDailyPlan(dateYmd, orderedOtCodes);
+  };
+
+  const handleAutoPopulateDailyPlan = (dateYmd: string) => {
+    autoPopulateDailyPlan(allWorkOrders, dateYmd, programStartState.isStarted);
+  };
+
+  const handleClearDailyPlanForDate = (dateYmd: string) => {
+    clearDailyPlanForDate(dateYmd);
+  };
+
+  const handleApplyOptimizedDailyRoute = (
+    dateYmd: string,
+    orderedPendingOtCodes: string[]
+  ) => {
+    applyOptimizedDailyRoute(allWorkOrders, dateYmd, orderedPendingOtCodes);
+  };
+
+  const handleOpenArchetype = (arch: ActivityArchetype, preferredTank?: TankId) => {
+    const firstAssignedOrder = allWorkOrders.find((w) => w.archetypeCode === arch.code);
+    openOrderDetail(arch, preferredTank ?? firstAssignedOrder?.tank ?? 'T-2303');
+  };
+
+  const handleOpenWorkOrder = (wo: WorkOrder) => {
+    const arch = archetypeByCode.get(wo.archetypeCode);
+    if (!arch) return;
+    openOrderDetail(arch, wo.tank);
+  };
+
+  const handleOpenAddActivity = (defaultModality: Modality = 'Preventivo') => {
+    openAddActivity(defaultModality);
+  };
+
+  const handleAddCustomActivity = (record: CustomActivityRecord) => {
+    setCustomActivities((prev) => [...prev, record]);
+    closeModal();
+  };
+
+  const handleDeleteCustomActivity = (code: string) => {
+    setCustomActivities((prev) => prev.filter((a) => a.code !== code));
+    if (modal.kind === 'order_detail' && modal.archetype.code === code) {
+      closeModal();
+    }
+  };
+
+  const handleAddPersonnel = (member: PersonnelMember) => {
+    setPersonnelRoster((prev) => [...prev, member]);
+  };
+
+  const handleUpdatePersonnel = (member: PersonnelMember) => {
+    setPersonnelRoster((prev) => prev.map((m) => (m.id === member.id ? member : m)));
+  };
+
+  const handleDeletePersonnel = (id: string) => {
+    setPersonnelRoster((prev) => prev.filter((m) => m.id !== id));
+  };
+
+  const handleToggleModuleVisibility = (id: ModuleId) => {
+    setHiddenModules((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [...prev, id];
+      if (activeModule === id && next.includes(id)) {
+        setActiveModule(null);
+      }
+      return next;
+    });
+  };
+
+  const handleShowAllModules = () => {
+    setHiddenModules([]);
+  };
+
+  const resetAllSystemRecordsToZero = useCallback(() => {
+    // 1. OT field state (pasos, firmas I-IV, HH ejecutadas, bitácoras, plan diario, revisión)
+    resetFieldStateToZero();
+
+    // 2. Consumables & bitácora consumption logs
+    const zeroConsumables = resetConsumablesStorageToZero();
+    setConsumablesConfig(zeroConsumables.config);
+    setBitacoraLogs(zeroConsumables.logs);
+
+    // 3. SIAHO (incidentes, actos inseguros, inspecciones EPP)
+    resetSiahoStorageToZero();
+    setSiahoIncidents([]);
+    setSiahoUnsafeActs([]);
+    setSiahoEppInspections([]);
+
+    // 4. SCADA alarm heatmap history
+    resetScadaAlarmHistoryToZero();
+
+    // 5. Procurement OCs & Budget rates
+    resetProcurementAndBudgetStorageToZero();
+
+    // 6. KPI HH real, daily overrides & QR attendance HH records
+    saveRealHhOverrides({});
+    resetDailyHhOverridesToZero();
+    const zeroAttendance = resetAttendanceStorageToZero();
+    attendanceRecordsRef.current = zeroAttendance;
+    setAttendanceRecords(zeroAttendance);
+
+    // 7. User notification seen map & active push toasts
+    setUserModuleSeenMap({});
+    saveUserModuleSeenMap({});
+    setPushToasts([]);
+
+    // 8. IndexedDB photo/video witnesses per OT & Auto QA/QC PDF reports & Evaluaciones API 653
+    void clearAllEvidences();
+    setQaReports(resetQaQualityReportsToZero());
+    setTankApi653Evaluations(resetTankApi653EvaluationsToZero());
+
+    // 9. Broadcast epoch bump to child modules with internal local state
+    setProgramEpoch((prev) => prev + 1);
+  }, [resetFieldStateToZero]);
+
+  const handleConfirmProgramStart = (newStartDate: string, resetAllToZero: boolean) => {
+    const deltaDays = diffDaysYmd(programStartState.startDate, newStartDate);
+    if (deltaDays !== 0) {
+      setCustomActivities((prev) =>
+        prev.map((act) => ({
+          ...act,
+          startDateBase: addDaysToYmd(act.startDateBase, deltaDays),
+        }))
+      );
+    }
+    if (!programStartState.isStarted || resetAllToZero) {
+      resetAllSystemRecordsToZero();
+    } else if (deltaDays !== 0) {
+      setProgramEpoch((prev) => prev + 1);
+    }
+    setProgramStartState({
+      isStarted: true,
+      startDate: newStartDate,
+      startedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleResetProgramStart = () => {
+    const deltaDays = diffDaysYmd(
+      programStartState.startDate,
+      INSTITUTIONAL_META.inicioCampana
+    );
+    if (deltaDays !== 0) {
+      setCustomActivities((prev) =>
+        prev.map((act) => ({
+          ...act,
+          startDateBase: addDaysToYmd(act.startDateBase, deltaDays),
+        }))
+      );
+    }
+    resetAllSystemRecordsToZero();
+    setProgramStartState({
+      isStarted: false,
+      startDate: INSTITUTIONAL_META.inicioCampana,
+      startedAt: null,
+    });
+  };
+
+  const currentSystemSyncSnapshot = useMemo<SystemSyncSnapshot>(
+    () => ({
+      v: 1,
+      generatedAt: new Date(syncClockNow).toISOString(),
+      senderName: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+      programStartState,
+      fieldStateMap,
+      customActivities,
+      consumablesConfig,
+      bitacoraLogs,
+      siahoIncidents,
+      siahoUnsafeActs,
+      siahoEppInspections,
+      attendanceRecords,
+      qaReports,
+      personnelRoster,
+      hiddenModules,
+      procurementMap: loadProcurementState(),
+      replenishmentOrders: loadReplenishmentOrders(),
+      budgetRates: loadBudgetRates(),
+      realHhOverrides: loadRealHhOverrides(),
+      dailyHhOverrides: loadDailyHhOverrides(),
+      scadaAlarmHistory: loadScadaAlarmHistory(),
+      tankApi653Evaluations,
+    }),
+    // Re-read localStorage-backed modules whenever modal.kind opens QR sync
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      modal.kind,
+      syncClockNow,
+      activeUserProfile?.name,
+      programStartState,
+      fieldStateMap,
+      customActivities,
+      consumablesConfig,
+      bitacoraLogs,
+      siahoIncidents,
+      siahoUnsafeActs,
+      siahoEppInspections,
+      attendanceRecords,
+      qaReports,
+      personnelRoster,
+      hiddenModules,
+      tankApi653Evaluations,
+    ]
+  );
+
+  const handleApplyQrSystemSnapshot = useCallback(
+    async (incoming: SystemSyncSnapshot, mode: 'merge' | 'replace') => {
+      let updatedOrdersCount = 0;
+
+      if (mode === 'replace') {
+        setProgramStartState(incoming.programStartState);
+        replaceFieldStateMap(incoming.fieldStateMap);
+        updatedOrdersCount = Object.keys(incoming.fieldStateMap).length;
+
+        setCustomActivities(incoming.customActivities);
+        setConsumablesConfig(incoming.consumablesConfig);
+        saveConsumablesConfig(incoming.consumablesConfig);
+        setBitacoraLogs(incoming.bitacoraLogs);
+        saveBitacoraConsumptionLogs(incoming.bitacoraLogs);
+
+        setSiahoIncidents(incoming.siahoIncidents);
+        saveSiahoIncidents(incoming.siahoIncidents);
+        setSiahoUnsafeActs(incoming.siahoUnsafeActs);
+        saveUnsafeActs(incoming.siahoUnsafeActs);
+        setSiahoEppInspections(incoming.siahoEppInspections);
+        saveEppInspections(incoming.siahoEppInspections);
+
+        attendanceRecordsRef.current = incoming.attendanceRecords;
+        setAttendanceRecords(incoming.attendanceRecords);
+        saveAttendanceRecords(incoming.attendanceRecords);
+
+        setQaReports(incoming.qaReports);
+        saveQaQualityReports(incoming.qaReports);
+
+        if (incoming.personnelRoster.length > 0) {
+          setPersonnelRoster(incoming.personnelRoster);
+          savePersonnelRoster(incoming.personnelRoster);
+        }
+
+        const validHidden = (incoming.hiddenModules ?? []).filter((id): id is ModuleId =>
+          VALID_MODULE_IDS.has(id as ModuleId)
+        );
+        setHiddenModules(validHidden);
+
+        saveProcurementState(incoming.procurementMap ?? {});
+        saveReplenishmentOrders(incoming.replenishmentOrders ?? []);
+        saveBudgetRates(
+          incoming.budgetRates ?? {
+            hhRates: {},
+            materialesPorTanque: 0,
+            equiposPorTanque: 0,
+            ndtExternosPorTanque: 0,
+          }
+        );
+        saveRealHhOverrides(incoming.realHhOverrides ?? {});
+        saveDailyHhOverrides(incoming.dailyHhOverrides ?? {});
+        if (incoming.scadaAlarmHistory) {
+          saveScadaAlarmHistory(incoming.scadaAlarmHistory);
+        } else {
+          resetScadaAlarmHistoryToZero();
+        }
+        const normalizedApi653 = normalizeLoadedTankApi653Map(incoming.tankApi653Evaluations);
+        setTankApi653Evaluations(normalizedApi653);
+        saveTankApi653Evaluations(normalizedApi653);
+      } else {
+        if (incoming.programStartState.isStarted && !programStartState.isStarted) {
+          setProgramStartState(incoming.programStartState);
+        } else if (
+          incoming.programStartState.startedAt &&
+          (!programStartState.startedAt ||
+            incoming.programStartState.startedAt > programStartState.startedAt)
+        ) {
+          setProgramStartState(incoming.programStartState);
+        }
+
+        mergeFieldStateMap(incoming.fieldStateMap, incoming.generatedAt);
+        updatedOrdersCount = Object.keys(incoming.fieldStateMap).length;
+
+        setCustomActivities((prev) =>
+          mergeCustomActivitiesByCode(prev, incoming.customActivities)
+        );
+
+        setConsumablesConfig((prev) => {
+          const next = { ...prev, ...incoming.consumablesConfig };
+          saveConsumablesConfig(next);
+          return next;
+        });
+
+        setBitacoraLogs((prev) => {
+          const next = mergeByIdNewest(prev, incoming.bitacoraLogs).slice(0, 300);
+          saveBitacoraConsumptionLogs(next);
+          return next;
+        });
+
+        setSiahoIncidents((prev) => {
+          const next = mergeByIdNewest(prev, incoming.siahoIncidents);
+          saveSiahoIncidents(next);
+          return next;
+        });
+
+        setSiahoUnsafeActs((prev) => {
+          const next = mergeByIdNewest(prev, incoming.siahoUnsafeActs);
+          saveUnsafeActs(next);
+          return next;
+        });
+
+        setSiahoEppInspections((prev) => {
+          const next = mergeByIdNewest(prev, incoming.siahoEppInspections);
+          saveEppInspections(next);
+          return next;
+        });
+
+        setAttendanceRecords((prev) => {
+          const next = mergeByIdNewest(prev, incoming.attendanceRecords);
+          attendanceRecordsRef.current = next;
+          saveAttendanceRecords(next);
+          return next;
+        });
+
+        setQaReports((prev) => {
+          const next = mergeByIdNewest(prev, incoming.qaReports);
+          saveQaQualityReports(next);
+          return next;
+        });
+
+        if (incoming.personnelRoster.length > 0) {
+          setPersonnelRoster((prev) => {
+            const next = mergeByIdNewest(prev, incoming.personnelRoster);
+            savePersonnelRoster(next);
+            return next;
+          });
+        }
+
+        if (incoming.procurementMap && Object.keys(incoming.procurementMap).length > 0) {
+          saveProcurementState({
+            ...loadProcurementState(),
+            ...incoming.procurementMap,
+          });
+        }
+
+        if (incoming.replenishmentOrders && incoming.replenishmentOrders.length > 0) {
+          saveReplenishmentOrders(
+            mergeByIdNewest(loadReplenishmentOrders(), incoming.replenishmentOrders)
+          );
+        }
+
+        if (incoming.budgetRates) {
+          const currBr = loadBudgetRates();
+          saveBudgetRates({
+            hhRates: { ...currBr.hhRates, ...incoming.budgetRates.hhRates },
+            materialesPorTanque:
+              incoming.budgetRates.materialesPorTanque || currBr.materialesPorTanque,
+            equiposPorTanque:
+              incoming.budgetRates.equiposPorTanque || currBr.equiposPorTanque,
+            ndtExternosPorTanque:
+              incoming.budgetRates.ndtExternosPorTanque || currBr.ndtExternosPorTanque,
+          });
+        }
+
+        if (incoming.realHhOverrides && Object.keys(incoming.realHhOverrides).length > 0) {
+          saveRealHhOverrides({
+            ...loadRealHhOverrides(),
+            ...incoming.realHhOverrides,
+          });
+        }
+
+        if (incoming.dailyHhOverrides && Object.keys(incoming.dailyHhOverrides).length > 0) {
+          saveDailyHhOverrides({
+            ...loadDailyHhOverrides(),
+            ...incoming.dailyHhOverrides,
+          });
+        }
+
+        if (incoming.scadaAlarmHistory) {
+          const currScada = loadScadaAlarmHistory();
+          saveScadaAlarmHistory({
+            'T-2303': mergeByIdNewest(
+              currScada['T-2303'],
+              incoming.scadaAlarmHistory['T-2303'] ?? []
+            ),
+            'T-2208': mergeByIdNewest(
+              currScada['T-2208'],
+              incoming.scadaAlarmHistory['T-2208'] ?? []
+            ),
+            'T-2209': mergeByIdNewest(
+              currScada['T-2209'],
+              incoming.scadaAlarmHistory['T-2209'] ?? []
+            ),
+          });
+        }
+
+        if (incoming.tankApi653Evaluations) {
+          const incomingNormalized = normalizeLoadedTankApi653Map(incoming.tankApi653Evaluations);
+          setTankApi653Evaluations((prev) => {
+            const next = { ...prev };
+            INSTITUTIONAL_META.tanques.forEach((tankId) => {
+              const currRec = prev[tankId];
+              const incRec = incomingNormalized[tankId];
+              if (!incRec) return;
+              const incHasData = Object.values(incRec.evaluatedSteps).some(Boolean);
+              const currHasData = currRec ? Object.values(currRec.evaluatedSteps).some(Boolean) : false;
+              const incNewer =
+                incHasData &&
+                (!currHasData ||
+                  !currRec?.updatedAt ||
+                  (incRec.updatedAt ?? '') >= currRec.updatedAt);
+              const mergedOtCodes = Array.from(
+                new Set([...(currRec?.syncedOtCodes ?? []), ...(incRec.syncedOtCodes ?? [])])
+              );
+              if (incNewer) {
+                next[tankId] = {
+                  ...incRec,
+                  syncedOtCodes: mergedOtCodes,
+                };
+              } else if (currRec) {
+                next[tankId] = {
+                  ...currRec,
+                  syncedOtCodes: mergedOtCodes,
+                };
+              }
+            });
+            saveTankApi653Evaluations(next);
+            return next;
+          });
+        }
+      }
+
+      const mediaRes = await importEvidencesWithoutDuplicates(incoming.evidences ?? [], mode);
+
+      setProgramEpoch((prev) => prev + 1);
+      return {
+        updatedOrdersCount,
+        evidencesAdded: mediaRes.added,
+        evidencesSkipped: mediaRes.skippedDuplicates,
+      };
+    },
+    [mergeFieldStateMap, replaceFieldStateMap, programStartState]
+  );
+
+  const menuTiles: MenuTileConfig[] = [
+    {
+      id: 'tanques',
+      group: 'operativo',
+      title: 'Tanques',
+      subtitle: 'T-2303 · T-2208 · T-2209',
+      meta: `3 Activos · ${allWorkOrders.length} OT`,
+      icon: <Database className="h-7 w-7" />,
+      windowIcon: <Database className="h-5 w-5" />,
+      windowSubtitle:
+        'Estado individual, ventanas Fast-Tracking y órdenes asignadas a T-2303, T-2208 y T-2209',
+    },
+    {
+      id: 'programa',
+      group: 'operativo',
+      title: 'Programa de Mantenimiento',
+      subtitle: 'Preventivo · Predictivo · Correctivo',
+      meta: `${campaignProgress.prevOt} / ${campaignProgress.predOt} / ${campaignProgress.corrOt} OT`,
+      icon: <CalendarCheck2 className="h-7 w-7" />,
+      windowIcon: <CalendarCheck2 className="h-5 w-5" />,
+      windowSubtitle: `Clasificación normativa y actividades complementarias: Preventivo (${campaignProgress.prevOt} OT), Predictivo (${campaignProgress.predOt} OT) y Correctivo (${campaignProgress.corrOt} OT)`,
+    },
+    {
+      id: 'planificacion',
+      group: 'operativo',
+      title: 'Planificación',
+      subtitle: 'EDT · Diario · Mapa de Calor',
+      meta: `${allArchetypes.length} Act. · 55d Base`,
+      icon: <Layers className="h-7 w-7" />,
+      windowIcon: <Layers className="h-5 w-5" />,
+      windowSubtitle:
+        'Tabla Maestro EDT (1.1–6.3), Planificador Diario, Mapa de Calor de Cuellos de Botella y adición de actividades',
+    },
+    {
+      id: 'ordenes_trabajo',
+      group: 'operativo',
+      title: 'Órdenes de Trabajo',
+      subtitle: `Cronograma Gantt · ${allWorkOrders.length} OT`,
+      meta: `${allArchetypes.length} Maestras · ${campaignProgress.totalHh.toLocaleString('es-VE')} HH`,
+      icon: <ClipboardList className="h-7 w-7" />,
+      windowIcon: <ClipboardList className="h-5 w-5" />,
+      windowSubtitle: `Cronograma Gantt y listado completo de ${allWorkOrders.length} Órdenes de Trabajo con fichas Niveles I–V`,
+    },
+    {
+      id: 'seguimiento',
+      group: 'operativo',
+      title: 'Seguimiento y Progreso',
+      subtitle: 'Bitácora, Pasos y Firmas',
+      meta: `${campaignProgress.completed} / ${allWorkOrders.length} OT Completadas`,
+      badgeCount: campaignProgress.recentOrReview,
+      badgeLabel: `${campaignProgress.recentOrReview} órdenes actualizadas en las últimas 24 horas o que requieren revisión`,
+      icon: <TrendingUp className="h-7 w-7" />,
+      windowIcon: <TrendingUp className="h-5 w-5" />,
+      windowSubtitle:
+        'Control en campo paso a paso (Niveles I–V), alertas 24h/revisión, firmas I–IV y bitácora',
+    },
+    {
+      id: 'ordenes_compra',
+      group: 'operativo',
+      title: 'Órdenes de Compra',
+      subtitle: 'Procura y Consumibles Críticos',
+      meta:
+        consumablesEval.belowReorderItems.length > 0
+          ? `${consumablesEval.belowReorderItems.length} Bajo Punto Pedido`
+          : 'Requisiciones Fases I–VI',
+      badgeCount: consumablesEval.belowReorderItems.length,
+      badgeLabel: `${consumablesEval.belowReorderItems.length} consumibles críticos por debajo del punto de pedido según bitácora`,
+      icon: <PackageCheck className="h-7 w-7" />,
+      windowIcon: <PackageCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Órdenes de compra, control de inventario de consumibles críticos y alertas por punto de pedido desde bitácora',
+    },
+    {
+      id: 'presupuesto',
+      group: 'operativo',
+      title: 'Presupuesto',
+      subtitle: 'Control Financiero y Tarifas HH',
+      meta: '3,536 HH / Tanque Base',
+      icon: <Calculator className="h-7 w-7" />,
+      windowIcon: <Calculator className="h-5 w-5" />,
+      windowSubtitle:
+        'Estimación presupuestaria por especialidad HH del EDT y partidas de suministros/NDT',
+    },
+    {
+      id: 'personal',
+      group: 'operativo',
+      title: 'Personal y Cuadrillas',
+      subtitle: 'Nómina · Niveles I–V y HH',
+      meta: `${personnelRoster.length} Registrados · 9 Esp.`,
+      icon: <Users className="h-7 w-7" />,
+      windowIcon: <Users className="h-5 w-5" />,
+      windowSubtitle:
+        'Directorio nominal completo, estructura jerárquica Niveles I–V y consolidado de Horas-Hombre por especialidad',
+    },
+    {
+      id: 'indicadores',
+      group: 'ingenieria',
+      title: 'Indicadores de Gestión',
+      subtitle: 'Tablero KPIs y Reporte Mensual',
+      meta: 'EV · Cumplimiento · PDF',
+      icon: <BarChart3 className="h-7 w-7" />,
+      windowIcon: <BarChart3 className="h-5 w-5" />,
+      windowSubtitle:
+        'KPIs ejecutivos por tanque, modalidad, fase EDT, HH ganadas y reporte mensual consolidado en PDF',
+    },
+    {
+      id: 'formatos',
+      group: 'ingenieria',
+      title: 'Norma API 653 y Formatos',
+      subtitle: 'API 653 · FMT-SGM · SIAHO',
+      meta: '13 Secc. · 14 Formatos',
+      icon: <BookOpenCheck className="h-7 w-7" />,
+      windowIcon: <BookOpenCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Estándar API 653 (Secciones 1–13 y Anexos), formatos normativos FMT-SGM, protocolos SIAHO/EPP y PDFs oficiales',
+    },
+    {
+      id: 'galeria_multimedia',
+      group: 'ingenieria',
+      title: 'Galería Multimedia',
+      subtitle: 'Cámara, Fotos y Vídeos · OT',
+      meta: '12 Ref. · Testigos por OT',
+      icon: <Clapperboard className="h-7 w-7" />,
+      windowIcon: <Clapperboard className="h-5 w-5" />,
+      windowSubtitle:
+        'Captura de fotos/vídeos con cámara móvil para anexar testigos por OT y guía visual de fases',
+    },
+    {
+      id: 'manual_integral',
+      group: 'ingenieria',
+      title: 'Manual Técnico Digital',
+      subtitle: 'ISO 9001:2026 · MM-MANT-API-001',
+      meta: `${allArchetypes.length} Act. · ${SYSTEM_COMPONENTS.length} Subsist.`,
+      icon: <BookOpen className="h-7 w-7" />,
+      windowIcon: <BookOpen className="h-5 w-5" />,
+      windowSubtitle:
+        'Manual técnico digital interactivo (ISO 9001:2026 + MM-MANT-API-001): Matriz Anual M1–M12, SOPs 3.1–3.6, Taxonomía y exportación maestra',
+    },
+    {
+      id: 'pareto_analisis',
+      group: 'ingenieria',
+      title: 'Diagrama de Pareto',
+      subtitle: 'Análisis 80/20 · Soluciones ABC',
+      meta: '3 Lentes · Vitales Zona A',
+      icon: <BarChart2 className="h-7 w-7" />,
+      windowIcon: <BarChart2 className="h-5 w-5" />,
+      windowSubtitle:
+        'Diagrama de Pareto (80/20), interpretación técnica desarrollada y soluciones de mejora',
+    },
+    {
+      id: 'automatizacion_scada',
+      group: 'ingenieria',
+      title: 'Automatización y Control',
+      subtitle: 'SCADA · PLC Ladder · Tanques',
+      meta: '6 Fases · I/O Tiempo Real',
+      icon: <Cpu className="h-7 w-7" />,
+      windowIcon: <Cpu className="h-5 w-5" />,
+      windowSubtitle:
+        'Simulador SCADA animado en tiempo real (ON/OFF, mapa de calor de alarmas, auto-ciclo) y Diagramas Ladder PLC por fase',
+    },
+    {
+      id: 'siaho',
+      group: 'ingenieria',
+      title: 'Seguridad y Salud (SIAHO)',
+      subtitle: 'Incidentes · Actos · EPP',
+      meta: `EPP ${globalEppCompliancePct}% · ${siahoOpenAlertCount} Activos`,
+      badgeCount: siahoOpenAlertCount,
+      badgeLabel: `${siahoOpenAlertCount} eventos SIAHO abiertos (incidentes o actos inseguros pendientes)`,
+      icon: <ShieldCheck className="h-7 w-7" />,
+      windowIcon: <ShieldCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Consolidado de Seguridad y Salud (SIAHO): estadísticas de incidentes, reporte de actos inseguros y gráficos de pastel de cumplimiento EPP por tanque',
+    },
+    {
+      id: 'kanban_critico',
+      group: 'ingenieria',
+      title: 'Kanban Alta Prioridad',
+      subtitle: 'Críticas · Tiempo Restante',
+      meta: `${expiring48hAlerts.length} Urg. <48h · ${qaReports.length} PDF QA`,
+      badgeCount: expiring48hAlerts.length,
+      badgeLabel: `${expiring48hAlerts.length} órdenes críticas o próximas a vencer en < 48 horas`,
+      icon: <Kanban className="h-7 w-7" />,
+      windowIcon: <Kanban className="h-5 w-5" />,
+      windowSubtitle:
+        'Tablero visual Kanban de alta prioridad: agrupación transversal de OT críticas de T-2303, T-2208 y T-2209 según estatus y tiempo restante',
+    },
+  ];
+
+  const menuTilesWithDynamicBadges = useMemo(() => {
+    return menuTiles.map((tile) => {
+      const userUnseen = userModuleUpdatesMap[tile.id]?.unseenCount ?? 0;
+      const baseBadge = tile.badgeCount ?? 0;
+      const isProcurementStockAlert = tile.id === 'ordenes_compra' && baseBadge > 0;
+      const isSiahoAlert = tile.id === 'siaho' && baseBadge > 0;
+      const combinedCount =
+        isProcurementStockAlert || isSiahoAlert
+          ? baseBadge + userUnseen
+          : userUnseen > 0
+            ? userUnseen
+            : baseBadge;
+      const badgeLabel =
+        isProcurementStockAlert || isSiahoAlert
+          ? tile.badgeLabel
+          : userUnseen > 0
+            ? `${userUnseen} OT asignadas a ${activeUserProfile?.name ?? 'usuario'} cambiaron de estatus`
+            : tile.badgeLabel;
+      return {
+        ...tile,
+        badgeCount: combinedCount,
+        badgeLabel,
+        isUserPushBadge: userUnseen > 0 || isProcurementStockAlert || isSiahoAlert,
+      };
+    });
+  }, [menuTiles, userModuleUpdatesMap, activeUserProfile]);
+
+  const visibleMenuTiles = useMemo(
+    () => menuTilesWithDynamicBadges.filter((tile) => !hiddenModules.includes(tile.id)),
+    [menuTilesWithDynamicBadges, hiddenModules]
+  );
+
+  const visibleOperationalTiles = useMemo(
+    () => visibleMenuTiles.filter((t) => t.group === 'operativo'),
+    [visibleMenuTiles]
+  );
+
+  const visibleEngineeringTiles = useMemo(
+    () => visibleMenuTiles.filter((t) => t.group === 'ingenieria'),
+    [visibleMenuTiles]
+  );
+
+  const activeMenuConfig =
+    menuTilesWithDynamicBadges.find((m) => m.id === activeModule) ?? null;
+
+  const devicePrintConfig = useMemo(() => {
+    if (modal.kind !== 'device_print') return null;
+    switch (modal.reportType) {
+      case 'weekly':
+        return {
+          title: `Informe Semanal (${weeklySummary.week.label}) — ${weeklySummary.weeklyOrders.length} OT · ${weeklySummary.weeklyHhTotal.toLocaleString('es-VE')} HH`,
+          subtitle: `Cumplimiento: ${weeklySummary.perTank
+            .map(
+              (t) =>
+                `${t.tank} ${t.weeklyOtCount > 0 ? `${t.weeklyCompliancePct}% sem.` : `${t.overallCompliancePct}% glob.`}`
+            )
+            .join(' · ')}`,
+          documentName: `SGM-API653-Informe-Semanal-${weeklySummary.week.startDate}`,
+          buildPdfBlob: () =>
+            generateWeeklyReportPdfBlob({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildPrintHtml: () =>
+            generateWeeklyReportPrintHtml({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildCsv: undefined,
+        };
+      case 'consolidated_history':
+        return {
+          title: `Informe Consolidado Histórico de Órdenes de Trabajo (${allWorkOrders.length} OT)`,
+          subtitle:
+            'Historial completo, HH plan/ganadas/reales, firmas I–IV y bitácoras (T-2303 · T-2208 · T-2209)',
+          documentName: `SGM-API653-Consolidado-Historico-OT-${getTodayLocalYmd()}`,
+          buildPdfBlob: () =>
+            generateConsolidatedHistoryPdfBlob({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildPrintHtml: () =>
+            generateConsolidatedHistoryPrintHtml({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildCsv: () =>
+            generateConsolidatedHistoryCsv({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+        };
+      case 'tracking_audit':
+        return {
+          title: `Auditoría Consolidada de Comentarios, Notas y Firmas (${allWorkOrders.length} OT)`,
+          subtitle:
+            'Desglose completo de firmas I–IV (Residente, SIAHO, QA/QC, Frente) y bitácora de campo de todas las OT con descarga Excel',
+          documentName: `SGM-API653-Auditoria-Notas-Firmas-${getTodayLocalYmd()}`,
+          buildPdfBlob: () =>
+            generateTrackingAuditPdfBlob({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildPrintHtml: () =>
+            generateTrackingAuditPrintHtml({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildCsv: () =>
+            generateTrackingAuditCsv({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+        };
+      case 'review_daily_close':
+        return {
+          title: "Reporte de Cierre Diario — Observaciones y Notas de OT 'En Revisión'",
+          subtitle:
+            "Incluye exclusivamente órdenes marcadas 'En Revisión' con sus observaciones de campo destacadas y firmas pendientes",
+          documentName: `SGM-API653-Cierre-Diario-En-Revision-${getTodayLocalYmd()}`,
+          buildPdfBlob: () =>
+            generateReviewDailyClosePdfBlob({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildPrintHtml: () =>
+            generateReviewDailyClosePrintHtml({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildCsv: undefined,
+        };
+      case 'monthly_kpi': {
+        const monthKey = modal.monthKey ?? getTodayLocalYmd().slice(0, 7);
+        const realHhOverrides = modal.realHhOverrides ?? {};
+        return {
+          title: `Informe Mensual Consolidado de Indicadores (${formatMonthKeyLabel(monthKey)})`,
+          subtitle:
+            'Estadísticas comparativas (Preventivo · Predictivo · Correctivo), desglose HH por tanque (T-2303 · T-2208 · T-2209) y cumplimiento de objetivos de mantenimiento',
+          documentName: `SGM-API653-Reporte-Mensual-KPIs-${monthKey}`,
+          buildPdfBlob: () =>
+            generateMonthlyKpiPdfBlob({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+              monthKey,
+              realHhOverrides,
+              isProgramStarted: programStartState.isStarted,
+            }),
+          buildPrintHtml: () =>
+            generateMonthlyKpiPrintHtml({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+              monthKey,
+              realHhOverrides,
+              isProgramStarted: programStartState.isStarted,
+            }),
+          buildCsv: () =>
+            generateMonthlyKpiCsv({
+              workOrders: allWorkOrders,
+              archetypes: allArchetypes,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+              monthKey,
+              realHhOverrides,
+              isProgramStarted: programStartState.isStarted,
+            }),
+        };
+      }
+      case 'iso9001_master':
+        return {
+          title: 'Documento Maestro de Mantenimiento Integral — ISO 9001:2026 + MM-MANT-API-001',
+          subtitle: `Capítulos 4–10, ${SYSTEM_COMPONENTS.length} Subsistemas, ${allArchetypes.length} Programados + ${COMPLEMENTARY_MAINTENANCE_TASKS.length} Complementarios, Matriz M1–M12 y Metrología 7.1.5`,
+          documentName: `SGM-API653-Manual-ISO9001-2026-${getTodayLocalYmd()}`,
+          buildPdfBlob: () =>
+            generateIso9001MasterPdfBlob({
+              archetypes: allArchetypes,
+              workOrders: allWorkOrders,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildPrintHtml: () =>
+            generateIso9001MasterPrintHtml({
+              archetypes: allArchetypes,
+              workOrders: allWorkOrders,
+              fieldStateMap,
+              programStartDate: programStartState.startDate,
+            }),
+          buildCsv: undefined,
+        };
+      case 'qa_completion': {
+        const targetWo =
+          allWorkOrders.find((w) => w.otCode === modal.otCode) ??
+          allWorkOrders.find((w) => getOrderStatus(fieldStateMap[w.otCode]) === 'Completada') ??
+          allWorkOrders[0];
+        const targetArch = targetWo
+          ? archetypeByCode.get(targetWo.archetypeCode)
+          : undefined;
+        if (!targetWo || !targetArch) return null;
+        const orderState = fieldStateMap[targetWo.otCode] ?? EMPTY_ORDER_STATE;
+        const reportRecord =
+          qaReports.find((r) => r.otCode === targetWo.otCode) ?? null;
+        const witnessCountForOt = photoWitnessCountByOt[targetWo.otCode] ?? 0;
+        return {
+          title: `Reporte Control de Calidad QA/QC (Niveles I–IV) — ${targetWo.otCode}`,
+          subtitle: `${targetWo.tank} · ${targetWo.name} · Firmas I–IV integradas (${targetArch.formatoNormativo})`,
+          documentName: `SGM-API653-QA-QC-${targetWo.otCode}-${getTodayLocalYmd()}`,
+          buildPdfBlob: async () => {
+            const photoEvidences = await loadOtPhotoEvidencesForPdf(targetWo.otCode);
+            return generateQaQualityReportPdfBlob({
+              workOrder: targetWo,
+              archetype: targetArch,
+              orderState,
+              reportRecord,
+              witnessCount: Math.max(witnessCountForOt, photoEvidences.length),
+              photoEvidences,
+              tankApi653Record: tankApi653Evaluations[targetWo.tank],
+            });
+          },
+          buildPrintHtml: async () => {
+            const photoEvidences = await loadOtPhotoEvidencesForPdf(targetWo.otCode);
+            return generateQaQualityReportPrintHtml({
+              workOrder: targetWo,
+              archetype: targetArch,
+              orderState,
+              reportRecord,
+              witnessCount: Math.max(witnessCountForOt, photoEvidences.length),
+              photoEvidences,
+              tankApi653Record: tankApi653Evaluations[targetWo.tank],
+            });
+          },
+          buildCsv: undefined,
+        };
+      }
+    }
+  }, [
+    modal,
+    weeklySummary,
+    allWorkOrders,
+    allArchetypes,
+    archetypeByCode,
+    fieldStateMap,
+    qaReports,
+    photoWitnessCountByOt,
+    tankApi653Evaluations,
+    programStartState.startDate,
+    programStartState.isStarted,
+  ]);
+
+  return (
+    <div className="min-h-screen w-full overflow-x-hidden bg-slate-50 text-slate-900 print:overflow-visible">
+      {/* Sticky Top Navigation Bar: Brand Row + Lowered Action Buttons Row */}
+      <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white">
+        {/* Row 1: Full Brand Identity + Institutional Master Reference */}
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-3 py-2.5 sm:gap-4 sm:px-6">
+          <button
+            type="button"
+            onClick={() => setActiveModule(null)}
+            className="flex min-w-0 items-center gap-2.5 text-left sm:gap-3"
+          >
+            <svg
+              width="34"
+              height="34"
+              viewBox="0 0 36 36"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <rect width="36" height="36" rx="7" fill="#0F172A" />
+              <ellipse cx="18" cy="11" rx="9" ry="2.6" stroke="#38BDF8" strokeWidth="1.7" />
+              <path
+                d="M9 11V24.5C9 25.9 13.03 27 18 27C22.97 27 27 25.9 27 24.5V11"
+                stroke="#38BDF8"
+                strokeWidth="1.7"
+              />
+              <path
+                d="M9 18C9 19.38 13.03 20.5 18 20.5C22.97 20.5 27 19.38 27 18"
+                stroke="#94A3B8"
+                strokeWidth="1.2"
+                strokeDasharray="2 2"
+              />
+            </svg>
+            <div className="min-w-0">
+              <div className="text-xs font-bold leading-tight tracking-tight text-slate-900 sm:text-sm">
+                INVERSORA LA EXPERTA B.G., C.A.
+              </div>
+              <div className="text-[11px] font-medium text-slate-600">
+                SGM API 653 · Panel Macro de Actividades
+              </div>
+            </div>
+          </button>
+
+          {/* Right (Desktop): Clean Institutional Identification */}
+          <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap text-xs font-semibold text-slate-700 lg:flex">
+            <span>Menú Principal de Mantenimiento Mayor</span>
+            <span className="text-slate-300">·</span>
+            <span className="font-mono text-sky-700">{INSTITUTIONAL_META.documentoMaster}</span>
+          </div>
+        </div>
+
+        {/* Row 2: Lowered Quick Actions (Install PWA, Weekly PDF, Export / Print & Source PDFs) */}
+        <div className="border-t border-slate-100 bg-slate-50/90">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-end gap-1.5 px-3 py-1.5 sm:gap-2 sm:px-6">
+            <PWAInstallButton />
+
+            <button
+              type="button"
+              onClick={() =>
+                openApi653Calculator({
+                  tankId: 'T-2303',
+                  initialStep: 1,
+                  sourceLabel: 'Encabezado SGM',
+                })
+              }
+              title="Calculadora Integral API 653 - Evaluacion de Integridad de Tanques Atmosfericos"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-slate-800 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <Calculator className="h-3.5 w-3.5 text-sky-300" />
+              <span className="hidden sm:inline">Calculadora API 653</span>
+              <span className="sm:hidden">Calc. API 653</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openDevicePrint('weekly')}
+              title={`Exportar informe PDF de la semana en curso (${weeklySummary.week.label})`}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-800 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <CalendarRange className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">PDF Semanal</span>
+              <span className="sm:hidden">Semanal</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openSimpleModal('printable_status')}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-sky-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-sky-800 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Exportar / Imprimir</span>
+              <span className="sm:hidden">Imprimir</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openSimpleModal('pdf_docs')}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <FileText className="h-3.5 w-3.5 text-sky-700" />
+              <span className="hidden sm:inline">Documentos PDF</span>
+              <span className="sm:hidden">PDF</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Home Screen — Clean, Unified Executive Workspace */}
+      <main
+        className={`mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-6 sm:py-6 print:max-w-none print:p-0 ${
+          activeModule !== null || isAnyModalOpen || innerPopupOpen ? 'no-print' : ''
+        }`}
+      >
+        <div className="no-print min-w-0 space-y-5">
+          {/* Unified Workspace Command Card (Title + Campaign + User + Search in 1 clean card) */}
+          <section
+            data-tour-id="tour-command-bar"
+            aria-label="Centro de control y búsqueda global"
+            className="relative z-20 min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:px-5"
+          >
+            {/* Row 1: Executive Identity + Campaign Control + System Popover */}
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0">
+                <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+                  Panel de Gestión Mayor — Tanques T-2303 · T-2208 · T-2209
+                </h1>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums">
+                  <span>{INSTITUTIONAL_META.residente}</span>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span>{INSTITUTIONAL_META.normativaRectora}</span>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span className="font-mono font-semibold text-sky-700">
+                    {allWorkOrders.length} OT · {campaignProgress.totalHh.toLocaleString('es-VE')} HH
+                  </span>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  {(() => {
+                    const campaignEnd = getCampaignEndDate(programStartState.startDate);
+                    if (!programStartState.isStarted) {
+                      return (
+                        <span className="font-mono font-semibold text-slate-700">
+                          Sin iniciar (Día 0/93) · Base: {programStartState.startDate} → {campaignEnd}
+                        </span>
+                      );
+                    }
+                    const currentDay = diffDaysYmd(programStartState.startDate, todayYmd) + 1;
+                    const dayStatusLabel =
+                      currentDay < 1
+                        ? `Inicia en ${1 - currentDay} d`
+                        : currentDay <= 93
+                          ? `Día ${currentDay}/93`
+                          : 'Ciclo 93d completado';
+                    return (
+                      <span className="font-mono font-semibold text-slate-700">
+                        Activo: {programStartState.startDate} → {campaignEnd} ({dayStatusLabel})
+                      </span>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              {/* Compact Right Actions: Active User, System/Sync Popover, Start Program */}
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                  <UserCheck className="h-3.5 w-3.5 text-sky-700" />
+                  <select
+                    aria-label="Seleccionar usuario activo para seguimiento y badges"
+                    value={activeUserId}
+                    onChange={(e) => handleSelectActiveUser(e.target.value)}
+                    className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                  >
+                    {userDirectory.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {totalUserUnseenOrders > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleMarkAllModulesSeen}
+                    title="Marcar todas las notificaciones de tus OT como vistas"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100 tabular-nums"
+                  >
+                    <BellRing className="h-3.5 w-3.5 text-amber-700" />
+                    <span>{totalUserUnseenOrders} OT nuevas · Marcar vistas</span>
+                  </button>
+                )}
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={toggleSystemPanel}
+                    aria-expanded={isSystemPanelOpen}
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-sky-600 hover:text-sky-700"
+                  >
+                    {!isOnline ? (
+                      <WifiOff className="h-3.5 w-3.5 text-amber-600" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    )}
+                    <span>{!isOnline ? 'Modo Offline' : 'Respaldo y Push'}</span>
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                  </button>
+
+                  {isSystemPanelOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-30"
+                        aria-hidden="true"
+                        onClick={() => setSystemPanelOpen(false)}
+                      />
+                      <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl">
+                        {(() => {
+                          const syncLabel = formatSyncTimestampLabel(syncMeta.lastSyncedAt, syncClockNow);
+                          return (
+                            <div className="space-y-3 text-xs">
+                              <div className="border-b border-slate-100 pb-2">
+                                <div className="font-bold text-slate-900">
+                                  Respaldo Local y Sincronización
+                                </div>
+                                <div className="mt-1 text-[11px] text-slate-600 tabular-nums">
+                                  {syncMeta.status === 'error'
+                                    ? syncMeta.errorMessage ?? 'Error de almacenamiento local'
+                                    : `Última copia: ${syncLabel.shortTime}${
+                                        syncLabel.relative ? ` (${syncLabel.relative})` : ''
+                                      } · ${syncMeta.persistedOrders} OT respaldadas`}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-col gap-2">
+                                <button
+                                  type="button"
+                                  onClick={handleManualSyncVerify}
+                                  className="inline-flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50"
+                                >
+                                  <span>Sincronizar respaldo ahora</span>
+                                  <RefreshCw
+                                    className={`h-3.5 w-3.5 text-sky-700 ${
+                                      syncMeta.status === 'syncing' ? 'animate-spin' : ''
+                                    }`}
+                                  />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => void handlePrepareOfflineCache(true)}
+                                  disabled={offlineStatus.isWarming || !isOnline}
+                                  className="inline-flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 disabled:opacity-60"
+                                >
+                                  <span>
+                                    {offlineStatus.isWarming
+                                      ? 'Descargando PDFs...'
+                                      : `Caché Offline (${offlineStatus.cachedPdfCount}/${offlineStatus.totalPdfCount} PDFs)`}
+                                  </span>
+                                  <HardDriveDownload className="h-3.5 w-3.5 text-emerald-700" />
+                                </button>
+
+                                {pushPermission !== 'unsupported' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRequestPushNotifications()}
+                                    disabled={pushPermission === 'granted'}
+                                    className="inline-flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 disabled:opacity-75"
+                                  >
+                                    <span>
+                                      {pushPermission === 'granted'
+                                        ? 'Push del Navegador Activo'
+                                        : pushPermission === 'denied'
+                                          ? 'Push Bloqueado en Navegador'
+                                          : 'Activar Notificaciones Push'}
+                                    </span>
+                                    {pushPermission === 'granted' ? (
+                                      <BellRing className="h-3.5 w-3.5 text-emerald-700" />
+                                    ) : (
+                                      <Bell className="h-3.5 w-3.5 text-sky-700" />
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex justify-end border-t border-slate-100 pt-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSystemPanelOpen(false)}
+                                  className="text-[11px] font-semibold text-slate-500 hover:text-slate-900"
+                                >
+                                  Cerrar panel
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openQrSync('generar')}
+                  title="Seleccionar OT programadas y documentación técnica para generar código QR legible por cualquier lector externo"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-900 transition-colors hover:border-sky-600 hover:bg-sky-100"
+                >
+                  <QrCode className="h-3.5 w-3.5 text-sky-700" />
+                  <span>QR Equipo / OT</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openQrSync('escanear')}
+                  title="Abrir cámara para escanear un código QR recibido (externo o paquete SGM)"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 transition-colors hover:border-emerald-600 hover:bg-emerald-100"
+                >
+                  <Camera className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>Escanear QR</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSimpleModal('tutorial')}
+                  title="Abrir guía interactiva del flujo de trabajo para nuevo personal"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 transition-colors hover:border-indigo-500 hover:bg-indigo-100"
+                >
+                  <HelpCircle className="h-3.5 w-3.5 text-indigo-700" />
+                  <span>Ayuda / Tutorial</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openGuidedExecution()}
+                  title="Iniciar ejecución guiada paso a paso en orden jerárquico de las actividades del sistema (se reinicia a 0 al ajustar fecha de inicio)"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-700 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-sky-800 tabular-nums"
+                >
+                  <ListChecks className="h-3.5 w-3.5" />
+                  <span>
+                    {campaignProgress.completed > 0 || campaignProgress.inProgress > 0
+                      ? `Continuar Actividades (${campaignProgress.completed}/${allWorkOrders.length})`
+                      : 'Empezar Actividades'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSimpleModal('program_start')}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
+                    programStartState.isStarted
+                      ? 'border border-emerald-600 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                      : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                  }`}
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>
+                    {programStartState.isStarted ? 'Cambiar Inicio' : 'Iniciar Programa'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Row 2: Global Search Bar cleanly integrated inside the same card */}
+            <div data-tour-id="tour-global-search" className="mt-3 border-t border-slate-100 pt-3">
+              <GlobalOrderSearchBar
+                workOrders={allWorkOrders}
+                archetypes={allArchetypes}
+                fieldStateMap={fieldStateMap}
+                isProgramStarted={programStartState.isStarted}
+                onSelectWorkOrder={handleOpenWorkOrder}
+                onOpenScheduleWithFilter={() => setActiveModule('ordenes_trabajo')}
+              />
+            </div>
+          </section>
+
+          {/* Visual 48-Hour Expiry Alert System (Shown ONLY when active expiring alerts exist) */}
+          {expiring48hAlerts.length > 0 && (
+            <section
+              aria-label="Alertas visuales de vencimiento menor a 48 horas"
+              className="min-w-0 overflow-hidden rounded-xl border-2 border-red-600 bg-red-50 shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-red-700 px-4 py-2.5 text-white sm:px-5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-100" />
+                  <h2 className="text-xs font-bold uppercase tracking-wide sm:text-sm">
+                    Alerta Crítica de Cronograma: {expiring48hAlerts.length}{' '}
+                    {expiring48hAlerts.length === 1
+                      ? 'Orden de Trabajo vence'
+                      : 'Órdenes de Trabajo vencen'}{' '}
+                    en menos de 48 horas
+                  </h2>
+                </div>
+
+                {expiring48hAlerts.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={toggleShowAllExpiring48h}
+                    className="rounded border border-red-300 bg-red-800/80 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-900"
+                  >
+                    {showAllExpiring48h
+                      ? 'Ver menos'
+                      : `Ver todas (${expiring48hAlerts.length})`}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
+                {(showAllExpiring48h
+                  ? expiring48hAlerts
+                  : expiring48hAlerts.slice(0, 6)
+                ).map(({ wo, alert, status }) => (
+                  <button
+                    key={wo.otCode}
+                    type="button"
+                    onClick={() => handleOpenWorkOrder(wo)}
+                    className="flex min-w-0 flex-col justify-between gap-1.5 rounded-lg border border-red-400 bg-red-100/80 p-3 text-left transition-colors hover:border-red-700 hover:bg-red-200/70"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-mono text-xs font-bold text-red-900">
+                          {wo.otCode}
+                        </span>
+                        <span className="font-mono text-[11px] font-semibold text-red-800">
+                          · {wo.tank}
+                        </span>
+                      </div>
+                      <span className="shrink-0 rounded bg-red-700 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                        {alert.urgencyLabel}
+                      </span>
+                    </div>
+
+                    <div className="truncate text-xs font-semibold text-red-950">{wo.name}</div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-red-900 tabular-nums">
+                      <span className="font-mono">
+                        Vence: <strong>{wo.endDate}</strong> ({wo.hh} HH)
+                      </span>
+                      <span className="font-semibold underline decoration-red-400">
+                        {status} · Abrir →
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Executive System Health Dashboard (KPIs, Tank Status, API 653 % & Quick Module Nav) */}
+          <ExecutiveSystemHealthDashboard
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            isProgramStarted={programStartState.isStarted}
+            todayYmd={todayYmd}
+            expiring48hCount={expiring48hAlerts.length}
+            belowReorderCount={consumablesEval.belowReorderItems.length}
+            siahoOpenAlertCount={siahoOpenAlertCount}
+            globalEppCompliancePct={globalEppCompliancePct}
+            qaReportsCount={qaReports.length}
+            personnelCount={personnelRoster.length}
+            activeQrShiftsCount={attendanceRecords.filter((r) => !r.checkOutTime).length}
+            quickNavModules={menuTilesWithDynamicBadges.map(
+              (t): QuickNavModuleItem => ({
+                id: t.id,
+                title: t.title,
+                metric: t.meta,
+                alertCount: t.badgeCount,
+              })
+            )}
+            onOpenModule={(modId) => {
+              setActiveModule(modId, modId === 'planificacion' ? 'edt' : undefined);
+            }}
+            onOpenProgramStart={() => openSimpleModal('program_start')}
+          />
+
+          {/* Circular Progress Rings per Tank */}
+          <div data-tour-id="tour-tank-progress">
+            <TankCircularProgress
+              fieldStateMap={fieldStateMap}
+              selectedTank="Todos"
+              workOrders={allWorkOrders}
+              programStartDate={programStartState.startDate}
+              onSelectTank={() => setActiveModule('tanques')}
+            />
+          </div>
+
+          {/* Multi-Horizon Progress Telemetry (Diario · Semanal · Mensual · Trimestral · Anual) */}
+          <HorizonProgressTelemetryPanel
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            todayYmd={todayYmd}
+            isProgramStarted={programStartState.isStarted}
+            onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
+            onOpenGuidedForOrder={(otCode) => openGuidedExecution(otCode)}
+          />
+
+          {/* High-Priority Critical Tasks Kanban Dashboard across All 3 Tanks */}
+          <HighPriorityKanbanBoard
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            todayYmd={todayYmd}
+            isProgramStarted={programStartState.isStarted}
+            compact={true}
+            onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
+            onToggleNeedsReview={handleToggleNeedsReview}
+            onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
+            onOpenFullKanban={() => setActiveModule('kanban_critico')}
+          />
+
+          {/* Symmetrical 3D Module Launchpad (2 Balanced Groups: 8 Operational + 8 Safety/Engineering/Control) */}
+          <section aria-label="Módulos del sistema" className="min-w-0 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="min-w-0 text-xs font-bold uppercase tracking-wider text-slate-600">
+                Módulos Operativos y Recursos
+              </h2>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                <span className="font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
+                  {visibleMenuTiles.length} / {menuTiles.length} Visibles
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => openSimpleModal('menu_settings')}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-sky-700" />
+                  <span>Configurar Menú</span>
+                  {hiddenModules.length > 0 && (
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 tabular-nums">
+                      -{hiddenModules.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {visibleMenuTiles.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-6 py-12 text-center">
+                <SlidersHorizontal className="h-7 w-7 text-slate-400" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Todos los módulos están ocultos actualmente
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Utilice la configuración de menú para volver a mostrar los iconos que necesite.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleShowAllModules}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Mostrar Todos los Módulos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openSimpleModal('menu_settings')}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:text-sky-700"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-sky-700" />
+                    Abrir Configuración
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {visibleOperationalTiles.length > 0 && (
+                  <div
+                    data-tour-id="tour-operativos"
+                    className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5"
+                  >
+                    {visibleOperationalTiles.map((tile) => (
+                      <ModuleTile3D
+                        key={tile.id}
+                        id={tile.id}
+                        title={tile.title}
+                        subtitle={tile.subtitle}
+                        meta={tile.meta}
+                        icon={tile.icon}
+                        badgeCount={tile.badgeCount}
+                        badgeLabel={tile.badgeLabel}
+                        isRedBadge={tile.isUserPushBadge}
+                        onActivate={() => {
+                          setActiveModule(
+                            tile.id,
+                            tile.id === 'planificacion' ? 'edt' : undefined
+                          );
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {visibleEngineeringTiles.length > 0 && (
+                  <div data-tour-id="tour-ingenieria" className="space-y-3 pt-1">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Seguridad SIAHO, Ingeniería y Control SCADA
+                    </h2>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
+                      {visibleEngineeringTiles.map((tile) => (
+                        <ModuleTile3D
+                          key={tile.id}
+                          id={tile.id}
+                          title={tile.title}
+                          subtitle={tile.subtitle}
+                          meta={tile.meta}
+                          icon={tile.icon}
+                          badgeCount={tile.badgeCount}
+                          badgeLabel={tile.badgeLabel}
+                          isRedBadge={tile.isUserPushBadge}
+                          onActivate={() => setActiveModule(tile.id)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+
+          <DesignerCredit className="rounded-lg border border-slate-200" />
+        </div>
+
+        {/* Direct Ctrl+P simplified print view when on Home Screen */}
+        <div className="print-only">
+          <ExportReportContent
+            filters={{
+              granularity: '28',
+              tankFilter: 'Todos',
+              phaseFilter: 'Todas',
+              modalityFilter: 'Todas',
+              searchQuery: '',
+            }}
+            fieldStateMap={fieldStateMap}
+            includeNotes={true}
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+          />
+        </div>
+      </main>
+
+      {/* External Module Window Overlay with Back to Main Menu & Close */}
+      <ModuleWindow
+        isOpen={activeModule !== null}
+        isChildModalOpen={isAnyModalOpen || innerPopupOpen}
+        title={activeMenuConfig?.title ?? ''}
+        subtitle={activeMenuConfig?.windowSubtitle ?? ''}
+        icon={activeMenuConfig?.windowIcon ?? <Layers className="h-5 w-5" />}
+        onClose={() => setActiveModule(null)}
+      >
+        {activeModule && (
+          <ModuleDynamicStatusBar
+            moduleTitle={activeMenuConfig?.title ?? activeModule}
+            activeUserName={activeUserProfile?.name ?? 'Usuario Activo'}
+            items={userModuleUpdatesMap[activeModule]?.allItems ?? []}
+            onSelectWorkOrder={handleOpenWorkOrder}
+            onMarkModuleSeen={() => handleMarkModuleSeen(activeModule)}
+          />
+        )}
+
+        {activeModule === 'tanques' && (
+          <TanksModuleView
+            fieldStateMap={fieldStateMap}
+            workOrders={allWorkOrders}
+            programStartDate={programStartState.startDate}
+            tankApi653Evaluations={tankApi653Evaluations}
+            onOpenApi653Calculator={openApi653Calculator}
+            onSelectWorkOrder={handleOpenWorkOrder}
+          />
+        )}
+
+        {activeModule === 'programa' && (
+          <MaintenanceProgramModuleView
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            tankApi653Evaluations={tankApi653Evaluations}
+            onOpenApi653Calculator={openApi653Calculator}
+            onSelectArchetype={handleOpenArchetype}
+            onOpenAddActivity={handleOpenAddActivity}
+            onDeleteCustomActivity={handleDeleteCustomActivity}
+          />
+        )}
+
+        {activeModule === 'planificacion' && (
+          <PlanningModuleView
+            key={`planning-${planningInitialTab}`}
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            todayYmd={todayYmd}
+            initialSubTab={planningInitialTab}
+            isProgramStarted={programStartState.isStarted}
+            tankApi653Evaluations={tankApi653Evaluations}
+            onOpenApi653Calculator={openApi653Calculator}
+            onOpenProgramStart={() => openSimpleModal('program_start')}
+            onSelectArchetype={handleOpenArchetype}
+            onSelectWorkOrder={handleOpenWorkOrder}
+            onOpenAddActivity={() => handleOpenAddActivity('Preventivo')}
+            onOpenWorkOrders={() => setActiveModule('ordenes_trabajo')}
+            onAssignToDailyPlan={handleAssignToDailyPlan}
+            onRemoveFromDailyPlan={handleRemoveFromDailyPlan}
+            onReorderDailyPlan={handleReorderDailyPlan}
+            onAutoPopulateDailyPlan={handleAutoPopulateDailyPlan}
+            onClearDailyPlanForDate={handleClearDailyPlanForDate}
+            onApplyOptimizedDailyRoute={handleApplyOptimizedDailyRoute}
+            onPopupOpenChange={setInnerPopupOpen}
+            suppressPopupEscape={isAnyModalOpen}
+          />
+        )}
+
+        {activeModule === 'ordenes_trabajo' && (
+          <ScheduleView
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            isProgramStarted={programStartState.isStarted}
+            tankApi653Evaluations={tankApi653Evaluations}
+            onOpenApi653Calculator={openApi653Calculator}
+            onSelectWorkOrder={handleOpenWorkOrder}
+          />
+        )}
+
+        {activeModule === 'ordenes_compra' && (
+          <ProcurementModuleView
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            inventoryEval={consumablesEval}
+            logEntries={bitacoraLogs}
+            programEpoch={programEpoch}
+            onLogConsumption={handleLogConsumableConsumption}
+            onDeleteConsumptionLog={handleDeleteConsumptionLog}
+            onUpdateReorderPoint={handleUpdateReorderPoint}
+            onReceiveRestock={handleReceiveConsumableRestock}
+          />
+        )}
+
+        {activeModule === 'presupuesto' && (
+          <BudgetModuleView
+            programEpoch={programEpoch}
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+          />
+        )}
+
+        {activeModule === 'personal' && (
+          <PersonnelHubModuleView
+            roster={personnelRoster}
+            workOrders={allWorkOrders}
+            attendanceRecords={attendanceRecords}
+            todayYmd={todayYmd}
+            onAddMember={handleAddPersonnel}
+            onUpdateMember={handleUpdatePersonnel}
+            onDeleteMember={handleDeletePersonnel}
+            onRegisterQrAttendance={handleRegisterQrAttendance}
+            onManualCheckoutAttendance={handleManualCheckoutAttendance}
+            onDeleteAttendanceRecord={handleDeleteAttendanceRecord}
+          />
+        )}
+
+        {activeModule === 'indicadores' && (
+          <KpiModuleView
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            todayYmd={todayYmd}
+            programEpoch={programEpoch}
+            isProgramStarted={programStartState.isStarted}
+            personnelRoster={personnelRoster}
+            attendanceRecords={attendanceRecords}
+            consumablesEvalItems={consumablesEval.items}
+            bitacoraLogs={bitacoraLogs}
+            onOpenPareto={() => setActiveModule('pareto_analisis')}
+            onOpenProcurement={() => setActiveModule('ordenes_compra')}
+            onOpenPersonnel={() => setActiveModule('personal')}
+            onOpenMonthlyPdfExport={(monthKey, realHhOverrides) =>
+              openDevicePrint('monthly_kpi', { monthKey, realHhOverrides })
+            }
+            onSelectWorkOrder={handleOpenWorkOrder}
+            onOpenGuidedForOrder={(otCode) => openGuidedExecution(otCode)}
+          />
+        )}
+
+        {activeModule === 'seguimiento' && (
+          <ProgressTrackingModuleView
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            todayYmd={todayYmd}
+            isProgramStarted={programStartState.isStarted}
+            onSelectWorkOrder={handleOpenWorkOrder}
+            onToggleNeedsReview={handleToggleNeedsReview}
+            onUpdateExecutedHh={handleUpdateExecutedHh}
+            onRemoveFromDailyPlan={handleRemoveFromDailyPlan}
+            onOpenDailyPlanner={() => setActiveModule('planificacion', 'diario')}
+            onOpenExportModal={() => openSimpleModal('printable_status')}
+            onOpenConsolidatedPdfExport={() => openDevicePrint('consolidated_history')}
+            onOpenAuditPdfExport={() => openDevicePrint('tracking_audit')}
+            onOpenReviewDailyClosePdfExport={() => openDevicePrint('review_daily_close')}
+            qaReports={qaReports}
+            onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
+          />
+        )}
+
+        {activeModule === 'formatos' && (
+          <FormatsNormsModuleView
+            archetypes={allArchetypes}
+            tankApi653Evaluations={tankApi653Evaluations}
+            onOpenApi653Calculator={openApi653Calculator}
+            onSelectArchetype={handleOpenArchetype}
+            onOpenPdfModal={() => openSimpleModal('pdf_docs')}
+          />
+        )}
+
+        {activeModule === 'galeria_multimedia' && (
+          <MediaGalleryModuleView
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            programEpoch={programEpoch}
+            onSelectWorkOrder={handleOpenWorkOrder}
+            onPhotoWitnessChanged={handlePhotoWitnessChanged}
+          />
+        )}
+
+        {activeModule === 'manual_integral' && (
+          <DigitalTechnicalManualView
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            onSelectArchetype={(arch, tank) => handleOpenArchetype(arch, tank)}
+            onOpenAddActivity={(mod) => handleOpenAddActivity(mod ?? 'Preventivo')}
+            onDeleteCustomActivity={handleDeleteCustomActivity}
+            onOpenExport={() => openDevicePrint('iso9001_master')}
+            onOpenPdfModal={() => openSimpleModal('pdf_docs')}
+            onPopupOpenChange={setInnerPopupOpen}
+            suppressPopupEscape={isAnyModalOpen}
+          />
+        )}
+
+        {activeModule === 'pareto_analisis' && (
+          <ParetoAnalysisContent
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            isProgramStarted={programStartState.isStarted}
+            onPopupOpenChange={setInnerPopupOpen}
+            suppressPopupEscape={isAnyModalOpen}
+          />
+        )}
+
+        {activeModule === 'automatizacion_scada' && (
+          <ScadaAutomationModuleView programEpoch={programEpoch} />
+        )}
+
+        {activeModule === 'siaho' && (
+          <SiahoSafetyModuleView
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            todayYmd={todayYmd}
+            incidents={siahoIncidents}
+            unsafeActs={siahoUnsafeActs}
+            eppInspections={siahoEppInspections}
+            onAddIncident={handleAddSiahoIncident}
+            onToggleIncidentStatus={handleToggleSiahoIncidentStatus}
+            onDeleteIncident={handleDeleteSiahoIncident}
+            onAddUnsafeAct={handleAddUnsafeAct}
+            onToggleUnsafeActStatus={handleToggleUnsafeActStatus}
+            onDeleteUnsafeAct={handleDeleteUnsafeAct}
+            onAddEppInspection={handleAddEppInspection}
+            onSelectArchetype={handleOpenArchetype}
+          />
+        )}
+
+        {activeModule === 'kanban_critico' && (
+          <HighPriorityKanbanBoard
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            todayYmd={todayYmd}
+            isProgramStarted={programStartState.isStarted}
+            compact={false}
+            onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
+            onToggleNeedsReview={handleToggleNeedsReview}
+            onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
+          />
+        )}
+      </ModuleWindow>
+
+      {/* Work Order Technical Detail Modal (layered above ModuleWindow) */}
+      <OrderDetailModal
+        archetype={modal.kind === 'order_detail' ? modal.archetype : null}
+        activeTank={modal.kind === 'order_detail' ? modal.tank : 'T-2303'}
+        workOrders={allWorkOrders}
+        onChangeTank={setOrderDetailTank}
+        fieldStateMap={fieldStateMap}
+        onToggleStep={handleToggleStep}
+        onCheckAllSteps={handleCheckAllSteps}
+        onToggleSignature={handleToggleSignature}
+        onToggleNeedsReview={handleToggleNeedsReview}
+        onUpdateNotes={handleUpdateNotes}
+        onUpdateExecutedHh={handleUpdateExecutedHh}
+        userProfiles={userDirectory}
+        onAssignUser={handleAssignUserToOrder}
+        onLogConsumable={handleLogConsumableConsumption}
+        isProgramStarted={programStartState.isStarted}
+        qaReports={qaReports}
+        tankApi653Evaluations={tankApi653Evaluations}
+        onOpenApi653Calculator={openApi653Calculator}
+        onSaveApi653ClosureOverride={handleSaveApi653ClosureOverride}
+        onScheduleRepairOrder={handleAssignToDailyPlan}
+        onOpenGuidedRunner={(otCode) => openGuidedExecution(otCode)}
+        onPhotoWitnessChanged={handlePhotoWitnessChanged}
+        onClose={closeModal}
+      />
+
+      {/* Interactive Hierarchical Activity Execution Runner (Paso a Paso + Registro Automático) */}
+      <GuidedActivityRunnerModal
+        key={`guided-${programEpoch}-${programStartState.startDate}`}
+        isOpen={modal.kind === 'guided_execution'}
+        initialOtCode={modal.kind === 'guided_execution' ? modal.initialOtCode : undefined}
+        workOrders={allWorkOrders}
+        archetypes={allArchetypes}
+        fieldStateMap={fieldStateMap}
+        qaReports={qaReports}
+        activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+        isProgramStarted={programStartState.isStarted}
+        tankApi653Evaluations={tankApi653Evaluations}
+        onOpenApi653Calculator={openApi653Calculator}
+        onSaveApi653ClosureOverride={handleSaveApi653ClosureOverride}
+        onScheduleRepairOrder={handleAssignToDailyPlan}
+        onToggleStep={handleToggleStep}
+        onToggleSignature={handleToggleSignature}
+        onCompleteActivityAutomatically={handleCompleteActivityAutomatically}
+        onAppendStepNote={handleAppendStepNote}
+        onOpenFullOrderDetail={(wo) => handleOpenWorkOrder(wo)}
+        onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
+        onPhotoWitnessChanged={handlePhotoWitnessChanged}
+        onClose={closeModal}
+      />
+
+      {/* Add Complementary Maintenance Activity Modal (layered above ModuleWindow) */}
+      <AddActivityModal
+        key={
+          modal.kind === 'add_activity'
+            ? `add-${modal.defaultModality}-${programStartState.startDate}`
+            : 'add-closed'
+        }
+        isOpen={modal.kind === 'add_activity'}
+        defaultModality={modal.kind === 'add_activity' ? modal.defaultModality : 'Preventivo'}
+        defaultStartDate={programStartState.startDate}
+        existingCodes={allArchetypes.map((a) => a.code)}
+        onSave={handleAddCustomActivity}
+        onClose={closeModal}
+      />
+
+      {/* Program Start & System-Wide Planning Launcher Modal */}
+      <ProgramStartModal
+        isOpen={modal.kind === 'program_start'}
+        programState={programStartState}
+        totalOrdersCount={allWorkOrders.length}
+        totalHhCount={campaignProgress.totalHh}
+        onConfirmStart={handleConfirmProgramStart}
+        onResetToBaseline={handleResetProgramStart}
+        onClose={closeModal}
+      />
+
+      {/* Source PDFs Viewer Modal */}
+      <PdfDocsModal
+        isOpen={modal.kind === 'pdf_docs'}
+        onClose={closeModal}
+      />
+
+      {/* Simplified Print / PDF Export Modal */}
+      <PrintableStatusReportModal
+        key={modal.kind === 'printable_status' ? 'export-open' : 'export-closed'}
+        isOpen={modal.kind === 'printable_status'}
+        initialFilters={{
+          granularity: '28',
+          tankFilter: 'Todos',
+          phaseFilter: 'Todas',
+          modalityFilter: 'Todas',
+          searchQuery: '',
+        }}
+        fieldStateMap={fieldStateMap}
+        archetypes={allArchetypes}
+        workOrders={allWorkOrders}
+        onClose={closeModal}
+      />
+
+      {/* Unified Parameterized PDF / Print / Excel Exporter Modal */}
+      <DevicePrintModal
+        isOpen={devicePrintConfig !== null}
+        title={devicePrintConfig?.title ?? ''}
+        subtitle={devicePrintConfig?.subtitle ?? ''}
+        documentName={devicePrintConfig?.documentName ?? `SGM-API653-${getTodayLocalYmd()}`}
+        buildPdfBlob={devicePrintConfig?.buildPdfBlob ?? (() => new Blob())}
+        buildPrintHtml={devicePrintConfig?.buildPrintHtml ?? (() => '')}
+        buildCsv={devicePrintConfig?.buildCsv}
+        onClose={closeModal}
+      />
+
+      {/* Main Menu Module Visibility Configuration Panel */}
+      <MenuSettingsModal
+        isOpen={modal.kind === 'menu_settings'}
+        modules={menuTiles.map((t) => ({
+          id: t.id,
+          title: t.title,
+          subtitle: t.subtitle,
+          meta: t.meta,
+          icon: t.windowIcon,
+        }))}
+        hiddenModules={hiddenModules}
+        onToggleModule={handleToggleModuleVisibility}
+        onShowAll={handleShowAllModules}
+        onClose={closeModal}
+      />
+
+      {/* Interactive Staff Tutorial & Workflow Walkthrough Modal */}
+      <InteractiveTutorialModal
+        isOpen={modal.kind === 'tutorial'}
+        onClose={closeModal}
+        onOpenModule={(modId) => setActiveModule(modId)}
+      />
+
+      {/* Interactive External-Reader OT/Docs QR Dispatch & System Sync Modal */}
+      <QrSystemSyncModal
+        isOpen={modal.kind === 'qr_sync'}
+        initialTab={
+          modal.kind === 'qr_sync'
+            ? (modal.initialTab ??
+              (pendingQrSyncSnapshot || pendingQrImportError ? 'escanear' : 'generar'))
+            : 'generar'
+        }
+        snapshot={currentSystemSyncSnapshot}
+        workOrders={allWorkOrders}
+        archetypes={allArchetypes}
+        fieldStateMap={fieldStateMap}
+        programStartState={programStartState}
+        tankApi653Evaluations={tankApi653Evaluations}
+        activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+        pendingIncomingSnapshot={pendingQrSyncSnapshot}
+        pendingIncomingError={pendingQrImportError}
+        onApplySnapshot={handleApplyQrSystemSnapshot}
+        onClearPendingIncoming={clearPendingQrImport}
+        onClose={closeModal}
+      />
+
+      {/* Calculadora Integral API 653 - Evaluacion de Integridad de Tanques Atmosfericos */}
+      <Api653CalculatorModal
+        isOpen={modal.kind === 'api653_calculator'}
+        initialTarget={modal.kind === 'api653_calculator' ? modal.target : undefined}
+        evaluationsMap={tankApi653Evaluations}
+        activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+        workOrders={allWorkOrders}
+        onUpdateTankEvaluation={handleUpdateTankApi653Evaluation}
+        onSyncToWorkOrderNotes={handleSyncApi653ToOrderNotes}
+        onOpenWorkOrderByCode={(otCode) => {
+          const found = allWorkOrders.find((w) => w.otCode === otCode);
+          if (found) handleOpenWorkOrder(found);
+        }}
+        onClose={closeModal}
+      />
+
+      {/* Push Toast Stack for Assigned User OT Status Changes */}
+      <PushToastStack
+        toasts={pushToasts}
+        onOpenWorkOrderByCode={(code) => {
+          const found = allWorkOrders.find((w) => w.otCode === code);
+          if (found) handleOpenWorkOrder(found);
+        }}
+        onDismissToast={(id) =>
+          setPushToasts((prev) => prev.filter((item) => item.id !== id))
+        }
+      />
+
+      {/* Auto-Detected iOS Safari Install Guide Modal */}
+      <IosSafariInstallModal autoDetect />
+
+      {/* Offline Connectivity Banner */}
+      <OfflineIndicator />
+    </div>
+  );
+}

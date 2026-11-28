@@ -1,0 +1,270 @@
+import { registerSW } from 'virtual:pwa-register';
+import { INSTITUTIONAL_META } from '../data/activitiesData';
+
+export const OFFLINE_PDF_CACHE_NAME = 'sgm-pdf-docs-cache';
+export const OFFLINE_ASSETS_CACHE_NAME = 'sgm-static-assets-cache';
+
+export const OFFICIAL_PDF_PATHS = [
+  INSTITUTIONAL_META.pdfOrdenesPath,
+  INSTITUTIONAL_META.pdfEdtPath,
+  INSTITUTIONAL_META.pdfManualMaestroPath,
+] as const;
+
+const PRECACHE_STATIC_PATHS = [
+  '/icon.svg',
+  '/apple-touch-icon.png',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
+];
+
+export interface OfflineCacheStatus {
+  swRegistered: boolean;
+  swActive: boolean;
+  offlineReady: boolean;
+  cachedPdfCount: number;
+  totalPdfCount: number;
+  isWarming: boolean;
+  lastWarmedAt: string | null;
+}
+
+let swInitialized = false;
+let swOfflineReadyFlag = false;
+let swRegistrationRef: ServiceWorkerRegistration | undefined;
+const listeners = new Set<() => void>();
+
+function notifyListeners() {
+  listeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+export function subscribeOfflineState(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function initServiceWorker(): void {
+  if (swInitialized || typeof window === 'undefined') return;
+  swInitialized = true;
+
+  if (!('serviceWorker' in navigator)) {
+    return;
+  }
+
+  try {
+    registerSW({
+      immediate: true,
+      onOfflineReady() {
+        swOfflineReadyFlag = true;
+        notifyListeners();
+      },
+      onRegisteredSW(_swUrl, registration) {
+        swRegistrationRef = registration;
+        notifyListeners();
+      },
+      onRegisterError() {
+        notifyListeners();
+      },
+    });
+  } catch {
+    // Graceful fallback if SW registration is unavailable in restricted contexts
+  }
+}
+
+function isPdfBuffer(buffer: ArrayBuffer): boolean {
+  if (buffer.byteLength < 5) return false;
+  const headerBytes = new Uint8Array(buffer.slice(0, 5));
+  return String.fromCharCode(...headerBytes) === '%PDF-';
+}
+
+async function readPdfFromAnyCache(
+  path: string
+): Promise<ArrayBuffer | null> {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const matched = await caches.match(path, { ignoreSearch: true });
+    if (!matched) return null;
+    const buffer = await matched.arrayBuffer();
+    if (!isPdfBuffer(buffer)) return null;
+    return buffer;
+  } catch {
+    return null;
+  }
+}
+
+async function writePdfToCache(path: string, buffer: ArrayBuffer): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open(OFFLINE_PDF_CACHE_NAME);
+    const response = new Response(buffer.slice(0), {
+      status: 200,
+      statusText: 'OK',
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Cache-Control': 'public, max-age=31536000',
+      },
+    });
+    await cache.put(path, response);
+  } catch {
+    // CacheStorage quota or privacy restriction
+  }
+}
+
+/**
+ * Fetches an official PDF document, seamlessly falling back to Service Worker /
+ * CacheStorage when offline, and writing valid PDFs to CacheStorage when online.
+ */
+export async function fetchPdfWithOfflineCache(path: string): Promise<{
+  buffer: ArrayBuffer;
+  source: 'network' | 'cache';
+}> {
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+
+  if (isOffline) {
+    const cached = await readPdfFromAnyCache(path);
+    if (cached) {
+      return { buffer: cached, source: 'cache' };
+    }
+    throw new Error('OFFLINE_PDF_NOT_CACHED');
+  }
+
+  try {
+    const res = await fetch(path, { credentials: 'include' });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const buffer = await res.arrayBuffer();
+    if (!isPdfBuffer(buffer)) {
+      throw new Error('COOKIE_CHECK_OR_HTML');
+    }
+    await writePdfToCache(path, buffer);
+    notifyListeners();
+    return { buffer, source: 'network' };
+  } catch (err) {
+    // Fallback to CacheStorage on transient or offline network failure
+    const cached = await readPdfFromAnyCache(path);
+    if (cached) {
+      return { buffer: cached, source: 'cache' };
+    }
+    throw err;
+  }
+}
+
+export async function inspectOfflineCacheStatus(): Promise<
+  Omit<OfflineCacheStatus, 'isWarming' | 'lastWarmedAt'>
+> {
+  const swSupported =
+    typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+
+  let swRegistered = Boolean(swRegistrationRef);
+  let swActive =
+    swSupported &&
+    Boolean(
+      navigator.serviceWorker.controller || swRegistrationRef?.active
+    );
+
+  if (swSupported && !swActive) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        swRegistered = true;
+        swActive = Boolean(reg.active || navigator.serviceWorker.controller);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  let cachedPdfCount = 0;
+  if (typeof caches !== 'undefined') {
+    for (const pdfPath of OFFICIAL_PDF_PATHS) {
+      const hit = await readPdfFromAnyCache(pdfPath);
+      if (hit) cachedPdfCount += 1;
+    }
+  }
+
+  return {
+    swRegistered,
+    swActive,
+    offlineReady:
+      swOfflineReadyFlag || (swActive && cachedPdfCount === OFFICIAL_PDF_PATHS.length),
+    cachedPdfCount,
+    totalPdfCount: OFFICIAL_PDF_PATHS.length,
+  };
+}
+
+/**
+ * Proactively downloads and stores both official normative PDFs and key static icons
+ * into CacheStorage so the entire app works offline immediately after first visit.
+ */
+export async function warmOfflineAssetsAndPdfs(
+  force = false
+): Promise<{ cachedPdfCount: number; totalPdfCount: number }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    const status = await inspectOfflineCacheStatus();
+    return {
+      cachedPdfCount: status.cachedPdfCount,
+      totalPdfCount: status.totalPdfCount,
+    };
+  }
+
+  if (typeof caches !== 'undefined') {
+    try {
+      const staticCache = await caches.open(OFFLINE_ASSETS_CACHE_NAME);
+      await Promise.all(
+        PRECACHE_STATIC_PATHS.map(async (assetPath) => {
+          try {
+            if (!force) {
+              const existing = await staticCache.match(assetPath);
+              if (existing) return;
+            }
+            const res = await fetch(assetPath, { credentials: 'include' });
+            if (res.ok) {
+              await staticCache.put(assetPath, res);
+            }
+          } catch {
+            // Ignore individual static icon failure
+          }
+        })
+      );
+    } catch {
+      // Ignore static pre-warm error
+    }
+  }
+
+  let cachedCount = 0;
+  for (const pdfPath of OFFICIAL_PDF_PATHS) {
+    try {
+      if (!force) {
+        const existing = await readPdfFromAnyCache(pdfPath);
+        if (existing) {
+          cachedCount += 1;
+          continue;
+        }
+      }
+      const res = await fetch(pdfPath, { credentials: 'include' });
+      if (res.ok) {
+        const buf = await res.arrayBuffer();
+        if (isPdfBuffer(buf)) {
+          await writePdfToCache(pdfPath, buf);
+          cachedCount += 1;
+        }
+      }
+    } catch {
+      // Keep continuing through remaining PDFs
+    }
+  }
+
+  notifyListeners();
+  return {
+    cachedPdfCount: cachedCount,
+    totalPdfCount: OFFICIAL_PDF_PATHS.length,
+  };
+}

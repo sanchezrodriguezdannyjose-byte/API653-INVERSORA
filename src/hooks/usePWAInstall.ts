@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+export type IOSBrowserType =
+  | 'safari'
+  | 'chrome'
+  | 'edge'
+  | 'firefox'
+  | 'in-app'
+  | 'other';
+
+function detectInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function detectIOSBrowser(userAgentLower: string): IOSBrowserType {
+  if (
+    /fban|fbav|instagram|whatsapp|line\/|micromessenger|snapchat|tiktok|bytedancewebview|\bgsa\//.test(
+      userAgentLower
+    )
+  ) {
+    return 'in-app';
+  }
+  if (userAgentLower.includes('crios')) return 'chrome';
+  if (userAgentLower.includes('edgios')) return 'edge';
+  if (userAgentLower.includes('fxios')) return 'firefox';
+  if (
+    userAgentLower.includes('safari') &&
+    !userAgentLower.includes('opios') &&
+    !userAgentLower.includes('duckduckgo') &&
+    !userAgentLower.includes('brave')
+  ) {
+    return 'safari';
+  }
+  return 'other';
+}
+
+export function usePWAInstall() {
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState<boolean>(false);
+  const [isIOS, setIsIOS] = useState<boolean>(false);
+  const [iosBrowser, setIosBrowser] = useState<IOSBrowserType>('other');
+  const [isInIframe, setIsInIframe] = useState<boolean>(false);
+  const [standaloneUrl, setStandaloneUrl] = useState<string>('');
+
+  useEffect(() => {
+    const standaloneMedia = window.matchMedia('(display-mode: standalone)');
+    const checkStandalone = () =>
+      standaloneMedia.matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone ===
+        true;
+
+    setIsInstalled(checkStandalone());
+    setIsInIframe(detectInIframe());
+    setStandaloneUrl(`${window.location.origin}/`);
+
+    const userAgent = window.navigator.userAgent.toLowerCase();
+    const isClassicIOS = /iphone|ipad|ipod/.test(userAgent);
+    const isIPadOS =
+      (window.navigator.platform === 'MacIntel' ||
+        userAgent.includes('macintosh')) &&
+      window.navigator.maxTouchPoints > 1;
+    const isIOSDevice =
+      (isClassicIOS || isIPadOS) &&
+      !(window as unknown as { MSStream?: unknown }).MSStream;
+
+    setIsIOS(isIOSDevice);
+    if (isIOSDevice) {
+      setIosBrowser(detectIOSBrowser(userAgent));
+    }
+
+    const handleDisplayModeChange = () => {
+      setIsInstalled(checkStandalone());
+    };
+
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+    };
+
+    standaloneMedia.addEventListener('change', handleDisplayModeChange);
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+
+    return () => {
+      standaloneMedia.removeEventListener('change', handleDisplayModeChange);
+      window.removeEventListener(
+        'beforeinstallprompt',
+        handleBeforeInstallPrompt
+      );
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const install = async (): Promise<boolean> => {
+    if (!deferredPrompt) return false;
+    await deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+      return true;
+    }
+    return false;
+  };
+
+  return {
+    isInstallable: !!deferredPrompt,
+    isInstalled,
+    isIOS,
+    iosBrowser,
+    isInIframe,
+    standaloneUrl,
+    install,
+  };
+}
