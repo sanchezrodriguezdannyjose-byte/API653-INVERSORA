@@ -129,6 +129,15 @@ export interface PhaseTechSpec {
   instrumentos: string;
 }
 
+export function withBaseUrl(relativePath: string): string {
+  const rawBase =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+    '/';
+  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return `${normalizedBase}${relativePath.replace(/^\/+/, '')}`;
+}
+
 export const INSTITUTIONAL_META = {
   empresa: 'Inversora La Experta B.G., C.A.',
   sistema: 'SGM API 653 — Sistema de Gestión de Mantenimiento Mayor',
@@ -151,12 +160,15 @@ export const INSTITUTIONAL_META = {
   hhPermObraTanqueBase: 912,
   hhTotalTanqueBase: 3536,
   hhProyeccion3TanquesEdt: 10608,
-  pdfOrdenesPath:
-    '/assets/aistudio/Ordenes_Programadas_Normativas_T2303_T2208_T2209_2026-11-10__1__d0f143c1.pdf',
-  pdfEdtPath:
-    '/assets/aistudio/EDT_Cronograma_Especificaciones_Tanques_API653_beb550c3.pdf',
-  pdfManualMaestroPath:
-    '/assets/aistudio/Manual_Maestro_de_Mantenimiento_Preventivo_y_Predictivo__Sector_Petrolero__86cc6c3e.pdf',
+  pdfOrdenesPath: withBaseUrl(
+    'assets/aistudio/Ordenes_Programadas_Normativas_T2303_T2208_T2209_2026-11-10__1__d0f143c1.pdf'
+  ),
+  pdfEdtPath: withBaseUrl(
+    'assets/aistudio/EDT_Cronograma_Especificaciones_Tanques_API653_beb550c3.pdf'
+  ),
+  pdfManualMaestroPath: withBaseUrl(
+    'assets/aistudio/Manual_Maestro_de_Mantenimiento_Preventivo_y_Predictivo__Sector_Petrolero__86cc6c3e.pdf'
+  ),
 };
 
 export const TANK_INFO: Record<

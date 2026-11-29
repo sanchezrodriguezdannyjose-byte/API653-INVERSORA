@@ -47,7 +47,8 @@ export type ExecutiveModuleId =
   | 'pareto_analisis'
   | 'automatizacion_scada'
   | 'siaho'
-  | 'kanban_critico';
+  | 'kanban_critico'
+  | 'archivador_registro';
 
 export interface QuickNavModuleItem {
   id: ExecutiveModuleId;

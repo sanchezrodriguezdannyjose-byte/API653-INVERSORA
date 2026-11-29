@@ -3,6 +3,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import zlib from 'zlib';
 import express, { type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 
@@ -22,8 +23,323 @@ const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_SESSIONS = 60;
 const SESSION_ID_REGEX = /^[a-f0-9]{16,32}$/;
 const SESSIONS_DIR = path.resolve(os.tmpdir(), 'sgm_api653_qr_sessions');
+const DEPLOY_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_deploy_auth.json');
+const DEPLOY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const DEPLOY_SESSION_SECRET = process.env.DEPLOY_SESSION_SECRET
+  ? crypto.createHash('sha256').update(process.env.DEPLOY_SESSION_SECRET).digest()
+  : crypto.randomBytes(32);
+
+interface StoredDeployAuth {
+  saltHex: string;
+  hashHex: string;
+  createdAt: string;
+}
 
 const memorySessions = new Map<string, StoredTransferSession>();
+const authAttemptsByIp = new Map<string, { count: number; resetAtMs: number }>();
+
+function checkAuthRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const existing = authAttemptsByIp.get(ip);
+  if (!existing || existing.resetAtMs <= now) {
+    authAttemptsByIp.set(ip, { count: 1, resetAtMs: now + 5 * 60 * 1000 });
+    return true;
+  }
+  if (existing.count >= 12) {
+    return false;
+  }
+  existing.count += 1;
+  return true;
+}
+
+function getEnvDeployPasscode(): string {
+  return (process.env.DEPLOY_ADMIN_PASSCODE || '').trim();
+}
+
+function loadClaimedDeployAuth(): StoredDeployAuth | null {
+  try {
+    if (!fs.existsSync(DEPLOY_AUTH_FILE)) return null;
+    const raw = fs.readFileSync(DEPLOY_AUTH_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StoredDeployAuth>;
+    if (
+      parsed &&
+      typeof parsed.saltHex === 'string' &&
+      typeof parsed.hashHex === 'string' &&
+      parsed.saltHex.length >= 16 &&
+      parsed.hashHex.length === 128
+    ) {
+      return parsed as StoredDeployAuth;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function verifyPasscodeAgainstEnv(candidate: string, envPasscode: string): boolean {
+  const a = crypto.createHash('sha256').update(candidate, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(envPasscode, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function verifyPasscodeAgainstClaimed(candidate: string, claimed: StoredDeployAuth): boolean {
+  const derived = crypto.scryptSync(candidate, claimed.saltHex, 64);
+  const stored = Buffer.from(claimed.hashHex, 'hex');
+  if (derived.length !== stored.length) return false;
+  return crypto.timingSafeEqual(derived, stored);
+}
+
+function signDeploySessionToken(): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      scope: 'github_deploy_export',
+      iat: Date.now(),
+      exp: Date.now() + DEPLOY_TOKEN_TTL_MS,
+      jti: crypto.randomBytes(8).toString('hex'),
+    }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', DEPLOY_SESSION_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyDeploySessionToken(token: string): boolean {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return false;
+
+  const expectedSig = crypto
+    .createHmac('sha256', DEPLOY_SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  const a = Buffer.from(sigB64, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return false;
+  }
+
+  try {
+    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      scope?: string;
+      exp?: number;
+    };
+    if (decoded.scope !== 'github_deploy_export') return false;
+    if (typeof decoded.exp !== 'number' || decoded.exp <= Date.now()) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function extractBearerToken(req: Request): string {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  return '';
+}
+
+interface ExportedZipFileMeta {
+  relativePath: string;
+  sizeBytes: number;
+}
+
+interface BuiltZipResult {
+  buffer: Buffer;
+  files: ExportedZipFileMeta[];
+  totalUncompressedBytes: number;
+}
+
+const ZIP_EXCLUDED_DIRS = new Set([
+  'node_modules',
+  'dist',
+  'dev-dist',
+  '.git',
+  '.aistudio',
+  '.next',
+  '.vite',
+  '.cache',
+  'coverage',
+]);
+
+const ZIP_EXCLUDED_FILES = new Set(['.DS_Store', 'Thumbs.db']);
+
+const ZIP_ALREADY_COMPRESSED_EXT = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.pdf',
+  '.zip',
+  '.woff',
+  '.woff2',
+]);
+
+const ZIP_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function computeZipCrc32(buf: Buffer): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    crc = ZIP_CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function getZipDosDateTime(date: Date): { dosTime: number; dosDate: number } {
+  const year = Math.max(1980, date.getFullYear());
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const hours = date.getHours();
+  const minutes = date.getMinutes();
+  const seconds = Math.floor(date.getSeconds() / 2);
+
+  const dosTime = ((hours & 0x1f) << 11) | ((minutes & 0x3f) << 5) | (seconds & 0x1f);
+  const dosDate = (((year - 1980) & 0x7f) << 9) | ((month & 0x0f) << 5) | (day & 0x1f);
+  return { dosTime, dosDate };
+}
+
+function shouldSkipZipFile(fileName: string): boolean {
+  if (ZIP_EXCLUDED_FILES.has(fileName)) return true;
+  if (fileName.endsWith('.log')) return true;
+  if (fileName.startsWith('.env') && fileName !== '.env.example') return true;
+  return false;
+}
+
+function collectWorkspaceFilesForZip(
+  rootDir: string,
+  currentDir: string,
+  collected: ExportedZipFileMeta[]
+): void {
+  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+
+    const fullPath = path.resolve(currentDir, entry.name);
+    if (!fullPath.startsWith(rootDir + path.sep)) continue;
+
+    if (entry.isDirectory()) {
+      if (ZIP_EXCLUDED_DIRS.has(entry.name)) continue;
+      collectWorkspaceFilesForZip(rootDir, fullPath, collected);
+    } else if (entry.isFile()) {
+      if (shouldSkipZipFile(entry.name)) continue;
+      const stat = fs.statSync(fullPath);
+      const rel = path.relative(rootDir, fullPath).split(path.sep).join('/');
+      collected.push({
+        relativePath: rel,
+        sizeBytes: stat.size,
+      });
+    }
+  }
+}
+
+function listExportableProjectFiles(rootDirInput: string): ExportedZipFileMeta[] {
+  const rootDir = path.resolve(rootDirInput);
+  const files: ExportedZipFileMeta[] = [];
+  collectWorkspaceFilesForZip(rootDir, rootDir, files);
+  return files;
+}
+
+function buildProjectExportZip(rootDirInput: string): BuiltZipResult {
+  const rootDir = path.resolve(rootDirInput);
+  const files = listExportableProjectFiles(rootDir);
+
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+  let totalUncompressedBytes = 0;
+
+  for (const fileMeta of files) {
+    const resolved = path.resolve(rootDir, fileMeta.relativePath);
+    if (!resolved.startsWith(rootDir + path.sep)) continue;
+
+    const rawData = fs.readFileSync(resolved);
+    const stat = fs.statSync(resolved);
+    totalUncompressedBytes += rawData.length;
+
+    const ext = path.extname(fileMeta.relativePath).toLowerCase();
+    const useStore = ZIP_ALREADY_COMPRESSED_EXT.has(ext) || rawData.length === 0;
+    const method = useStore ? 0 : 8;
+    const compressedData = useStore ? rawData : zlib.deflateRawSync(rawData, { level: 6 });
+
+    const crc = computeZipCrc32(rawData);
+    const { dosTime, dosDate } = getZipDosDateTime(stat.mtime);
+    const nameBuf = Buffer.from(fileMeta.relativePath, 'utf8');
+
+    const localHeader = Buffer.alloc(30 + nameBuf.length);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0x0800, 6);
+    localHeader.writeUInt16LE(method, 8);
+    localHeader.writeUInt16LE(dosTime, 10);
+    localHeader.writeUInt16LE(dosDate, 12);
+    localHeader.writeUInt32LE(crc, 14);
+    localHeader.writeUInt32LE(compressedData.length, 18);
+    localHeader.writeUInt32LE(rawData.length, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+    nameBuf.copy(localHeader, 30);
+
+    localParts.push(localHeader, compressedData);
+
+    const centralHeader = Buffer.alloc(46 + nameBuf.length);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0x0800, 8);
+    centralHeader.writeUInt16LE(method, 10);
+    centralHeader.writeUInt16LE(dosTime, 12);
+    centralHeader.writeUInt16LE(dosDate, 14);
+    centralHeader.writeUInt32LE(crc, 16);
+    centralHeader.writeUInt32LE(compressedData.length, 20);
+    centralHeader.writeUInt32LE(rawData.length, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+    nameBuf.copy(centralHeader, 46);
+
+    centralParts.push(centralHeader);
+    offset += localHeader.length + compressedData.length;
+  }
+
+  const centralDirBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralDirBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return {
+    buffer: Buffer.concat([...localParts, centralDirBuf, eocd]),
+    files,
+    totalUncompressedBytes,
+  };
+}
 
 function ensureSessionsDir(): void {
   try {
@@ -243,6 +559,191 @@ async function startServer(): Promise<void> {
       sizeBytes: record.sizeBytes,
       payload: record.payload,
     });
+  });
+
+  // Deploy & Workspace Export Auth Routes
+  app.get('/api/deploy-auth/status', (_req: Request, res: Response) => {
+    const envPass = getEnvDeployPasscode();
+    const claimed = loadClaimedDeployAuth();
+    const mode = envPass
+      ? 'configured_env'
+      : claimed
+        ? 'configured_claimed'
+        : 'needs_claim';
+    res.status(200).json({
+      ok: true,
+      mode,
+    });
+  });
+
+  app.post('/api/deploy-auth/claim', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos. Espera unos minutos antes de reintentar.',
+      });
+      return;
+    }
+
+    if (getEnvDeployPasscode() || loadClaimedDeployAuth()) {
+      res.status(409).json({
+        ok: false,
+        error: 'La clave de administración ya fue configurada.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (rawPasscode.length < 4 || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'La clave debe tener entre 4 y 64 caracteres.',
+      });
+      return;
+    }
+
+    try {
+      const saltHex = crypto.randomBytes(16).toString('hex');
+      const hashHex = crypto.scryptSync(rawPasscode, saltHex, 64).toString('hex');
+      const record: StoredDeployAuth = {
+        saltHex,
+        hashHex,
+        createdAt: new Date().toISOString(),
+      };
+      fs.writeFileSync(DEPLOY_AUTH_FILE, JSON.stringify(record), {
+        mode: 0o600,
+        flag: 'wx',
+      });
+      const token = signDeploySessionToken();
+      res.status(201).json({
+        ok: true,
+        token,
+      });
+    } catch {
+      res.status(409).json({
+        ok: false,
+        error: 'No se pudo registrar la clave inicial (ya existe o no hay permisos).',
+      });
+    }
+  });
+
+  app.post('/api/deploy-auth/verify', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos fallidos. Espera unos minutos.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (!rawPasscode || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'Ingresa una clave válida.',
+      });
+      return;
+    }
+
+    const envPass = getEnvDeployPasscode();
+    if (envPass) {
+      if (!verifyPasscodeAgainstEnv(rawPasscode, envPass)) {
+        res.status(401).json({
+          ok: false,
+          error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+        });
+        return;
+      }
+      res.status(200).json({
+        ok: true,
+        token: signDeploySessionToken(),
+      });
+      return;
+    }
+
+    const claimed = loadClaimedDeployAuth();
+    if (!claimed) {
+      res.status(409).json({
+        ok: false,
+        error: 'Aún no se ha configurado la clave inicial.',
+      });
+      return;
+    }
+
+    if (!verifyPasscodeAgainstClaimed(rawPasscode, claimed)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      token: signDeploySessionToken(),
+    });
+  });
+
+  app.get('/api/export-project-manifest', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!verifyDeploySessionToken(token)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Sesión no autorizada. Desbloquea el panel con la clave primero.',
+      });
+      return;
+    }
+
+    try {
+      const rootDir = path.resolve(process.cwd());
+      const files = listExportableProjectFiles(rootDir);
+      const totalBytes = files.reduce((sum, f) => sum + f.sizeBytes, 0);
+      res.status(200).json({
+        ok: true,
+        fileCount: files.length,
+        totalBytes,
+        files,
+      });
+    } catch {
+      res.status(500).json({
+        ok: false,
+        error: 'No se pudo listar el contenido del proyecto.',
+      });
+    }
+  });
+
+  app.get('/api/export-project-zip', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!verifyDeploySessionToken(token)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Sesión no autorizada. Desbloquea el panel con la clave primero.',
+      });
+      return;
+    }
+
+    try {
+      const rootDir = path.resolve(process.cwd());
+      const result = buildProjectExportZip(rootDir);
+      const stamp = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="API653-INVERSORA-export-${stamp}.zip"`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Export-File-Count', String(result.files.length));
+      res.status(200).send(result.buffer);
+    } catch {
+      res.status(500).json({
+        ok: false,
+        error: 'Error al generar el paquete ZIP del proyecto.',
+      });
+    }
   });
 
   if (process.env.NODE_ENV !== 'production') {

@@ -2,7 +2,8 @@ name: Desplegar en GitHub Pages
 
 on:
   push:
-    branches: ["main"]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -10,33 +11,40 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
   build-and-deploy:
+    name: Compilar con Bun y Desplegar en GitHub Pages
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Descargar repositorio
+      - name: Descargar código del repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar Bun
+      - name: Instalar Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
 
-      - name: Instalar dependencias
+      - name: Instalar dependencias con Bun
         run: bun install
 
-      - name: Compilar aplicación
-        run: bun run build -- --base=/API653-INVERSORA/
+      - name: Compilar aplicación (dist)
+        run: bun run build
 
-      - name: Configurar Pages
+      - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Subir archivos compilados
+      - name: Subir artefacto dist
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './dist'
+          path: ./dist
 
-      - name: Publicar en GitHub Pages
+      - name: Publicar en entorno github-pages
         id: deployment
         uses: actions/deploy-pages@v4

@@ -1,0 +1,313 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerVerified(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidChunkId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidArchiveFolder(data, folderId, userId) {
+      return data.keys().hasAll([
+        'id',
+        'ownerId',
+        'name',
+        'description',
+        'category',
+        'parentId',
+        'color',
+        'iconKey',
+        'sortOrder',
+        'isSystemFolder',
+        'systemKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'ownerId',
+        'name',
+        'description',
+        'category',
+        'parentId',
+        'color',
+        'iconKey',
+        'sortOrder',
+        'isSystemFolder',
+        'systemKey',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.id is string && data.id == folderId && isValidId(data.id)
+      && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+      && data.description is string && data.description.size() <= 300
+      && data.category is string && data.category in ['registros', 'normativa_api', 'sistema_sgm', 'personalizado']
+      && data.parentId is string && isValidId(data.parentId)
+      && data.color is string && data.color.size() >= 1 && data.color.size() <= 32
+      && data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40
+      && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100000
+      && data.isSystemFolder is bool
+      && data.systemKey is string && data.systemKey.size() <= 80
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidArchiveFile(data, fileId, userId) {
+      return data.keys().hasAll([
+        'id',
+        'ownerId',
+        'folderId',
+        'name',
+        'extension',
+        'mimeType',
+        'fileCategory',
+        'sizeBytes',
+        'chunkCount',
+        'tankTag',
+        'otCode',
+        'notes',
+        'sourceType',
+        'uploadedByEmail',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'ownerId',
+        'folderId',
+        'name',
+        'extension',
+        'mimeType',
+        'fileCategory',
+        'sizeBytes',
+        'chunkCount',
+        'tankTag',
+        'otCode',
+        'notes',
+        'sourceType',
+        'uploadedByEmail',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.id is string && data.id == fileId && isValidId(data.id)
+      && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+      && data.folderId is string && isValidId(data.folderId)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+      && data.extension is string && data.extension.size() >= 1 && data.extension.size() <= 20
+      && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
+      && data.fileCategory is string && data.fileCategory in ['document', 'image', 'blueprint', 'video', 'spreadsheet', 'data', 'other']
+      && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 26214400
+      && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 60
+      && data.tankTag is string && data.tankTag.size() <= 20
+      && data.otCode is string && data.otCode.size() <= 40
+      && data.notes is string && data.notes.size() <= 600
+      && data.sourceType is string && data.sourceType in ['user_upload', 'camera_capture', 'system_sync']
+      && data.uploadedByEmail is string && data.uploadedByEmail.size() <= 160
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidArchiveFileChunk(data, chunkId, fileId, userId) {
+      return data.keys().hasAll([
+        'id',
+        'ownerId',
+        'fileId',
+        'chunkIndex',
+        'dataBase64',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'ownerId',
+        'fileId',
+        'chunkIndex',
+        'dataBase64',
+        'createdAt'
+      ])
+      && data.id is string && data.id == chunkId && isValidChunkId(data.id)
+      && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+      && data.fileId is string && data.fileId == fileId && isValidId(data.fileId)
+      && data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 59
+      && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 750000
+      && data.createdAt is timestamp;
+    }
+
+    function folderBelongsToUser(userId, folderId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/archive_folders/$(folderId))
+        && get(/databases/$(database)/documents/users/$(userId)/archive_folders/$(folderId)).data.ownerId == request.auth.uid;
+    }
+
+    function fileBelongsToUser(userId, fileId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/archive_files/$(fileId))
+        && get(/databases/$(database)/documents/users/$(userId)/archive_files/$(fileId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId}/archive_folders/{folderId} {
+      allow get: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(folderId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isOwnerVerified(userId)
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(folderId)
+        && isValidArchiveFolder(incoming(), folderId, userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(folderId)
+        && isValidArchiveFolder(incoming(), folderId, userId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().isSystemFolder == existing().isSystemFolder
+        && incoming().systemKey == existing().systemKey
+        && incoming().parentId == existing().parentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Rename or update folder metadata
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'description',
+            'category',
+            'color',
+            'iconKey',
+            'sortOrder',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(folderId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/archive_files/{fileId} {
+      allow get: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(fileId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isOwnerVerified(userId)
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(fileId)
+        && isValidArchiveFile(incoming(), fileId, userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && folderBelongsToUser(userId, incoming().folderId);
+
+      allow update: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(fileId)
+        && isValidArchiveFile(incoming(), fileId, userId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().extension == existing().extension
+        && incoming().mimeType == existing().mimeType
+        && incoming().fileCategory == existing().fileCategory
+        && incoming().sizeBytes == existing().sizeBytes
+        && incoming().chunkCount == existing().chunkCount
+        && incoming().sourceType == existing().sourceType
+        && incoming().uploadedByEmail == existing().uploadedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Rename or edit metadata within same folder
+          (incoming().folderId == existing().folderId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'tankTag',
+              'otCode',
+              'notes',
+              'updatedAt'
+            ]))
+          ||
+          // Action: Move file to another verified user folder
+          (incoming().folderId != existing().folderId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'folderId',
+              'tankTag',
+              'otCode',
+              'notes',
+              'updatedAt'
+            ])
+            && folderBelongsToUser(userId, incoming().folderId))
+        );
+
+      allow delete: if isOwnerVerified(userId)
+        && isValidId(userId)
+        && isValidId(fileId)
+        && existing().ownerId == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isOwnerVerified(userId)
+          && isValidId(userId)
+          && isValidId(fileId)
+          && isValidChunkId(chunkId)
+          && existing().ownerId == request.auth.uid
+          && fileBelongsToUser(userId, fileId);
+
+        allow list: if isOwnerVerified(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwnerVerified(userId)
+          && isValidId(userId)
+          && isValidId(fileId)
+          && isValidChunkId(chunkId)
+          && isValidArchiveFileChunk(incoming(), chunkId, fileId, userId)
+          && incoming().createdAt == request.time
+          && fileBelongsToUser(userId, fileId);
+
+        allow update: if false;
+
+        allow delete: if isOwnerVerified(userId)
+          && isValidId(userId)
+          && isValidId(fileId)
+          && isValidChunkId(chunkId)
+          && existing().ownerId == request.auth.uid
+          && fileBelongsToUser(userId, fileId);
+      }
+    }
+  }
+}

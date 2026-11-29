@@ -1,3 +1,4 @@
+import { withBaseUrl } from '../data/activitiesData';
 import { PersonnelMember } from '../types/personnel';
 import {
   DEFAULT_USER_PROFILES,
@@ -117,14 +118,16 @@ export async function dispatchSystemPushNotification(
   const title = `OT ${item.otCode} · ${item.newStatus}`;
   const body = `${item.tank} (${item.assigneeName}): ${item.previousStatus} → ${item.newStatus} — ${item.title}`;
 
+  const iconUrl = withBaseUrl('pwa-192x192.png');
+
   try {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, {
           body,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
+          icon: iconUrl,
+          badge: iconUrl,
           tag: `ot-status-${item.otCode}`,
         });
         return;
@@ -132,7 +135,7 @@ export async function dispatchSystemPushNotification(
     }
     new window.Notification(title, {
       body,
-      icon: '/pwa-192x192.png',
+      icon: iconUrl,
       tag: `ot-status-${item.otCode}`,
     });
   } catch {

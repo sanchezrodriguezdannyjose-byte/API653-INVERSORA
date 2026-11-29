@@ -9,6 +9,7 @@ import {
   Smartphone,
   X,
 } from 'lucide-react';
+import { withBaseUrl } from '../data/activitiesData';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { DesignerCredit } from './DesignerCredit';
 
@@ -303,7 +304,7 @@ export function IosSafariInstallModal({
                   <div className="relative flex flex-col items-center gap-1">
                     <div className="animate-ios-icon-float relative">
                       <img
-                        src="/apple-touch-icon.png"
+                        src={withBaseUrl('apple-touch-icon.png')}
                         alt="Ícono SGM API 653"
                         className="h-14 w-14 rounded-2xl border border-sky-400/60 shadow-lg"
                       />

@@ -1,5 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
-import { INSTITUTIONAL_META } from '../data/activitiesData';
+import { INSTITUTIONAL_META, withBaseUrl } from '../data/activitiesData';
 
 export const OFFLINE_PDF_CACHE_NAME = 'sgm-pdf-docs-cache';
 export const OFFLINE_ASSETS_CACHE_NAME = 'sgm-static-assets-cache';
@@ -11,11 +11,11 @@ export const OFFICIAL_PDF_PATHS = [
 ] as const;
 
 const PRECACHE_STATIC_PATHS = [
-  '/icon.svg',
-  '/apple-touch-icon.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
+  withBaseUrl('icon.svg'),
+  withBaseUrl('apple-touch-icon.png'),
+  withBaseUrl('pwa-192x192.png'),
+  withBaseUrl('pwa-512x512.png'),
+  withBaseUrl('pwa-maskable-512x512.png'),
 ];
 
 export interface OfflineCacheStatus {
@@ -267,4 +267,24 @@ export async function warmOfflineAssetsAndPdfs(
     cachedPdfCount: cachedCount,
     totalPdfCount: OFFICIAL_PDF_PATHS.length,
   };
+}
+
+export async function forceClearPwaCacheAndReload(): Promise<void> {
+  try {
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((reg) => reg.unregister()));
+    }
+    if (typeof caches !== 'undefined') {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    }
+  } catch {
+    // Ignore restricted cache clearing errors
+  }
+  if (typeof window !== 'undefined') {
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', String(Date.now()));
+    window.location.replace(url.toString());
+  }
 }

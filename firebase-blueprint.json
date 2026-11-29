@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "ArchiveFolder": {
+      "title": "ArchiveFolder",
+      "description": "Carpeta permanente del archivador global SGM API 653 sincronizada en tiempo real por usuario autenticado.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identificador único de la carpeta",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID del propietario autenticado con Google",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Nombre visible editable de la carpeta",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Descripción técnica y alcance normativo de la carpeta",
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "description": "Clasificación raíz dentro del archivador",
+          "enum": ["registros", "normativa_api", "sistema_sgm", "personalizado"]
+        },
+        "parentId": {
+          "type": "string",
+          "description": "ID de carpeta padre o 'root' para primer nivel",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "color": {
+          "type": "string",
+          "description": "Color visual de la carpeta",
+          "maxLength": 32
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Clave del ícono de sub-insignia",
+          "maxLength": 40
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Orden numérico de visualización"
+        },
+        "isSystemFolder": {
+          "type": "boolean",
+          "description": "Indica si corresponde a una carpeta clave preconfigurada del sistema SGM API 653"
+        },
+        "systemKey": {
+          "type": "string",
+          "description": "Clave interna para enlazar registros automáticos del sistema",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor en creación"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor en actualización"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "description",
+        "category",
+        "parentId",
+        "color",
+        "iconKey",
+        "sortOrder",
+        "isSystemFolder",
+        "systemKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ArchiveFile": {
+      "title": "ArchiveFile",
+      "description": "Metadatos de archivo (documento, foto, imagen, plano, vídeo o exportación del sistema) almacenado en el archivador.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identificador único del archivo",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID del propietario autenticado con Google",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "folderId": {
+          "type": "string",
+          "description": "ID de la carpeta contenedora en archive_folders",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nombre del archivo con extensión",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "extension": {
+          "type": "string",
+          "description": "Extensión en mayúsculas (PDF, JPG, MP4, DWG, XLSX, etc.)",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "Tipo MIME del archivo",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "fileCategory": {
+          "type": "string",
+          "description": "Categoría multimedia o documental",
+          "enum": ["document", "image", "blueprint", "video", "spreadsheet", "data", "other"]
+        },
+        "sizeBytes": {
+          "type": "number",
+          "description": "Tamaño original en bytes"
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Cantidad de fragmentos almacenados en la subcolección chunks"
+        },
+        "tankTag": {
+          "type": "string",
+          "description": "Tanque asociado (T-2303, T-2208, T-2209 o General)",
+          "maxLength": 20
+        },
+        "otCode": {
+          "type": "string",
+          "description": "Código de Orden de Trabajo vinculada (si aplica)",
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "description": "Notas técnicas o descripción del documento",
+          "maxLength": 600
+        },
+        "sourceType": {
+          "type": "string",
+          "description": "Origen del archivo",
+          "enum": ["user_upload", "camera_capture", "system_sync"]
+        },
+        "uploadedByEmail": {
+          "type": "string",
+          "description": "Correo verificado de Google del usuario que cargó el archivo",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor en creación"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor en actualización"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "folderId",
+        "name",
+        "extension",
+        "mimeType",
+        "fileCategory",
+        "sizeBytes",
+        "chunkCount",
+        "tankTag",
+        "otCode",
+        "notes",
+        "sourceType",
+        "uploadedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ArchiveFileChunk": {
+      "title": "ArchiveFileChunk",
+      "description": "Fragmento binario Base64 (<= 600 KB) para almacenamiento seguro y sin límite de 1 MB de fotos, vídeos, planos y documentos en Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID del fragmento (ej. chunk_0000)",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID del propietario autenticado con Google",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "fileId": {
+          "type": "string",
+          "description": "ID del archivo padre en archive_files",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Índice secuencial base 0 del fragmento"
+        },
+        "dataBase64": {
+          "type": "string",
+          "description": "Contenido codificado en Base64",
+          "minLength": 1,
+          "maxLength": 750000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor en creación"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "fileId",
+        "chunkIndex",
+        "dataBase64",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/archive_folders/{folderId}": {
+      "schema": { "$ref": "#/entities/ArchiveFolder" },
+      "description": "Carpetas permanentes del archivador Registro API 653 pertenecientes al usuario autenticado."
+    },
+    "/users/{userId}/archive_files/{fileId}": {
+      "schema": { "$ref": "#/entities/ArchiveFile" },
+      "description": "Metadatos de archivos (documentos, fotos, imágenes, planos, vídeos y reportes) dentro del archivador del usuario."
+    },
+    "/users/{userId}/archive_files/{fileId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ArchiveFileChunk" },
+      "description": "Fragmentos Base64 vinculados al archivo padre para descarga y reproducción en tiempo real en cualquier dispositivo."
+    }
+  }
+}

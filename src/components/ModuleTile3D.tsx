@@ -210,6 +210,19 @@ const MODULE_PALETTES: Record<string, ModuleThemePalette> = {
     metaTextClass: 'text-emerald-300',
     tagLabel: 'SIAHO · EPP',
   },
+  archivador_registro: {
+    surfaceGradient: 'from-slate-900 via-sky-950 to-indigo-950',
+    slabBg: 'bg-sky-700',
+    slabBorder: 'border-sky-400/70',
+    borderIdle: 'border-sky-400/50',
+    borderHover: 'group-hover:border-sky-200',
+    prismGradient: 'from-sky-400 to-indigo-600',
+    prismShadow: 'shadow-[0_10px_22px_-4px_rgba(56,189,248,0.7)]',
+    accentHex: '#38bdf8',
+    glowRgba: 'rgba(56, 189, 248, 0.34)',
+    metaTextClass: 'text-sky-300',
+    tagLabel: 'REGISTRO · NUBE',
+  },
 };
 
 const DEFAULT_PALETTE = MODULE_PALETTES.tanques;

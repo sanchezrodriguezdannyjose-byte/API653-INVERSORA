@@ -18,11 +18,14 @@ import {
   Cpu,
   Database,
   FileText,
+  FolderOpen,
+  GitBranch,
   HardDriveDownload,
   HelpCircle,
   Kanban,
   Layers,
   ListChecks,
+  Lock,
   PackageCheck,
   Play,
   Printer,
@@ -198,6 +201,9 @@ import {
 import { ModuleTile3D } from './components/ModuleTile3D';
 import { InteractiveTutorialModal } from './components/InteractiveTutorialModal';
 import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleView';
+import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
+import { FirebaseErrorBoundary } from './components/FirebaseErrorBoundary';
+import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
   EppInspectionRecord,
   SiahoIncidentRecord,
@@ -2047,6 +2053,17 @@ function AppWorkspace() {
       windowSubtitle:
         'Tablero visual Kanban de alta prioridad: agrupación transversal de OT críticas de T-2303, T-2208 y T-2209 según estatus y tiempo restante',
     },
+    {
+      id: 'archivador_registro',
+      group: 'ingenieria',
+      title: 'Registro API 653',
+      subtitle: 'Archivador Global · Nube Google',
+      meta: 'Carpetas · Docs · Media',
+      icon: <FolderOpen className="h-7 w-7" />,
+      windowIcon: <FolderOpen className="h-5 w-5" />,
+      windowSubtitle:
+        'Archivador global API 653 y del sistema SGM: carpetas personalizables, planos, fotos, videos y sincronización en tiempo real en la nube Google',
+    },
   ];
 
   const menuTilesWithDynamicBadges = useMemo(() => {
@@ -2425,6 +2442,29 @@ function AppWorkspace() {
               <span className="hidden sm:inline">Documentos PDF</span>
               <span className="sm:hidden">PDF</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModule('archivador_registro')}
+              title="Abrir Archivador Global Registro API 653 con sincronización en la nube"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 transition-colors hover:bg-sky-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-sky-700" />
+              <span className="hidden sm:inline">Archivador</span>
+              <span className="sm:hidden">Archivo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openSimpleModal('github_deploy')}
+              title="Centro de Actualización a GitHub Pages (acceso protegido con clave)"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-slate-500 hover:bg-slate-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <GitBranch className="h-3.5 w-3.5 text-slate-700" />
+              <span className="hidden sm:inline">Actualizar GitHub</span>
+              <span className="sm:hidden">GitHub</span>
+              <Lock className="h-3 w-3 text-slate-500" />
+            </button>
           </div>
         </div>
       </header>
@@ -2602,6 +2642,18 @@ function AppWorkspace() {
                                     )}
                                   </button>
                                 )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSystemPanelOpen(false);
+                                    openSimpleModal('github_deploy');
+                                  }}
+                                  className="inline-flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-slate-500 hover:bg-slate-100"
+                                >
+                                  <span>Actualizar Sistema en GitHub Pages</span>
+                                  <Lock className="h-3.5 w-3.5 text-slate-600" />
+                                </button>
                               </div>
 
                               <div className="flex justify-end border-t border-slate-100 pt-2">
@@ -3217,6 +3269,24 @@ function AppWorkspace() {
             onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
           />
         )}
+
+        {activeModule === 'archivador_registro' && (
+          <FirebaseErrorBoundary>
+            <GlobalArchiverModuleView
+              workOrders={allWorkOrders}
+              archetypes={allArchetypes}
+              fieldStateMap={fieldStateMap}
+              programStartDate={programStartState.startDate}
+              programEpoch={programEpoch}
+              qaReports={qaReports}
+              tankApi653Evaluations={tankApi653Evaluations}
+              siahoIncidents={siahoIncidents}
+              siahoUnsafeActs={siahoUnsafeActs}
+              siahoEppInspections={siahoEppInspections}
+              onPopupOpenChange={setInnerPopupOpen}
+            />
+          </FirebaseErrorBoundary>
+        )}
       </ModuleWindow>
 
       {/* Work Order Technical Detail Modal (layered above ModuleWindow) */}
@@ -3404,6 +3474,12 @@ function AppWorkspace() {
         onDismissToast={(id) =>
           setPushToasts((prev) => prev.filter((item) => item.id !== id))
         }
+      />
+
+      {/* Protected GitHub Pages Deployment & Update Assistant Modal (Key: 11488417) */}
+      <GitHubDeployAssistantModal
+        isOpen={modal.kind === 'github_deploy'}
+        onClose={closeModal}
       />
 
       {/* Auto-Detected iOS Safari Install Guide Modal */}

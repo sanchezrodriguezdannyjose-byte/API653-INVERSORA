@@ -950,8 +950,13 @@ export function ScheduleView({
                   const state = fieldStateMap[wo.otCode] ?? EMPTY_ORDER_STATE;
                   const status = getOrderStatus(state);
                   const levels = arch ? buildLevelsForArchetype(arch) : [];
-                  const totalSteps = levels.reduce((acc, l) => acc + l.steps.length, 0);
-                  const progress = getOrderProgress(state, totalSteps);
+                  const progress = arch
+                    ? getOrderProgress(arch, state)
+                    : { checked: 0, total: 0, signatures: 0 };
+                  const progressPct =
+                    progress.total > 0
+                      ? Math.round((progress.checked / progress.total) * 100)
+                      : 0;
                   const assignee = resolveOrderAssignee(wo, state);
                   const mm = resolveMm001Binding(wo.archetypeCode, {
                     phaseId: wo.phaseId,
@@ -993,7 +998,7 @@ export function ScheduleView({
                                     : 'bg-slate-700 text-slate-200'
                               }`}
                             >
-                              {status} ({progress.pct}%)
+                              {status} ({progressPct}%)
                             </span>
                           </div>
                           <h3 className="mt-1 text-sm font-bold text-white">{wo.name}</h3>

@@ -50,7 +50,8 @@ export type ModuleId =
   | 'pareto_analisis'
   | 'automatizacion_scada'
   | 'siaho'
-  | 'kanban_critico';
+  | 'kanban_critico'
+  | 'archivador_registro';
 
 export const VALID_MODULE_IDS = new Set<ModuleId>([
   'tanques',
@@ -69,6 +70,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'automatizacion_scada',
   'siaho',
   'kanban_critico',
+  'archivador_registro',
 ]);
 
 export type PlanningSubTab = 'edt' | 'diario' | 'heatmap';
@@ -88,7 +90,8 @@ export type SimpleSecondaryModalKind =
   | 'pdf_docs'
   | 'printable_status'
   | 'tutorial'
-  | 'api653_calculator';
+  | 'api653_calculator'
+  | 'github_deploy';
 
 export type SecondaryModalState =
   | { kind: 'none' }
