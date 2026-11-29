@@ -256,6 +256,11 @@ import {
   resetTankApi653EvaluationsToZero,
   saveTankApi653Evaluations,
 } from './utils/api653SystemIntegration';
+import {
+  evaluateSystemProcurementNeeds,
+  loadNormativeProcurementItems,
+  resetNormativeProcurementToZero,
+} from './utils/procurementNormativeEngine';
 
 const CUSTOM_ACTIVITIES_STORAGE_KEY = 'sgm_api653_custom_activities_v1';
 const HIDDEN_MODULES_STORAGE_KEY = 'sgm_api653_hidden_modules_v1';
@@ -361,6 +366,7 @@ function AppWorkspace() {
     innerPopupOpen,
     activeModule,
     planningInitialTab,
+    procurementInitialTab,
     isSystemPanelOpen,
     showAllExpiring48h,
     pendingQrSyncSnapshot,
@@ -1193,6 +1199,20 @@ function AppWorkspace() {
     [consumablesConfig, bitacoraLogs, allWorkOrders, fieldStateMap, todayYmd]
   );
 
+  const normativeProcurementAudit = useMemo(
+    () =>
+      evaluateSystemProcurementNeeds({
+        items: loadNormativeProcurementItems(),
+        workOrders: allWorkOrders,
+        fieldStateMap,
+        consumablesEval,
+        tankApi653Evaluations,
+      }),
+    // Re-read localStorage normative procurement state when module changes or epoch bumps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allWorkOrders, fieldStateMap, consumablesEval, tankApi653Evaluations, activeModule, programEpoch]
+  );
+
   const handleLogConsumableConsumption = useCallback(
     (entry: Omit<DailyConsumptionLogEntry, 'id' | 'createdAt'>) => {
       const created: DailyConsumptionLogEntry = {
@@ -1517,8 +1537,9 @@ function AppWorkspace() {
     // 4. SCADA alarm heatmap history
     resetScadaAlarmHistoryToZero();
 
-    // 5. Procurement OCs & Budget rates
+    // 5. Procurement OCs, Procura Normativa & Budget rates
     resetProcurementAndBudgetStorageToZero();
+    resetNormativeProcurementToZero();
 
     // 6. KPI HH real, daily overrides & QR attendance HH records
     saveRealHhOverrides({});
@@ -1925,17 +1946,17 @@ function AppWorkspace() {
       id: 'ordenes_compra',
       group: 'operativo',
       title: 'Órdenes de Compra',
-      subtitle: 'Procura y Consumibles Críticos',
+      subtitle: 'Procura Normativa y Consumibles',
       meta:
         consumablesEval.belowReorderItems.length > 0
           ? `${consumablesEval.belowReorderItems.length} Bajo Punto Pedido`
-          : 'Requisiciones Fases I–VI',
+          : `QA ${normativeProcurementAudit.compliancePct}% · Fases I–VI`,
       badgeCount: consumablesEval.belowReorderItems.length,
       badgeLabel: `${consumablesEval.belowReorderItems.length} consumibles críticos por debajo del punto de pedido según bitácora`,
       icon: <PackageCheck className="h-7 w-7" />,
       windowIcon: <PackageCheck className="h-5 w-5" />,
       windowSubtitle:
-        'Órdenes de compra, control de inventario de consumibles críticos y alertas por punto de pedido desde bitácora',
+        'Procura Normativa Integral (ISO 9001 Cl. 8.4 / API 653 / MTR 3.1 / Calibración), consumibles críticos y recepción QR',
     },
     {
       id: 'presupuesto',
@@ -2443,8 +2464,26 @@ function AppWorkspace() {
 
             <button
               type="button"
+              onClick={() =>
+                setActiveModule('ordenes_compra', undefined, 'procura_normativa')
+              }
+              title="Procura Normativa Integral — ISO 9001 Cl. 8.4, API 653/650, ASME V/IX, MTR 3.1 y Preservación"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-600 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 transition-colors hover:bg-emerald-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+              <span className="hidden sm:inline">Procura Normativa</span>
+              <span className="sm:hidden">Procura</span>
+              {normativeProcurementAudit.detectedAlerts.length > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                  {normativeProcurementAudit.detectedAlerts.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveModule('archivador_registro')}
-              title="Abrir Archivador Global Registro API 653 con sincronización en la nube"
+              title="Abrir Archivador Global Registro API 653 con respaldo permanente en el dispositivo"
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 transition-colors hover:bg-sky-100 sm:gap-1.5 sm:px-3 sm:text-xs"
             >
               <FolderOpen className="h-3.5 w-3.5 text-sky-700" />
@@ -3096,6 +3135,8 @@ function AppWorkspace() {
             inventoryEval={consumablesEval}
             logEntries={bitacoraLogs}
             programEpoch={programEpoch}
+            initialSubView={procurementInitialTab}
+            tankApi653Evaluations={tankApi653Evaluations}
             onLogConsumption={handleLogConsumableConsumption}
             onDeleteConsumptionLog={handleDeleteConsumptionLog}
             onUpdateReorderPoint={handleUpdateReorderPoint}

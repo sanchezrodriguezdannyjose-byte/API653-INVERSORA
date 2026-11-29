@@ -11,16 +11,27 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   ClipboardEdit,
   DollarSign,
+  FileSpreadsheet,
+  FileText,
+  FolderArchive,
   HardHat,
   ImageUp,
+  Layers,
   PackageCheck,
   PackagePlus,
   Plus,
   QrCode,
+  RefreshCw,
+  RotateCcw,
   Search,
+  ShieldCheck,
   ShoppingCart,
+  Sparkles,
   Trash2,
   Users,
   Wrench,
@@ -70,9 +81,29 @@ import {
   Api653CalculatorContextTarget,
   TankApi653EvaluationsMap,
   deriveRecommendedActionsFromEvaluations,
+  loadTankApi653Evaluations,
   resolveApi653LinkForArchetype,
   summarizeTankApi653Status,
 } from '../../utils/api653SystemIntegration';
+import { ProcurementSubTab } from '../../context/SgmWorkspaceContext';
+import {
+  NormativeProcurementItem,
+  PROCUREMENT_PACKAGES,
+  PROCUREMENT_STAGES,
+  ProcurementDisciplinePackageId,
+  ProcurementLifecycleStage,
+  ProcurementPriority,
+  SystemDetectedProcurementAlert,
+  buildProcurementMatrixExcelBlob,
+  buildProcurementMatrixPdfBlob,
+  evaluateSystemProcurementNeeds,
+  loadNormativeProcurementItems,
+  resetNormativeProcurementToZero,
+  resolveNormativeItemSystemContext,
+  restoreDefaultNormativeProcurements,
+  saveNormativeProcurementItems,
+  saveProcurementMatrixToArchiver,
+} from '../../utils/procurementNormativeEngine';
 
 /* ============================================================================
  * 1. TANKS MODULE VIEW
@@ -638,12 +669,25 @@ export function saveProcurementState(map: Record<string, boolean>): void {
   }
 }
 
+function triggerProcurementBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export interface ProcurementModuleViewProps {
   workOrders?: WorkOrder[];
   fieldStateMap?: FieldStateMap;
   inventoryEval?: ReturnType<typeof evaluateConsumablesInventory>;
   logEntries?: DailyConsumptionLogEntry[];
   programEpoch?: number;
+  initialSubView?: ProcurementSubTab;
+  tankApi653Evaluations?: TankApi653EvaluationsMap;
   onLogConsumption?: (entry: Omit<DailyConsumptionLogEntry, 'id' | 'createdAt'>) => void;
   onDeleteConsumptionLog?: (id: string) => void;
   onUpdateReorderPoint?: (consumableId: string, nextReorderPoint: number) => void;
@@ -656,14 +700,16 @@ export function ProcurementModuleView({
   inventoryEval: externalInventoryEval,
   logEntries: externalLogEntries,
   programEpoch = 0,
+  initialSubView,
+  tankApi653Evaluations,
   onLogConsumption,
   onDeleteConsumptionLog,
   onUpdateReorderPoint,
   onReceiveRestock,
 }: ProcurementModuleViewProps = {}) {
-  const [activeSubView, setActiveSubView] = useState<
-    'inventario' | 'qr_recepcion' | 'sugerencias' | 'ordenes'
-  >('inventario');
+  const [activeSubView, setActiveSubView] = useState<ProcurementSubTab>(
+    initialSubView ?? 'inventario'
+  );
   const [phaseFilter, setPhaseFilter] = useState<'Todas' | PhaseId>('Todas');
   const [query, setQuery] = useState<string>('');
   const [procuredMap, setProcuredMap] = useState<Record<string, boolean>>(loadProcurementState);
@@ -674,6 +720,56 @@ export function ProcurementModuleView({
     loadMaterialReceiptLogs
   );
   const [orderQtyOverrides, setOrderQtyOverrides] = useState<Record<string, number>>({});
+
+  // Procura Normativa Integral states
+  const [normativeItems, setNormativeItems] = useState<NormativeProcurementItem[]>(
+    loadNormativeProcurementItems
+  );
+  const [normativeStageFilter, setNormativeStageFilter] = useState<
+    'Todas' | ProcurementLifecycleStage
+  >('Todas');
+  const [normativePkgFilter, setNormativePkgFilter] = useState<
+    'Todos' | ProcurementDisciplinePackageId
+  >('Todos');
+  const [normativeTankFilter, setNormativeTankFilter] = useState<'ALL' | TankId | 'Todos'>('ALL');
+  const [normativePriorityFilter, setNormativePriorityFilter] = useState<
+    'Todas' | ProcurementPriority
+  >('Todas');
+  const [showNormativeFramework, setShowNormativeFramework] = useState<boolean>(true);
+  const [expandedNormativeId, setExpandedNormativeId] = useState<string | null>(null);
+  const [normativeToast, setNormativeToast] = useState<{
+    message: string;
+    tone: 'success' | 'info';
+  } | null>(null);
+  const [isArchivingMatrix, setIsArchivingMatrix] = useState<boolean>(false);
+  const [confirmResetZero, setConfirmResetZero] = useState<boolean>(false);
+  const [newCheckDraftByItem, setNewCheckDraftByItem] = useState<Record<string, string>>({});
+  const [showCreateRequisitionModal, setShowCreateRequisitionModal] = useState<boolean>(false);
+  const [newReqTitle, setNewReqTitle] = useState<string>('');
+  const [newReqPackageId, setNewReqPackageId] =
+    useState<ProcurementDisciplinePackageId>('aceros_mtr');
+  const [newReqTank, setNewReqTank] = useState<TankId | 'Todos'>('T-2303');
+  const [newReqPhase, setNewReqPhase] = useState<PhaseId>('FASE_III');
+  const [newReqLinkedOts, setNewReqLinkedOts] = useState<string>('OT-2303-P11');
+  const [newReqPriority, setNewReqPriority] = useState<ProcurementPriority>('Alta');
+  const [newReqQty, setNewReqQty] = useState<string>('1');
+  const [newReqUnit, setNewReqUnit] = useState<string>('Lote');
+  const [newReqCostUsd, setNewReqCostUsd] = useState<string>('1500');
+  const [newReqSupplier, setNewReqSupplier] = useState<string>('');
+  const [newReqTargetDate, setNewReqTargetDate] = useState<string>(
+    INSTITUTIONAL_META.inicioCampana
+  );
+  const [newReqConsumableId, setNewReqConsumableId] = useState<string>('');
+  const [newReqManualStock, setNewReqManualStock] = useState<string>('0');
+  const [newReqNormaRefs, setNewReqNormaRefs] = useState<string>('');
+  const [newReqDeliveryLoc, setNewReqDeliveryLoc] = useState<string>('Almacén Obra');
+  const [newReqNotes, setNewReqNotes] = useState<string>('');
+
+  useEffect(() => {
+    if (initialSubView) {
+      setActiveSubView(initialSubView);
+    }
+  }, [initialSubView]);
 
   // QR Material Receipt Scanner States
   const [qrRawInput, setQrRawInput] = useState<string>('');
@@ -705,6 +801,7 @@ export function ProcurementModuleView({
       setProcuredMap(loadProcurementState());
       setReplenishmentOrders(loadReplenishmentOrders());
       setReceiptLogs(loadMaterialReceiptLogs());
+      setNormativeItems(loadNormativeProcurementItems());
       setOrderQtyOverrides({});
       setLastReceiptResult(null);
       setQrRawInput('');
@@ -727,6 +824,499 @@ export function ProcurementModuleView({
       }),
     [externalInventoryEval, fallbackLogs, workOrders, fieldStateMap]
   );
+
+  const resolvedTankEvaluations = useMemo(
+    () => tankApi653Evaluations ?? loadTankApi653Evaluations(),
+    [tankApi653Evaluations]
+  );
+
+  const normativeAudit = useMemo(
+    () =>
+      evaluateSystemProcurementNeeds({
+        items: normativeItems,
+        workOrders,
+        fieldStateMap,
+        consumablesEval: fallbackEval,
+        tankApi653Evaluations: resolvedTankEvaluations,
+      }),
+    [normativeItems, workOrders, fieldStateMap, fallbackEval, resolvedTankEvaluations]
+  );
+
+  const stageCountsMap = useMemo(() => {
+    const map = new Map<ProcurementLifecycleStage, number>();
+    PROCUREMENT_STAGES.forEach((s) => map.set(s.id, 0));
+    normativeItems.forEach((item) => {
+      map.set(item.stage, (map.get(item.stage) ?? 0) + 1);
+    });
+    return map;
+  }, [normativeItems]);
+
+  const filteredNormativeItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return normativeItems.filter((item) => {
+      if (normativeStageFilter !== 'Todas' && item.stage !== normativeStageFilter) return false;
+      if (normativePkgFilter !== 'Todos' && item.packageId !== normativePkgFilter) return false;
+      if (normativePriorityFilter !== 'Todas' && item.priority !== normativePriorityFilter) {
+        return false;
+      }
+      if (normativeTankFilter === 'Todos' && item.tankTag !== 'Todos') return false;
+      if (
+        normativeTankFilter !== 'ALL' &&
+        normativeTankFilter !== 'Todos' &&
+        item.tankTag !== normativeTankFilter &&
+        item.tankTag !== 'Todos'
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.code.toLowerCase().includes(q) ||
+        item.title.toLowerCase().includes(q) ||
+        item.normaRefs.toLowerCase().includes(q) ||
+        item.linkedOts.toLowerCase().includes(q) ||
+        item.supplierName.toLowerCase().includes(q) ||
+        item.ocNumber.toLowerCase().includes(q)
+      );
+    });
+  }, [
+    normativeItems,
+    normativeStageFilter,
+    normativePkgFilter,
+    normativeTankFilter,
+    normativePriorityFilter,
+    query,
+  ]);
+
+  const updateNormativeItems = useCallback(
+    (updater: (prev: NormativeProcurementItem[]) => NormativeProcurementItem[]) => {
+      setNormativeItems((prev) => {
+        const next = updater(prev);
+        saveNormativeProcurementItems(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleToggleNormativeCheck = useCallback(
+    (itemId: string, checkId: string) => {
+      const nowIso = new Date().toISOString();
+      updateNormativeItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                updatedAtIso: nowIso,
+                checklist: item.checklist.map((chk) =>
+                  chk.id === checkId ? { ...chk, done: !chk.done } : chk
+                ),
+              }
+            : item
+        )
+      );
+    },
+    [updateNormativeItems]
+  );
+
+  const handleChangeNormativeStage = useCallback(
+    (itemId: string, nextStage: ProcurementLifecycleStage) => {
+      const nowIso = new Date().toISOString();
+      updateNormativeItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId ? { ...item, stage: nextStage, updatedAtIso: nowIso } : item
+        )
+      );
+    },
+    [updateNormativeItems]
+  );
+
+  const handleAdvanceNormativeStage = useCallback(
+    (itemId: string) => {
+      const nowIso = new Date().toISOString();
+      updateNormativeItems((prev) =>
+        prev.map((item) => {
+          if (item.id !== itemId) return item;
+          const idx = PROCUREMENT_STAGES.findIndex((s) => s.id === item.stage);
+          if (idx < 0 || idx >= PROCUREMENT_STAGES.length - 1) return item;
+          return {
+            ...item,
+            stage: PROCUREMENT_STAGES[idx + 1].id,
+            updatedAtIso: nowIso,
+          };
+        })
+      );
+    },
+    [updateNormativeItems]
+  );
+
+  const handlePatchNormativeField = useCallback(
+    (
+      itemId: string,
+      patch: Partial<Omit<NormativeProcurementItem, 'id' | 'checklist' | 'updatedAtIso'>>
+    ) => {
+      const nowIso = new Date().toISOString();
+      updateNormativeItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId ? { ...item, ...patch, updatedAtIso: nowIso } : item
+        )
+      );
+    },
+    [updateNormativeItems]
+  );
+
+  const handleAddNormativeCheck = useCallback(
+    (itemId: string) => {
+      const label = (newCheckDraftByItem[itemId] ?? '').trim();
+      if (!label) return;
+      const nowIso = new Date().toISOString();
+      updateNormativeItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                updatedAtIso: nowIso,
+                checklist: [
+                  ...item.checklist,
+                  {
+                    id: `chk-custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                    label,
+                    done: false,
+                  },
+                ],
+              }
+            : item
+        )
+      );
+      setNewCheckDraftByItem((prev) => ({ ...prev, [itemId]: '' }));
+    },
+    [newCheckDraftByItem, updateNormativeItems]
+  );
+
+  const handleDeleteNormativeCheck = useCallback(
+    (itemId: string, checkId: string) => {
+      const nowIso = new Date().toISOString();
+      updateNormativeItems((prev) =>
+        prev.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                updatedAtIso: nowIso,
+                checklist: item.checklist.filter((c) => c.id !== checkId),
+              }
+            : item
+        )
+      );
+    },
+    [updateNormativeItems]
+  );
+
+  const handleSyncItemToRealStock = useCallback(
+    (item: NormativeProcurementItem, addedQty: number) => {
+      if (!item.linkedConsumableId || !onReceiveRestock || addedQty <= 0) return;
+      onReceiveRestock(item.linkedConsumableId, addedQty);
+      const nowIso = new Date().toISOString();
+      updateNormativeItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                restockSyncedQty: (it.restockSyncedQty ?? 0) + addedQty,
+                updatedAtIso: nowIso,
+              }
+            : it
+        )
+      );
+      setNormativeToast({
+        tone: 'success',
+        message: `Ingresado +${addedQty} ${item.unit} desde ${item.code} al Inventario Real de Consumibles Críticos.`,
+      });
+    },
+    [onReceiveRestock, updateNormativeItems]
+  );
+
+  const handleResetNormativeToEmpty = useCallback(() => {
+    const empty = resetNormativeProcurementToZero();
+    setNormativeItems(empty);
+    setExpandedNormativeId(null);
+    setConfirmResetZero(false);
+    setNormativeToast({
+      tone: 'info',
+      message:
+        'Procura Normativa reiniciada a cero (0 registros). Ahora puede crear registros nuevos desde cero o cargar la guía base.',
+    });
+  }, []);
+
+  const handleLoadBaseNormativeTemplate = useCallback(() => {
+    const defaults = restoreDefaultNormativeProcurements();
+    setNormativeItems(defaults);
+    setExpandedNormativeId(null);
+    setNormativeToast({
+      tone: 'success',
+      message: `Guía base cargada (${defaults.length} requisiciones normativas enlazadas al sistema).`,
+    });
+  }, []);
+
+  const handleCreateRequisitionFromAlert = useCallback(
+    (alert: SystemDetectedProcurementAlert) => {
+      const pkg =
+        PROCUREMENT_PACKAGES.find((p) => p.id === alert.suggestedPackageId) ??
+        PROCUREMENT_PACKAGES[0];
+      const existing = normativeItems.some(
+        (i) => i.title.toLowerCase() === alert.title.toLowerCase()
+      );
+      if (existing) {
+        setNormativeToast({
+          tone: 'info',
+          message: `Ya existe una requisición activa para "${alert.title}".`,
+        });
+        return;
+      }
+      const seq = String(normativeItems.length + 1).padStart(2, '0');
+      const nowIso = new Date().toISOString();
+      const created: NormativeProcurementItem = {
+        id: `proc-alert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        code: `PROC-SYS-${seq}`,
+        packageId: pkg.id,
+        title: alert.title,
+        description: alert.detail,
+        phaseId: alert.suggestedPhaseId,
+        tankTag: alert.suggestedTank,
+        linkedOts: alert.suggestedLinkedOts,
+        normaRefs: alert.normaRef,
+        priority: alert.severity === 'critica' ? 'Crítica' : 'Alta',
+        stage: 'solped',
+        quantity: alert.suggestedQuantity,
+        unit: alert.suggestedUnit,
+        estimatedCostUsd: alert.suggestedCostUsd,
+        supplierName: 'Por Cotizar (Proveedor Homologado)',
+        ocNumber: '',
+        targetDateYmd: INSTITUTIONAL_META.inicioCampana,
+        deliveryLocation: 'Almacén Obra',
+        qaRequirements: pkg.mandatoryDocs,
+        preservationSpec: pkg.preservationRule,
+        checklist: [
+          {
+            id: `chk-${Date.now()}-1`,
+            label: `Validar documentación obligatoria: ${pkg.mandatoryDocs.slice(0, 72)}`,
+            done: false,
+          },
+          {
+            id: `chk-${Date.now()}-2`,
+            label: `Verificar regla de preservación: ${pkg.preservationRule.slice(0, 72)}`,
+            done: false,
+          },
+          {
+            id: `chk-${Date.now()}-3`,
+            label: `Liberación Hold Point QA/QC (${pkg.holdPointNote.slice(0, 68)})`,
+            done: false,
+          },
+        ],
+        notes: `Generada desde alerta en ${alert.sourceModule}: ${alert.detail}`,
+        linkedConsumableId: alert.suggestedConsumableId,
+        manualStockAvailable: 0,
+        isCustom: true,
+        updatedAtIso: nowIso,
+      };
+      updateNormativeItems((prev) => [created, ...prev]);
+      setExpandedNormativeId(created.id);
+      setNormativeToast({
+        tone: 'success',
+        message: `Requisición ${created.code} generada y enlazada desde ${alert.sourceModule}.`,
+      });
+    },
+    [normativeItems, updateNormativeItems]
+  );
+
+  const handleSyncAllSystemGaps = useCallback(() => {
+    const newItems: NormativeProcurementItem[] = [];
+    const existingTitles = new Set(normativeItems.map((i) => i.title.toLowerCase()));
+    const nowIso = new Date().toISOString();
+
+    normativeAudit.detectedAlerts.forEach((alert, idx) => {
+      if (existingTitles.has(alert.title.toLowerCase())) return;
+      const pkg =
+        PROCUREMENT_PACKAGES.find((p) => p.id === alert.suggestedPackageId) ??
+        PROCUREMENT_PACKAGES[0];
+      const seq = String(normativeItems.length + newItems.length + 1).padStart(2, '0');
+      newItems.push({
+        id: `proc-alert-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        code: `PROC-SYS-${seq}`,
+        packageId: pkg.id,
+        title: alert.title,
+        description: alert.detail,
+        phaseId: alert.suggestedPhaseId,
+        tankTag: alert.suggestedTank,
+        linkedOts: alert.suggestedLinkedOts,
+        normaRefs: alert.normaRef,
+        priority: alert.severity === 'critica' ? 'Crítica' : 'Alta',
+        stage: 'solped',
+        quantity: alert.suggestedQuantity,
+        unit: alert.suggestedUnit,
+        estimatedCostUsd: alert.suggestedCostUsd,
+        supplierName: 'Por Cotizar (Proveedor Homologado)',
+        ocNumber: '',
+        targetDateYmd: INSTITUTIONAL_META.inicioCampana,
+        deliveryLocation: 'Almacén Obra',
+        qaRequirements: pkg.mandatoryDocs,
+        preservationSpec: pkg.preservationRule,
+        checklist: [
+          {
+            id: `chk-sync-${idx}-1`,
+            label: `Validar documentación obligatoria: ${pkg.mandatoryDocs.slice(0, 72)}`,
+            done: false,
+          },
+          {
+            id: `chk-sync-${idx}-2`,
+            label: `Verificar preservación: ${pkg.preservationRule.slice(0, 72)}`,
+            done: false,
+          },
+          {
+            id: `chk-sync-${idx}-3`,
+            label: `Hold Point QA/QC: ${pkg.holdPointNote.slice(0, 72)}`,
+            done: false,
+          },
+        ],
+        notes: `Sincronizado desde ${alert.sourceModule}: ${alert.detail}`,
+        linkedConsumableId: alert.suggestedConsumableId,
+        manualStockAvailable: 0,
+        isCustom: true,
+        updatedAtIso: nowIso,
+      });
+    });
+
+    if (newItems.length === 0) {
+      setNormativeToast({
+        tone: 'info',
+        message:
+          normativeAudit.detectedAlerts.length === 0
+            ? 'No se detectaron brechas pendientes en Bitácora, Calculadora API 653 ni OT en Ejecución.'
+            : 'Todas las alertas activas del sistema ya cuentan con su requisición en la matriz.',
+      });
+      return;
+    }
+
+    updateNormativeItems((prev) => [...newItems, ...prev]);
+    setNormativeToast({
+      tone: 'success',
+      message: `Se sincronizaron ${newItems.length} nueva(s) requisición(es) normativa(s) desde las alertas del sistema.`,
+    });
+  }, [normativeItems, normativeAudit.detectedAlerts, updateNormativeItems]);
+
+  const handleSubmitCreateNormativeRequisition = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newReqTitle.trim();
+    if (!title) return;
+    const pkg =
+      PROCUREMENT_PACKAGES.find((p) => p.id === newReqPackageId) ?? PROCUREMENT_PACKAGES[0];
+    const seq = String(normativeItems.length + 1).padStart(2, '0');
+    const nowIso = new Date().toISOString();
+    const created: NormativeProcurementItem = {
+      id: `proc-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      code: `PROC-REQ-${seq}`,
+      packageId: pkg.id,
+      title,
+      description:
+        newReqNotes.trim() ||
+        `${pkg.shortTitle} · ${pkg.mandatoryDocs}`,
+      phaseId: newReqPhase,
+      tankTag: newReqTank,
+      linkedOts: newReqLinkedOts.trim() || `OT-${newReqTank === 'Todos' ? 'GENERAL' : newReqTank}`,
+      normaRefs: newReqNormaRefs.trim() || pkg.norms,
+      priority: newReqPriority,
+      stage: 'solped',
+      quantity: Math.max(1, Number(newReqQty) || 1),
+      unit: newReqUnit.trim() || 'Lote',
+      estimatedCostUsd: Math.max(0, Number(newReqCostUsd) || 0),
+      supplierName: newReqSupplier.trim() || 'Por Cotizar (Evaluación ISO Cl. 8.4.1)',
+      ocNumber: '',
+      targetDateYmd: newReqTargetDate || INSTITUTIONAL_META.inicioCampana,
+      deliveryLocation: newReqDeliveryLoc.trim() || 'Almacén Obra',
+      qaRequirements: pkg.mandatoryDocs,
+      preservationSpec: pkg.preservationRule,
+      checklist: [
+        {
+          id: `chk-new-1-${Date.now()}`,
+          label: `Documentación obligatoria: ${pkg.mandatoryDocs.slice(0, 75)}`,
+          done: false,
+        },
+        {
+          id: `chk-new-2-${Date.now()}`,
+          label: `Preservación Cl. 8.5.4: ${pkg.preservationRule.slice(0, 75)}`,
+          done: false,
+        },
+        {
+          id: `chk-new-3-${Date.now()}`,
+          label: `Hold Point QA/QC: ${pkg.holdPointNote.slice(0, 75)}`,
+          done: false,
+        },
+      ],
+      notes: newReqNotes.trim() || 'Requisición creada desde el módulo Procura Normativa Integral.',
+      linkedConsumableId: newReqConsumableId || undefined,
+      manualStockAvailable: newReqConsumableId
+        ? undefined
+        : Math.max(0, Number(newReqManualStock) || 0),
+      isCustom: true,
+      updatedAtIso: nowIso,
+    };
+    updateNormativeItems((prev) => [created, ...prev]);
+    setExpandedNormativeId(created.id);
+    setShowCreateRequisitionModal(false);
+    setNewReqTitle('');
+    setNewReqNotes('');
+    setNewReqNormaRefs('');
+    setNewReqConsumableId('');
+    setNewReqManualStock('0');
+    setNormativeToast({
+      tone: 'success',
+      message: `Requisición ${created.code} creada en etapa 1 (SOLPED) y enlazada al sistema.`,
+    });
+  };
+
+  const handleDeleteRequisition = useCallback(
+    (itemId: string) => {
+      updateNormativeItems((prev) => prev.filter((i) => i.id !== itemId));
+      if (expandedNormativeId === itemId) setExpandedNormativeId(null);
+    },
+    [updateNormativeItems, expandedNormativeId]
+  );
+
+  const handleExportProcurementPdf = useCallback(() => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const blob = buildProcurementMatrixPdfBlob(normativeItems, normativeAudit);
+    triggerProcurementBlobDownload(blob, `Matriz_Procura_Normativa_API653_${stamp}.pdf`);
+    setNormativeToast({
+      tone: 'success',
+      message: `Matriz de Procura Normativa descargada en PDF (${normativeItems.length} ítems).`,
+    });
+  }, [normativeItems, normativeAudit]);
+
+  const handleExportProcurementExcel = useCallback(() => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const blob = buildProcurementMatrixExcelBlob(normativeItems, normativeAudit);
+    triggerProcurementBlobDownload(blob, `Matriz_Procura_Normativa_API653_${stamp}.xls`);
+    setNormativeToast({
+      tone: 'success',
+      message: `Libro Excel (.XLS) de Procura Normativa descargado (${normativeItems.length} ítems).`,
+    });
+  }, [normativeItems, normativeAudit]);
+
+  const handleSaveProcurementToArchiver = useCallback(async () => {
+    setIsArchivingMatrix(true);
+    try {
+      const saved = await saveProcurementMatrixToArchiver(normativeItems, normativeAudit);
+      setNormativeToast({
+        tone: 'success',
+        message: `Archivado en Registro API 653 (Carpeta 13_procura_scada_kpi): ${saved.pdfName} y ${saved.xlsName}.`,
+      });
+    } catch {
+      setNormativeToast({
+        tone: 'info',
+        message: 'No se pudo escribir en el archivador local. Intente nuevamente.',
+      });
+    } finally {
+      setIsArchivingMatrix(false);
+    }
+  }, [normativeItems, normativeAudit]);
 
   const todayLocalYmd = useMemo(() => {
     const d = new Date();
@@ -1486,6 +2076,27 @@ export function ProcurementModuleView({
             <div className="flex flex-wrap rounded-md border border-slate-300 bg-slate-50 p-0.5">
               <button
                 type="button"
+                onClick={() => setActiveSubView('procura_normativa')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-3 py-1.5 text-xs font-bold transition-colors ${
+                  activeSubView === 'procura_normativa'
+                    ? 'bg-emerald-700 text-white'
+                    : 'text-emerald-800 hover:bg-emerald-50'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Procura Normativa</span>
+                <span
+                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded px-1 font-mono text-[10px] font-bold tabular-nums ${
+                    activeSubView === 'procura_normativa'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-emerald-100 text-emerald-900'
+                  }`}
+                >
+                  {normativeAudit.compliancePct}%
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveSubView('inventario')}
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-3 py-1.5 text-xs font-bold transition-colors ${
                   activeSubView === 'inventario'
@@ -1553,7 +2164,7 @@ export function ProcurementModuleView({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar electrodo, disco, químico, OC..."
+                placeholder="Buscar norma, electrodo, OC..."
                 className="sgm-input pl-8"
               />
             </div>
@@ -1561,7 +2172,1429 @@ export function ProcurementModuleView({
         </div>
       </section>
 
-      {activeSubView === 'inventario' ? (
+      {activeSubView === 'procura_normativa' ? (
+        <div className="space-y-4">
+          {normativeToast && (
+            <div
+              className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-xs font-semibold ${
+                normativeToast.tone === 'success'
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  : 'border-sky-300 bg-sky-50 text-sky-900'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{normativeToast.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNormativeToast(null)}
+                className="rounded p-1 hover:bg-white/70"
+                aria-label="Cerrar notificación"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Top Executive Banner + Action Buttons */}
+          <section className="sgm-card sgm-card-body space-y-4">
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-700" />
+                  <h4 className="text-sm font-bold text-slate-900 sm:text-base">
+                    Sistema Integral de Procura Normativa — ISO 9001:2026 Cl. 8.4 · API 653 / 650 · ASME V/IX · SIAHO
+                  </h4>
+                </div>
+                <p className="text-xs text-slate-600">
+                  Control completo del ciclo de procura (SOLPED → Cotización → OC → QA/MTR 3.1 → Preservación Cl. 8.5.4 → Liberación FME) integrado con Bitácora, Calculadora API 653, Campo OT y Archivador.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateRequisitionModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-emerald-800"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Nueva Requisición</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSyncAllSystemGaps}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-sky-800"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Sincronizar Brechas ({normativeAudit.detectedAlerts.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportProcurementPdf}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 hover:border-sky-600 hover:text-sky-700"
+                >
+                  <FileText className="h-3.5 w-3.5 text-rose-700" />
+                  <span>PDF Matriz</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportProcurementExcel}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 hover:border-emerald-600 hover:text-emerald-700"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>Excel (.XLS)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isArchivingMatrix}
+                  onClick={() => void handleSaveProcurementToArchiver()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-900 hover:bg-sky-100 disabled:opacity-60"
+                >
+                  <FolderArchive className="h-3.5 w-3.5 text-sky-700" />
+                  <span>{isArchivingMatrix ? 'Archivando...' : 'Guardar en Archivador'}</span>
+                </button>
+
+                {normativeItems.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleLoadBaseNormativeTemplate}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-emerald-400 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
+                    <span>Cargar Guía API 653 (18)</span>
+                  </button>
+                ) : confirmResetZero ? (
+                  <div className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2 py-1">
+                    <span className="text-[11px] font-bold text-rose-900">¿Limpiar todo?</span>
+                    <button
+                      type="button"
+                      onClick={handleResetNormativeToEmpty}
+                      className="rounded bg-rose-700 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-rose-800"
+                    >
+                      Sí, Cero
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetZero(false)}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      No
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetZero(true)}
+                    title="Limpiar matriz actual y comenzar con registros nuevos desde cero"
+                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Comenzar en Cero</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* KPI Summary Strip */}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-500">
+                  Requisiciones Activas
+                </div>
+                <div className="mt-1 font-mono text-lg font-bold text-slate-900 tabular-nums">
+                  {normativeAudit.totalItems}
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  {normativeAudit.qaApprovedCount} con pase QA/MTR
+                </div>
+              </div>
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2.5">
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-emerald-800">
+                  Liberadas a Obra (FME)
+                </div>
+                <div className="mt-1 font-mono text-lg font-bold text-emerald-800 tabular-nums">
+                  {normativeAudit.releasedCount} / {normativeAudit.totalItems} ({normativeAudit.releasedPct}%)
+                </div>
+                <div className="text-[11px] text-emerald-700">Material en frente seguro</div>
+              </div>
+              <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2.5">
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-sky-800">
+                  Cumplimiento Normativo QA
+                </div>
+                <div className="mt-1 font-mono text-lg font-bold text-sky-800 tabular-nums">
+                  {normativeAudit.compliancePct}%
+                </div>
+                <div className="text-[11px] text-sky-700 tabular-nums">
+                  {normativeAudit.checklistDone} / {normativeAudit.checklistTotal} requisitos verificados
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-500">
+                  Comprometido OC vs Est.
+                </div>
+                <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                  ${normativeAudit.committedBudgetUsd.toLocaleString('en-US')}
+                </div>
+                <div className="text-[11px] text-slate-600 tabular-nums">
+                  de ${normativeAudit.totalBudgetUsd.toLocaleString('en-US')} USD
+                </div>
+              </div>
+              <div
+                className={`rounded-lg border px-3 py-2.5 ${
+                  normativeAudit.detectedAlerts.length > 0 || normativeAudit.criticalPendingCount > 0
+                    ? 'border-amber-300 bg-amber-50'
+                    : 'border-emerald-200 bg-emerald-50/40'
+                }`}
+              >
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-700">
+                  Brechas / Críticos Pend.
+                </div>
+                <div className="mt-1 font-mono text-lg font-bold text-amber-800 tabular-nums">
+                  {normativeAudit.detectedAlerts.length} · {normativeAudit.criticalPendingCount} crít.
+                </div>
+                <div className="text-[11px] text-slate-600">Lectura viva del sistema</div>
+              </div>
+            </div>
+
+            {/* 6-Stage ISO 9001:2026 Cl. 8.4 Pipeline */}
+            <div>
+              <div className="mb-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                <span>Ciclo de Vida Normativo de Procura (Clic para filtrar etapa)</span>
+                {normativeStageFilter !== 'Todas' && (
+                  <button
+                    type="button"
+                    onClick={() => setNormativeStageFilter('Todas')}
+                    className="text-sky-700 hover:underline"
+                  >
+                    Ver todas las etapas
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+                {PROCUREMENT_STAGES.map((st) => {
+                  const count = stageCountsMap.get(st.id) ?? 0;
+                  const isActive = normativeStageFilter === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() =>
+                        setNormativeStageFilter((curr) => (curr === st.id ? 'Todas' : st.id))
+                      }
+                      className={`rounded-lg border p-2.5 text-left transition-colors ${
+                        isActive
+                          ? 'border-sky-700 bg-sky-700 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-sky-500 hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`font-mono text-[10px] font-bold ${
+                            isActive ? 'text-sky-100' : 'text-sky-700'
+                          }`}
+                        >
+                          {st.isoClause}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                            isActive ? 'bg-white/20 text-white' : 'bg-white text-slate-900'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs font-bold leading-tight">{st.label}</div>
+                      <div
+                        className={`mt-1 line-clamp-2 text-[10.5px] leading-snug ${
+                          isActive ? 'text-sky-100' : 'text-slate-500'
+                        }`}
+                      >
+                        {st.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* Dynamic System-Wide Detected Alerts */}
+          {normativeAudit.detectedAlerts.length > 0 && (
+            <section className="overflow-hidden rounded-lg border border-amber-300 bg-amber-50/70">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-100/80 px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-amber-800" />
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-amber-950">
+                    Requerimientos de Procura Detectados Automáticamente en el Sistema ({normativeAudit.detectedAlerts.length})
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSyncAllSystemGaps}
+                  className="inline-flex items-center gap-1 rounded bg-amber-800 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-900"
+                >
+                  <Plus className="h-3 w-3" />
+                  Generar Todas en SOLPED
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 p-3.5 lg:grid-cols-2">
+                {normativeAudit.detectedAlerts.map((al) => (
+                  <div
+                    key={al.id}
+                    className="flex flex-col justify-between gap-2 rounded-md border border-amber-200 bg-white p-3"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-white ${
+                            al.severity === 'critica' ? 'bg-rose-600' : 'bg-amber-600'
+                          }`}
+                        >
+                          {al.severity === 'critica' ? 'Crítica' : 'Alta'}
+                        </span>
+                        <span className="font-mono text-[10.5px] font-bold text-sky-800">
+                          {al.sourceModule}
+                        </span>
+                        <span className="text-slate-300">·</span>
+                        <span className="text-[10.5px] font-semibold text-slate-600">
+                          {al.normaRef}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs font-bold text-slate-900">{al.title}</div>
+                      <p className="mt-0.5 text-[11px] text-slate-600">{al.detail}</p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px]">
+                      <span className="font-mono text-slate-600">
+                        {al.suggestedTank} · {al.suggestedQuantity} {al.suggestedUnit} · Est. $
+                        {al.suggestedCostUsd.toLocaleString('en-US')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCreateRequisitionFromAlert(al)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-700 px-2.5 py-1 font-bold text-white hover:bg-sky-800"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Crear SOLPED
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Collapsible 6 Normative Discipline Packages Guide */}
+          <section className="sgm-card overflow-hidden">
+            <div className="sgm-section-header">
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-sky-700" />
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wide text-slate-900">
+                    Marco Normativo Integral por Paquete Técnico (A–F)
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Especificaciones obligatorias de certificación MTR 3.1, calibración ISO 17025, preservación Cl. 8.5.4 y Hold Points QA/QC para todo el sistema.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNormativeFramework((v) => !v)}
+                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-sky-600"
+              >
+                {showNormativeFramework ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    Ocultar Marco
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    Ver Paquetes Normativos (6)
+                  </>
+                )}
+              </button>
+            </div>
+
+            {showNormativeFramework && (
+              <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+                {PROCUREMENT_PACKAGES.map((pkg) => {
+                  const isSelected = normativePkgFilter === pkg.id;
+                  const pkgCount = normativeItems.filter((i) => i.packageId === pkg.id).length;
+                  return (
+                    <div
+                      key={pkg.id}
+                      onClick={() =>
+                        setNormativePkgFilter((curr) => (curr === pkg.id ? 'Todos' : pkg.id))
+                      }
+                      className={`cursor-pointer rounded-lg border p-3.5 transition-colors ${
+                        isSelected
+                          ? 'border-sky-600 bg-sky-50/70'
+                          : 'border-slate-200 bg-white hover:border-sky-400'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h5 className="text-xs font-bold text-slate-900">{pkg.title}</h5>
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 tabular-nums">
+                          {pkgCount} ítem(s)
+                        </span>
+                      </div>
+                      <div className="mt-1.5 rounded bg-slate-100 px-2 py-1 font-mono text-[10.5px] font-semibold text-sky-900">
+                        {pkg.norms}
+                      </div>
+                      <div className="mt-2 space-y-1 text-[11px] text-slate-700">
+                        <div>
+                          <span className="font-bold text-slate-900">Docs. Obligatorios: </span>
+                          {pkg.mandatoryDocs}
+                        </div>
+                        <div>
+                          <span className="font-bold text-slate-900">Preservación: </span>
+                          {pkg.preservationRule}
+                        </div>
+                        <div className="text-emerald-800">
+                          <span className="font-bold">Hold Point QA/QC: </span>
+                          {pkg.holdPointNote}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Main Requisitions Table & Interactive QA/QC Workbench */}
+          <section className="sgm-card overflow-hidden">
+            <div className="sgm-section-header flex-wrap gap-2">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-900">
+                  Matriz Ejecutiva de Requisiciones y Trazabilidad ({filteredNormativeItems.length} de {normativeItems.length})
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Expanda cualquier requisición para verificar sus requisitos normativos, registrar OC, proveedor, costo y liberar a frente de obra.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={normativePkgFilter}
+                  onChange={(e) =>
+                    setNormativePkgFilter(
+                      e.target.value as 'Todos' | ProcurementDisciplinePackageId
+                    )
+                  }
+                  aria-label="Filtrar por paquete normativo"
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+                >
+                  <option value="Todos">Todos los Paquetes (A–F)</option>
+                  {PROCUREMENT_PACKAGES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.shortTitle}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={normativeTankFilter}
+                  onChange={(e) =>
+                    setNormativeTankFilter(e.target.value as 'ALL' | TankId | 'Todos')
+                  }
+                  aria-label="Filtrar por tanque"
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+                >
+                  <option value="ALL">Todos los Tanques</option>
+                  {INSTITUTIONAL_META.tanques.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                  <option value="Todos">Transversales (3 Tanques)</option>
+                </select>
+                <select
+                  value={normativePriorityFilter}
+                  onChange={(e) =>
+                    setNormativePriorityFilter(e.target.value as 'Todas' | ProcurementPriority)
+                  }
+                  aria-label="Filtrar por prioridad"
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+                >
+                  <option value="Todas">Todas las Prioridades</option>
+                  <option value="Crítica">Prioridad Crítica</option>
+                  <option value="Alta">Prioridad Alta</option>
+                  <option value="Normal">Prioridad Normal</option>
+                </select>
+              </div>
+            </div>
+
+            {filteredNormativeItems.length === 0 ? (
+              <div className="space-y-3 px-6 py-10 text-center">
+                <p className="text-xs font-semibold text-slate-600">
+                  {normativeItems.length === 0
+                    ? 'Matriz limpia en cero (0 registros). Comience registrando una nueva requisición normativa con todas sus variables o sincronice brechas reales del sistema.'
+                    : 'No hay requisiciones que coincidan con los filtros seleccionados.'}
+                </p>
+                {normativeItems.length === 0 && (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateRequisitionModal(true)}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Crear Primer Registro Nuevo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadBaseNormativeTemplate}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:border-sky-600"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-sky-700" />
+                      <span>Cargar Guía Base API 653 (18)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {filteredNormativeItems.map((item) => {
+                  const isExpanded = expandedNormativeId === item.id;
+                  const checksDone = item.checklist.filter((c) => c.done).length;
+                  const checksTotal = item.checklist.length;
+                  const checkPct =
+                    checksTotal > 0 ? Math.round((checksDone / checksTotal) * 100) : 100;
+                  const stageIdx = PROCUREMENT_STAGES.findIndex((s) => s.id === item.stage);
+                  const stageMeta = PROCUREMENT_STAGES[stageIdx] ?? PROCUREMENT_STAGES[0];
+                  const sysCtx = resolveNormativeItemSystemContext({
+                    item,
+                    workOrders,
+                    fieldStateMap,
+                    consumablesEval: fallbackEval,
+                    tankApi653Evaluations: resolvedTankEvaluations,
+                  });
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`transition-colors ${
+                        item.stage === 'liberada_obra' ? 'bg-emerald-50/25' : 'bg-white'
+                      }`}
+                    >
+                      <div className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-xs font-bold text-sky-800">
+                              {item.code}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                                item.priority === 'Crítica'
+                                  ? 'bg-rose-600 text-white'
+                                  : item.priority === 'Alta'
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {item.priority}
+                            </span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-800">
+                              {item.tankTag} · {item.phaseId}
+                            </span>
+                            <span className="font-mono text-[10.5px] font-semibold text-emerald-800">
+                              {item.normaRefs}
+                            </span>
+                            {sysCtx.api653WorstStatus !== 'PENDIENTE' && (
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                  sysCtx.api653WorstStatus === 'CUMPLE'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : sysCtx.api653WorstStatus === 'ADVERTENCIA'
+                                      ? 'bg-amber-100 text-amber-900'
+                                      : 'bg-rose-100 text-rose-900'
+                                }`}
+                              >
+                                API 653: {sysCtx.api653WorstStatus}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-xs font-bold text-slate-900 sm:text-sm">
+                            {item.title}
+                          </div>
+                          {item.description && (
+                            <p className="text-[11px] leading-snug text-slate-600">
+                              {item.description}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 tabular-nums">
+                            <span>
+                              <strong>OT:</strong> {item.linkedOts} ({sysCtx.activeOtsCount} act. /{' '}
+                              {sysCtx.completedOtsCount} comp. · {sysCtx.phaseHhPct}% HH)
+                            </span>
+                            <span>
+                              <strong>Req.:</strong> {item.quantity} {item.unit}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[10.5px] font-bold ${
+                                sysCtx.hasStockDeficit
+                                  ? 'bg-rose-50 text-rose-800'
+                                  : 'bg-emerald-50 text-emerald-800'
+                              }`}
+                            >
+                              {sysCtx.stockSourceLabel}: {sysCtx.availableStock} · Faltante:{' '}
+                              {sysCtx.netRequiredQty}
+                            </span>
+                            <span>
+                              <strong>Proveedor:</strong> {item.supplierName}
+                            </span>
+                            {item.ocNumber && (
+                              <span className="font-mono font-semibold text-sky-800">
+                                OC: {item.ocNumber}
+                              </span>
+                            )}
+                            <span className="font-mono font-bold text-slate-900">
+                              Est. ${item.estimatedCostUsd.toLocaleString('en-US')} USD
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Right: QA Progress + Stage Selector + Expand Button */}
+                        <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+                          <div className="min-w-[115px] rounded border border-slate-200 bg-slate-50 px-2.5 py-1">
+                            <div className="flex items-center justify-between text-[10px] font-bold text-slate-600 tabular-nums">
+                              <span>QA/QC</span>
+                              <span
+                                className={
+                                  checkPct === 100 ? 'text-emerald-700' : 'text-amber-700'
+                                }
+                              >
+                                {checksDone}/{checksTotal} ({checkPct}%)
+                              </span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                              <div
+                                className={`h-full ${
+                                  checkPct === 100 ? 'bg-emerald-600' : 'bg-sky-600'
+                                }`}
+                                style={{ width: `${checkPct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <select
+                            value={item.stage}
+                            onChange={(e) =>
+                              handleChangeNormativeStage(
+                                item.id,
+                                e.target.value as ProcurementLifecycleStage
+                              )
+                            }
+                            aria-label={`Etapa de procura para ${item.code}`}
+                            className={`rounded-md border px-2 py-1.5 text-[11px] font-bold ${
+                              item.stage === 'liberada_obra'
+                                ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                                : 'border-slate-300 bg-white text-slate-800'
+                            }`}
+                          >
+                            {PROCUREMENT_STAGES.map((st) => (
+                              <option key={st.id} value={st.id}>
+                                {st.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          {stageIdx < PROCUREMENT_STAGES.length - 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleAdvanceNormativeStage(item.id)}
+                              title={`Avanzar a ${PROCUREMENT_STAGES[stageIdx + 1]?.label}`}
+                              className="inline-flex items-center gap-1 rounded-md bg-sky-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-sky-800"
+                            >
+                              <span>Avanzar</span>
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedNormativeId((curr) =>
+                                curr === item.id ? null : item.id
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-sky-600 hover:text-sky-700"
+                          >
+                            {isExpanded ? (
+                              <>
+                                <ChevronUp className="h-3.5 w-3.5" />
+                                <span>Cerrar Edición</span>
+                              </>
+                            ) : (
+                              <>
+                                <ChevronDown className="h-3.5 w-3.5" />
+                                <span>Editar Variables &amp; QA</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="border-t border-slate-200 bg-slate-50/90 px-4 py-4">
+                          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                            {/* Left 5 cols: Mandatory Normative QA/QC Checklist + Live Stock Sync */}
+                            <div className="space-y-3 xl:col-span-5">
+                              {/* Live Inventory Link & Stock Action Card */}
+                              <div className="rounded-lg border border-sky-200 bg-white p-3 text-xs space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-900">
+                                    Enlace con Existencias Reales del Sistema
+                                  </span>
+                                  {sysCtx.linkedConsumable && onReceiveRestock && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleSyncItemToRealStock(
+                                          item,
+                                          sysCtx.netRequiredQty > 0
+                                            ? sysCtx.netRequiredQty
+                                            : sysCtx.linkedConsumable!.def.recommendedOrderQty
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-800"
+                                    >
+                                      <PackagePlus className="h-3 w-3" />
+                                      Ingresar +
+                                      {sysCtx.netRequiredQty > 0
+                                        ? sysCtx.netRequiredQty
+                                        : sysCtx.linkedConsumable.def.recommendedOrderQty}{' '}
+                                      a Stock
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-3 gap-2 rounded bg-slate-50 p-2 text-center font-mono text-[11px] tabular-nums">
+                                  <div>
+                                    <div className="text-[10px] text-slate-500">Requerido</div>
+                                    <div className="font-bold text-slate-900">
+                                      {item.quantity} {item.unit}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-slate-500">Existencia</div>
+                                    <div className="font-bold text-sky-800">
+                                      {sysCtx.availableStock} {item.unit}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-slate-500">Faltante Neto</div>
+                                    <div
+                                      className={`font-bold ${
+                                        sysCtx.netRequiredQty > 0
+                                          ? 'text-rose-700'
+                                          : 'text-emerald-700'
+                                      }`}
+                                    >
+                                      {sysCtx.netRequiredQty} {item.unit}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                  <label className="block">
+                                    <span className="text-[10.5px] font-semibold text-slate-700">
+                                      Vincular a Consumible Crítico
+                                    </span>
+                                    <select
+                                      value={item.linkedConsumableId ?? ''}
+                                      onChange={(e) =>
+                                        handlePatchNormativeField(item.id, {
+                                          linkedConsumableId: e.target.value || undefined,
+                                        })
+                                      }
+                                      className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900"
+                                    >
+                                      <option value="">-- Control Manual en Obra --</option>
+                                      {CRITICAL_CONSUMABLES.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.code} · {c.name.slice(0, 30)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  {!item.linkedConsumableId && (
+                                    <label className="block">
+                                      <span className="text-[10.5px] font-semibold text-slate-700">
+                                        Existencia Disponible Actual
+                                      </span>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        value={item.manualStockAvailable ?? 0}
+                                        onChange={(e) =>
+                                          handlePatchNormativeField(item.id, {
+                                            manualStockAvailable: Math.max(
+                                              0,
+                                              Number(e.target.value) || 0
+                                            ),
+                                          })
+                                        }
+                                        className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] font-bold text-slate-900"
+                                      />
+                                    </label>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between">
+                                <h5 className="text-xs font-bold uppercase tracking-wide text-slate-900">
+                                  Verificación Normativa ({stageMeta.isoClause})
+                                </h5>
+                                <span className="font-mono text-[11px] font-semibold text-sky-800">
+                                  {checksDone} / {checksTotal} cumplidos
+                                </span>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                {item.checklist.map((chk) => (
+                                  <div
+                                    key={chk.id}
+                                    className={`flex items-start justify-between gap-2 rounded-md border p-2 text-xs transition-colors ${
+                                      chk.done
+                                        ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950'
+                                        : 'border-slate-200 bg-white text-slate-800 hover:border-sky-400'
+                                    }`}
+                                  >
+                                    <label className="flex flex-1 cursor-pointer items-start gap-2">
+                                      <input
+                                        type="checkbox"
+                                        checked={chk.done}
+                                        onChange={() =>
+                                          handleToggleNormativeCheck(item.id, chk.id)
+                                        }
+                                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700"
+                                      />
+                                      <span className={chk.done ? 'line-through opacity-80' : ''}>
+                                        {chk.label}
+                                      </span>
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDeleteNormativeCheck(item.id, chk.id)
+                                      }
+                                      title="Quitar requisito"
+                                      className="shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-700"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  value={newCheckDraftByItem[item.id] ?? ''}
+                                  onChange={(e) =>
+                                    setNewCheckDraftByItem((prev) => ({
+                                      ...prev,
+                                      [item.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Agregar nuevo requisito QA/QC o norma..."
+                                  className="flex-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddNormativeCheck(item.id)}
+                                  className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-900"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  Check
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Right 7 cols: Full Variable Editor */}
+                            <div className="space-y-2.5 xl:col-span-7">
+                              <div className="flex items-center justify-between">
+                                <h5 className="text-xs font-bold uppercase tracking-wide text-slate-900">
+                                  Edición Completa de Variables de Procura
+                                </h5>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRequisition(item.id)}
+                                  className="inline-flex items-center gap-1 rounded border border-rose-300 bg-white px-2 py-0.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  Eliminar Registro
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                                <label className="block sm:col-span-2 lg:col-span-3">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Título / Especificación del Requerimiento
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={item.title}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        title: e.target.value,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
+                                  />
+                                </label>
+                                <label className="block sm:col-span-2 lg:col-span-3">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Descripción Técnica Detallada
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={item.description}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        description: e.target.value,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Paquete Normativo
+                                  </span>
+                                  <select
+                                    value={item.packageId}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        packageId: e.target
+                                          .value as ProcurementDisciplinePackageId,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                                  >
+                                    {PROCUREMENT_PACKAGES.map((p) => (
+                                      <option key={p.id} value={p.id}>
+                                        {p.shortTitle}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Tanque
+                                  </span>
+                                  <select
+                                    value={item.tankTag}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        tankTag: e.target.value as TankId | 'Todos',
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                                  >
+                                    {INSTITUTIONAL_META.tanques.map((t) => (
+                                      <option key={t} value={t}>
+                                        {t}
+                                      </option>
+                                    ))}
+                                    <option value="Todos">Todos</option>
+                                  </select>
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Fase / Prioridad
+                                  </span>
+                                  <div className="mt-0.5 grid grid-cols-2 gap-1">
+                                    <select
+                                      value={item.phaseId}
+                                      onChange={(e) =>
+                                        handlePatchNormativeField(item.id, {
+                                          phaseId: e.target.value as PhaseId,
+                                        })
+                                      }
+                                      className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900"
+                                    >
+                                      {PHASE_GROUPS.map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.roman}
+                                        </option>
+                                      ))}
+                                      <option value="RUTINAS">RUT</option>
+                                    </select>
+                                    <select
+                                      value={item.priority}
+                                      onChange={(e) =>
+                                        handlePatchNormativeField(item.id, {
+                                          priority: e.target.value as ProcurementPriority,
+                                        })
+                                      }
+                                      className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-slate-900"
+                                    >
+                                      <option value="Crítica">Crítica</option>
+                                      <option value="Alta">Alta</option>
+                                      <option value="Normal">Normal</option>
+                                    </select>
+                                  </div>
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Cantidad Requerida
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={item.quantity}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        quantity: Math.max(0, Number(e.target.value) || 0),
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-bold text-slate-900"
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Unidad
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={item.unit}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, { unit: e.target.value })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Presupuesto Est. (USD)
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step={50}
+                                    value={item.estimatedCostUsd}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        estimatedCostUsd: Math.max(0, Number(e.target.value) || 0),
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-bold text-slate-900"
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    OT(s) Vinculadas
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={item.linkedOts}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        linkedOts: e.target.value,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs text-slate-900"
+                                  />
+                                </label>
+                                <label className="block sm:col-span-2">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Normas Rectoras
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={item.normaRefs}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        normaRefs: e.target.value,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Proveedor Homologado
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={item.supplierName}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        supplierName: e.target.value,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Número de OC
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={item.ocNumber}
+                                    placeholder="Ej. OC-653-2026-014"
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        ocNumber: e.target.value,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-semibold text-slate-900"
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Fecha Meta en Sitio
+                                  </span>
+                                  <input
+                                    type="date"
+                                    value={item.targetDateYmd}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        targetDateYmd: e.target.value,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs text-slate-900"
+                                  />
+                                </label>
+                                <label className="block sm:col-span-2 lg:col-span-3">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Punto de Entrega / Resguardo
+                                  </span>
+                                  <input
+                                    type="text"
+                                    list={`loc-opts-${item.id}`}
+                                    value={item.deliveryLocation}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, {
+                                        deliveryLocation: e.target.value,
+                                      })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                                  />
+                                  <datalist id={`loc-opts-${item.id}`}>
+                                    <option value="Almacén Obra" />
+                                    <option value="Termo Horno 120-150°C" />
+                                    <option value="Frente Tanque Directo" />
+                                    <option value="Almacén QA/QC" />
+                                    <option value="Laboratorio NDT" />
+                                  </datalist>
+                                </label>
+                                <label className="block sm:col-span-2 lg:col-span-3">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Requisitos QA/QC y Preservación (ISO Cl. 8.5.4)
+                                  </span>
+                                  <div className="mt-0.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                    <input
+                                      type="text"
+                                      value={item.qaRequirements}
+                                      onChange={(e) =>
+                                        handlePatchNormativeField(item.id, {
+                                          qaRequirements: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Requisitos QA/QC"
+                                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={item.preservationSpec}
+                                      onChange={(e) =>
+                                        handlePatchNormativeField(item.id, {
+                                          preservationSpec: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Regla de preservación"
+                                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                                    />
+                                  </div>
+                                </label>
+                                <label className="block sm:col-span-2 lg:col-span-3">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    Observaciones Técnicas / Certificados MTR / Lotes
+                                  </span>
+                                  <textarea
+                                    rows={2}
+                                    value={item.notes}
+                                    onChange={(e) =>
+                                      handlePatchNormativeField(item.id, { notes: e.target.value })
+                                    }
+                                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Modal to Add New Normative Requisition */}
+          {showCreateRequisitionModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+              <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+                <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-5 w-5 text-emerald-700" />
+                    <h4 className="text-sm font-bold text-slate-900">
+                      Nueva Requisición de Procura Normativa (SOLPED)
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateRequisitionModal(false)}
+                    className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                    aria-label="Cerrar modal"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={handleSubmitCreateNormativeRequisition}
+                  className="space-y-3 p-5 text-xs"
+                >
+                  <label className="block">
+                    <span className="font-bold text-slate-800">
+                      Descripción Técnica del Material, Equipo o Servicio *
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={newReqTitle}
+                      onChange={(e) => setNewReqTitle(e.target.value)}
+                      placeholder="Ej. Planchas ASTM A516 Gr.70 esp. 1/2 pulg con MTR EN 10204 3.1"
+                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Paquete Normativo</span>
+                      <select
+                        value={newReqPackageId}
+                        onChange={(e) =>
+                          setNewReqPackageId(e.target.value as ProcurementDisciplinePackageId)
+                        }
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      >
+                        {PROCUREMENT_PACKAGES.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Prioridad</span>
+                      <select
+                        value={newReqPriority}
+                        onChange={(e) =>
+                          setNewReqPriority(e.target.value as ProcurementPriority)
+                        }
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      >
+                        <option value="Crítica">Crítica (Ruta Crítica API 653 / SIAHO)</option>
+                        <option value="Alta">Alta</option>
+                        <option value="Normal">Normal</option>
+                      </select>
+                    </label>
+
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Tanque Destino</span>
+                      <select
+                        value={newReqTank}
+                        onChange={(e) => setNewReqTank(e.target.value as TankId | 'Todos')}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      >
+                        {INSTITUTIONAL_META.tanques.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                        <option value="Todos">Todos (3 Tanques)</option>
+                      </select>
+                    </label>
+
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Fase Constructiva</span>
+                      <select
+                        value={newReqPhase}
+                        onChange={(e) => setNewReqPhase(e.target.value as PhaseId)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900"
+                      >
+                        {PHASE_GROUPS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.roman} — {p.shortTitle}
+                          </option>
+                        ))}
+                        <option value="RUTINAS">Rutinas / CBM</option>
+                      </select>
+                    </label>
+
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Cantidad Requerida</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={newReqQty}
+                        onChange={(e) => setNewReqQty(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Unidad</span>
+                      <input
+                        type="text"
+                        value={newReqUnit}
+                        onChange={(e) => setNewReqUnit(e.target.value)}
+                        placeholder="Lote, kg, láminas, kits..."
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="font-bold text-slate-800">
+                        Vincular a Consumible Real (Inventario)
+                      </span>
+                      <select
+                        value={newReqConsumableId}
+                        onChange={(e) => setNewReqConsumableId(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                      >
+                        <option value="">Control manual de existencias en obra</option>
+                        {CRITICAL_CONSUMABLES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} · {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {!newReqConsumableId ? (
+                      <label className="block">
+                        <span className="font-bold text-slate-800">
+                          Existencia Disponible Inicial
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={newReqManualStock}
+                          onChange={(e) => setNewReqManualStock(e.target.value)}
+                          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                        />
+                      </label>
+                    ) : (
+                      <div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-semibold text-sky-900">
+                        Existencia sincronizada automáticamente desde Inventario &amp; Bitácora.
+                      </div>
+                    )}
+
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Costo Estimado (USD)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={newReqCostUsd}
+                        onChange={(e) => setNewReqCostUsd(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Fecha Meta Entrega</span>
+                      <input
+                        type="date"
+                        value={newReqTargetDate}
+                        onChange={(e) => setNewReqTargetDate(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="font-bold text-slate-800">OT(s) Vinculadas</span>
+                      <input
+                        type="text"
+                        value={newReqLinkedOts}
+                        onChange={(e) => setNewReqLinkedOts(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Proveedor Propuesto</span>
+                      <input
+                        type="text"
+                        value={newReqSupplier}
+                        onChange={(e) => setNewReqSupplier(e.target.value)}
+                        placeholder="Opcional"
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Normas Aplicables</span>
+                      <input
+                        type="text"
+                        value={newReqNormaRefs}
+                        onChange={(e) => setNewReqNormaRefs(e.target.value)}
+                        placeholder="Opcional (toma las del paquete por defecto)"
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-bold text-slate-800">Punto de Entrega</span>
+                      <input
+                        type="text"
+                        value={newReqDeliveryLoc}
+                        onChange={(e) => setNewReqDeliveryLoc(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block">
+                    <span className="font-bold text-slate-800">Notas / Especificación QA</span>
+                    <textarea
+                      rows={2}
+                      value={newReqNotes}
+                      onChange={(e) => setNewReqNotes(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                    />
+                  </label>
+
+                  <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateRequisitionModal(false)}
+                      className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Registrar SOLPED Normativa
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : activeSubView === 'inventario' ? (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           {/* Left 8 cols: Critical Consumables Reorder Table */}
           <section className="sgm-card overflow-hidden xl:col-span-8">
@@ -2772,6 +4805,7 @@ export function resetProcurementAndBudgetStorageToZero(): void {
   try {
     window.localStorage.setItem(PROCUREMENT_STORAGE_KEY, JSON.stringify({}));
     window.localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(DEFAULT_BUDGET_RATES));
+    resetNormativeProcurementToZero();
   } catch {
     // Ignore storage error
   }

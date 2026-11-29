@@ -74,6 +74,12 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
 ]);
 
 export type PlanningSubTab = 'edt' | 'diario' | 'heatmap';
+export type ProcurementSubTab =
+  | 'procura_normativa'
+  | 'inventario'
+  | 'qr_recepcion'
+  | 'sugerencias'
+  | 'ordenes';
 
 export type DevicePrintReportType =
   | 'weekly'
@@ -119,6 +125,7 @@ export interface SgmWorkspaceState {
   innerPopupOpen: boolean;
   activeModule: ModuleId | null;
   planningInitialTab: PlanningSubTab;
+  procurementInitialTab: ProcurementSubTab;
   isSystemPanelOpen: boolean;
   showAllExpiring48h: boolean;
   pendingQrSyncSnapshot: SystemSyncSnapshot | null;
@@ -249,8 +256,10 @@ export type SgmWorkspaceAction =
       type: 'SET_ACTIVE_MODULE';
       moduleId: ModuleId | null;
       planningTab?: PlanningSubTab;
+      procurementTab?: ProcurementSubTab;
     }
   | { type: 'SET_PLANNING_INITIAL_TAB'; tab: PlanningSubTab }
+  | { type: 'SET_PROCUREMENT_INITIAL_TAB'; tab: ProcurementSubTab }
   | { type: 'SET_SYSTEM_PANEL_OPEN'; isOpen: boolean }
   | { type: 'TOGGLE_SYSTEM_PANEL' }
   | { type: 'TOGGLE_SHOW_ALL_EXPIRING_48H' }
@@ -307,6 +316,7 @@ export function createInitialSgmWorkspaceState(
     innerPopupOpen: false,
     activeModule: null,
     planningInitialTab: 'edt',
+    procurementInitialTab: 'inventario',
     isSystemPanelOpen: false,
     showAllExpiring48h: false,
     pendingQrSyncSnapshot: null,
@@ -741,6 +751,7 @@ export function sgmWorkspaceReducer(
         ...state,
         activeModule: action.moduleId,
         planningInitialTab: action.planningTab ?? state.planningInitialTab,
+        procurementInitialTab: action.procurementTab ?? state.procurementInitialTab,
         isSystemPanelOpen: false,
         innerPopupOpen: action.moduleId === null ? false : state.innerPopupOpen,
       };
@@ -750,6 +761,13 @@ export function sgmWorkspaceReducer(
       return {
         ...state,
         planningInitialTab: action.tab,
+      };
+    }
+
+    case 'SET_PROCUREMENT_INITIAL_TAB': {
+      return {
+        ...state,
+        procurementInitialTab: action.tab,
       };
     }
 
@@ -848,14 +866,20 @@ export interface SgmWorkspaceContextValue {
   innerPopupOpen: boolean;
   activeModule: ModuleId | null;
   planningInitialTab: PlanningSubTab;
+  procurementInitialTab: ProcurementSubTab;
   isSystemPanelOpen: boolean;
   showAllExpiring48h: boolean;
   pendingQrSyncSnapshot: SystemSyncSnapshot | null;
   pendingQrImportError: string | null;
 
   setInnerPopupOpen: (isOpen: boolean) => void;
-  setActiveModule: (moduleId: ModuleId | null, planningTab?: PlanningSubTab) => void;
+  setActiveModule: (
+    moduleId: ModuleId | null,
+    planningTab?: PlanningSubTab,
+    procurementTab?: ProcurementSubTab
+  ) => void;
   setPlanningInitialTab: (tab: PlanningSubTab) => void;
+  setProcurementInitialTab: (tab: ProcurementSubTab) => void;
   setSystemPanelOpen: (isOpen: boolean) => void;
   toggleSystemPanel: () => void;
   toggleShowAllExpiring48h: () => void;
@@ -1179,14 +1203,22 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setActiveModule = useCallback(
-    (moduleId: ModuleId | null, planningTab?: PlanningSubTab) => {
-      dispatch({ type: 'SET_ACTIVE_MODULE', moduleId, planningTab });
+    (
+      moduleId: ModuleId | null,
+      planningTab?: PlanningSubTab,
+      procurementTab?: ProcurementSubTab
+    ) => {
+      dispatch({ type: 'SET_ACTIVE_MODULE', moduleId, planningTab, procurementTab });
     },
     []
   );
 
   const setPlanningInitialTab = useCallback((tab: PlanningSubTab) => {
     dispatch({ type: 'SET_PLANNING_INITIAL_TAB', tab });
+  }, []);
+
+  const setProcurementInitialTab = useCallback((tab: ProcurementSubTab) => {
+    dispatch({ type: 'SET_PROCUREMENT_INITIAL_TAB', tab });
   }, []);
 
   const setSystemPanelOpen = useCallback((isOpen: boolean) => {
@@ -1291,6 +1323,7 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       innerPopupOpen: state.innerPopupOpen,
       activeModule: state.activeModule,
       planningInitialTab: state.planningInitialTab,
+      procurementInitialTab: state.procurementInitialTab,
       isSystemPanelOpen: state.isSystemPanelOpen,
       showAllExpiring48h: state.showAllExpiring48h,
       pendingQrSyncSnapshot: state.pendingQrSyncSnapshot,
@@ -1298,6 +1331,7 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       setInnerPopupOpen,
       setActiveModule,
       setPlanningInitialTab,
+      setProcurementInitialTab,
       setSystemPanelOpen,
       toggleSystemPanel,
       toggleShowAllExpiring48h,
@@ -1320,6 +1354,7 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       state.innerPopupOpen,
       state.activeModule,
       state.planningInitialTab,
+      state.procurementInitialTab,
       state.isSystemPanelOpen,
       state.showAllExpiring48h,
       state.pendingQrSyncSnapshot,
@@ -1339,6 +1374,7 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       setInnerPopupOpen,
       setActiveModule,
       setPlanningInitialTab,
+      setProcurementInitialTab,
       setSystemPanelOpen,
       toggleSystemPanel,
       toggleShowAllExpiring48h,
