@@ -1,5 +1,4 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { User } from 'firebase/auth';
 import {
   AlertTriangle,
   Check,
@@ -26,7 +25,6 @@ import {
   X,
 } from 'lucide-react';
 import { withBaseUrl } from '../data/activitiesData';
-import { signInWithGooglePopup, subscribeFirebaseAuth } from '../firebase';
 import { forceClearPwaCacheAndReload } from '../utils/offlineCache';
 
 interface GitHubDeployAssistantModalProps {
@@ -51,9 +49,6 @@ const ACTIONS_URL = 'https://github.com/sanchezrodriguezdannyjose-byte/API653-IN
 const PAGES_SETTINGS_URL =
   'https://github.com/sanchezrodriguezdannyjose-byte/API653-INVERSORA/settings/pages';
 const PUBLIC_URL = 'https://sanchezrodriguezdannyjose-byte.github.io/API653-INVERSORA/';
-const PUBLIC_DOMAIN = 'sanchezrodriguezdannyjose-byte.github.io';
-const FIREBASE_AUTH_URL =
-  'https://console.firebase.google.com/project/elated-grove-bwpgt/authentication/settings';
 
 const MAINT_YML_CONTENT = `name: Desplegar en GitHub Pages
 
@@ -138,11 +133,11 @@ const KEY_UPDATED_FILES = [
   },
   {
     path: 'src/components/modules/GlobalArchiverModuleView.tsx',
-    role: 'Archivador Registro API 653 con sincronización Google / Firestore en tiempo real',
+    role: 'Archivador Registro API 653 con guardado permanente en dispositivo móvil, historial de movimientos y respaldo ZIP',
   },
   {
-    path: 'src/firebase.ts / firebase-applet-config.json',
-    role: 'Conexión del proyecto Firebase para persistencia global multi-dispositivo',
+    path: 'src/utils/archiveStorage.ts',
+    role: 'Persistencia dual en dispositivo móvil (IndexedDB v2 + localStorage + StorageManager.persist) y exportación ZIP portátil',
   },
   {
     path: 'src/components/GitHubDeployAssistantModal.tsx',
@@ -197,16 +192,16 @@ const DEPLOY_STEPS: DeployStep[] = [
     ],
   },
   {
-    id: 'step_4_firebase_domain',
-    phase: 'Paso 4 · Firebase Console (Obligatorio para Archivador)',
-    title: 'Autorizar el dominio de GitHub Pages en Firebase Authentication',
+    id: 'step_4_mobile_device_storage',
+    phase: 'Paso 4 · Guardado Permanente en Dispositivo Móvil',
+    title: 'Confirmar memoria permanente en el módulo Registro API 653',
     summary:
-      'Para que el inicio de sesión con Google dentro del Archivador "Registro API 653" funcione desde GitHub Pages, agrega el dominio sanchezrodriguezdannyjose-byte.github.io a los dominios autorizados de Firebase.',
+      'El archivador "Registro API 653" guarda permanentemente carpetas, archivos de todo tipo (PDF, Office, fotos, planos, vídeos) y cada movimiento o actualización directamente en el dispositivo móvil mediante IndexedDB + memoria persistente protegida.',
     verification:
-      'Firebase Authentication > Settings > Authorized domains incluye sanchezrodriguezdannyjose-byte.github.io.',
+      'En el módulo Archivo > Guardar en dispositivo móvil, el estado cambia a "Guardado permanente activo en el dispositivo móvil".',
     notes: [
-      'Sin este paso, Google Sign-In mostrará "auth/unauthorized-domain" al abrir el enlace público.',
-      'Solo se configura una vez en Firebase Console y queda activo para todos tus dispositivos.',
+      'Cada carga, renombre, movimiento entre carpetas o edición queda registrada permanentemente sin depender de cuentas externas.',
+      'También dispones de descarga en paquete .ZIP o copia portátil (.sgm-respaldo.json) para trasladar datos entre dispositivos.',
     ],
   },
   {
@@ -254,7 +249,7 @@ export function GitHubDeployAssistantModal({
 
   // Kept strictly in React state memory (never localStorage/sessionStorage)
   const [deployToken, setDeployToken] = useState<string | null>(null);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [staticGuideUnlocked, setStaticGuideUnlocked] = useState(false);
 
   const [activeTab, setActiveTab] = useState<DeployTab>('guia');
   const [checklist, setChecklist] = useState<Record<string, boolean>>(() => loadChecklist());
@@ -266,21 +261,12 @@ export function GitHubDeployAssistantModal({
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [exportZipMsg, setExportZipMsg] = useState<string | null>(null);
 
-  const isUnlocked =
-    authMode === 'static_only'
-      ? Boolean(firebaseUser && firebaseUser.emailVerified)
-      : Boolean(deployToken);
-
-  useEffect(() => {
-    const unsub = subscribeFirebaseAuth((user) => {
-      setFirebaseUser(user);
-    });
-    return () => unsub();
-  }, []);
+  const isUnlocked = authMode === 'static_only' ? staticGuideUnlocked : Boolean(deployToken);
 
   useEffect(() => {
     if (!isOpen) {
       setDeployToken(null);
+      setStaticGuideUnlocked(false);
       setPinInput('');
       setPinConfirmInput('');
       setPinError(null);
@@ -448,20 +434,8 @@ export function GitHubDeployAssistantModal({
     }
   };
 
-  const handleStaticGoogleUnlock = async () => {
-    setAuthSubmitting(true);
-    setPinError(null);
-    try {
-      await signInWithGooglePopup();
-    } catch (err) {
-      setPinError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo iniciar sesión con Google en este navegador.'
-      );
-    } finally {
-      setAuthSubmitting(false);
-    }
+  const handleStaticGuideContinue = () => {
+    setStaticGuideUnlocked(true);
   };
 
   const handleDownloadProjectZip = async () => {
@@ -631,25 +605,15 @@ export function GitHubDeployAssistantModal({
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-slate-900">
-                      Acceso en Sitio Público (GitHub Pages)
+                      Sitio Público Estático (GitHub Pages)
                     </h3>
                     <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                      Inicia sesión con tu cuenta Google autorizada para consultar la guía operativa
-                      de despliegue y limpiar la caché PWA. La exportación directa del ZIP se
-                      realiza desde Google AI Studio.
+                      Estás viendo la aplicación desde el despliegue público. Puedes abrir la guía
+                      operativa y limpiar la caché PWA; la exportación directa del paquete ZIP
+                      completo se realiza desde Google AI Studio.
                     </p>
                   </div>
                 </div>
-
-                {pinError && (
-                  <div
-                    role="alert"
-                    className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
-                  >
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{pinError}</span>
-                  </div>
-                )}
 
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <button
@@ -661,16 +625,11 @@ export function GitHubDeployAssistantModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleStaticGoogleUnlock()}
-                    disabled={authSubmitting}
-                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-slate-800 disabled:opacity-60"
+                    onClick={handleStaticGuideContinue}
+                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-slate-800"
                   >
-                    {authSubmitting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ShieldCheck className="h-4 w-4 text-sky-300" />
-                    )}
-                    Verificar con Google
+                    <ShieldCheck className="h-4 w-4 text-sky-300" />
+                    Abrir Guía y Caché PWA
                   </button>
                 </div>
               </div>
@@ -1090,33 +1049,12 @@ export function GitHubDeployAssistantModal({
                                 </div>
                               )}
 
-                              {step.id === 'step_4_firebase_domain' && (
-                                <div className="flex flex-wrap items-center gap-2 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleCopy('domain', PUBLIC_DOMAIN)}
-                                    className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
-                                  >
-                                    {copiedId === 'domain' ? (
-                                      <Check className="h-3.5 w-3.5 text-emerald-700" />
-                                    ) : (
-                                      <ClipboardCopy className="h-3.5 w-3.5" />
-                                    )}
-                                    <span>
-                                      {copiedId === 'domain'
-                                        ? 'Dominio copiado'
-                                        : `Copiar dominio: ${PUBLIC_DOMAIN}`}
-                                    </span>
-                                  </button>
-                                  <a
-                                    href={FIREBASE_AUTH_URL}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:border-sky-600"
-                                  >
-                                    Abrir Firebase Authentication
-                                    <ExternalLink className="h-3 w-3" />
-                                  </a>
+                              {step.id === 'step_4_mobile_device_storage' && (
+                                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-medium text-emerald-800">
+                                  <Smartphone className="h-3.5 w-3.5 text-emerald-700" />
+                                  <span>
+                                    Persistencia local segura activa en Chrome Android, iOS Safari y PWA instalada.
+                                  </span>
                                 </div>
                               )}
 
@@ -1213,15 +1151,15 @@ export function GitHubDeployAssistantModal({
                         </div>
                       </div>
 
-                      <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs">
-                        <div className="flex items-center gap-2 font-bold text-amber-950">
-                          <AlertTriangle className="h-4 w-4 text-amber-700" />
-                          Dominio Google Auth (Firebase)
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-xs">
+                        <div className="flex items-center gap-2 font-bold text-emerald-900">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                          Guardado Permanente en Dispositivo Móvil
                         </div>
-                        <div className="mt-1 text-amber-900">
-                          Agrega <span className="font-mono font-semibold">{PUBLIC_DOMAIN}</span>{' '}
-                          en Firebase Console para que el Archivador sincronice en la nube desde
-                          GitHub Pages.
+                        <div className="mt-1 text-slate-700">
+                          El módulo Archivo persiste archivos y movimientos en{' '}
+                          <span className="font-mono font-semibold">IndexedDB v2 + StorageManager.persist()</span>{' '}
+                          con exportación ZIP portátil.
                         </div>
                       </div>
                     </div>

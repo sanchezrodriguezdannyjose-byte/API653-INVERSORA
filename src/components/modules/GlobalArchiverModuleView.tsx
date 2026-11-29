@@ -1,5 +1,4 @@
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -10,38 +9,41 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardList,
-  Cloud,
-  CloudOff,
-  CloudUpload,
   Compass,
   Database,
   Download,
   ExternalLink,
   Eye,
+  FileArchive,
   FileCode2,
   FileSpreadsheet,
   FileText,
   Film,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   HardDrive,
+  History,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
   List,
   Loader2,
-  LogOut,
   Pencil,
-  RefreshCw,
   RotateCcw,
+  Save,
   Search,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Upload,
   Video,
   Wrench,
   X,
 } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import {
   ActivityArchetype,
   INSTITUTIONAL_META,
@@ -73,44 +75,47 @@ import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
 import { SiahoIncidentRecord, UnsafeActRecord, EppInspectionRecord } from '../../types/siaho';
 import { MEDIA_ITEMS } from './MediaGalleryModuleView';
 import {
-  signInWithGooglePopup,
-  signOutFirebase,
-  subscribeFirebaseAuth,
-} from '../../firebase';
-import {
+  ARCHIVE_FILE_ACCEPT,
   ArchiveCategory,
   ArchiveFileRecord,
   ArchiveFolderRecord,
+  ArchiveMovementRecord,
+  DeviceStorageStatus,
   FileCategory,
   MAX_ARCHIVE_FILE_BYTES,
-  buildDefaultFolders,
-  createFolderCloud,
-  deleteFileCloud,
-  deleteFolderAndFilesCloud,
+  SUPPORTED_ARCHIVE_FORMATS,
+  buildArchiveZipBlob,
+  buildPortableArchiveBackupBlob,
   deleteLocalArchiveBlob,
-  ensureCloudSeededAndPushLocal,
   formatArchiveBytes,
   generateUniqueArchiveId,
+  getNativeAppHint,
+  hydrateArchiveStateFromDeviceDb,
+  importPortableArchiveBackupFile,
   inferFileCategory,
   inferFileExtension,
+  inspectDevicePersistence,
+  isDeviceDirectoryPickerSupported,
+  isSupportedArchiveFile,
+  loadArchiveMovements,
   loadLocalArchiveFiles,
   loadLocalArchiveFolders,
   markSystemFolderDeletedLocally,
+  openArchiveFileWithNativeApp,
+  recordArchiveMovement,
+  requestPersistentDeviceStorage,
   resolveFileBlob,
+  resolveStandardMimeType,
   restoreAllSystemFoldersLocally,
-  restoreDefaultSystemFoldersCloud,
+  saveArchiveToDeviceDirectoryPicker,
   saveLocalArchiveBlob,
   saveLocalArchiveFiles,
   saveLocalArchiveFolders,
-  subscribeArchiveCloud,
-  updateFileMetadataCloud,
-  updateFolderCloud,
-  uploadBlobToCloud,
 } from '../../utils/archiveStorage';
 
 type FilterTab = 'registros' | 'normativa_api' | 'sistema_sgm' | 'todas';
 type ViewMode = 'tarjetas' | 'lista';
-type RailMode = 'explorador' | 'buscar' | 'carpetas' | 'nube';
+type RailMode = 'explorador' | 'buscar' | 'carpetas' | 'dispositivo';
 
 interface SystemVirtualItem {
   id: string;
@@ -125,7 +130,7 @@ interface SystemVirtualItem {
   otCode?: string;
   description: string;
   sourceLabel: string;
-  previewKind: 'pdf_asset' | 'pdf_builder' | 'image_url' | 'video_sim' | 'text_builder' | 'evidence_blob';
+  previewKind: 'pdf_asset' | 'pdf_builder' | 'image_url' | 'video_sim' | 'text_builder' | 'evidence_blob' | 'office_doc';
   assetUrl?: string;
   evidenceRecord?: EvidenceRecord;
   buildBlob: () => Promise<Blob>;
@@ -230,12 +235,43 @@ function getFolderColorStyle(color: string) {
 function getExtensionBadgeStyle(ext: string, cat: FileCategory): string {
   const e = ext.toUpperCase();
   if (e === 'PDF') return 'bg-rose-500/20 text-rose-300 border-rose-500/30';
-  if (['XLSX', 'XLS', 'CSV'].includes(e) || cat === 'spreadsheet')
+  if (['DOC', 'DOCX', 'DOCM', 'DOTX', 'DOTM', 'RTF', 'ODT'].includes(e) || cat === 'word')
+    return 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+  if (
+    ['XLS', 'XLSX', 'XLSM', 'XLSB', 'XLTX', 'CSV', 'ODS'].includes(e) ||
+    cat === 'spreadsheet'
+  )
     return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
-  if (['JSON', 'XML', 'YAML'].includes(e) || cat === 'data')
-    return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
-  if (['DWG', 'DXF', 'CAD', 'SVG'].includes(e) || cat === 'blueprint')
+  if (
+    [
+      'PPT',
+      'PPTX',
+      'PPTM',
+      'PPSX',
+      'POTX',
+      'ODP',
+      'VSD',
+      'VSDX',
+      'VSDM',
+      'PUB',
+      'ONE',
+      'ACCDB',
+      'MDB',
+    ].includes(e) ||
+    cat === 'office'
+  )
+    return 'bg-orange-500/20 text-orange-300 border-orange-500/30';
+  if (['MPP', 'MPX', 'MPT', 'XER'].includes(e) || cat === 'project')
+    return 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30';
+  if (
+    ['DWG', 'DXF', 'DWF', 'DWFX', 'DWT', 'DWS', 'CAD', 'STEP', 'STP', 'IGES', 'SVG'].includes(
+      e
+    ) ||
+    cat === 'blueprint'
+  )
     return 'bg-amber-600/20 text-amber-300 border-amber-500/30';
+  if (['JSON', 'XML', 'YAML', 'YML'].includes(e) || cat === 'data')
+    return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
   if (cat === 'image') return 'bg-sky-500/20 text-sky-300 border-sky-500/30';
   if (cat === 'video') return 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30';
   return 'bg-slate-700/70 text-slate-200 border-slate-600';
@@ -245,7 +281,10 @@ function renderCategoryIcon(cat: FileCategory) {
   if (cat === 'image') return <ImageIcon className="h-4 w-4 text-sky-400" />;
   if (cat === 'video') return <Video className="h-4 w-4 text-fuchsia-400" />;
   if (cat === 'blueprint') return <Compass className="h-4 w-4 text-amber-400" />;
+  if (cat === 'word') return <FileText className="h-4 w-4 text-blue-400" />;
   if (cat === 'spreadsheet') return <FileSpreadsheet className="h-4 w-4 text-emerald-400" />;
+  if (cat === 'office') return <Layers className="h-4 w-4 text-orange-400" />;
+  if (cat === 'project') return <ClipboardList className="h-4 w-4 text-indigo-400" />;
   if (cat === 'data') return <FileCode2 className="h-4 w-4 text-amber-300" />;
   return <FileText className="h-4 w-4 text-rose-400" />;
 }
@@ -281,6 +320,272 @@ function buildTankBlueprintSvg(tankEvaluations: TankApi653EvaluationsMap): strin
 </svg>`;
 }
 
+function escapeXmlHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildChecklistWordDocBlob(params: {
+  workOrders: WorkOrder[];
+  fieldStateMap: FieldStateMap;
+  tankApi653Evaluations: TankApi653EvaluationsMap;
+  qaReportsCount: number;
+}): Blob {
+  const { workOrders, fieldStateMap, tankApi653Evaluations, qaReportsCount } = params;
+  const completedCount = workOrders.filter(
+    (w) => getOrderStatus(fieldStateMap[w.otCode]) === 'Completada'
+  ).length;
+  const inProgressCount = workOrders.filter(
+    (w) => getOrderStatus(fieldStateMap[w.otCode]) === 'En Ejecución'
+  ).length;
+
+  const tankRowsHtml = INSTITUTIONAL_META.tanques
+    .map((t) => {
+      const s = summarizeTankApi653Status(tankApi653Evaluations[t]);
+      return `<tr>
+        <td><b>${escapeXmlHtml(t)}</b></td>
+        <td>${escapeXmlHtml(s.status)}</td>
+        <td>${escapeXmlHtml(`${s.evaluatedCount}/5`)}</td>
+        <td>${escapeXmlHtml(s.hMaxLabel)}</td>
+        <td>${escapeXmlHtml(s.mrtLabel)}</td>
+        <td>${escapeXmlHtml(s.intervalsLabel)}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const otRowsHtml = workOrders
+    .slice(0, 60)
+    .map((w) => {
+      const st = getOrderStatus(fieldStateMap[w.otCode]);
+      return `<tr>
+        <td>${escapeXmlHtml(w.otCode)}</td>
+        <td>${escapeXmlHtml(w.tank)}</td>
+        <td>${escapeXmlHtml(w.name)}</td>
+        <td>${escapeXmlHtml(st)}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8" />
+<title>Checklist API 653 - SGM</title>
+<style>
+  body { font-family: Calibri, Arial, sans-serif; color: #0f172a; font-size: 11pt; }
+  h1 { color: #0369a1; font-size: 16pt; margin-bottom: 4pt; }
+  h2 { color: #0f172a; font-size: 12pt; margin-top: 14pt; border-bottom: 1px solid #cbd5e1; padding-bottom: 2pt; }
+  p.meta { color: #475569; font-size: 9.5pt; margin: 2pt 0 10pt 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: 6pt; font-size: 9.5pt; }
+  th, td { border: 1px solid #cbd5e1; padding: 5pt 6pt; text-align: left; }
+  th { background-color: #e0f2fe; color: #0c4a6e; font-weight: bold; }
+</style>
+</head>
+<body>
+  <h1>Lista de Verificación Integral API 653</h1>
+  <p class="meta"><b>Empresa:</b> ${escapeXmlHtml(INSTITUTIONAL_META.empresa)} &nbsp;|&nbsp; <b>Sistema:</b> ${escapeXmlHtml(INSTITUTIONAL_META.sistema)} &nbsp;|&nbsp; <b>Documento:</b> ${escapeXmlHtml(INSTITUTIONAL_META.documentoMaster)} &nbsp;|&nbsp; <b>Generado:</b> ${escapeXmlHtml(new Date().toLocaleString('es-VE'))}</p>
+
+  <h2>1. Resumen de Campaña y Órdenes de Trabajo</h2>
+  <table>
+    <tr><th>Indicador</th><th>Valor</th></tr>
+    <tr><td>Total de Órdenes de Trabajo (OT)</td><td>${workOrders.length}</td></tr>
+    <tr><td>OT Completadas</td><td>${completedCount}</td></tr>
+    <tr><td>OT En Ejecución</td><td>${inProgressCount}</td></tr>
+    <tr><td>Reportes QA/QC Generados</td><td>${qaReportsCount}</td></tr>
+  </table>
+
+  <h2>2. Estado Estructural API 653 por Tanque</h2>
+  <table>
+    <tr><th>Tanque</th><th>Dictamen</th><th>Pasos</th><th>H_max</th><th>MRT Fondo</th><th>Intervalos</th></tr>
+    ${tankRowsHtml}
+  </table>
+
+  <h2>3. Control de Órdenes de Trabajo</h2>
+  <table>
+    <tr><th>Código OT</th><th>Tanque</th><th>Actividad</th><th>Estatus</th></tr>
+    ${otRowsHtml}
+  </table>
+</body>
+</html>`;
+
+  return new Blob(['\ufeff' + html], { type: 'application/msword;charset=utf-8' });
+}
+
+function buildApi653EvaluationExcelBlob(
+  tankId: TankId,
+  rec: TankApi653EvaluationsMap[TankId]
+): Blob {
+  const summary = summarizeTankApi653Status(rec);
+  const res = summary.evalResult;
+  const u = res.unitLabels;
+
+  const xmlRow = (cells: Array<string | number>, isHeader = false) => {
+    const style = isHeader ? ' ss:StyleID="Header"' : '';
+    const cellXml = cells
+      .map((val) => {
+        const isNum = typeof val === 'number' && Number.isFinite(val);
+        const type = isNum ? 'Number' : 'String';
+        return `<Cell${style}><Data ss:Type="${type}">${escapeXmlHtml(val)}</Data></Cell>`;
+      })
+      .join('');
+    return `<Row>${cellXml}</Row>`;
+  };
+
+  const summaryRows = [
+    xmlRow(['Parámetro API 653', 'Valor / Dictamen', 'Unidad / Referencia'], true),
+    xmlRow(['Tanque Evaluado', tankId, INSTITUTIONAL_META.empresa]),
+    xmlRow(['Dictamen Integral', summary.status, `${summary.evaluatedCount}/5 pasos confirmados`]),
+    xmlRow(['Altura Máxima Llenado (H_max)', summary.hMaxLabel, u.lenLarge]),
+    xmlRow(['Espesor Mínimo Proyectado Fondo (MRT)', summary.mrtLabel, u.lenSmall]),
+    xmlRow(['Intervalos de Inspección', summary.intervalsLabel, 'API 653 Sec. 6']),
+    xmlRow(['Estado Envolvente (Sec. 4.3)', res.shellStatus, res.vdpActive ? 'Método VDP' : 'Método 1-Pie']),
+    xmlRow(['Evaluación Picaduras', res.pittingStatus, 'API 653 Sec. 4.3.2']),
+    xmlRow(['Protección Catódica', res.cpStatus, `${rec.input.cpPotentialMv.toFixed(0)} mV`]),
+    xmlRow(['Asentamientos (Anexo B)', res.settlementStatus, `R2 = ${rec.input.cosineR2.toFixed(2)}`]),
+    xmlRow(['Diámetro Nominal', Number(rec.input.diameter.toFixed(2)), u.lenLarge]),
+    xmlRow(['Altura Total', Number(rec.input.totalHeight.toFixed(2)), u.lenLarge]),
+    xmlRow(['Gravedad Específica Fluido (G)', Number(rec.input.specificGravity.toFixed(3)), 'Adimensional']),
+    xmlRow(['Factor UT', Number(res.factorUt.toFixed(4)), 'API 653']),
+    xmlRow(['Actualizado Por', rec.updatedBy || 'Sistema SGM', rec.updatedAt || new Date().toISOString()]),
+  ].join('\n');
+
+  const stepsRows = [
+    xmlRow(['Paso', 'Módulo de Evaluación', 'Confirmado'], true),
+    xmlRow([1, 'Paso 1: Datos, UT y Cargas Externas', rec.evaluatedSteps[1] ? 'SÍ' : 'PENDIENTE']),
+    xmlRow([2, 'Paso 2: Envolvente y Picaduras', rec.evaluatedSteps[2] ? 'SÍ' : 'PENDIENTE']),
+    xmlRow([3, 'Paso 3: Fondo, Anular y Techo', rec.evaluatedSteps[3] ? 'SÍ' : 'PENDIENTE']),
+    xmlRow([4, 'Paso 4: Asentamientos y Verticalidad', rec.evaluatedSteps[4] ? 'SÍ' : 'PENDIENTE']),
+    xmlRow([5, 'Paso 5: Intervalos, Secc. 9 y 13', rec.evaluatedSteps[5] ? 'SÍ' : 'PENDIENTE']),
+  ].join('\n');
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="Header">
+   <Font ss:Bold="1" ss:Color="#FFFFFF"/>
+   <Interior ss:Color="#0369A1" ss:Pattern="Solid"/>
+  </Style>
+ </Styles>
+ <Worksheet ss:Name="Resumen_${escapeXmlHtml(tankId)}">
+  <Table>
+   ${summaryRows}
+  </Table>
+ </Worksheet>
+ <Worksheet ss:Name="Pasos_Evaluados">
+  <Table>
+   ${stepsRows}
+  </Table>
+ </Worksheet>
+</Workbook>`;
+
+  return new Blob([workbookXml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+}
+
+function buildSiahoSummaryPdfBlob(params: {
+  siahoIncidents: SiahoIncidentRecord[];
+  siahoUnsafeActs: UnsafeActRecord[];
+  siahoEppInspections: EppInspectionRecord[];
+}): Blob {
+  const { siahoIncidents, siahoUnsafeActs, siahoEppInspections } = params;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, pageWidth, 24, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.setTextColor(255, 255, 255);
+  doc.text('REGISTRO CONSOLIDADO SIAHO — INCIDENTES, ACTOS INSEGUROS Y EPP', 12, 11);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(148, 163, 184);
+  doc.text(
+    `${INSTITUTIONAL_META.empresa} · ${INSTITUTIONAL_META.sistema} · ${new Date().toLocaleString('es-VE')}`,
+    12,
+    18
+  );
+
+  let cursorY = 30;
+  autoTable(doc, {
+    startY: cursorY,
+    head: [['Indicador SIAHO', 'Total Registrado']],
+    body: [
+      ['Incidentes / Cuasi-Incidentes', String(siahoIncidents.length)],
+      ['Actos y Condiciones Inseguras', String(siahoUnsafeActs.length)],
+      ['Inspecciones de EPP', String(siahoEppInspections.length)],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [3, 105, 161] },
+    styles: { fontSize: 8.5 },
+  });
+
+  cursorY = ((doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 55) + 6;
+  autoTable(doc, {
+    startY: cursorY,
+    head: [['Código', 'Fecha', 'Tanque', 'Severidad', 'Título', 'Estatus']],
+    body:
+      siahoIncidents.length > 0
+        ? siahoIncidents.map((i) => [i.code, i.dateYmd, i.tank, i.severity, i.title, i.status])
+        : [['—', '—', '—', '—', 'Sin incidentes registrados', 'Al día']],
+    theme: 'striped',
+    headStyles: { fillColor: [15, 23, 42] },
+    styles: { fontSize: 7.5 },
+  });
+
+  cursorY = ((doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursorY + 20) + 6;
+  autoTable(doc, {
+    startY: cursorY,
+    head: [['Código', 'Fecha', 'Tanque', 'Tipo', 'Riesgo', 'Área', 'Estatus']],
+    body:
+      siahoUnsafeActs.length > 0
+        ? siahoUnsafeActs.map((a) => [
+            a.code,
+            a.dateYmd,
+            a.tank,
+            a.type,
+            a.riskLevel,
+            a.area,
+            a.status,
+          ])
+        : [['—', '—', '—', '—', '—', 'Sin actos inseguros pendientes', 'Al día']],
+    theme: 'striped',
+    headStyles: { fillColor: [15, 23, 42] },
+    styles: { fontSize: 7.5 },
+  });
+
+  cursorY = ((doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursorY + 20) + 6;
+  autoTable(doc, {
+    startY: cursorY,
+    head: [['Fecha', 'Tanque', 'Turno', 'Categoría EPP', 'Inspeccionados', 'Cumplen']],
+    body:
+      siahoEppInspections.length > 0
+        ? siahoEppInspections.map((e) => [
+            e.dateYmd,
+            e.tank,
+            e.shift,
+            e.eppCategory,
+            String(e.workersInspected),
+            String(e.workersCompliant),
+          ])
+        : [['—', '—', '—', 'Sin inspecciones EPP registradas', '0', '0']],
+    theme: 'striped',
+    headStyles: { fillColor: [15, 23, 42] },
+    styles: { fontSize: 7.5 },
+  });
+
+  return doc.output('blob');
+}
+
 export function GlobalArchiverModuleView({
   workOrders,
   archetypes,
@@ -294,22 +599,28 @@ export function GlobalArchiverModuleView({
   siahoEppInspections,
   onPopupOpenChange,
 }: GlobalArchiverModuleViewProps) {
-  // Firebase Auth state
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [cloudStatus, setCloudStatus] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
-  const [cloudLastSyncIso, setCloudLastSyncIso] = useState<string | null>(null);
-  const [cloudErrorMsg, setCloudErrorMsg] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
+  // Durable Mobile-Device Persistence & Movement Audit Log
+  const [deviceStatus, setDeviceStatus] = useState<DeviceStorageStatus>({
+    confirmed: false,
+    confirmedAtIso: null,
+    persistentSupported: false,
+    persistentGranted: false,
+    usageBytes: null,
+    quotaBytes: null,
+    lastSavedIso: null,
+  });
+  const [movements, setMovements] = useState<ArchiveMovementRecord[]>(loadArchiveMovements);
+  const [storageErrorMsg, setStorageErrorMsg] = useState<string | null>(null);
+  const [deviceModalOpen, setDeviceModalOpen] = useState<boolean>(false);
+  const [requestingPersist, setRequestingPersist] = useState<boolean>(false);
+  const [isExportingZip, setIsExportingZip] = useState<boolean>(false);
+  const [isExportingBackup, setIsExportingBackup] = useState<boolean>(false);
+  const [isImportingBackup, setIsImportingBackup] = useState<boolean>(false);
+  const [isSavingToFolderPicker, setIsSavingToFolderPicker] = useState<boolean>(false);
 
-  // Local & Cloud Folders / Files
+  // Unified Device-Persistent Folders & Files (dual-stored in IndexedDB v2 + localStorage)
   const [localFolders, setLocalFolders] = useState<ArchiveFolderRecord[]>(loadLocalArchiveFolders);
   const [localFiles, setLocalFiles] = useState<ArchiveFileRecord[]>(loadLocalArchiveFiles);
-  const [cloudFolders, setCloudFolders] = useState<ArchiveFolderRecord[] | null>(null);
-  const [cloudFiles, setCloudFiles] = useState<ArchiveFileRecord[] | null>(null);
   const [localEvidences, setLocalEvidences] = useState<EvidenceRecord[]>([]);
 
   // Explorer & View Controls
@@ -384,13 +695,15 @@ export function GlobalArchiverModuleView({
   const filePickerRef = useRef<HTMLInputElement>(null);
   const cameraPhotoRef = useRef<HTMLInputElement>(null);
   const cameraVideoRef = useRef<HTMLInputElement>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
 
   const isAnySubModalOpen =
     folderModal !== null ||
     uploadModalOpen ||
     editFileModal !== null ||
     deleteConfirmModal !== null ||
-    previewState !== null;
+    previewState !== null ||
+    deviceModalOpen;
 
   useEffect(() => {
     onPopupOpenChange?.(isAnySubModalOpen);
@@ -400,16 +713,35 @@ export function GlobalArchiverModuleView({
     return () => onPopupOpenChange?.(false);
   }, [onPopupOpenChange]);
 
-  useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
+  const refreshDeviceMetrics = useCallback(async () => {
+    const status = await inspectDevicePersistence();
+    setDeviceStatus(status);
   }, []);
+
+  // Hydrate from IndexedDB v2 + localStorage on startup and reconcile on tab return
+  useEffect(() => {
+    let active = true;
+    void hydrateArchiveStateFromDeviceDb().then((res) => {
+      if (!active) return;
+      setLocalFolders(res.folders);
+      setLocalFiles(res.files);
+      setMovements(res.movements);
+      setDeviceStatus(res.deviceStatus);
+    });
+
+    const onVisibilityOrStorage = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void refreshDeviceMetrics();
+      }
+    };
+    window.addEventListener('visibilitychange', onVisibilityOrStorage);
+    window.addEventListener('storage', onVisibilityOrStorage);
+    return () => {
+      active = false;
+      window.removeEventListener('visibilitychange', onVisibilityOrStorage);
+      window.removeEventListener('storage', onVisibilityOrStorage);
+    };
+  }, [refreshDeviceMetrics]);
 
   // Load camera/field evidences from IndexedDB
   useEffect(() => {
@@ -422,98 +754,15 @@ export function GlobalArchiverModuleView({
     };
   }, [programEpoch]);
 
-  // Subscribe to Firebase Auth
-  useEffect(() => {
-    const unsub = subscribeFirebaseAuth((user) => {
-      setFirebaseUser(user);
-      if (!user) {
-        setCloudFolders(null);
-        setCloudFiles(null);
-        setCloudStatus('local');
-        setCloudErrorMsg(null);
-      }
-    });
-    return () => unsub();
-  }, []);
-
-  // Subscribe to Firestore Archive Collections when signed in
-  useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified) return;
-
-    setCloudStatus('syncing');
-    setCloudErrorMsg(null);
-    let seededOnce = false;
-
-    let latestFolders: ArchiveFolderRecord[] = [];
-    let latestFiles: ArchiveFileRecord[] = [];
-    let foldersArrived = false;
-    let filesArrived = false;
-
-    const maybeSeed = () => {
-      if (seededOnce || !foldersArrived || !filesArrived) return;
-      seededOnce = true;
-      void ensureCloudSeededAndPushLocal(
-        firebaseUser.uid,
-        firebaseUser.email ?? '',
-        latestFolders,
-        latestFiles
-      )
-        .then(() => {
-          setCloudStatus('synced');
-          setCloudLastSyncIso(new Date().toISOString());
-        })
-        .catch((err) => {
-          setCloudStatus('error');
-          setCloudErrorMsg(err instanceof Error ? err.message : String(err));
-        });
-    };
-
-    const unsub = subscribeArchiveCloud(firebaseUser.uid, {
-      onFolders: (folders) => {
-        latestFolders = folders;
-        foldersArrived = true;
-        setCloudFolders(folders);
-        setCloudStatus('synced');
-        setCloudLastSyncIso(new Date().toISOString());
-        maybeSeed();
-      },
-      onFiles: (files) => {
-        latestFiles = files;
-        filesArrived = true;
-        setCloudFiles(files);
-        setCloudStatus('synced');
-        setCloudLastSyncIso(new Date().toISOString());
-        maybeSeed();
-      },
-      onError: (err) => {
-        setCloudStatus('error');
-        setCloudErrorMsg(err.message);
-      },
-    });
-
-    return () => unsub();
-  }, [firebaseUser]);
-
-  // Effective active folders and files (Cloud when connected, Local otherwise)
-  const folders = useMemo(() => {
-    if (firebaseUser && cloudFolders !== null) {
-      return cloudFolders;
-    }
-    return localFolders;
-  }, [firebaseUser, cloudFolders, localFolders]);
-
-  const storedFiles = useMemo(() => {
-    if (firebaseUser && cloudFiles !== null) {
-      return cloudFiles;
-    }
-    return localFiles;
-  }, [firebaseUser, cloudFiles, localFiles]);
+  // Active folders and files stored permanently on the mobile device
+  const folders = localFolders;
+  const storedFiles = localFiles;
 
   // Live System-Generated Documents & Audiovisuals mapped into key system folders
   const systemItems = useMemo<SystemVirtualItem[]>(() => {
     const items: SystemVirtualItem[] = [];
 
-    // 1. Root Shortcuts matching Screenshot 1 (ficha_tanque.pdf, historial.xlsx, checklist.json, planos.dwg, informe_api653.pdf)
+    // 1. Root Shortcuts (ficha_tanque.pdf, historial.xlsx, checklist_api653.doc, planos.dwg, informe_api653.pdf)
     items.push({
       id: 'sys-root-ficha-tanque',
       folderId: '01_diseno_construccion',
@@ -561,44 +810,25 @@ export function GlobalArchiverModuleView({
     });
 
     items.push({
-      id: 'sys-root-checklist-json',
+      id: 'sys-root-checklist-doc',
       folderId: '08_certificacion',
       isRootShortcut: true,
-      name: 'checklist.json',
-      extension: 'JSON',
-      fileCategory: 'data',
-      sizeLabel: 'JSON Vivo',
-      sizeBytesApprox: 360,
+      name: 'checklist_api653.doc',
+      extension: 'DOC',
+      fileCategory: 'word',
+      sizeLabel: 'Word DOC',
+      sizeBytesApprox: 380,
       tankTag: 'Todos',
-      description: 'Lista de verificación API 653, estados de OT y evaluaciones estructurales',
+      description: 'Lista de verificación API 653 en formato Word (OT y evaluaciones estructurales)',
       sourceLabel: 'Sistema SGM',
-      previewKind: 'text_builder',
-      buildBlob: async () => {
-        const summary = {
-          sistema: INSTITUTIONAL_META.sistema,
-          empresa: INSTITUTIONAL_META.empresa,
-          documentoMaster: INSTITUTIONAL_META.documentoMaster,
-          generadoEn: new Date().toISOString(),
-          totalOrdenes: workOrders.length,
-          ordenesCompletadas: workOrders.filter(
-            (w) => getOrderStatus(fieldStateMap[w.otCode]) === 'Completada'
-          ).length,
-          evaluacionesApi653: INSTITUTIONAL_META.tanques.map((t) => {
-            const s = summarizeTankApi653Status(tankApi653Evaluations[t]);
-            return {
-              tanque: t,
-              estado: s.status,
-              hMax: s.hMaxLabel,
-              mrtFondo: s.mrtLabel,
-              intervalos: s.intervalsLabel,
-            };
-          }),
-          reportesQaQc: qaReports.length,
-        };
-        return new Blob([JSON.stringify(summary, null, 2)], {
-          type: 'application/json;charset=utf-8',
-        });
-      },
+      previewKind: 'office_doc',
+      buildBlob: async () =>
+        buildChecklistWordDocBlob({
+          workOrders,
+          fieldStateMap,
+          tankApi653Evaluations,
+          qaReportsCount: qaReports.length,
+        }),
     });
 
     items.push({
@@ -700,26 +930,23 @@ export function GlobalArchiverModuleView({
       }
     );
 
-    // 3. API 653 Tank Integrity Summaries in 04_espesores_ut
+    // 3. API 653 Tank Integrity Excel Workbooks in 04_espesores_ut
     INSTITUTIONAL_META.tanques.forEach((tankId) => {
       const rec = tankApi653Evaluations[tankId];
       const summary = summarizeTankApi653Status(rec);
       items.push({
         id: `sys-api653-eval-${tankId}`,
         folderId: '04_espesores_ut',
-        name: `Evaluacion_Espesores_API653_${tankId}.json`,
-        extension: 'JSON',
-        fileCategory: 'data',
-        sizeLabel: `${summary.evaluatedCount}/5 pasos`,
-        sizeBytesApprox: 180,
+        name: `Evaluacion_Espesores_API653_${tankId}.xls`,
+        extension: 'XLS',
+        fileCategory: 'spreadsheet',
+        sizeLabel: `Excel · ${summary.evaluatedCount}/5`,
+        sizeBytesApprox: 240,
         tankTag: tankId,
         description: `Estado: ${summary.status} · H_max: ${summary.hMaxLabel} · MRT: ${summary.mrtLabel}`,
         sourceLabel: 'Calculadora API 653',
-        previewKind: 'text_builder',
-        buildBlob: async () =>
-          new Blob([JSON.stringify({ tankId, summary, record: rec }, null, 2)], {
-            type: 'application/json;charset=utf-8',
-          }),
+        previewKind: 'office_doc',
+        buildBlob: async () => buildApi653EvaluationExcelBlob(tankId, rec),
       });
     });
 
@@ -778,35 +1005,25 @@ export function GlobalArchiverModuleView({
         }),
     });
 
-    // 6. SIAHO Summary JSON in 12_siaho_permisos_epp
+    // 6. SIAHO Consolidated PDF Report in 12_siaho_permisos_epp
     items.push({
       id: 'sys-siaho-consolidado',
       folderId: '12_siaho_permisos_epp',
-      name: 'Registro_SIAHO_Incidentes_EPP.json',
-      extension: 'JSON',
-      fileCategory: 'data',
+      name: 'Registro_SIAHO_Incidentes_EPP.pdf',
+      extension: 'PDF',
+      fileCategory: 'document',
       sizeLabel: `${siahoIncidents.length + siahoUnsafeActs.length + siahoEppInspections.length} reg.`,
-      sizeBytesApprox: 220,
+      sizeBytesApprox: 310,
       tankTag: 'Todos',
       description: `Incidentes (${siahoIncidents.length}), Actos Inseguros (${siahoUnsafeActs.length}), EPP (${siahoEppInspections.length})`,
       sourceLabel: 'Módulo SIAHO',
-      previewKind: 'text_builder',
+      previewKind: 'pdf_builder',
       buildBlob: async () =>
-        new Blob(
-          [
-            JSON.stringify(
-              {
-                generadoEn: new Date().toISOString(),
-                incidentes: siahoIncidents,
-                actosInseguros: siahoUnsafeActs,
-                inspeccionesEpp: siahoEppInspections,
-              },
-              null,
-              2
-            ),
-          ],
-          { type: 'application/json;charset=utf-8' }
-        ),
+        buildSiahoSummaryPdfBlob({
+          siahoIncidents,
+          siahoUnsafeActs,
+          siahoEppInspections,
+        }),
     });
 
     // 7. System Multimedia References (12 items from Galería Multimedia) in 11_evidencia_audiovisual
@@ -975,32 +1192,145 @@ export function GlobalArchiverModuleView({
     }, 4000);
   }, []);
 
-  // Google Auth handlers
-  const handleConnectGoogle = async () => {
-    setAuthLoading(true);
-    setAuthError(null);
+  const triggerBlobDownload = (blob: Blob, fileName: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // Mobile Device Permanent Storage & Portable Export/Import Handlers
+  const handleActivateDevicePersistence = async (openModalAfter = false) => {
+    setRequestingPersist(true);
+    setStorageErrorMsg(null);
     try {
-      await signInWithGooglePopup();
-      showToast('Cuenta Google conectada. Sincronizando archivador en tiempo real...');
+      const nextStatus = await requestPersistentDeviceStorage(localFolders, localFiles);
+      setDeviceStatus(nextStatus);
+      setMovements(loadArchiveMovements());
+      if (openModalAfter) {
+        setDeviceModalOpen(true);
+      }
+      showToast(
+        nextStatus.persistentGranted
+          ? 'Guardado permanente activado en este dispositivo móvil (memoria protegida por el sistema).'
+          : 'Guardado permanente activado en el dispositivo móvil (IndexedDB + respaldo local).'
+      );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.';
-      setAuthError(msg);
+      setStorageErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo activar el almacenamiento permanente en el dispositivo.'
+      );
     } finally {
-      setAuthLoading(false);
+      setRequestingPersist(false);
     }
   };
 
-  const handleDisconnectGoogle = async () => {
-    setAuthLoading(true);
+  const handleExportZip = async () => {
+    setIsExportingZip(true);
+    setStorageErrorMsg(null);
     try {
-      await signOutFirebase();
-      showToast('Sesión de Google cerrada. Trabajando en almacenamiento local.');
+      const { blob, includedCount } = await buildArchiveZipBlob(folders, storedFiles);
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(blob, `SGM_API653_Archivador_${stamp}.zip`);
+      const nextMovs = recordArchiveMovement(
+        'device_persist',
+        'Archivo .ZIP exportado al dispositivo',
+        `${folders.length} carpetas y ${includedCount} archivos descargados en SGM_API653_Archivador_${stamp}.zip.`
+      );
+      setMovements(nextMovs);
+      await refreshDeviceMetrics();
+      showToast(
+        `Paquete ZIP guardado en descargas del dispositivo (${includedCount} archivos y estructura de carpetas).`
+      );
+    } catch (err) {
+      setStorageErrorMsg(
+        err instanceof Error ? err.message : 'Error generando el archivo .ZIP para el dispositivo.'
+      );
     } finally {
-      setAuthLoading(false);
+      setIsExportingZip(false);
     }
   };
 
-  // Folder Create / Rename / Delete handlers
+  const handleExportPortableBackup = async () => {
+    setIsExportingBackup(true);
+    setStorageErrorMsg(null);
+    try {
+      const blob = await buildPortableArchiveBackupBlob(folders, storedFiles);
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(blob, `SGM_API653_Respaldo_${stamp}.sgm`);
+      const nextMovs = recordArchiveMovement(
+        'device_persist',
+        'Copia portátil guardada en el dispositivo',
+        `${folders.length} carpetas y ${storedFiles.length} archivos respaldados en archivo portátil (.sgm).`
+      );
+      setMovements(nextMovs);
+      await refreshDeviceMetrics();
+      showToast('Copia portátil (.sgm) guardada en el dispositivo.');
+    } catch (err) {
+      setStorageErrorMsg(
+        err instanceof Error ? err.message : 'Error exportando copia portátil del archivador.'
+      );
+    } finally {
+      setIsExportingBackup(false);
+    }
+  };
+
+  const handleImportPortableBackup = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsImportingBackup(true);
+    setStorageErrorMsg(null);
+    try {
+      const res = await importPortableArchiveBackupFile(file);
+      setLocalFolders(res.folders);
+      setLocalFiles(res.files);
+      setMovements(loadArchiveMovements());
+      const nextStatus = await requestPersistentDeviceStorage(res.folders, res.files);
+      setDeviceStatus(nextStatus);
+      setMovements(loadArchiveMovements());
+      showToast(
+        `Copia restaurada en el dispositivo (${res.importedFoldersCount} carpetas nuevas y ${res.importedFilesCount} archivos).`
+      );
+    } catch (err) {
+      setStorageErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo importar la copia de respaldo.'
+      );
+    } finally {
+      setIsImportingBackup(false);
+    }
+  };
+
+  const handleSaveToNativeFolder = async () => {
+    setIsSavingToFolderPicker(true);
+    setStorageErrorMsg(null);
+    try {
+      const res = await saveArchiveToDeviceDirectoryPicker(folders, storedFiles);
+      setMovements(loadArchiveMovements());
+      await refreshDeviceMetrics();
+      showToast(
+        `Guardado directo completado en carpeta "${res.directoryName}/SGM_API653_Archivador" (${res.filesWritten} archivos).`
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      setStorageErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo guardar en la carpeta seleccionada del dispositivo.'
+      );
+    } finally {
+      setIsSavingToFolderPicker(false);
+    }
+  };
+
+  // Folder Create / Rename / Delete handlers (Persistent Device Storage + Movement Tracking)
   const openCreateFolderModal = (defaultCat?: ArchiveCategory) => {
     setFolderNameInput('');
     setFolderDescInput('');
@@ -1029,70 +1359,68 @@ export function GlobalArchiverModuleView({
     if (!cleanName) return;
     setFolderSaving(true);
     try {
+      const nowIso = new Date().toISOString();
       if (folderModal?.mode === 'create') {
-        if (firebaseUser && firebaseUser.emailVerified) {
-          const newId = await createFolderCloud(firebaseUser.uid, {
-            name: cleanName,
-            description: folderDescInput.trim(),
-            category: folderCategoryInput,
-            color: folderColorInput,
-          });
-          setSelectedFolderId(newId);
-        } else {
-          const nowIso = new Date().toISOString();
-          const newFolder: ArchiveFolderRecord = {
-            id: generateUniqueArchiveId('carpeta'),
-            ownerId: 'local',
-            name: cleanName.slice(0, 120),
-            description: folderDescInput.trim().slice(0, 300),
-            category: folderCategoryInput,
-            parentId: 'root',
-            color: folderColorInput,
-            iconKey: 'folder',
-            sortOrder: 500 + localFolders.length,
-            isSystemFolder: false,
-            systemKey: '',
-            createdAtIso: nowIso,
-            updatedAtIso: nowIso,
-            syncedToCloud: false,
-          };
-          const next = [...localFolders, newFolder];
-          setLocalFolders(next);
-          saveLocalArchiveFolders(next);
-          setSelectedFolderId(newFolder.id);
-        }
-        showToast(`Carpeta "${cleanName}" creada permanentemente.`);
+        const newId = generateUniqueArchiveId('carpeta');
+        const newFolder: ArchiveFolderRecord = {
+          id: newId,
+          ownerId: 'dispositivo',
+          name: cleanName.slice(0, 120),
+          description: folderDescInput.trim().slice(0, 300),
+          category: folderCategoryInput,
+          parentId: 'root',
+          color: folderColorInput,
+          iconKey: 'folder',
+          sortOrder: 500 + localFolders.length,
+          isSystemFolder: false,
+          systemKey: '',
+          createdAtIso: nowIso,
+          updatedAtIso: nowIso,
+          syncedToCloud: true,
+        };
+        const nextLocal = [...localFolders, newFolder];
+        setLocalFolders(nextLocal);
+        saveLocalArchiveFolders(nextLocal);
+        const nextMovs = recordArchiveMovement(
+          'folder_create',
+          `Carpeta creada: ${newFolder.name}`,
+          `Sección ${newFolder.category} guardada permanentemente en el dispositivo.`
+        );
+        setMovements(nextMovs);
+        await refreshDeviceMetrics();
+        setSelectedFolderId(newId);
+        setFolderModal(null);
+        showToast(`Carpeta "${cleanName}" guardada permanentemente en el dispositivo.`);
       } else if (folderModal?.mode === 'edit' && folderModal.folder) {
         const target = folderModal.folder;
-        if (firebaseUser && firebaseUser.emailVerified) {
-          await updateFolderCloud(firebaseUser.uid, target.id, {
-            name: cleanName,
-            description: folderDescInput.trim(),
-            category: folderCategoryInput,
-            color: folderColorInput,
-          });
-        } else {
-          const nowIso = new Date().toISOString();
-          const next = localFolders.map((f) =>
-            f.id === target.id
-              ? {
-                  ...f,
-                  name: cleanName.slice(0, 120),
-                  description: folderDescInput.trim().slice(0, 300),
-                  category: folderCategoryInput,
-                  color: folderColorInput,
-                  updatedAtIso: nowIso,
-                }
-              : f
-          );
-          setLocalFolders(next);
-          saveLocalArchiveFolders(next);
-        }
-        showToast(`Nombre y detalles de "${cleanName}" actualizados.`);
+        const safeName = cleanName.slice(0, 120);
+        const updatedLocal = localFolders.map((f) =>
+          f.id === target.id
+            ? {
+                ...f,
+                name: safeName,
+                description: folderDescInput.trim().slice(0, 300),
+                category: folderCategoryInput,
+                color: folderColorInput,
+                updatedAtIso: nowIso,
+                syncedToCloud: true,
+              }
+            : f
+        );
+        setLocalFolders(updatedLocal);
+        saveLocalArchiveFolders(updatedLocal);
+        const nextMovs = recordArchiveMovement(
+          'folder_rename',
+          `Carpeta actualizada: ${safeName}`,
+          target.name !== safeName
+            ? `Renombrada de "${target.name}" a "${safeName}" y guardada en el dispositivo.`
+            : `Detalles actualizados en el dispositivo.`
+        );
+        setMovements(nextMovs);
+        await refreshDeviceMetrics();
+        setFolderModal(null);
+        showToast(`Cambios en "${safeName}" guardados permanentemente en el dispositivo.`);
       }
-      setFolderModal(null);
-    } catch (err) {
-      setCloudErrorMsg(err instanceof Error ? err.message : 'Error guardando carpeta.');
     } finally {
       setFolderSaving(false);
     }
@@ -1105,40 +1433,52 @@ export function GlobalArchiverModuleView({
       if (deleteConfirmModal.kind === 'folder') {
         const target = deleteConfirmModal.folder;
         const childFiles = filesByFolderId[target.id] ?? [];
-        if (firebaseUser && firebaseUser.emailVerified) {
-          await deleteFolderAndFilesCloud(firebaseUser.uid, target.id, childFiles);
-        } else {
-          for (const file of childFiles) {
-            await deleteLocalArchiveBlob(file.id);
-          }
-          const nextFiles = localFiles.filter((f) => f.folderId !== target.id);
-          setLocalFiles(nextFiles);
-          saveLocalArchiveFiles(nextFiles);
 
-          const nextFolders = localFolders.filter((f) => f.id !== target.id);
-          setLocalFolders(nextFolders);
-          saveLocalArchiveFolders(nextFolders);
-          markSystemFolderDeletedLocally(target.id);
+        for (const file of childFiles) {
+          await deleteLocalArchiveBlob(file.id);
         }
+        const nextFiles = localFiles.filter((f) => f.folderId !== target.id);
+        setLocalFiles(nextFiles);
+        saveLocalArchiveFiles(nextFiles);
+
+        const nextFolders = localFolders.filter((f) => f.id !== target.id);
+        setLocalFolders(nextFolders);
+        saveLocalArchiveFolders(nextFolders);
+        markSystemFolderDeletedLocally(target.id);
+
+        const nextMovs = recordArchiveMovement(
+          'folder_delete',
+          `Carpeta eliminada: ${target.name}`,
+          childFiles.length > 0
+            ? `Se eliminaron la carpeta y ${childFiles.length} archivos del dispositivo.`
+            : 'Carpeta removida del archivador del dispositivo.'
+        );
+        setMovements(nextMovs);
+        await refreshDeviceMetrics();
+
         if (selectedFolderId === target.id) {
           setSelectedFolderId(null);
         }
-        showToast(`Carpeta "${target.name}" eliminada.`);
+        setDeleteConfirmModal(null);
+        showToast(`Carpeta "${target.name}" eliminada del dispositivo.`);
       } else {
         const targetFile = deleteConfirmModal.file;
-        if (firebaseUser && firebaseUser.emailVerified) {
-          await deleteFileCloud(firebaseUser.uid, targetFile.id);
-        } else {
-          await deleteLocalArchiveBlob(targetFile.id);
-          const nextFiles = localFiles.filter((f) => f.id !== targetFile.id);
-          setLocalFiles(nextFiles);
-          saveLocalArchiveFiles(nextFiles);
-        }
-        showToast(`Archivo "${targetFile.name}" eliminado permanentemente.`);
+        await deleteLocalArchiveBlob(targetFile.id);
+        const nextFiles = localFiles.filter((f) => f.id !== targetFile.id);
+        setLocalFiles(nextFiles);
+        saveLocalArchiveFiles(nextFiles);
+
+        const nextMovs = recordArchiveMovement(
+          'file_delete',
+          `Archivo eliminado: ${targetFile.name}`,
+          `Eliminado permanentemente del almacenamiento del dispositivo.`
+        );
+        setMovements(nextMovs);
+        await refreshDeviceMetrics();
+
+        setDeleteConfirmModal(null);
+        showToast(`Archivo "${targetFile.name}" eliminado permanentemente del dispositivo.`);
       }
-      setDeleteConfirmModal(null);
-    } catch (err) {
-      setCloudErrorMsg(err instanceof Error ? err.message : 'No se pudo completar la eliminación.');
     } finally {
       setIsDeleting(false);
     }
@@ -1162,6 +1502,13 @@ export function GlobalArchiverModuleView({
     const list = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
     if (list.length === 0) return;
+    const unsupported = list.find((f) => !isSupportedArchiveFile(f.name, f.type));
+    if (unsupported) {
+      setUploadError(
+        `"${unsupported.name}" no tiene un formato admitido. Formatos permitidos: PDF, imágenes, vídeos, Word, Excel, Microsoft Office, Microsoft Project y AutoCAD.`
+      );
+      return;
+    }
     const oversized = list.find((f) => f.size > MAX_ARCHIVE_FILE_BYTES);
     if (oversized) {
       setUploadError(
@@ -1186,16 +1533,20 @@ export function GlobalArchiverModuleView({
 
     try {
       const total = uploadPendingFiles.length;
+      const targetFolderName =
+        folders.find((f) => f.id === uploadTargetFolderId)?.name ?? uploadTargetFolderId;
+      const addedRecords: ArchiveFileRecord[] = [];
+
       for (let i = 0; i < total; i += 1) {
         const rawFile = uploadPendingFiles[i];
         let finalBlob: Blob = rawFile;
-        let finalMime = rawFile.type || 'application/octet-stream';
+        let finalMime = resolveStandardMimeType(rawFile.name, rawFile.type);
 
-        // Keep original unless it's a huge camera photo (>2.5MB) to save bandwidth while keeping HD clarity
-        if (rawFile.type.startsWith('image/') && rawFile.size > 2.5 * 1024 * 1024) {
+        // Optimize very large photos (>4MB) while preserving full clarity for all documents/Office/Project/AutoCAD/videos
+        if (rawFile.type.startsWith('image/') && rawFile.size > 4 * 1024 * 1024) {
           const optimized = await optimizeCapturedImage(rawFile);
           finalBlob = optimized.blob;
-          finalMime = optimized.mimeType;
+          finalMime = resolveStandardMimeType(rawFile.name, optimized.mimeType);
         }
 
         const sourceType =
@@ -1203,61 +1554,62 @@ export function GlobalArchiverModuleView({
             ? 'camera_capture'
             : 'user_upload';
 
-        if (firebaseUser && firebaseUser.emailVerified) {
-          await uploadBlobToCloud(firebaseUser.uid, firebaseUser.email ?? '', {
-            folderId: uploadTargetFolderId,
-            name: rawFile.name,
-            mimeType: finalMime,
-            tankTag: uploadTankTag,
-            otCode: uploadOtCode.trim(),
-            notes: uploadNotes.trim(),
-            sourceType,
-            blob: finalBlob,
-            onProgress: (pct) => {
-              const overall = Math.round(((i + pct / 100) / total) * 100);
-              setUploadProgressPct(overall);
-            },
-          });
-        } else {
-          const fileId = generateUniqueArchiveId('archivo');
-          await saveLocalArchiveBlob(fileId, finalBlob);
-          const nowIso = new Date().toISOString();
-          const newRecord: ArchiveFileRecord = {
-            id: fileId,
-            ownerId: 'local',
-            folderId: uploadTargetFolderId,
-            name: rawFile.name.slice(0, 180),
-            extension: inferFileExtension(rawFile.name, finalMime),
-            mimeType: finalMime.slice(0, 120),
-            fileCategory: inferFileCategory(rawFile.name, finalMime),
-            sizeBytes: finalBlob.size,
-            chunkCount: 1,
-            tankTag: uploadTankTag,
-            otCode: uploadOtCode.trim().slice(0, 40),
-            notes: uploadNotes.trim().slice(0, 600),
-            sourceType,
-            uploadedByEmail: '',
-            createdAtIso: nowIso,
-            updatedAtIso: nowIso,
-            syncedToCloud: false,
-          };
-          setLocalFiles((prev) => {
-            const next = [newRecord, ...prev];
-            saveLocalArchiveFiles(next);
-            return next;
-          });
-          setUploadProgressPct(Math.round(((i + 1) / total) * 100));
-        }
+        const fileId = generateUniqueArchiveId('archivo');
+        await saveLocalArchiveBlob(fileId, finalBlob);
+        const nowIso = new Date().toISOString();
+        const localRecord: ArchiveFileRecord = {
+          id: fileId,
+          ownerId: 'dispositivo',
+          folderId: uploadTargetFolderId,
+          name: rawFile.name.slice(0, 180),
+          extension: inferFileExtension(rawFile.name, finalMime),
+          mimeType: finalMime.slice(0, 120),
+          fileCategory: inferFileCategory(rawFile.name, finalMime),
+          sizeBytes: finalBlob.size,
+          chunkCount: 1,
+          tankTag: uploadTankTag,
+          otCode: uploadOtCode.trim().slice(0, 40),
+          notes: uploadNotes.trim().slice(0, 600),
+          sourceType,
+          uploadedByEmail: 'Dispositivo móvil',
+          createdAtIso: nowIso,
+          updatedAtIso: nowIso,
+          syncedToCloud: true,
+        };
+        addedRecords.push(localRecord);
+        setUploadProgressPct(Math.round(((i + 1) / total) * 100));
+      }
+
+      const nextFiles = [...addedRecords.reverse(), ...localFiles];
+      setLocalFiles(nextFiles);
+      saveLocalArchiveFiles(nextFiles);
+
+      const nextMovs = recordArchiveMovement(
+        'file_upload',
+        total === 1
+          ? `Archivo guardado: ${addedRecords[0].name}`
+          : `${total} archivos guardados en ${targetFolderName}`,
+        `Carpeta "${targetFolderName}" · Tanque ${uploadTankTag}${uploadOtCode.trim() ? ` · ${uploadOtCode.trim()}` : ''}`
+      );
+      setMovements(nextMovs);
+
+      // Automatically ensure mobile persistent storage stays active after saving files
+      if (!deviceStatus.confirmed) {
+        const nextStatus = await requestPersistentDeviceStorage(localFolders, nextFiles);
+        setDeviceStatus(nextStatus);
+        setMovements(loadArchiveMovements());
+      } else {
+        await refreshDeviceMetrics();
       }
 
       setUploadModalOpen(false);
       setSelectedFolderId(uploadTargetFolderId);
       showToast(
-        `${uploadPendingFiles.length} ${uploadPendingFiles.length === 1 ? 'archivo guardado' : 'archivos guardados'} ${firebaseUser ? 'y sincronizados en la nube' : 'en el archivador local'}.`
+        `${total} ${total === 1 ? 'archivo guardado' : 'archivos guardados'} permanentemente en el dispositivo móvil.`
       );
     } catch (err) {
       setUploadError(
-        err instanceof Error ? err.message : 'Ocurrió un error al guardar los archivos.'
+        err instanceof Error ? err.message : 'Ocurrió un error al guardar los archivos en el dispositivo.'
       );
     } finally {
       setIsUploading(false);
@@ -1278,36 +1630,56 @@ export function GlobalArchiverModuleView({
     if (!editFileModal || !editFileName.trim()) return;
     setEditFileSaving(true);
     try {
-      if (firebaseUser && firebaseUser.emailVerified) {
-        await updateFileMetadataCloud(firebaseUser.uid, editFileModal.id, {
-          name: editFileName.trim(),
-          folderId: editFileFolderId,
-          tankTag: editFileTank,
-          otCode: editFileOt.trim(),
-          notes: editFileNotes.trim(),
-        });
-      } else {
-        const nowIso = new Date().toISOString();
-        const next = localFiles.map((f) =>
-          f.id === editFileModal.id
-            ? {
-                ...f,
-                name: editFileName.trim().slice(0, 180),
-                folderId: editFileFolderId,
-                tankTag: editFileTank,
-                otCode: editFileOt.trim().slice(0, 40),
-                notes: editFileNotes.trim().slice(0, 600),
-                updatedAtIso: nowIso,
-              }
-            : f
-        );
-        setLocalFiles(next);
-        saveLocalArchiveFiles(next);
-      }
+      const nowIso = new Date().toISOString();
+      const savedName = editFileName.trim().slice(0, 180);
+      const updatedLocal = localFiles.map((f) =>
+        f.id === editFileModal.id
+          ? {
+              ...f,
+              name: savedName,
+              folderId: editFileFolderId,
+              tankTag: editFileTank,
+              otCode: editFileOt.trim().slice(0, 40),
+              notes: editFileNotes.trim().slice(0, 600),
+              updatedAtIso: nowIso,
+              syncedToCloud: true,
+            }
+          : f
+      );
+      setLocalFiles(updatedLocal);
+      saveLocalArchiveFiles(updatedLocal);
+
+      const folderChanged = editFileFolderId !== editFileModal.folderId;
+      const nameChanged = savedName !== editFileModal.name;
+      const prevFolderName =
+        folders.find((f) => f.id === editFileModal.folderId)?.name ?? editFileModal.folderId;
+      const nextFolderName =
+        folders.find((f) => f.id === editFileFolderId)?.name ?? editFileFolderId;
+
+      const movementAction = folderChanged
+        ? 'file_move'
+        : nameChanged
+          ? 'file_rename'
+          : 'file_edit';
+      const movementDetail = folderChanged
+        ? `Movido de "${prevFolderName}" a "${nextFolderName}" y guardado en el dispositivo.`
+        : nameChanged
+          ? `Renombrado de "${editFileModal.name}" a "${savedName}".`
+          : `Metadatos actualizados en carpeta "${nextFolderName}".`;
+
+      const nextMovs = recordArchiveMovement(
+        movementAction,
+        folderChanged ? `Archivo movido: ${savedName}` : `Archivo actualizado: ${savedName}`,
+        movementDetail
+      );
+      setMovements(nextMovs);
+      await refreshDeviceMetrics();
       setEditFileModal(null);
-      showToast(`Archivo "${editFileName.trim()}" actualizado.`);
-    } catch (err) {
-      setCloudErrorMsg(err instanceof Error ? err.message : 'No se pudo actualizar el archivo.');
+      showToast(
+        folderChanged
+          ? `Archivo "${savedName}" movido a "${nextFolderName}" y guardado en el dispositivo.`
+          : `Cambios en "${savedName}" guardados permanentemente en el dispositivo.`
+      );
     } finally {
       setEditFileSaving(false);
     }
@@ -1329,17 +1701,23 @@ export function GlobalArchiverModuleView({
     });
 
     try {
-      const blob = await resolveFileBlob(firebaseUser?.uid ?? null, file);
+      const blob = await resolveFileBlob(file);
       if (!blob) {
         setPreviewState((prev) =>
-          prev ? { ...prev, loading: false, error: 'No se encontró el contenido binario del archivo.' } : null
+          prev
+            ? {
+                ...prev,
+                loading: false,
+                error:
+                  'No se encontró el contenido binario de este archivo en la memoria local del dispositivo.',
+              }
+            : null
         );
         return;
       }
 
       const isTextLike =
-        file.fileCategory === 'data' ||
-        ['TXT', 'CSV', 'JSON', 'XML', 'MD', 'DXF', 'SVG'].includes(file.extension.toUpperCase());
+        ['TXT', 'CSV', 'XML', 'MD', 'DXF', 'SVG'].includes(file.extension.toUpperCase());
 
       let textContent: string | null = null;
       if (isTextLike && blob.size < 2 * 1024 * 1024) {
@@ -1363,30 +1741,55 @@ export function GlobalArchiverModuleView({
           ? {
               ...prev,
               loading: false,
-              error: err instanceof Error ? err.message : 'Error descargando archivo desde la nube.',
+              error: err instanceof Error ? err.message : 'Error leyendo el archivo desde el dispositivo.',
             }
           : null
       );
     }
   };
 
+  const notifyNativeOpenResult = (
+    fileName: string,
+    category: FileCategory,
+    method: 'share_sheet' | 'download_launch' | 'cancelled'
+  ) => {
+    if (method === 'cancelled') return;
+    const appHint = getNativeAppHint(fileName, category);
+    if (method === 'share_sheet') {
+      showToast(`"${fileName}" enviado al menú nativo para abrir con ${appHint}.`);
+    } else {
+      showToast(
+        `"${fileName}" guardado en Descargas del dispositivo; tócalo para abrirlo con ${appHint}.`
+      );
+    }
+  };
+
   const handleDownloadStoredFile = async (file: ArchiveFileRecord) => {
     try {
-      const blob = await resolveFileBlob(firebaseUser?.uid ?? null, file);
+      const blob = await resolveFileBlob(file);
       if (!blob) {
-        showToast('No se pudo obtener el archivo para descargar.');
+        showToast('No se pudo obtener el archivo desde el dispositivo para descargar.');
         return;
       }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = file.name;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      triggerBlobDownload(blob, file.name);
     } catch (err) {
-      setCloudErrorMsg(err instanceof Error ? err.message : 'Error al descargar archivo.');
+      setStorageErrorMsg(err instanceof Error ? err.message : 'Error al descargar archivo.');
+    }
+  };
+
+  const handleOpenStoredFileNative = async (file: ArchiveFileRecord) => {
+    try {
+      const blob = await resolveFileBlob(file);
+      if (!blob) {
+        showToast('No se pudo leer el archivo desde la memoria del dispositivo.');
+        return;
+      }
+      const { method } = await openArchiveFileWithNativeApp(blob, file.name, file.mimeType);
+      notifyNativeOpenResult(file.name, file.fileCategory, method);
+    } catch (err) {
+      setStorageErrorMsg(
+        err instanceof Error ? err.message : 'Error al abrir el archivo con programa nativo.'
+      );
     }
   };
 
@@ -1440,102 +1843,174 @@ export function GlobalArchiverModuleView({
   const handleDownloadSystemItem = async (item: SystemVirtualItem) => {
     try {
       const blob = await item.buildBlob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = item.name;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      triggerBlobDownload(blob, item.name);
     } catch (err) {
-      setCloudErrorMsg(err instanceof Error ? err.message : 'Error al exportar documento del sistema.');
+      setStorageErrorMsg(err instanceof Error ? err.message : 'Error al exportar documento del sistema.');
     }
   };
 
-  // Backup a local system/camera item directly into Google Cloud Firestore
-  const handleBackupSystemItemToCloud = async (item: SystemVirtualItem) => {
-    if (!firebaseUser || !firebaseUser.emailVerified) {
-      void handleConnectGoogle();
-      return;
+  const handleOpenSystemItemNative = async (item: SystemVirtualItem) => {
+    try {
+      const blob = await item.buildBlob();
+      const { method } = await openArchiveFileWithNativeApp(blob, item.name, blob.type);
+      notifyNativeOpenResult(item.name, item.fileCategory, method);
+    } catch (err) {
+      setStorageErrorMsg(
+        err instanceof Error ? err.message : 'Error al abrir documento con programa nativo.'
+      );
     }
+  };
+
+  const handleOpenPreviewBlobNative = async () => {
+    if (!previewState?.blob) return;
+    try {
+      const { method } = await openArchiveFileWithNativeApp(
+        previewState.blob,
+        previewState.title,
+        previewState.mimeType
+      );
+      notifyNativeOpenResult(previewState.title, previewState.category, method);
+    } catch (err) {
+      setStorageErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo enviar el archivo al programa nativo.'
+      );
+    }
+  };
+
+  // Save a system/camera item directly into permanent mobile device storage
+  const handleSaveSystemItemToDevice = async (item: SystemVirtualItem) => {
     setBackingUpEvidenceId(item.id);
     try {
       const blob = await item.buildBlob();
       const targetFolderId = folders.some((f) => f.id === item.folderId)
         ? item.folderId
         : folders[0]?.id ?? '11_evidencia_audiovisual';
-      await uploadBlobToCloud(firebaseUser.uid, firebaseUser.email ?? '', {
+
+      const fileId = generateUniqueArchiveId('archivo');
+      await saveLocalArchiveBlob(fileId, blob);
+      const nowIso = new Date().toISOString();
+      const localRec: ArchiveFileRecord = {
+        id: fileId,
+        ownerId: 'dispositivo',
         folderId: targetFolderId,
-        name: item.name,
-        mimeType: blob.type || 'application/octet-stream',
+        name: item.name.slice(0, 180),
+        extension: inferFileExtension(item.name, blob.type || 'application/octet-stream'),
+        mimeType: (blob.type || 'application/octet-stream').slice(0, 120),
+        fileCategory: item.fileCategory,
+        sizeBytes: blob.size,
+        chunkCount: 1,
         tankTag: item.tankTag.slice(0, 20),
-        otCode: item.otCode ?? '',
+        otCode: (item.otCode ?? '').slice(0, 40),
         notes: item.description.slice(0, 600),
         sourceType: 'system_sync',
-        blob,
-      });
-      showToast(`"${item.name}" respaldado permanentemente en tu nube Google.`);
+        uploadedByEmail: 'Sistema SGM',
+        createdAtIso: nowIso,
+        updatedAtIso: nowIso,
+        syncedToCloud: true,
+      };
+      const nextFiles = [localRec, ...localFiles];
+      setLocalFiles(nextFiles);
+      saveLocalArchiveFiles(nextFiles);
+
+      const nextMovs = recordArchiveMovement(
+        'file_upload',
+        `Registro SGM guardado: ${item.name}`,
+        `Copia permanente guardada en el dispositivo (${formatArchiveBytes(blob.size)}).`
+      );
+      setMovements(nextMovs);
+      await refreshDeviceMetrics();
+      showToast(`"${item.name}" guardado permanentemente en el dispositivo.`);
     } catch (err) {
-      setCloudErrorMsg(err instanceof Error ? err.message : 'No se pudo respaldar en la nube.');
+      setStorageErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo guardar el registro en el dispositivo.'
+      );
     } finally {
       setBackingUpEvidenceId(null);
     }
   };
 
-  const handleSyncAllSystemRecordsToCloud = async () => {
-    if (!firebaseUser || !firebaseUser.emailVerified) {
-      void handleConnectGoogle();
-      return;
-    }
+  const handleSaveAllSystemRecordsToDevice = async () => {
     setSyncingSystemPack(true);
     try {
-      await restoreDefaultSystemFoldersCloud(firebaseUser.uid);
-      const existingNames = new Set(storedFiles.map((f) => f.name));
-      let uploaded = 0;
+      const restored = restoreAllSystemFoldersLocally();
+      setLocalFolders(restored);
 
-      // Sync local camera evidences + root system snapshots that aren't backed up yet
-      const toSync = [
+      const existingNames = new Set(localFiles.map((f) => f.name));
+      const newRecords: ArchiveFileRecord[] = [];
+
+      const toSave = [
         ...rootShortcutItems,
         ...systemItems.filter((s) => s.previewKind === 'evidence_blob'),
       ];
-      for (const item of toSync) {
+      for (const item of toSave) {
         if (existingNames.has(item.name)) continue;
         const blob = await item.buildBlob();
         if (blob.size > MAX_ARCHIVE_FILE_BYTES) continue;
-        await uploadBlobToCloud(firebaseUser.uid, firebaseUser.email ?? '', {
+        const fileId = generateUniqueArchiveId('archivo');
+        await saveLocalArchiveBlob(fileId, blob);
+        const nowIso = new Date().toISOString();
+        newRecords.push({
+          id: fileId,
+          ownerId: 'dispositivo',
           folderId: item.folderId,
-          name: item.name,
-          mimeType: blob.type || 'application/octet-stream',
+          name: item.name.slice(0, 180),
+          extension: inferFileExtension(item.name, blob.type || 'application/octet-stream'),
+          mimeType: (blob.type || 'application/octet-stream').slice(0, 120),
+          fileCategory: item.fileCategory,
+          sizeBytes: blob.size,
+          chunkCount: 1,
           tankTag: item.tankTag.slice(0, 20),
-          otCode: item.otCode ?? '',
+          otCode: (item.otCode ?? '').slice(0, 40),
           notes: item.description.slice(0, 600),
           sourceType: 'system_sync',
-          blob,
+          uploadedByEmail: 'Sistema SGM',
+          createdAtIso: nowIso,
+          updatedAtIso: nowIso,
+          syncedToCloud: true,
         });
-        uploaded += 1;
       }
 
+      const nextFiles = newRecords.length > 0 ? [...newRecords, ...localFiles] : localFiles;
+      if (newRecords.length > 0) {
+        setLocalFiles(nextFiles);
+        saveLocalArchiveFiles(nextFiles);
+      }
+
+      const nextStatus = await requestPersistentDeviceStorage(restored, nextFiles);
+      setDeviceStatus(nextStatus);
+      const nextMovs = recordArchiveMovement(
+        'device_persist',
+        'Registros del sistema SGM consolidados en dispositivo',
+        newRecords.length > 0
+          ? `${newRecords.length} documentos/evidencias SGM guardados permanentemente.`
+          : 'Carpetas clave y registros verificados al día en el dispositivo.'
+      );
+      setMovements(nextMovs);
       showToast(
-        uploaded > 0
-          ? `Sincronización completa: ${uploaded} registros del sistema respaldados en la nube.`
-          : 'Carpetas clave verificadas y todos los registros del sistema al día.'
+        newRecords.length > 0
+          ? `${newRecords.length} registros SGM guardados permanentemente en este dispositivo.`
+          : 'Carpetas clave y registros SGM ya están guardados y actualizados en este dispositivo.'
       );
     } catch (err) {
-      setCloudErrorMsg(err instanceof Error ? err.message : 'Error sincronizando registros del sistema.');
+      setStorageErrorMsg(
+        err instanceof Error ? err.message : 'Error consolidando registros SGM en el dispositivo.'
+      );
     } finally {
       setSyncingSystemPack(false);
     }
   };
 
   const handleRestoreKeyFolders = async () => {
-    if (firebaseUser && firebaseUser.emailVerified) {
-      await restoreDefaultSystemFoldersCloud(firebaseUser.uid);
-    } else {
-      const restored = restoreAllSystemFoldersLocally();
-      setLocalFolders(restored);
-    }
-    showToast('Carpetas clave API 653 y del sistema SGM restauradas.');
+    const restored = restoreAllSystemFoldersLocally();
+    setLocalFolders(restored);
+    const nextMovs = recordArchiveMovement(
+      'folders_restore',
+      'Carpetas clave API 653 restauradas',
+      `Se verificaron ${restored.length} carpetas en el dispositivo.`
+    );
+    setMovements(nextMovs);
+    await refreshDeviceMetrics();
+    showToast('Carpetas clave API 653 y del sistema SGM restauradas en el dispositivo.');
   };
 
   const closePreviewModal = () => {
@@ -1581,7 +2056,16 @@ export function GlobalArchiverModuleView({
 
   return (
     <div className="min-w-0 space-y-4 rounded-2xl border border-slate-800 bg-[#070d19] p-3.5 text-slate-100 shadow-2xl sm:p-6">
-      {/* Top Header (Matches Screenshot 2) */}
+      {/* Hidden Portable Backup Input */}
+      <input
+        ref={backupInputRef}
+        type="file"
+        accept=".sgm,.sgm-respaldo,.json"
+        onChange={(e) => void handleImportPortableBackup(e)}
+        className="hidden"
+      />
+
+      {/* Top Header */}
       <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-start gap-3">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-950/50 text-sky-400 shadow-inner">
@@ -1592,44 +2076,13 @@ export function GlobalArchiverModuleView({
               Registro <span className="text-sky-400">API 653</span>
             </h2>
             <p className="text-xs text-slate-400 sm:text-sm">
-              Organización normativa y trazabilidad · Sincronización en tiempo real
+              Organización normativa y trazabilidad · Guardado permanente en dispositivo móvil
             </p>
           </div>
         </div>
 
-        {/* Action Buttons: Conectar Google | Guardar archivos | Nueva carpeta */}
+        {/* Action Buttons: Guardar archivos | Nueva carpeta (Sin Conectar Google) */}
         <div className="flex flex-wrap items-center gap-2">
-          {firebaseUser ? (
-            <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-200">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="max-w-[160px] truncate">{firebaseUser.email}</span>
-              <button
-                type="button"
-                onClick={() => void handleDisconnectGoogle()}
-                disabled={authLoading}
-                title="Cerrar sesión de Google"
-                className="ml-1 inline-flex items-center gap-1 rounded-md bg-slate-900/70 px-1.5 py-0.5 text-[11px] text-slate-300 hover:bg-slate-800 hover:text-white"
-              >
-                <LogOut className="h-3 w-3" />
-                Salir
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleConnectGoogle()}
-              disabled={authLoading}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition-colors hover:bg-emerald-400 disabled:opacity-60 sm:text-sm"
-            >
-              {authLoading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Cloud className="h-4 w-4" />
-              )}
-              <span>Conectar Google</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => openUploadForFolder()}
@@ -1650,71 +2103,112 @@ export function GlobalArchiverModuleView({
         </div>
       </div>
 
-      {/* Global Real-Time Sync Banner (Matches Screenshot 2) */}
-      {!firebaseUser ? (
+      {/* Mobile Device Persistent Storage Prompt / Active Status Card */}
+      {!deviceStatus.confirmed ? (
         <div className="rounded-2xl border border-sky-500/35 bg-gradient-to-br from-[#0b172c] to-[#081224] p-4 shadow-lg">
           <div className="flex items-start gap-3">
-            <Cloud className="mt-0.5 h-5 w-5 shrink-0 text-sky-400" />
-            <p className="text-xs leading-relaxed text-slate-200 sm:text-sm">
-              <strong className="text-white">Sincronización mundial en tiempo real:</strong> Conecta tu cuenta Google para que cada carpeta y archivo guardado (documentos, fotos, planos, vídeos) se actualice automáticamente en cualquier dispositivo y lugar del mundo.
-            </p>
-          </div>
-          {authError && (
-            <div className="mt-2.5 rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
-              {authError}
+            <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-sky-400" />
+            <div className="space-y-1">
+              <p className="text-xs leading-relaxed text-slate-200 sm:text-sm">
+                <strong className="text-white">Guardar en el dispositivo móvil:</strong> Activa la memoria permanente en este teléfono o tablet para almacenar archivos PDF, imágenes, vídeos, Word, Excel, Microsoft Office, Microsoft Project y AutoCAD, abrirlos con los programas nativos del dispositivo y conservar cada movimiento o actualización de forma segura.
+              </p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                <span>
+                  {storedFiles.length} {storedFiles.length === 1 ? 'archivo guardado' : 'archivos guardados'} en dispositivo
+                </span>
+                {movements.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDeviceModalOpen(true)}
+                    className="font-semibold text-sky-400 hover:underline"
+                  >
+                    Ver {movements.length} movimientos y respaldos
+                  </button>
+                )}
+              </div>
             </div>
-          )}
+          </div>
           <button
             type="button"
-            onClick={() => void handleConnectGoogle()}
-            disabled={authLoading}
+            onClick={() => void handleActivateDevicePersistence(false)}
+            disabled={requestingPersist}
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-sky-400 disabled:opacity-60"
           >
-            {authLoading ? (
+            {requestingPersist ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <CloudUpload className="h-4 w-4" />
+              <Smartphone className="h-4 w-4" />
             )}
-            <span>Activar sincronización</span>
+            <span>
+              {requestingPersist
+                ? 'Activando memoria permanente...'
+                : 'Guardar en dispositivo móvil'}
+            </span>
           </button>
         </div>
       ) : (
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5 text-xs text-emerald-100">
-            {isOnline ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-            ) : (
-              <CloudOff className="h-4 w-4 shrink-0 text-amber-400" />
-            )}
-            <div>
-              <span className="font-bold text-white">
-                {!isOnline
-                  ? 'Sin conexión (caché offline activa · sincronizará al reconectar)'
-                  : cloudStatus === 'syncing'
-                    ? 'Sincronizando carpetas y archivos en tiempo real...'
-                    : 'Sincronización mundial activa en tiempo real'}
-              </span>
-              {cloudLastSyncIso && (
-                <span className="ml-2 font-mono text-[11px] text-emerald-300/90">
-                  · Última actualización: {new Date(cloudLastSyncIso).toLocaleTimeString('es-VE')}
+        <div className="flex flex-col gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5 text-xs text-emerald-100">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-white">
+                  Guardado permanente activo en el dispositivo móvil
                 </span>
-              )}
+                <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                  {deviceStatus.persistentGranted ? 'Memoria protegida' : 'IndexedDB + Local'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-emerald-200/80">
+                <span>
+                  {movements.length} {movements.length === 1 ? 'movimiento' : 'movimientos'} registrados
+                </span>
+                {deviceStatus.usageBytes !== null && (
+                  <span>· Uso: {formatArchiveBytes(deviceStatus.usageBytes)}</span>
+                )}
+                {deviceStatus.lastSavedIso && (
+                  <span className="font-mono">
+                    · Último guardado: {new Date(deviceStatus.lastSavedIso).toLocaleTimeString('es-VE')}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void handleSyncAllSystemRecordsToCloud()}
-              disabled={syncingSystemPack}
+              onClick={() => setDeviceModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>Movimientos y Respaldo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportZip()}
+              disabled={isExportingZip}
               className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-60"
+            >
+              {isExportingZip ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileArchive className="h-3.5 w-3.5" />
+              )}
+              <span>Respaldo .ZIP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSaveAllSystemRecordsToDevice()}
+              disabled={syncingSystemPack}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-500/50 hover:text-sky-300 disabled:opacity-60"
             >
               {syncingSystemPack ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
+                <Save className="h-3.5 w-3.5" />
               )}
-              <span>Respaldar registros SGM en Nube</span>
+              <span>Guardar registros SGM</span>
             </button>
             <button
               type="button"
@@ -1728,15 +2222,15 @@ export function GlobalArchiverModuleView({
         </div>
       )}
 
-      {cloudErrorMsg && (
+      {storageErrorMsg && (
         <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200">
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-            <span>{cloudErrorMsg}</span>
+            <span>{storageErrorMsg}</span>
           </div>
           <button
             type="button"
-            onClick={() => setCloudErrorMsg(null)}
+            onClick={() => setStorageErrorMsg(null)}
             className="text-rose-300 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -1914,12 +2408,12 @@ export function GlobalArchiverModuleView({
             <button
               type="button"
               onClick={() => {
-                setRailMode('nube');
-                openUploadForFolder();
+                setRailMode('dispositivo');
+                setDeviceModalOpen(true);
               }}
-              title="Subir archivos o capturar foto/vídeo"
+              title="Almacenamiento móvil, respaldos y movimientos"
               className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
-                railMode === 'nube'
+                railMode === 'dispositivo'
                   ? 'border-sky-500/60 bg-sky-950/60 text-sky-400'
                   : 'border-transparent text-slate-500 hover:text-slate-200'
               }`}
@@ -2083,6 +2577,14 @@ export function GlobalArchiverModuleView({
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
+                    onClick={() => void handleOpenStoredFileNative(f)}
+                    className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
+                    title={`Abrir con ${getNativeAppHint(f.name, f.fileCategory)}`}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleDownloadStoredFile(f)}
                     className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-sky-300"
                     title="Descargar"
@@ -2110,14 +2612,24 @@ export function GlobalArchiverModuleView({
                     </div>
                   </div>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDownloadSystemItem(item)}
-                  className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-sky-300"
-                  title="Descargar"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenSystemItemNative(item)}
+                    className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
+                    title={`Abrir con ${getNativeAppHint(item.name, item.fileCategory)}`}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadSystemItem(item)}
+                    className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-sky-300"
+                    title="Descargar"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -2197,7 +2709,7 @@ export function GlobalArchiverModuleView({
               <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-800 bg-slate-950/50 px-4 py-7 text-center">
                 <Upload className="h-6 w-6 text-slate-500" />
                 <p className="text-xs text-slate-400">
-                  No hay archivos cargados aún en <strong>{activeFolder.name}</strong>. Sube documentos, fotos, planos DWG/PDF o vídeos aquí.
+                  No hay archivos cargados aún en <strong>{activeFolder.name}</strong>. Sube archivos PDF, imágenes, vídeos, Word, Excel, Microsoft Office, Microsoft Project (.mpp) o AutoCAD (.dwg/.dxf) aquí.
                 </p>
                 <button
                   type="button"
@@ -2236,14 +2748,8 @@ export function GlobalArchiverModuleView({
                           >
                             {file.extension}
                           </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              file.syncedToCloud
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-amber-500/15 text-amber-300'
-                            }`}
-                          >
-                            {file.syncedToCloud ? 'Nube en línea' : 'Local'}
+                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                            Guardado en dispositivo
                           </span>
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
@@ -2276,9 +2782,18 @@ export function GlobalArchiverModuleView({
                       </button>
                       <button
                         type="button"
+                        onClick={() => void handleOpenStoredFileNative(file)}
+                        title={`Abrir con programa nativo (${getNativeAppHint(file.name, file.fileCategory)})`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Abrir</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleDownloadStoredFile(file)}
                         title="Descargar archivo"
-                        className="rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-300 hover:border-emerald-500/50 hover:text-emerald-300"
+                        className="rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-300 hover:border-sky-500/50 hover:text-sky-300"
                       >
                         <Download className="h-3.5 w-3.5" />
                       </button>
@@ -2363,25 +2878,34 @@ export function GlobalArchiverModuleView({
                       </button>
                       <button
                         type="button"
+                        onClick={() => void handleOpenSystemItemNative(item)}
+                        title={`Abrir con ${getNativeAppHint(item.name, item.fileCategory)}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Abrir</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleDownloadSystemItem(item)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-emerald-500/50 hover:text-emerald-300"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-500/50 hover:text-sky-300"
                       >
                         <Download className="h-3.5 w-3.5" />
                         <span>Descargar</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleBackupSystemItemToCloud(item)}
+                        onClick={() => void handleSaveSystemItemToDevice(item)}
                         disabled={backingUpEvidenceId === item.id}
-                        title="Guardar copia permanente en tu nube Google"
+                        title="Guardar copia permanente en el dispositivo móvil"
                         className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-60"
                       >
                         {backingUpEvidenceId === item.id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <CloudUpload className="h-3.5 w-3.5" />
+                          <HardDrive className="h-3.5 w-3.5" />
                         )}
-                        <span className="hidden sm:inline">Nube</span>
+                        <span className="hidden sm:inline">Guardar</span>
                       </button>
                     </div>
                   </div>
@@ -2723,7 +3247,7 @@ export function GlobalArchiverModuleView({
                     Guardar Archivos en Archivador Global
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Documentos PDF/Office, fotos, imágenes, planos DWG/DXF/CAD y vídeos (máx. 20 MB/archivo)
+                    PDF, imágenes, vídeos, Word, Excel, Microsoft Office, Microsoft Project y AutoCAD (máx. {formatArchiveBytes(MAX_ARCHIVE_FILE_BYTES)}/archivo)
                   </p>
                 </div>
               </div>
@@ -2803,7 +3327,7 @@ export function GlobalArchiverModuleView({
                 ref={filePickerRef}
                 type="file"
                 multiple
-                accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.json,.dwg,.dxf,.cad,.svg,.zip,.rar,image/*,video/*"
+                accept={ARCHIVE_FILE_ACCEPT}
                 onChange={handleSelectedInputFiles}
                 className="hidden"
               />
@@ -2824,6 +3348,27 @@ export function GlobalArchiverModuleView({
                 className="hidden"
               />
 
+              {/* Supported Formats & Native App Compatibility Matrix */}
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-300">
+                  <span>Formatos admitidos (compatibles con programas nativos):</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {SUPPORTED_ARCHIVE_FORMATS.map((fmt) => (
+                    <div
+                      key={fmt.id}
+                      className="rounded-lg border border-slate-800 bg-slate-950/70 px-2 py-1.5"
+                      title={fmt.nativeAppLabel}
+                    >
+                      <div className="truncate text-[11px] font-bold text-sky-300">{fmt.label}</div>
+                      <div className="truncate font-mono text-[9px] text-slate-400">
+                        {fmt.extensionsLabel}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               {/* Multi-source Capture & File Selection Buttons */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <button
@@ -2833,7 +3378,9 @@ export function GlobalArchiverModuleView({
                 >
                   <Upload className="h-5 w-5" />
                   <span className="font-bold">Elegir Archivos</span>
-                  <span className="text-[10px] text-slate-400">PDF, DWG, XLSX, Fotos, Vídeos</span>
+                  <span className="text-[10px] text-slate-400">
+                    PDF, Office, Project, AutoCAD, Fotos...
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -2895,11 +3442,7 @@ export function GlobalArchiverModuleView({
               {isUploading && (
                 <div className="space-y-1.5">
                   <div className="flex justify-between font-mono text-[11px] text-sky-300">
-                    <span>
-                      {firebaseUser
-                        ? 'Subiendo y sincronizando en tiempo real...'
-                        : 'Guardando localmente...'}
-                    </span>
+                    <span>Guardando en el dispositivo móvil...</span>
                     <span>{uploadProgressPct}%</span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-slate-800">
@@ -2932,9 +3475,7 @@ export function GlobalArchiverModuleView({
                 ) : (
                   <Check className="h-3.5 w-3.5" />
                 )}
-                <span>
-                  {firebaseUser ? 'Guardar y Sincronizar' : 'Guardar en Archivador'}
-                </span>
+                <span>Guardar en Dispositivo</span>
               </button>
             </div>
           </div>
@@ -3082,9 +3623,9 @@ export function GlobalArchiverModuleView({
                 <p className="mt-1 text-xs text-slate-400">
                   {deleteConfirmModal.kind === 'folder'
                     ? deleteConfirmModal.childCount > 0
-                      ? `Esta acción borrará permanentemente la carpeta y sus ${deleteConfirmModal.childCount} archivos guardados en todos tus dispositivos.`
-                      : 'La carpeta se eliminará permanentemente. Si es una carpeta clave del sistema podrás restaurarla cuando quieras.'
-                    : 'El archivo y todos sus datos sincronizados se borrarán permanentemente en todos tus dispositivos.'}
+                      ? `Esta acción borrará permanentemente la carpeta y sus ${deleteConfirmModal.childCount} archivos guardados en este dispositivo.`
+                      : 'La carpeta se eliminará permanentemente del dispositivo. Si es una carpeta clave del sistema podrás restaurarla cuando quieras.'
+                    : 'El archivo y sus datos guardados se borrarán permanentemente de este dispositivo.'}
                 </p>
               </div>
             </div>
@@ -3144,24 +3685,35 @@ export function GlobalArchiverModuleView({
 
               <div className="flex shrink-0 items-center gap-2">
                 {previewState.blob && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!previewState.blob) return;
-                      const url = URL.createObjectURL(previewState.blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = previewState.title;
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Descargar</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenPreviewBlobNative()}
+                      title={`Abrir con ${getNativeAppHint(previewState.title, previewState.category)}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Abrir en app nativa</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!previewState.blob) return;
+                        const url = URL.createObjectURL(previewState.blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = previewState.title;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Descargar</span>
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -3226,14 +3778,260 @@ export function GlobalArchiverModuleView({
                   </div>
                 </div>
               ) : (
-                <div className="flex h-60 flex-col items-center justify-center gap-3 text-center">
-                  <ClipboardList className="h-10 w-10 text-sky-400" />
-                  <div className="text-sm font-bold text-white">{previewState.title}</div>
-                  <p className="max-w-md text-xs text-slate-400">
-                    Este formato ({previewState.extension}) está almacenado íntegro y listo para descargar en tu dispositivo.
+                <div className="flex min-h-[16rem] flex-col items-center justify-center gap-4 px-4 py-6 text-center">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-700 bg-slate-900">
+                    {renderCategoryIcon(previewState.category)}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-sm font-bold text-white">{previewState.title}</div>
+                    <div className="text-xs font-semibold text-emerald-300">
+                      Programa recomendado: {getNativeAppHint(previewState.title, previewState.category)}
+                    </div>
+                  </div>
+                  <p className="max-w-md text-xs leading-relaxed text-slate-400">
+                    Este archivo ({previewState.extension}) está guardado íntegro en tu dispositivo. Ábrelo directamente con el programa nativo instalado en tu teléfono o PC (Word, Excel, PowerPoint/Visio, Microsoft Project, AutoCAD o visor compatible).
                   </p>
+                  {previewState.blob && (
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenPreviewBlobNative()}
+                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                        <span>Abrir con programa nativo del dispositivo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!previewState.blob) return;
+                          triggerBlobDownload(previewState.blob, previewState.title);
+                        }}
+                        className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-sky-500/50 hover:text-sky-300"
+                      >
+                        <Download className="h-4 w-4" />
+                        <span>Descargar al dispositivo</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Device Persistent Storage, Backups & Movement Audit Modal */}
+      {deviceModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-xs sm:p-5"
+          onClick={() => setDeviceModalOpen(false)}
+        >
+          <div
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0b1324] text-slate-100 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-400">
+                  <Smartphone className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white sm:text-base">
+                    Guardado en Dispositivo Móvil y Movimientos
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Almacenamiento permanente (IndexedDB + memoria protegida) y respaldo portátil
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeviceModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+              {/* Storage Status Summary */}
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold text-white">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <span>
+                      {deviceStatus.confirmed
+                        ? 'Almacenamiento permanente confirmado en este dispositivo'
+                        : 'Activa el guardado permanente en este dispositivo móvil'}
+                    </span>
+                  </div>
+                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                    {deviceStatus.persistentGranted
+                      ? 'Memoria protegida por OS'
+                      : 'Doble respaldo local'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-300 sm:grid-cols-3">
+                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
+                    <div className="text-slate-400">Carpetas y archivos</div>
+                    <div className="mt-0.5 font-mono font-bold text-white">
+                      {folders.length} / {storedFiles.length}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2">
+                    <div className="text-slate-400">Espacio usado</div>
+                    <div className="mt-0.5 font-mono font-bold text-sky-300">
+                      {deviceStatus.usageBytes !== null
+                        ? formatArchiveBytes(deviceStatus.usageBytes)
+                        : formatArchiveBytes(
+                            storedFiles.reduce((acc, f) => acc + f.sizeBytes, 0)
+                          )}
+                    </div>
+                  </div>
+                  <div className="col-span-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 sm:col-span-1">
+                    <div className="text-slate-400">Última actualización</div>
+                    <div className="mt-0.5 font-mono font-bold text-emerald-300">
+                      {deviceStatus.lastSavedIso
+                        ? new Date(deviceStatus.lastSavedIso).toLocaleTimeString('es-VE')
+                        : 'Al día'}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleActivateDevicePersistence(true)}
+                  disabled={requestingPersist}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                >
+                  {requestingPersist ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Smartphone className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {deviceStatus.confirmed
+                      ? 'Verificar y reforzar guardado permanente en dispositivo'
+                      : 'Activar guardado permanente en dispositivo móvil'}
+                  </span>
+                </button>
+              </div>
+
+              {/* Portable Device Export / Import Controls */}
+              <div className="rounded-xl border border-sky-500/30 bg-sky-950/20 p-4 space-y-3">
+                <div className="font-bold text-sky-300">
+                  Guardar copia física en el teléfono / Descargas o restaurar
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-300">
+                  Además del guardado automático permanente dentro del dispositivo, puedes descargar todas las carpetas y archivos en un paquete <span className="font-mono text-white">.ZIP</span> o una copia portátil para transferirla entre teléfonos.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleExportZip()}
+                    disabled={isExportingZip}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-60"
+                  >
+                    {isExportingZip ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FileArchive className="h-3.5 w-3.5" />
+                    )}
+                    <span>Descargar todo en .ZIP</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportPortableBackup()}
+                    disabled={isExportingBackup}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-sky-500/50 disabled:opacity-60"
+                  >
+                    {isExportingBackup ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span>Copia portátil (.sgm)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => backupInputRef.current?.click()}
+                    disabled={isImportingBackup}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-500/50 disabled:opacity-60"
+                  >
+                    {isImportingBackup ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" />
+                    )}
+                    <span>Restaurar copia</span>
+                  </button>
+                  {isDeviceDirectoryPickerSupported() && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveToNativeFolder()}
+                      disabled={isSavingToFolderPicker}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-60"
+                    >
+                      {isSavingToFolderPicker ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FolderInput className="h-3.5 w-3.5" />
+                      )}
+                      <span>Guardar en carpeta del dispositivo</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Scrollable Movement Audit Log */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 font-bold text-white">
+                    <History className="h-4 w-4 text-sky-400" />
+                    <span>Historial de movimientos y actualizaciones ({movements.length})</span>
+                  </div>
+                </div>
+
+                {movements.length === 0 ? (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-center text-[11px] text-slate-400">
+                    Aún no se registran movimientos. Cada archivo guardado, renombrado, movido entre carpetas o carpeta editada aparecerá aquí de forma permanente.
+                  </div>
+                ) : (
+                  <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                    {movements.slice(0, 60).map((mov) => (
+                      <div
+                        key={mov.id}
+                        className="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white">{mov.title}</span>
+                          <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                            {new Date(mov.timestampIso).toLocaleString('es-VE', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-400">{mov.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-end border-t border-slate-800 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setDeviceModalOpen(false)}
+                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700"
+              >
+                Cerrar
+              </button>
             </div>
           </div>
         </div>

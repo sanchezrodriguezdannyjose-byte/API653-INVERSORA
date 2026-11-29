@@ -1,19 +1,3 @@
-import {
-  Timestamp,
-  collection,
-  deleteDoc,
-  doc,
-  getDocs,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import { OperationType, db, handleFirestoreError } from '../firebase';
-
 export type ArchiveCategory =
   | 'registros'
   | 'normativa_api'
@@ -22,10 +6,13 @@ export type ArchiveCategory =
 
 export type FileCategory =
   | 'document'
-  | 'image'
-  | 'blueprint'
-  | 'video'
+  | 'word'
   | 'spreadsheet'
+  | 'office'
+  | 'project'
+  | 'blueprint'
+  | 'image'
+  | 'video'
   | 'data'
   | 'other';
 
@@ -68,17 +55,50 @@ export interface ArchiveFileRecord {
   syncedToCloud: boolean;
 }
 
-export const MAX_ARCHIVE_FILE_BYTES = 20 * 1024 * 1024; // 20 MB per file (chunked safely in Firestore)
-const CHUNK_RAW_BYTES = 420 * 1024; // 420 KB binary -> ~560 KB Base64 (< 750 KB rule cap & < 1 MB doc cap)
+export type ArchiveMovementAction =
+  | 'file_upload'
+  | 'file_move'
+  | 'file_rename'
+  | 'file_edit'
+  | 'file_delete'
+  | 'folder_create'
+  | 'folder_rename'
+  | 'folder_delete'
+  | 'folders_restore'
+  | 'device_persist'
+  | 'backup_import';
+
+export interface ArchiveMovementRecord {
+  id: string;
+  timestampIso: string;
+  action: ArchiveMovementAction;
+  title: string;
+  detail: string;
+}
+
+export interface DeviceStorageStatus {
+  confirmed: boolean;
+  confirmedAtIso: string | null;
+  persistentSupported: boolean;
+  persistentGranted: boolean;
+  usageBytes: number | null;
+  quotaBytes: number | null;
+  lastSavedIso: string | null;
+}
+
+export const MAX_ARCHIVE_FILE_BYTES = 100 * 1024 * 1024; // 100 MB per file stored locally in IndexedDB
 
 const FOLDERS_LOCAL_KEY = 'sgm_api653_archive_folders_v1';
 const FILES_LOCAL_KEY = 'sgm_api653_archive_files_v1';
 const DELETED_FOLDERS_KEY = 'sgm_api653_archive_deleted_folders_v1';
-const SEEDED_CLOUD_USERS_KEY = 'sgm_api653_archive_seeded_users_v1';
+const DEVICE_PREFS_KEY = 'sgm_api653_device_save_prefs_v1';
+const MOVEMENTS_LOCAL_KEY = 'sgm_api653_archive_movements_v1';
 
 const ARCHIVE_IDB_NAME = 'sgm_api653_archive_blobs_db';
-const ARCHIVE_IDB_VERSION = 1;
+const ARCHIVE_IDB_VERSION = 2;
 const ARCHIVE_BLOB_STORE = 'file_blobs';
+const ARCHIVE_META_STORE = 'archive_meta';
+const ARCHIVE_MOVEMENTS_STORE = 'movement_log';
 
 export interface DefaultSystemFolderSeed {
   id: string;
@@ -267,50 +287,357 @@ export function generateUniqueArchiveId(prefix: string): string {
   return `${safePrefix}_${Date.now()}_${rand}`.slice(0, 120);
 }
 
-function clampString(val: unknown, maxLen: number, fallback = ''): string {
-  const str = typeof val === 'string' ? val.trim() : fallback;
-  return str.slice(0, maxLen);
+export interface SupportedFormatGroup {
+  id: string;
+  label: string;
+  extensionsLabel: string;
+  nativeAppLabel: string;
+  extensions: string[];
 }
+
+export const SUPPORTED_ARCHIVE_FORMATS: SupportedFormatGroup[] = [
+  {
+    id: 'pdf',
+    label: 'PDF',
+    extensionsLabel: '.pdf',
+    nativeAppLabel: 'Visor PDF / Adobe Acrobat',
+    extensions: ['pdf'],
+  },
+  {
+    id: 'images',
+    label: 'Imágenes',
+    extensionsLabel: '.jpg, .png, .webp, .heic, .tif, .svg',
+    nativeAppLabel: 'Galería / Fotos del dispositivo',
+    extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif', 'tif', 'tiff', 'svg'],
+  },
+  {
+    id: 'videos',
+    label: 'Vídeos',
+    extensionsLabel: '.mp4, .mov, .m4v, .webm, .avi, .mkv, .3gp',
+    nativeAppLabel: 'Reproductor de vídeo nativo',
+    extensions: ['mp4', 'mov', 'm4v', 'webm', 'avi', 'mkv', '3gp', 'wmv', 'mpeg', 'mpg'],
+  },
+  {
+    id: 'word',
+    label: 'Word',
+    extensionsLabel: '.doc, .docx, .docm, .rtf, .odt',
+    nativeAppLabel: 'Microsoft Word / Docs',
+    extensions: ['doc', 'docx', 'docm', 'dotx', 'dotm', 'rtf', 'odt'],
+  },
+  {
+    id: 'excel',
+    label: 'Excel',
+    extensionsLabel: '.xls, .xlsx, .xlsm, .xlsb, .csv, .ods',
+    nativeAppLabel: 'Microsoft Excel / Hojas',
+    extensions: ['xls', 'xlsx', 'xlsm', 'xlsb', 'xltx', 'csv', 'ods'],
+  },
+  {
+    id: 'office',
+    label: 'Microsoft Office',
+    extensionsLabel: '.ppt, .pptx, .ppsx, .vsd, .vsdx, .pub, .one, .accdb',
+    nativeAppLabel: 'Microsoft Office / PowerPoint / Visio',
+    extensions: [
+      'ppt',
+      'pptx',
+      'pptm',
+      'ppsx',
+      'potx',
+      'odp',
+      'vsd',
+      'vsdx',
+      'vsdm',
+      'pub',
+      'one',
+      'accdb',
+      'mdb',
+    ],
+  },
+  {
+    id: 'project',
+    label: 'Microsoft Project',
+    extensionsLabel: '.mpp, .mpx, .mpt, .xer, .xml',
+    nativeAppLabel: 'Microsoft Project / Visor MPP',
+    extensions: ['mpp', 'mpx', 'mpt', 'xer', 'xml'],
+  },
+  {
+    id: 'autocad',
+    label: 'AutoCAD',
+    extensionsLabel: '.dwg, .dxf, .dwf, .dwfx, .dwt, .dws, .cad',
+    nativeAppLabel: 'AutoCAD / AutoCAD Mobile / DWG FastView',
+    extensions: ['dwg', 'dxf', 'dwf', 'dwfx', 'dwt', 'dws', 'cad', 'step', 'stp', 'iges'],
+  },
+];
+
+const ALLOWED_EXTENSION_SET = new Set(
+  SUPPORTED_ARCHIVE_FORMATS.flatMap((group) => group.extensions)
+);
+
+export const ARCHIVE_FILE_ACCEPT = [
+  '.pdf',
+  'application/pdf',
+  'image/*',
+  '.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.heif,.tif,.tiff,.svg',
+  'video/*',
+  '.mp4,.mov,.m4v,.webm,.avi,.mkv,.3gp,.wmv,.mpeg,.mpg',
+  '.doc,.docx,.docm,.dotx,.dotm,.rtf,.odt',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls,.xlsx,.xlsm,.xlsb,.xltx,.csv,.ods',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt,.pptx,.pptm,.ppsx,.potx,.odp,.vsd,.vsdx,.vsdm,.pub,.one,.accdb,.mdb',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.visio',
+  '.mpp,.mpx,.mpt,.xer,.xml',
+  'application/vnd.ms-project',
+  '.dwg,.dxf,.dwf,.dwfx,.dwt,.dws,.cad,.step,.stp,.iges',
+  'image/vnd.dwg',
+  'application/acad',
+  'application/dxf',
+].join(',');
+
+const EXTENSION_MIME_MAP: Record<string, string> = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  m4v: 'video/x-m4v',
+  webm: 'video/webm',
+  avi: 'video/x-msvideo',
+  mkv: 'video/x-matroska',
+  '3gp': 'video/3gpp',
+  wmv: 'video/x-ms-wmv',
+  mpeg: 'video/mpeg',
+  mpg: 'video/mpeg',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  docm: 'application/vnd.ms-word.document.macroEnabled.12',
+  dotx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
+  dotm: 'application/vnd.ms-word.template.macroEnabled.12',
+  rtf: 'application/rtf',
+  odt: 'application/vnd.oasis.opendocument.text',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+  xlsb: 'application/vnd.ms-excel.sheet.binary.macroEnabled.12',
+  xltx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.template',
+  csv: 'text/csv',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  pptm: 'application/vnd.ms-powerpoint.presentation.macroEnabled.12',
+  ppsx: 'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+  potx: 'application/vnd.openxmlformats-officedocument.presentationml.template',
+  odp: 'application/vnd.oasis.opendocument.presentation',
+  vsd: 'application/vnd.visio',
+  vsdx: 'application/vnd.ms-visio.drawing',
+  vsdm: 'application/vnd.ms-visio.drawing.macroEnabled.12',
+  pub: 'application/x-mspublisher',
+  one: 'application/onenote',
+  accdb: 'application/msaccess',
+  mdb: 'application/x-msaccess',
+  mpp: 'application/vnd.ms-project',
+  mpx: 'application/x-project',
+  mpt: 'application/vnd.ms-project',
+  xer: 'application/octet-stream',
+  xml: 'application/xml',
+  dwg: 'image/vnd.dwg',
+  dxf: 'application/dxf',
+  dwf: 'model/vnd.dwf',
+  dwfx: 'model/vnd.dwfx+xps',
+  dwt: 'application/acad',
+  dws: 'application/acad',
+  cad: 'application/acad',
+  step: 'application/step',
+  stp: 'application/step',
+  iges: 'model/iges',
+};
 
 export function inferFileExtension(fileName: string, mimeType: string): string {
   const idx = fileName.lastIndexOf('.');
   if (idx > 0 && idx < fileName.length - 1) {
     return fileName.slice(idx + 1).toUpperCase().slice(0, 20);
   }
-  if (mimeType.includes('pdf')) return 'PDF';
-  if (mimeType.includes('jpeg') || mimeType.includes('jpg')) return 'JPG';
-  if (mimeType.includes('png')) return 'PNG';
-  if (mimeType.includes('webp')) return 'WEBP';
-  if (mimeType.includes('mp4')) return 'MP4';
-  if (mimeType.includes('webm')) return 'WEBM';
-  if (mimeType.includes('quicktime')) return 'MOV';
-  if (mimeType.includes('json')) return 'JSON';
-  if (mimeType.includes('csv')) return 'CSV';
+  const mime = mimeType.toLowerCase();
+  if (mime.includes('pdf')) return 'PDF';
+  if (mime.includes('jpeg') || mime.includes('jpg')) return 'JPG';
+  if (mime.includes('png')) return 'PNG';
+  if (mime.includes('webp')) return 'WEBP';
+  if (mime.includes('heic')) return 'HEIC';
+  if (mime.includes('mp4')) return 'MP4';
+  if (mime.includes('webm')) return 'WEBM';
+  if (mime.includes('quicktime')) return 'MOV';
+  if (mime.includes('wordprocessingml')) return 'DOCX';
+  if (mime.includes('msword')) return 'DOC';
+  if (mime.includes('spreadsheetml')) return 'XLSX';
+  if (mime.includes('ms-excel')) return 'XLS';
+  if (mime.includes('presentationml')) return 'PPTX';
+  if (mime.includes('ms-powerpoint')) return 'PPT';
+  if (mime.includes('ms-project')) return 'MPP';
+  if (mime.includes('dwg') || mime.includes('acad')) return 'DWG';
+  if (mime.includes('dxf')) return 'DXF';
+  if (mime.includes('json')) return 'JSON';
+  if (mime.includes('csv')) return 'CSV';
   return 'BIN';
+}
+
+export function resolveStandardMimeType(fileName: string, rawMimeType?: string): string {
+  const ext = inferFileExtension(fileName, rawMimeType ?? '').toLowerCase();
+  if (EXTENSION_MIME_MAP[ext]) {
+    return EXTENSION_MIME_MAP[ext];
+  }
+  if (rawMimeType && rawMimeType.trim() && rawMimeType !== 'application/octet-stream') {
+    return rawMimeType.trim();
+  }
+  return 'application/octet-stream';
+}
+
+export function isSupportedArchiveFile(fileName: string, mimeType: string): boolean {
+  const ext = inferFileExtension(fileName, mimeType).toLowerCase();
+  if (ALLOWED_EXTENSION_SET.has(ext)) return true;
+  const mime = mimeType.toLowerCase();
+  if (mime.startsWith('image/') || mime.startsWith('video/')) return true;
+  if (
+    mime === 'application/pdf' ||
+    mime.includes('msword') ||
+    mime.includes('wordprocessingml') ||
+    mime.includes('ms-excel') ||
+    mime.includes('spreadsheetml') ||
+    mime.includes('ms-powerpoint') ||
+    mime.includes('presentationml') ||
+    mime.includes('visio') ||
+    mime.includes('ms-project') ||
+    mime.includes('autocad') ||
+    mime.includes('dwg') ||
+    mime.includes('dxf')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function inferFileCategory(fileName: string, mimeType: string): FileCategory {
   const ext = inferFileExtension(fileName, mimeType).toLowerCase();
   const mime = mimeType.toLowerCase();
-  if (['dwg', 'dxf', 'cad', 'step', 'stp', 'iges', 'rvt', 'svg'].includes(ext)) {
+  if (['dwg', 'dxf', 'dwf', 'dwfx', 'dwt', 'dws', 'cad', 'step', 'stp', 'iges'].includes(ext)) {
     return 'blueprint';
   }
-  if (mime.startsWith('image/') || ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'tif', 'tiff'].includes(ext)) {
-    return 'image';
+  if (['mpp', 'mpx', 'mpt', 'xer'].includes(ext) || mime.includes('ms-project')) {
+    return 'project';
   }
-  if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v', '3gp'].includes(ext)) {
-    return 'video';
+  if (
+    ['doc', 'docx', 'docm', 'dotx', 'dotm', 'rtf', 'odt'].includes(ext) ||
+    mime.includes('msword') ||
+    mime.includes('wordprocessingml')
+  ) {
+    return 'word';
   }
-  if (['xlsx', 'xls', 'csv', 'ods'].includes(ext) || mime.includes('spreadsheet') || mime.includes('excel')) {
+  if (
+    ['xls', 'xlsx', 'xlsm', 'xlsb', 'xltx', 'csv', 'ods'].includes(ext) ||
+    mime.includes('spreadsheet') ||
+    mime.includes('excel')
+  ) {
     return 'spreadsheet';
   }
-  if (['json', 'xml', 'yaml', 'yml'].includes(ext)) {
+  if (
+    ['ppt', 'pptx', 'pptm', 'ppsx', 'potx', 'odp', 'vsd', 'vsdx', 'vsdm', 'pub', 'one', 'accdb', 'mdb'].includes(
+      ext
+    ) ||
+    mime.includes('powerpoint') ||
+    mime.includes('presentation') ||
+    mime.includes('visio')
+  ) {
+    return 'office';
+  }
+  if (
+    mime.startsWith('image/') ||
+    ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif', 'tif', 'tiff', 'svg'].includes(ext)
+  ) {
+    return 'image';
+  }
+  if (
+    mime.startsWith('video/') ||
+    ['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v', '3gp', 'wmv', 'mpeg', 'mpg'].includes(ext)
+  ) {
+    return 'video';
+  }
+  if (['json', 'yaml', 'yml'].includes(ext)) {
     return 'data';
   }
-  if (['pdf', 'doc', 'docx', 'txt', 'md', 'rtf', 'odt', 'ppt', 'pptx'].includes(ext) || mime.includes('pdf') || mime.includes('word')) {
+  if (['pdf', 'txt', 'md'].includes(ext) || mime.includes('pdf')) {
     return 'document';
   }
+  if (ext === 'xml') {
+    return 'project';
+  }
   return 'other';
+}
+
+export function getNativeAppHint(fileName: string, category: FileCategory): string {
+  const ext = inferFileExtension(fileName, '').toUpperCase();
+  if (ext === 'PDF') return 'Visor PDF / Adobe Acrobat / Vista previa';
+  if (category === 'word') return 'Microsoft Word / Google Docs / Pages';
+  if (category === 'spreadsheet') return 'Microsoft Excel / Hojas de cálculo';
+  if (category === 'office') return 'Microsoft Office (PowerPoint / Visio / Publisher)';
+  if (category === 'project') return 'Microsoft Project / Visor MPP';
+  if (category === 'blueprint') return 'AutoCAD / AutoCAD Mobile / DWG FastView';
+  if (category === 'image') return 'Galería / Fotos del dispositivo';
+  if (category === 'video') return 'Reproductor de vídeo del dispositivo';
+  return 'Aplicación nativa asociada del dispositivo';
+}
+
+export async function openArchiveFileWithNativeApp(
+  blob: Blob,
+  fileName: string,
+  rawMimeType?: string
+): Promise<{ method: 'share_sheet' | 'download_launch' | 'cancelled' }> {
+  const mimeType = resolveStandardMimeType(fileName, rawMimeType || blob.type);
+  const typedBlob = blob.type === mimeType ? blob : new Blob([blob], { type: mimeType });
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    try {
+      const nativeFile = new File([typedBlob], fileName, {
+        type: mimeType,
+        lastModified: Date.now(),
+      });
+      const canShareFiles =
+        typeof navigator.canShare === 'function' && navigator.canShare({ files: [nativeFile] });
+      if (canShareFiles) {
+        await navigator.share({
+          files: [nativeFile],
+          title: fileName,
+        });
+        return { method: 'share_sheet' };
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return { method: 'cancelled' };
+      }
+      // Fall through to typed download launch
+    }
+  }
+
+  const url = URL.createObjectURL(typedBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return { method: 'download_launch' };
 }
 
 export function formatArchiveBytes(bytes: number): string {
@@ -320,11 +647,11 @@ export function formatArchiveBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-// --- IndexedDB Binary Blob Cache ---
+// --- IndexedDB v2: Blobs + Dual-Mirrored Metadata + Movement Log ---
 function openArchiveBlobDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {
-      reject(new Error('IndexedDB no disponible en este navegador.'));
+      reject(new Error('IndexedDB no disponible en este dispositivo.'));
       return;
     }
     const request = window.indexedDB.open(ARCHIVE_IDB_NAME, ARCHIVE_IDB_VERSION);
@@ -333,10 +660,50 @@ function openArchiveBlobDb(): Promise<IDBDatabase> {
       if (!idb.objectStoreNames.contains(ARCHIVE_BLOB_STORE)) {
         idb.createObjectStore(ARCHIVE_BLOB_STORE, { keyPath: 'id' });
       }
+      if (!idb.objectStoreNames.contains(ARCHIVE_META_STORE)) {
+        idb.createObjectStore(ARCHIVE_META_STORE, { keyPath: 'key' });
+      }
+      if (!idb.objectStoreNames.contains(ARCHIVE_MOVEMENTS_STORE)) {
+        idb.createObjectStore(ARCHIVE_MOVEMENTS_STORE, { keyPath: 'id' });
+      }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('No se pudo abrir caché local de archivos.'));
+    request.onerror = () =>
+      reject(request.error ?? new Error('No se pudo abrir la base local del dispositivo.'));
   });
+}
+
+async function writeIdbMeta(key: string, value: unknown): Promise<void> {
+  try {
+    const idb = await openArchiveBlobDb();
+    await new Promise<void>((resolve) => {
+      const tx = idb.transaction(ARCHIVE_META_STORE, 'readwrite');
+      const store = tx.objectStore(ARCHIVE_META_STORE);
+      store.put({ key, value, updatedAt: Date.now() });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Graceful fallback
+  }
+}
+
+async function readIdbMeta<T>(key: string): Promise<T | null> {
+  try {
+    const idb = await openArchiveBlobDb();
+    return await new Promise<T | null>((resolve) => {
+      const tx = idb.transaction(ARCHIVE_META_STORE, 'readonly');
+      const store = tx.objectStore(ARCHIVE_META_STORE);
+      const req = store.get(key);
+      req.onsuccess = () => {
+        const res = req.result as { key: string; value?: T } | undefined;
+        resolve(res?.value !== undefined ? res.value : null);
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
 }
 
 export async function saveLocalArchiveBlob(fileId: string, blob: Blob): Promise<void> {
@@ -347,10 +714,10 @@ export async function saveLocalArchiveBlob(fileId: string, blob: Blob): Promise<
       const store = tx.objectStore(ARCHIVE_BLOB_STORE);
       const req = store.put({ id: fileId, blob, updatedAt: Date.now() });
       req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error ?? new Error('Error guardando archivo local.'));
+      req.onerror = () => reject(req.error ?? new Error('Error guardando archivo en el dispositivo.'));
     });
   } catch {
-    // Graceful degradation if IndexedDB is restricted
+    // Graceful fallback if IndexedDB is restricted
   }
 }
 
@@ -387,7 +754,11 @@ export async function deleteLocalArchiveBlob(fileId: string): Promise<void> {
   }
 }
 
-// --- LocalStorage Folders & Files Persistence ---
+export async function resolveFileBlob(file: ArchiveFileRecord): Promise<Blob | null> {
+  return loadLocalArchiveBlob(file.id);
+}
+
+// --- LocalStorage + IndexedDB Dual Persistence ---
 function loadDeletedSystemFolderIds(): Set<string> {
   try {
     const raw = window.localStorage.getItem(DELETED_FOLDERS_KEY);
@@ -403,38 +774,16 @@ function loadDeletedSystemFolderIds(): Set<string> {
 }
 
 function saveDeletedSystemFolderIds(ids: Set<string>): void {
+  const list = Array.from(ids);
   try {
-    window.localStorage.setItem(DELETED_FOLDERS_KEY, JSON.stringify(Array.from(ids)));
+    window.localStorage.setItem(DELETED_FOLDERS_KEY, JSON.stringify(list));
   } catch {
     // Ignore storage error
   }
+  void writeIdbMeta('deleted_folders', list);
 }
 
-function getSeededUsersSet(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(SEEDED_CLOUD_USERS_KEY);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      return new Set(parsed.filter((x): x is string => typeof x === 'string'));
-    }
-    return new Set();
-  } catch {
-    return new Set();
-  }
-}
-
-function markUserCloudSeeded(uid: string): void {
-  try {
-    const set = getSeededUsersSet();
-    set.add(uid);
-    window.localStorage.setItem(SEEDED_CLOUD_USERS_KEY, JSON.stringify(Array.from(set)));
-  } catch {
-    // Ignore
-  }
-}
-
-export function buildDefaultFolders(ownerId = 'local'): ArchiveFolderRecord[] {
+export function buildDefaultFolders(ownerId = 'dispositivo'): ArchiveFolderRecord[] {
   const nowIso = new Date().toISOString();
   return DEFAULT_SYSTEM_FOLDERS.map((seed) => ({
     id: seed.id,
@@ -450,7 +799,7 @@ export function buildDefaultFolders(ownerId = 'local'): ArchiveFolderRecord[] {
     systemKey: seed.systemKey,
     createdAtIso: nowIso,
     updatedAtIso: nowIso,
-    syncedToCloud: false,
+    syncedToCloud: true,
   }));
 }
 
@@ -459,19 +808,19 @@ export function loadLocalArchiveFolders(): ArchiveFolderRecord[] {
     const raw = window.localStorage.getItem(FOLDERS_LOCAL_KEY);
     const deletedSet = loadDeletedSystemFolderIds();
     if (!raw) {
-      const seeded = buildDefaultFolders('local').filter((f) => !deletedSet.has(f.id));
+      const seeded = buildDefaultFolders('dispositivo').filter((f) => !deletedSet.has(f.id));
       saveLocalArchiveFolders(seeded);
       return seeded;
     }
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) {
-      return buildDefaultFolders('local');
+      return buildDefaultFolders('dispositivo');
     }
     const existingList = (parsed as ArchiveFolderRecord[]).filter(
       (f) => f && typeof f.id === 'string' && typeof f.name === 'string'
     );
     const existingIds = new Set(existingList.map((f) => f.id));
-    const missingSeeds = buildDefaultFolders('local').filter(
+    const missingSeeds = buildDefaultFolders('dispositivo').filter(
       (seed) => !existingIds.has(seed.id) && !deletedSet.has(seed.id)
     );
     const merged = [...existingList, ...missingSeeds].sort((a, b) => a.sortOrder - b.sortOrder);
@@ -480,7 +829,7 @@ export function loadLocalArchiveFolders(): ArchiveFolderRecord[] {
     }
     return merged;
   } catch {
-    return buildDefaultFolders('local');
+    return buildDefaultFolders('dispositivo');
   }
 }
 
@@ -490,6 +839,7 @@ export function saveLocalArchiveFolders(folders: ArchiveFolderRecord[]): void {
   } catch {
     // Ignore quota errors
   }
+  void writeIdbMeta('folders', folders);
 }
 
 export function loadLocalArchiveFiles(): ArchiveFileRecord[] {
@@ -512,6 +862,7 @@ export function saveLocalArchiveFiles(files: ArchiveFileRecord[]): void {
   } catch {
     // Ignore quota errors
   }
+  void writeIdbMeta('files', files);
 }
 
 export function markSystemFolderDeletedLocally(folderId: string): void {
@@ -524,13 +875,256 @@ export function restoreAllSystemFoldersLocally(): ArchiveFolderRecord[] {
   saveDeletedSystemFolderIds(new Set());
   const existing = loadLocalArchiveFolders();
   const existingIds = new Set(existing.map((f) => f.id));
-  const missing = buildDefaultFolders('local').filter((s) => !existingIds.has(s.id));
+  const missing = buildDefaultFolders('dispositivo').filter((s) => !existingIds.has(s.id));
   const merged = [...existing, ...missing].sort((a, b) => a.sortOrder - b.sortOrder);
   saveLocalArchiveFolders(merged);
   return merged;
 }
 
-// --- Base64 Chunking Helpers ---
+// --- Movement Audit Log (Keeps Permanent Track of All File/Folder Changes) ---
+export function loadArchiveMovements(): ArchiveMovementRecord[] {
+  try {
+    const raw = window.localStorage.getItem(MOVEMENTS_LOCAL_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as ArchiveMovementRecord[]).filter(
+      (m) => m && typeof m.id === 'string' && typeof m.title === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveArchiveMovements(list: ArchiveMovementRecord[]): void {
+  const trimmed = list.slice(0, 200);
+  try {
+    window.localStorage.setItem(MOVEMENTS_LOCAL_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore quota errors
+  }
+  void writeIdbMeta('movements', trimmed);
+}
+
+export function recordArchiveMovement(
+  action: ArchiveMovementAction,
+  title: string,
+  detail: string
+): ArchiveMovementRecord[] {
+  const entry: ArchiveMovementRecord = {
+    id: generateUniqueArchiveId('mov'),
+    timestampIso: new Date().toISOString(),
+    action,
+    title,
+    detail,
+  };
+  const next = [entry, ...loadArchiveMovements()].slice(0, 200);
+  saveArchiveMovements(next);
+  touchLastSavedTimestamp(entry.timestampIso);
+  return next;
+}
+
+// --- Mobile Device Persistent Storage Preferences & Quota Inspection ---
+interface StoredDevicePrefs {
+  confirmed: boolean;
+  confirmedAtIso: string | null;
+  lastSavedIso: string | null;
+}
+
+function loadDevicePrefs(): StoredDevicePrefs {
+  try {
+    const raw = window.localStorage.getItem(DEVICE_PREFS_KEY);
+    if (!raw) {
+      return { confirmed: false, confirmedAtIso: null, lastSavedIso: null };
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredDevicePrefs>;
+    return {
+      confirmed: Boolean(parsed.confirmed),
+      confirmedAtIso: typeof parsed.confirmedAtIso === 'string' ? parsed.confirmedAtIso : null,
+      lastSavedIso: typeof parsed.lastSavedIso === 'string' ? parsed.lastSavedIso : null,
+    };
+  } catch {
+    return { confirmed: false, confirmedAtIso: null, lastSavedIso: null };
+  }
+}
+
+function saveDevicePrefs(prefs: StoredDevicePrefs): void {
+  try {
+    window.localStorage.setItem(DEVICE_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage error
+  }
+  void writeIdbMeta('device_prefs', prefs);
+}
+
+function touchLastSavedTimestamp(iso?: string): void {
+  const prefs = loadDevicePrefs();
+  const next: StoredDevicePrefs = {
+    ...prefs,
+    lastSavedIso: iso ?? new Date().toISOString(),
+  };
+  saveDevicePrefs(next);
+}
+
+export async function inspectDevicePersistence(): Promise<DeviceStorageStatus> {
+  const prefs = loadDevicePrefs();
+  const persistentSupported =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.storage) &&
+    typeof navigator.storage.persisted === 'function';
+
+  let persistentGranted = false;
+  let usageBytes: number | null = null;
+  let quotaBytes: number | null = null;
+
+  if (typeof navigator !== 'undefined' && navigator.storage) {
+    try {
+      if (typeof navigator.storage.persisted === 'function') {
+        persistentGranted = await navigator.storage.persisted();
+      }
+      if (typeof navigator.storage.estimate === 'function') {
+        const est = await navigator.storage.estimate();
+        usageBytes = typeof est.usage === 'number' ? est.usage : null;
+        quotaBytes = typeof est.quota === 'number' ? est.quota : null;
+      }
+    } catch {
+      // Ignore storage estimate restriction
+    }
+  }
+
+  return {
+    confirmed: prefs.confirmed,
+    confirmedAtIso: prefs.confirmedAtIso,
+    persistentSupported,
+    persistentGranted,
+    usageBytes,
+    quotaBytes,
+    lastSavedIso: prefs.lastSavedIso,
+  };
+}
+
+export async function requestPersistentDeviceStorage(
+  folders: ArchiveFolderRecord[],
+  files: ArchiveFileRecord[]
+): Promise<DeviceStorageStatus> {
+  let persistentGranted = false;
+  if (typeof navigator !== 'undefined' && navigator.storage) {
+    try {
+      if (typeof navigator.storage.persist === 'function') {
+        persistentGranted = await navigator.storage.persist();
+      } else if (typeof navigator.storage.persisted === 'function') {
+        persistentGranted = await navigator.storage.persisted();
+      }
+    } catch {
+      // Graceful fallback
+    }
+  }
+
+  // Force dual-write of all folders, file metadata, and device preference to both localStorage & IndexedDB
+  const nowIso = new Date().toISOString();
+  saveLocalArchiveFolders(folders);
+  saveLocalArchiveFiles(files);
+  const existingPrefs = loadDevicePrefs();
+  saveDevicePrefs({
+    confirmed: true,
+    confirmedAtIso: existingPrefs.confirmedAtIso ?? nowIso,
+    lastSavedIso: nowIso,
+  });
+
+  await writeIdbMeta('folders', folders);
+  await writeIdbMeta('files', files);
+  recordArchiveMovement(
+    'device_persist',
+    'Guardado permanente activado en dispositivo móvil',
+    `${folders.length} carpetas y ${files.length} archivos asegurados en memoria persistente.`
+  );
+
+  const inspected = await inspectDevicePersistence();
+  return {
+    ...inspected,
+    confirmed: true,
+    persistentGranted: inspected.persistentGranted || persistentGranted,
+  };
+}
+
+export async function hydrateArchiveStateFromDeviceDb(): Promise<{
+  folders: ArchiveFolderRecord[];
+  files: ArchiveFileRecord[];
+  movements: ArchiveMovementRecord[];
+  deviceStatus: DeviceStorageStatus;
+}> {
+  const localFolders = loadLocalArchiveFolders();
+  const localFiles = loadLocalArchiveFiles();
+  const localMovements = loadArchiveMovements();
+
+  const [idbFolders, idbFiles, idbMovements, idbPrefs] = await Promise.all([
+    readIdbMeta<ArchiveFolderRecord[]>('folders'),
+    readIdbMeta<ArchiveFileRecord[]>('files'),
+    readIdbMeta<ArchiveMovementRecord[]>('movements'),
+    readIdbMeta<StoredDevicePrefs>('device_prefs'),
+  ]);
+
+  let finalFolders = localFolders;
+  if (Array.isArray(idbFolders) && idbFolders.length > 0) {
+    const localRaw = window.localStorage.getItem(FOLDERS_LOCAL_KEY);
+    if (!localRaw || idbFolders.length > localFolders.length) {
+      finalFolders = idbFolders;
+      try {
+        window.localStorage.setItem(FOLDERS_LOCAL_KEY, JSON.stringify(finalFolders));
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  let finalFiles = localFiles;
+  if (Array.isArray(idbFiles) && idbFiles.length > 0) {
+    const localRaw = window.localStorage.getItem(FILES_LOCAL_KEY);
+    if (!localRaw || idbFiles.length > localFiles.length) {
+      finalFiles = idbFiles;
+      try {
+        window.localStorage.setItem(FILES_LOCAL_KEY, JSON.stringify(finalFiles));
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  let finalMovements = localMovements;
+  if (Array.isArray(idbMovements) && idbMovements.length > localMovements.length) {
+    finalMovements = idbMovements;
+    try {
+      window.localStorage.setItem(MOVEMENTS_LOCAL_KEY, JSON.stringify(finalMovements));
+    } catch {
+      // Ignore
+    }
+  }
+
+  if (idbPrefs && idbPrefs.confirmed && !loadDevicePrefs().confirmed) {
+    saveDevicePrefs(idbPrefs);
+  }
+
+  // Quietly request persistence if user already confirmed saving on this device
+  const prefs = loadDevicePrefs();
+  if (
+    prefs.confirmed &&
+    typeof navigator !== 'undefined' &&
+    navigator.storage &&
+    typeof navigator.storage.persist === 'function'
+  ) {
+    void navigator.storage.persist().catch(() => {});
+  }
+
+  const deviceStatus = await inspectDevicePersistence();
+  return {
+    folders: finalFolders,
+    files: finalFiles,
+    movements: finalMovements,
+    deviceStatus,
+  };
+}
+
+// --- Portable Backup & Real ZIP Export for Mobile Devices ---
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   const chunkSize = 0x8000;
@@ -551,506 +1145,326 @@ function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-async function splitBlobToBase64Chunks(blob: Blob): Promise<string[]> {
-  const totalBytes = blob.size;
-  if (totalBytes <= 0) {
-    throw new Error('El archivo está vacío (0 bytes).');
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let j = 0; j < 8; j += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
   }
-  if (totalBytes > MAX_ARCHIVE_FILE_BYTES) {
-    throw new Error(
-      `El archivo supera el límite de ${formatArchiveBytes(MAX_ARCHIVE_FILE_BYTES)} para sincronización en la nube.`
-    );
-  }
+  return table;
+})();
 
-  const chunks: string[] = [];
+function crc32Bytes(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i += 1) {
+    crc = CRC32_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipFromUint8Entries(entries: { path: string; data: Uint8Array }[]): Blob {
+  const encoder = new TextEncoder();
+  const parts: BlobPart[] = [];
+  const centralEntries: Uint8Array[] = [];
   let offset = 0;
-  while (offset < totalBytes) {
-    const slice = blob.slice(offset, offset + CHUNK_RAW_BYTES);
-    const buffer = await slice.arrayBuffer();
-    chunks.push(arrayBufferToBase64(buffer));
-    offset += CHUNK_RAW_BYTES;
+
+  const now = new Date();
+  const dosTime =
+    ((now.getHours() & 0x1f) << 11) |
+    ((now.getMinutes() & 0x3f) << 5) |
+    ((now.getSeconds() >> 1) & 0x1f);
+  const dosDate =
+    (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) |
+    (((now.getMonth() + 1) & 0x0f) << 5) |
+    (now.getDate() & 0x1f);
+
+  for (const entry of entries) {
+    const nameBytes = encoder.encode(entry.path);
+    const crc = crc32Bytes(entry.data);
+    const size = entry.data.length;
+
+    const localHeader = new ArrayBuffer(30 + nameBytes.length);
+    const lv = new DataView(localHeader);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true); // UTF-8
+    lv.setUint16(8, 0, true); // Stored (no compression)
+    lv.setUint16(10, dosTime, true);
+    lv.setUint16(12, dosDate, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, size, true);
+    lv.setUint32(22, size, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    new Uint8Array(localHeader, 30).set(nameBytes);
+
+    parts.push(localHeader);
+    const dataCopy = new Uint8Array(entry.data.byteLength);
+    dataCopy.set(entry.data);
+    parts.push(dataCopy.buffer);
+
+    const centralHeader = new ArrayBuffer(46 + nameBytes.length);
+    const cv = new DataView(centralHeader);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, size, true);
+    cv.setUint32(24, size, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    new Uint8Array(centralHeader, 46).set(nameBytes);
+
+    centralEntries.push(new Uint8Array(centralHeader));
+    offset += 30 + nameBytes.length + size;
   }
-  return chunks;
+
+  let centralSize = 0;
+  for (const ch of centralEntries) {
+    const copy = new Uint8Array(ch.byteLength);
+    copy.set(ch);
+    parts.push(copy.buffer);
+    centralSize += ch.length;
+  }
+
+  const endRecord = new ArrayBuffer(22);
+  const ev = new DataView(endRecord);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+  parts.push(endRecord);
+
+  return new Blob(parts, { type: 'application/zip' });
 }
 
-// --- Firestore Timestamp Conversion ---
-function timestampToIso(val: unknown): string {
-  if (val instanceof Timestamp) {
-    return val.toDate().toISOString();
-  }
-  if (val && typeof val === 'object' && 'toDate' in val && typeof (val as { toDate: () => Date }).toDate === 'function') {
-    return (val as { toDate: () => Date }).toDate().toISOString();
-  }
-  if (typeof val === 'string') return val;
-  return new Date().toISOString();
-}
+export async function buildArchiveZipBlob(
+  folders: ArchiveFolderRecord[],
+  files: ArchiveFileRecord[]
+): Promise<{ blob: Blob; includedCount: number }> {
+  const folderNameMap = new Map(folders.map((f) => [f.id, sanitizeArchiveId(f.name)]));
+  const entries: { path: string; data: Uint8Array }[] = [];
+  const usedPaths = new Set<string>();
 
-// --- Cloud Subscriptions & CRUD ---
-export function subscribeArchiveCloud(
-  uid: string,
-  callbacks: {
-    onFolders: (folders: ArchiveFolderRecord[]) => void;
-    onFiles: (files: ArchiveFileRecord[]) => void;
-    onError: (error: Error) => void;
-  }
-): () => void {
-  const foldersPath = `users/${uid}/archive_folders`;
-  const filesPath = `users/${uid}/archive_files`;
-
-  const foldersQuery = query(
-    collection(db, foldersPath),
-    where('ownerId', '==', uid)
-  );
-  const filesQuery = query(
-    collection(db, filesPath),
-    where('ownerId', '==', uid)
-  );
-
-  const unsubFolders = onSnapshot(
-    foldersQuery,
-    (snapshot) => {
-      const list: ArchiveFolderRecord[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: String(data.id ?? d.id),
-          ownerId: String(data.ownerId ?? uid),
-          name: String(data.name ?? d.id),
-          description: String(data.description ?? ''),
-          category: (data.category as ArchiveCategory) || 'personalizado',
-          parentId: String(data.parentId ?? 'root'),
-          color: String(data.color ?? 'sky'),
-          iconKey: String(data.iconKey ?? 'folder'),
-          sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 500,
-          isSystemFolder: Boolean(data.isSystemFolder),
-          systemKey: String(data.systemKey ?? ''),
-          createdAtIso: timestampToIso(data.createdAt),
-          updatedAtIso: timestampToIso(data.updatedAt),
-          syncedToCloud: true,
-        };
-      });
-      list.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-      callbacks.onFolders(list);
-    },
-    (err) => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, foldersPath);
-      } catch (wrapped) {
-        callbacks.onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
+  for (const file of files) {
+    const blob = await loadLocalArchiveBlob(file.id);
+    if (!blob || blob.size <= 0) continue;
+    const folderSeg = folderNameMap.get(file.folderId) || 'sin_carpeta';
+    const cleanFileName = file.name.replace(/[\\/:*?"<>|]/g, '_');
+    let zipPath = `SGM_API653/${folderSeg}/${cleanFileName}`;
+    if (usedPaths.has(zipPath)) {
+      zipPath = `SGM_API653/${folderSeg}/${file.id}_${cleanFileName}`;
     }
-  );
+    usedPaths.add(zipPath);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    entries.push({ path: zipPath, data: bytes });
+  }
 
-  const unsubFiles = onSnapshot(
-    filesQuery,
-    (snapshot) => {
-      const list: ArchiveFileRecord[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: String(data.id ?? d.id),
-          ownerId: String(data.ownerId ?? uid),
-          folderId: String(data.folderId ?? ''),
-          name: String(data.name ?? d.id),
-          extension: String(data.extension ?? 'BIN'),
-          mimeType: String(data.mimeType ?? 'application/octet-stream'),
-          fileCategory: (data.fileCategory as FileCategory) || 'other',
-          sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : 0,
-          chunkCount: typeof data.chunkCount === 'number' ? data.chunkCount : 1,
-          tankTag: String(data.tankTag ?? 'General'),
-          otCode: String(data.otCode ?? ''),
-          notes: String(data.notes ?? ''),
-          sourceType: (data.sourceType as ArchiveSourceType) || 'user_upload',
-          uploadedByEmail: String(data.uploadedByEmail ?? ''),
-          createdAtIso: timestampToIso(data.createdAt),
-          updatedAtIso: timestampToIso(data.updatedAt),
-          syncedToCloud: true,
-        };
-      });
-      list.sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso));
-      callbacks.onFiles(list);
-    },
-    (err) => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, filesPath);
-      } catch (wrapped) {
-        callbacks.onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
+  const csvEscape = (v: string | number) => {
+    const s = String(v ?? '').replace(/"/g, '""');
+    return `"${s}"`;
+  };
+  const csvHeader = [
+    'Carpeta',
+    'Archivo',
+    'Extension',
+    'Tamano_Bytes',
+    'Tanque',
+    'OT',
+    'Actualizado',
+  ].join(',');
+  const csvRows = files.map((f) =>
+    [
+      csvEscape(folderNameMap.get(f.folderId) || f.folderId),
+      csvEscape(f.name),
+      csvEscape(f.extension),
+      csvEscape(f.sizeBytes),
+      csvEscape(f.tankTag),
+      csvEscape(f.otCode || ''),
+      csvEscape(f.updatedAtIso),
+    ].join(',')
   );
+  const indexCsv = `\uFEFF${[csvHeader, ...csvRows].join('\r\n')}`;
+  entries.push({
+    path: 'SGM_API653/_indice_archivador.csv',
+    data: new TextEncoder().encode(indexCsv),
+  });
 
-  return () => {
-    unsubFolders();
-    unsubFiles();
+  return {
+    blob: buildZipFromUint8Entries(entries),
+    includedCount: Math.max(0, entries.length - 1),
   };
 }
 
-export async function ensureCloudSeededAndPushLocal(
-  uid: string,
-  userEmail: string,
-  cloudFolders: ArchiveFolderRecord[],
-  cloudFiles: ArchiveFileRecord[]
-): Promise<{ foldersPushed: number; filesPushed: number }> {
-  const foldersPath = `users/${uid}/archive_folders`;
-  const cloudFolderIds = new Set(cloudFolders.map((f) => f.id));
-  const cloudFileIds = new Set(cloudFiles.map((f) => f.id));
-  const alreadySeededForUser = getSeededUsersSet().has(uid);
-  const deletedSet = loadDeletedSystemFolderIds();
-
-  let foldersPushed = 0;
-  let filesPushed = 0;
-
-  const localFolders = loadLocalArchiveFolders();
-  const foldersToPush: ArchiveFolderRecord[] = [];
-
-  if (!alreadySeededForUser && cloudFolders.length === 0) {
-    // Seed system folders + any local custom folders
-    for (const f of localFolders) {
-      if (!cloudFolderIds.has(f.id)) {
-        foldersToPush.push(f);
-      }
-    }
-    const localIds = new Set(localFolders.map((f) => f.id));
-    for (const seed of buildDefaultFolders(uid)) {
-      if (!localIds.has(seed.id) && !cloudFolderIds.has(seed.id) && !deletedSet.has(seed.id)) {
-        foldersToPush.push(seed);
-      }
-    }
-  } else {
-    // Push any locally created folders that haven't been synced to cloud yet
-    for (const f of localFolders) {
-      if (!f.syncedToCloud && !cloudFolderIds.has(f.id)) {
-        foldersToPush.push(f);
-      }
-    }
-  }
-
-  for (const folder of foldersToPush) {
-    const safeId = sanitizeArchiveId(folder.id);
-    const docRef = doc(db, foldersPath, safeId);
-    try {
-      await setDoc(docRef, {
-        id: safeId,
-        ownerId: uid,
-        name: clampString(folder.name, 120, 'Carpeta'),
-        description: clampString(folder.description, 300, ''),
-        category: folder.category,
-        parentId: sanitizeArchiveId(folder.parentId || 'root'),
-        color: clampString(folder.color, 32, 'sky'),
-        iconKey: clampString(folder.iconKey, 40, 'folder'),
-        sortOrder: Number.isFinite(folder.sortOrder) ? folder.sortOrder : 500,
-        isSystemFolder: Boolean(folder.isSystemFolder),
-        systemKey: clampString(folder.systemKey, 80, ''),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      foldersPushed += 1;
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `${foldersPath}/${safeId}`);
-    }
-  }
-
-  markUserCloudSeeded(uid);
-
-  // Push any unsynced local files whose blobs are in IndexedDB
-  const localFiles = loadLocalArchiveFiles();
-  for (const lf of localFiles) {
-    if (!lf.syncedToCloud && !cloudFileIds.has(lf.id)) {
-      const blob = await loadLocalArchiveBlob(lf.id);
-      if (!blob || blob.size <= 0) continue;
-      await uploadBlobToCloud(uid, userEmail, {
-        fileId: lf.id,
-        folderId: lf.folderId,
-        name: lf.name,
-        mimeType: lf.mimeType,
-        tankTag: lf.tankTag,
-        otCode: lf.otCode,
-        notes: lf.notes,
-        sourceType: lf.sourceType,
-        blob,
-      });
-      filesPushed += 1;
-    }
-  }
-
-  return { foldersPushed, filesPushed };
+export interface PortableArchiveBackupBundle {
+  format: 'sgm-api653-archive-backup-v1';
+  exportedAtIso: string;
+  folders: ArchiveFolderRecord[];
+  files: ArchiveFileRecord[];
+  blobsBase64: Record<string, string>;
 }
 
-export async function restoreDefaultSystemFoldersCloud(uid: string): Promise<void> {
-  saveDeletedSystemFolderIds(new Set());
-  const foldersPath = `users/${uid}/archive_folders`;
-  const existingSnap = await getDocs(
-    query(collection(db, foldersPath), where('ownerId', '==', uid))
+export async function buildPortableArchiveBackupBlob(
+  folders: ArchiveFolderRecord[],
+  files: ArchiveFileRecord[]
+): Promise<Blob> {
+  const blobsBase64: Record<string, string> = {};
+  for (const f of files) {
+    const blob = await loadLocalArchiveBlob(f.id);
+    if (blob && blob.size > 0) {
+      blobsBase64[f.id] = arrayBufferToBase64(await blob.arrayBuffer());
+    }
+  }
+  const bundle: PortableArchiveBackupBundle = {
+    format: 'sgm-api653-archive-backup-v1',
+    exportedAtIso: new Date().toISOString(),
+    folders,
+    files,
+    blobsBase64,
+  };
+  return new Blob([JSON.stringify(bundle)], { type: 'application/json;charset=utf-8' });
+}
+
+export async function importPortableArchiveBackupFile(
+  file: File
+): Promise<{
+  folders: ArchiveFolderRecord[];
+  files: ArchiveFileRecord[];
+  importedFilesCount: number;
+  importedFoldersCount: number;
+}> {
+  const text = await file.text();
+  const parsed = JSON.parse(text) as Partial<PortableArchiveBackupBundle>;
+  if (
+    !parsed ||
+    parsed.format !== 'sgm-api653-archive-backup-v1' ||
+    !Array.isArray(parsed.folders) ||
+    !Array.isArray(parsed.files)
+  ) {
+    throw new Error('El archivo seleccionado no corresponde a un respaldo válido del Archivador SGM API 653.');
+  }
+
+  const currentFolders = loadLocalArchiveFolders();
+  const folderMap = new Map(currentFolders.map((f) => [f.id, f]));
+  let importedFoldersCount = 0;
+
+  for (const f of parsed.folders) {
+    if (!f || typeof f.id !== 'string' || typeof f.name !== 'string') continue;
+    if (!folderMap.has(f.id)) importedFoldersCount += 1;
+    folderMap.set(f.id, { ...f, syncedToCloud: true });
+  }
+  const mergedFolders = Array.from(folderMap.values()).sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const currentFiles = loadLocalArchiveFiles();
+  const fileMap = new Map(currentFiles.map((f) => [f.id, f]));
+  const blobsMap = parsed.blobsBase64 ?? {};
+  let importedFilesCount = 0;
+
+  for (const f of parsed.files) {
+    if (!f || typeof f.id !== 'string' || typeof f.name !== 'string') continue;
+    const b64 = blobsMap[f.id];
+    if (typeof b64 === 'string' && b64.length > 0) {
+      const bytes = base64ToUint8Array(b64);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const blob = new Blob([copy.buffer], {
+        type: f.mimeType || 'application/octet-stream',
+      });
+      await saveLocalArchiveBlob(f.id, blob);
+    }
+    if (!fileMap.has(f.id)) importedFilesCount += 1;
+    fileMap.set(f.id, { ...f, syncedToCloud: true });
+  }
+
+  const mergedFiles = Array.from(fileMap.values()).sort((a, b) =>
+    b.updatedAtIso.localeCompare(a.updatedAtIso)
   );
-  const existingIds = new Set(existingSnap.docs.map((d) => d.id));
 
-  for (const seed of buildDefaultFolders(uid)) {
-    if (existingIds.has(seed.id)) continue;
-    try {
-      await setDoc(doc(db, foldersPath, seed.id), {
-        id: seed.id,
-        ownerId: uid,
-        name: clampString(seed.name, 120, seed.id),
-        description: clampString(seed.description, 300, ''),
-        category: seed.category,
-        parentId: 'root',
-        color: seed.color,
-        iconKey: seed.iconKey,
-        sortOrder: seed.sortOrder,
-        isSystemFolder: true,
-        systemKey: seed.systemKey,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `${foldersPath}/${seed.id}`);
+  saveLocalArchiveFolders(mergedFolders);
+  saveLocalArchiveFiles(mergedFiles);
+  recordArchiveMovement(
+    'backup_import',
+    'Respaldo restaurado en el dispositivo',
+    `${importedFoldersCount} carpetas nuevas y ${importedFilesCount} archivos importados.`
+  );
+
+  return {
+    folders: mergedFolders,
+    files: mergedFiles,
+    importedFilesCount,
+    importedFoldersCount,
+  };
+}
+
+// --- Optional Native Device Folder Save (File System Access API on supported mobile/desktop browsers) ---
+export function isDeviceDirectoryPickerSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'showDirectoryPicker' in window &&
+    typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === 'function'
+  );
+}
+
+export async function saveArchiveToDeviceDirectoryPicker(
+  folders: ArchiveFolderRecord[],
+  files: ArchiveFileRecord[]
+): Promise<{ filesWritten: number; directoryName: string }> {
+  if (!isDeviceDirectoryPickerSupported()) {
+    throw new Error('Tu navegador no soporta selección directa de carpeta nativa.');
+  }
+  const picker = (
+    window as unknown as {
+      showDirectoryPicker: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
     }
-  }
-}
+  ).showDirectoryPicker;
 
-export async function createFolderCloud(
-  uid: string,
-  payload: {
-    name: string;
-    description: string;
-    category: ArchiveCategory;
-    parentId?: string;
-    color: string;
-    iconKey?: string;
-    sortOrder?: number;
-  }
-): Promise<string> {
-  const folderId = generateUniqueArchiveId('carpeta');
-  const foldersPath = `users/${uid}/archive_folders`;
-  try {
-    await setDoc(doc(db, foldersPath, folderId), {
-      id: folderId,
-      ownerId: uid,
-      name: clampString(payload.name, 120, 'Nueva carpeta'),
-      description: clampString(payload.description, 300, ''),
-      category: payload.category,
-      parentId: sanitizeArchiveId(payload.parentId ?? 'root'),
-      color: clampString(payload.color, 32, 'sky'),
-      iconKey: clampString(payload.iconKey, 40, 'folder'),
-      sortOrder: typeof payload.sortOrder === 'number' ? payload.sortOrder : 500,
-      isSystemFolder: false,
-      systemKey: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return folderId;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `${foldersPath}/${folderId}`);
-  }
-}
+  const rootDir = await picker({ mode: 'readwrite' });
+  const appRoot = await rootDir.getDirectoryHandle('SGM_API653_Archivador', { create: true });
 
-export async function updateFolderCloud(
-  uid: string,
-  folderId: string,
-  updates: {
-    name: string;
-    description: string;
-    category: ArchiveCategory;
-    color: string;
-  }
-): Promise<void> {
-  const safeId = sanitizeArchiveId(folderId);
-  const docPath = `users/${uid}/archive_folders/${safeId}`;
-  try {
-    await updateDoc(doc(db, docPath), {
-      name: clampString(updates.name, 120, 'Carpeta'),
-      description: clampString(updates.description, 300, ''),
-      category: updates.category,
-      color: clampString(updates.color, 32, 'sky'),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, docPath);
-  }
-}
-
-export async function deleteFolderAndFilesCloud(
-  uid: string,
-  folderId: string,
-  childFiles: ArchiveFileRecord[]
-): Promise<void> {
-  for (const file of childFiles) {
-    await deleteFileCloud(uid, file.id);
-  }
-  const safeId = sanitizeArchiveId(folderId);
-  const docPath = `users/${uid}/archive_folders/${safeId}`;
-  try {
-    await deleteDoc(doc(db, docPath));
-    markSystemFolderDeletedLocally(safeId);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, docPath);
-  }
-}
-
-export async function uploadBlobToCloud(
-  uid: string,
-  userEmail: string,
-  params: {
-    fileId?: string;
-    folderId: string;
-    name: string;
-    mimeType: string;
-    tankTag: string;
-    otCode: string;
-    notes: string;
-    sourceType: ArchiveSourceType;
-    blob: Blob;
-    onProgress?: (pct: number) => void;
-  }
-): Promise<string> {
-  const safeFolderId = sanitizeArchiveId(params.folderId);
-  const fileId = params.fileId ? sanitizeArchiveId(params.fileId) : generateUniqueArchiveId('archivo');
-  const safeName = clampString(params.name, 180, 'archivo_sgm');
-  const safeMime = clampString(params.mimeType || params.blob.type, 120, 'application/octet-stream');
-  const extension = inferFileExtension(safeName, safeMime);
-  const fileCategory = inferFileCategory(safeName, safeMime);
-
-  const chunks = await splitBlobToBase64Chunks(params.blob);
-  params.onProgress?.(20);
-
-  // Cache binary locally immediately for offline & fast preview
-  await saveLocalArchiveBlob(fileId, params.blob);
-
-  const filesPath = `users/${uid}/archive_files`;
-  const fileDocPath = `${filesPath}/${fileId}`;
-
-  try {
-    await setDoc(doc(db, filesPath, fileId), {
-      id: fileId,
-      ownerId: uid,
-      folderId: safeFolderId,
-      name: safeName,
-      extension,
-      mimeType: safeMime,
-      fileCategory,
-      sizeBytes: params.blob.size,
-      chunkCount: chunks.length,
-      tankTag: clampString(params.tankTag, 20, 'General'),
-      otCode: clampString(params.otCode, 40, ''),
-      notes: clampString(params.notes, 600, ''),
-      sourceType: params.sourceType,
-      uploadedByEmail: clampString(userEmail, 160, ''),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, fileDocPath);
+  const folderHandles = new Map<string, FileSystemDirectoryHandle>();
+  for (const folder of folders) {
+    const safeName = folder.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 100) || folder.id;
+    const handle = await appRoot.getDirectoryHandle(safeName, { create: true });
+    folderHandles.set(folder.id, handle);
   }
 
-  params.onProgress?.(40);
-
-  const chunksColPath = `${fileDocPath}/chunks`;
-  for (let i = 0; i < chunks.length; i += 1) {
-    const chunkId = `chunk_${String(i).padStart(4, '0')}`;
-    const chunkPath = `${chunksColPath}/${chunkId}`;
-    try {
-      await setDoc(doc(db, chunksColPath, chunkId), {
-        id: chunkId,
-        ownerId: uid,
-        fileId,
-        chunkIndex: i,
-        dataBase64: chunks[i],
-        createdAt: serverTimestamp(),
-      });
-      const pct = 40 + Math.round(((i + 1) / chunks.length) * 60);
-      params.onProgress?.(pct);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, chunkPath);
-    }
+  let filesWritten = 0;
+  for (const file of files) {
+    const blob = await loadLocalArchiveBlob(file.id);
+    if (!blob || blob.size <= 0) continue;
+    const dirHandle = folderHandles.get(file.folderId) ?? appRoot;
+    const safeFileName = file.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 140) || file.id;
+    const fileHandle = await dirHandle.getFileHandle(safeFileName, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    filesWritten += 1;
   }
 
-  return fileId;
-}
+  recordArchiveMovement(
+    'device_persist',
+    'Copia guardada en carpeta del dispositivo',
+    `${folders.length} carpetas y ${filesWritten} archivos escritos en "${rootDir.name}/SGM_API653_Archivador".`
+  );
 
-export async function updateFileMetadataCloud(
-  uid: string,
-  fileId: string,
-  updates: {
-    name: string;
-    folderId: string;
-    tankTag: string;
-    otCode: string;
-    notes: string;
-  }
-): Promise<void> {
-  const safeFileId = sanitizeArchiveId(fileId);
-  const docPath = `users/${uid}/archive_files/${safeFileId}`;
-  try {
-    await updateDoc(doc(db, docPath), {
-      name: clampString(updates.name, 180, 'archivo'),
-      folderId: sanitizeArchiveId(updates.folderId),
-      tankTag: clampString(updates.tankTag, 20, 'General'),
-      otCode: clampString(updates.otCode, 40, ''),
-      notes: clampString(updates.notes, 600, ''),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, docPath);
-  }
-}
-
-export async function deleteFileCloud(uid: string, fileId: string): Promise<void> {
-  const safeFileId = sanitizeArchiveId(fileId);
-  const fileDocPath = `users/${uid}/archive_files/${safeFileId}`;
-  const chunksColPath = `${fileDocPath}/chunks`;
-
-  try {
-    const chunksSnap = await getDocs(
-      query(collection(db, chunksColPath), where('ownerId', '==', uid))
-    );
-    if (!chunksSnap.empty) {
-      const batchSize = 400;
-      for (let i = 0; i < chunksSnap.docs.length; i += batchSize) {
-        const batch = writeBatch(db);
-        chunksSnap.docs.slice(i, i + batchSize).forEach((d) => batch.delete(d.ref));
-        await batch.commit();
-      }
-    }
-    await deleteDoc(doc(db, fileDocPath));
-    await deleteLocalArchiveBlob(safeFileId);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, fileDocPath);
-  }
-}
-
-export async function resolveFileBlob(
-  uid: string | null,
-  file: ArchiveFileRecord
-): Promise<Blob | null> {
-  const cached = await loadLocalArchiveBlob(file.id);
-  if (cached && cached.size > 0) {
-    return cached;
-  }
-  if (!uid) return null;
-
-  const safeFileId = sanitizeArchiveId(file.id);
-  const chunksColPath = `users/${uid}/archive_files/${safeFileId}/chunks`;
-  try {
-    const snap = await getDocs(
-      query(collection(db, chunksColPath), where('ownerId', '==', uid))
-    );
-    if (snap.empty) return null;
-    const sorted = snap.docs
-      .map((d) => d.data() as { chunkIndex?: number; dataBase64?: string })
-      .sort((a, b) => (a.chunkIndex ?? 0) - (b.chunkIndex ?? 0));
-
-    const parts: BlobPart[] = [];
-    for (const chunk of sorted) {
-      if (typeof chunk.dataBase64 === 'string' && chunk.dataBase64.length > 0) {
-        const bytes = base64ToUint8Array(chunk.dataBase64);
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        parts.push(copy.buffer);
-      }
-    }
-    if (parts.length === 0) return null;
-    const assembled = new Blob(parts, { type: file.mimeType || 'application/octet-stream' });
-    await saveLocalArchiveBlob(file.id, assembled);
-    return assembled;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, chunksColPath);
-  }
+  return {
+    filesWritten,
+    directoryName: rootDir.name,
+  };
 }

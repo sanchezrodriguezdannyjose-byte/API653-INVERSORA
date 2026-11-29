@@ -201,7 +201,6 @@ import { ModuleTile3D } from './components/ModuleTile3D';
 import { InteractiveTutorialModal } from './components/InteractiveTutorialModal';
 import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleView';
 import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
-import { FirebaseErrorBoundary } from './components/FirebaseErrorBoundary';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
   EppInspectionRecord,
@@ -3258,21 +3257,19 @@ function AppWorkspace() {
         )}
 
         {activeModule === 'archivador_registro' && (
-          <FirebaseErrorBoundary>
-            <GlobalArchiverModuleView
-              workOrders={allWorkOrders}
-              archetypes={allArchetypes}
-              fieldStateMap={fieldStateMap}
-              programStartDate={programStartState.startDate}
-              programEpoch={programEpoch}
-              qaReports={qaReports}
-              tankApi653Evaluations={tankApi653Evaluations}
-              siahoIncidents={siahoIncidents}
-              siahoUnsafeActs={siahoUnsafeActs}
-              siahoEppInspections={siahoEppInspections}
-              onPopupOpenChange={setInnerPopupOpen}
-            />
-          </FirebaseErrorBoundary>
+          <GlobalArchiverModuleView
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            programEpoch={programEpoch}
+            qaReports={qaReports}
+            tankApi653Evaluations={tankApi653Evaluations}
+            siahoIncidents={siahoIncidents}
+            siahoUnsafeActs={siahoUnsafeActs}
+            siahoEppInspections={siahoEppInspections}
+            onPopupOpenChange={setInnerPopupOpen}
+          />
         )}
       </ModuleWindow>
 
