@@ -1307,14 +1307,21 @@ export function buildProcurementMatrixExcelBlob(
 
 export async function saveProcurementMatrixToArchiver(
   items: NormativeProcurementItem[],
-  audit: SystemProcurementAudit
+  audit: SystemProcurementAudit,
+  prebuiltExcel?: {
+    blob: Blob;
+    fileName: string;
+    extension: 'XLSX' | 'XLS';
+    mimeType: string;
+    notes: string;
+  }
 ): Promise<{ pdfName: string; xlsName: string }> {
   const stamp = new Date().toISOString().slice(0, 10);
   const pdfName = `Matriz_Procura_Normativa_API653_${stamp}.pdf`;
-  const xlsName = `Matriz_Procura_Normativa_API653_${stamp}.xls`;
+  const xlsName = prebuiltExcel?.fileName ?? `Matriz_Procura_Normativa_API653_${stamp}.xls`;
 
   const pdfBlob = buildProcurementMatrixPdfBlob(items, audit);
-  const xlsBlob = buildProcurementMatrixExcelBlob(items, audit);
+  const xlsBlob = prebuiltExcel?.blob ?? buildProcurementMatrixExcelBlob(items, audit);
 
   const folders = loadLocalArchiveFolders();
   const targetFolderId = folders.some((f) => f.id === '13_procura_scada_kpi')
@@ -1355,14 +1362,16 @@ export async function saveProcurementMatrixToArchiver(
       ownerId: 'dispositivo',
       folderId: targetFolderId,
       name: xlsName,
-      extension: 'XLS',
-      mimeType: 'application/vnd.ms-excel',
+      extension: prebuiltExcel?.extension ?? 'XLS',
+      mimeType: prebuiltExcel?.mimeType ?? 'application/vnd.ms-excel',
       fileCategory: 'spreadsheet',
       sizeBytes: xlsBlob.size,
       chunkCount: 1,
       tankTag: 'Todos',
       otCode: 'PROCURA-API653',
-      notes: `Libro Excel SpreadsheetML de Procura Normativa (${audit.totalItems} ítems).`,
+      notes:
+        prebuiltExcel?.notes ??
+        `Libro Excel SpreadsheetML de Procura Normativa (${audit.totalItems} ítems).`,
       sourceType: 'system_sync',
       uploadedByEmail: 'Módulo Procura Normativa',
       createdAtIso: nowIso,
@@ -1377,7 +1386,7 @@ export async function saveProcurementMatrixToArchiver(
   saveLocalArchiveFiles([...newRecords, ...filteredExisting]);
   recordArchiveMovement(
     'file_upload',
-    `Procura Normativa archivada (${pdfName} + .xls)`,
+    `Procura Normativa archivada (${pdfName} + ${xlsName})`,
     `Guardado permanente en carpeta "${targetFolderId}" (${audit.totalItems} requisiciones normativas).`
   );
 

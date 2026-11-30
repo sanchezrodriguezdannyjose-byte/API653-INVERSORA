@@ -57,7 +57,6 @@ import {
   ProcurementLifecycleStage,
   ProcurementPriority,
   SystemDetectedProcurementAlert,
-  buildProcurementMatrixExcelBlob,
   buildProcurementMatrixPdfBlob,
   evaluateSystemProcurementNeeds,
   loadNormativeProcurementItems,
@@ -67,6 +66,10 @@ import {
   saveNormativeProcurementItems,
   saveProcurementMatrixToArchiver,
 } from '../../utils/procurementNormativeEngine';
+import {
+  buildProcurementConsolidatedXlsxBlob,
+  buildXlsxExportFileName,
+} from '../../utils/procurementXlsxExport';
 
 interface ProcurementManagementModuleViewProps {
   workOrders?: WorkOrder[];
@@ -137,6 +140,7 @@ export function ProcurementManagementModuleView({
     null
   );
   const [qtyDraftByConsumable, setQtyDraftByConsumable] = useState<Record<string, number>>({});
+  const [isExportingXlsx, setIsExportingXlsx] = useState(false);
 
   // New requisition form state
   const [newTitle, setNewTitle] = useState('');
@@ -704,24 +708,61 @@ export function ProcurementManagementModuleView({
             </button>
             <button
               type="button"
-              onClick={() =>
-                triggerDownload(
-                  buildProcurementMatrixExcelBlob(items, audit),
-                  `Gestion_Procura_API653_${todayYmd}.xls`
-                )
-              }
-              className="sgm-btn-secondary py-1.5"
+              disabled={isExportingXlsx}
+              onClick={async () => {
+                if (isExportingXlsx) return;
+                setIsExportingXlsx(true);
+                try {
+                  const fileName = buildXlsxExportFileName(todayYmd);
+                  const xlsxBlob = await buildProcurementConsolidatedXlsxBlob({
+                    items,
+                    audit,
+                    inventoryEval: fallbackConsumablesEval,
+                    supplierRows: supplierSummaryRows,
+                    replenishmentOrders,
+                  });
+                  triggerDownload(xlsxBlob, fileName);
+                  setToast({
+                    tone: 'success',
+                    text: `Resumen consolidado exportado en Excel (.xlsx): ${fileName} (5 hojas normativas).`,
+                  });
+                } catch {
+                  setToast({
+                    tone: 'warning',
+                    text: 'No se pudo generar el libro Excel (.xlsx). Intente nuevamente.',
+                  });
+                } finally {
+                  setIsExportingXlsx(false);
+                }
+              }}
+              title="Exportar resumen consolidado de consumibles, proveedores y alertas de reposición en formato Excel (.xlsx)"
+              className="sgm-btn-secondary py-1.5 disabled:opacity-60"
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-              <span>Excel</span>
+              <span>{isExportingXlsx ? 'Generando .xlsx...' : 'Excel (.xlsx)'}</span>
             </button>
             <button
               type="button"
               onClick={async () => {
-                await saveProcurementMatrixToArchiver(items, audit);
+                const fileName = buildXlsxExportFileName(todayYmd);
+                const xlsxBlob = await buildProcurementConsolidatedXlsxBlob({
+                  items,
+                  audit,
+                  inventoryEval: fallbackConsumablesEval,
+                  supplierRows: supplierSummaryRows,
+                  replenishmentOrders,
+                });
+                await saveProcurementMatrixToArchiver(items, audit, {
+                  blob: xlsxBlob,
+                  fileName,
+                  extension: 'XLSX',
+                  mimeType:
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                  notes: `Consolidado Excel (.xlsx) de Consumibles (${fallbackConsumablesEval.items.length}), Proveedores (${supplierSummaryRows.length}) y Alertas (${audit.detectedAlerts.length}).`,
+                });
                 setToast({
                   tone: 'success',
-                  text: 'Matriz de Procura respaldada en Archivador Global (Registro API 653).',
+                  text: `Consolidado .xlsx y PDF respaldados en Archivador Global (${fileName}).`,
                 });
               }}
               className="sgm-btn-secondary py-1.5"
