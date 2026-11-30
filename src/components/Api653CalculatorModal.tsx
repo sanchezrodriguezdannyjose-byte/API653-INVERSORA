@@ -675,10 +675,10 @@ export function Api653CalculatorModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-slate-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-600"
+                aria-label="Cerrar Calculadora API 653"
+                className="sgm-close-btn-dark"
               >
-                <X className="h-3.5 w-3.5" />
-                <span>Cerrar</span>
+                <X className="h-5 w-5 sm:h-4 sm:w-4" />
               </button>
             </div>
           </div>
@@ -1139,10 +1139,9 @@ export function Api653CalculatorModal({
                   type="button"
                   onClick={() => setOpenStepWindow(null)}
                   aria-label="Cerrar ventana del paso"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:border-rose-600 hover:bg-rose-700 transition-colors"
+                  className="sgm-close-btn-dark"
                 >
-                  <X className="h-4 w-4" />
-                  <span>Cerrar</span>
+                  <X className="h-5 w-5 sm:h-4 sm:w-4" />
                 </button>
               </div>
 

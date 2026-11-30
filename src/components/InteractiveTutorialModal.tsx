@@ -388,9 +388,9 @@ export function InteractiveTutorialModal({
               type="button"
               onClick={onClose}
               aria-label="Cerrar tutorial"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white"
+              className="sgm-close-btn-dark"
             >
-              <X className="h-4 w-4" />
+              <X className="h-5 w-5 sm:h-4 sm:w-4" />
             </button>
           </div>
         </div>
@@ -462,13 +462,6 @@ export function InteractiveTutorialModal({
         {/* Footer Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
-            >
-              Cerrar Guía
-            </button>
             {currentStep.actionModuleId && currentStep.actionLabel && (
               <button
                 type="button"

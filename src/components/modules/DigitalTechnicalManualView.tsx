@@ -1554,10 +1554,10 @@ function ManualDetailPopupModal({
             <button
               type="button"
               onClick={onClose}
-              className="ml-1 inline-flex items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100"
+              aria-label="Cerrar ficha del manual técnico"
+              className="sgm-close-btn-dark ml-1"
             >
-              <X className="h-3.5 w-3.5" />
-              <span>Cerrar</span>
+              <X className="h-5 w-5 sm:h-4 sm:w-4" />
             </button>
           </div>
         </div>
@@ -2051,20 +2051,6 @@ function ManualDetailPopupModal({
           })()}
         </div>
 
-        {/* Popup Footer */}
-        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5 sm:px-6">
-          <span className="text-[11px] text-slate-600">
-            Manual Técnico Digital Interactivo · {INSTITUTIONAL_META.empresa}
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
-          >
-            <X className="h-3.5 w-3.5" />
-            Cerrar Ventana
-          </button>
-        </div>
         <DesignerCredit />
       </div>
     </div>

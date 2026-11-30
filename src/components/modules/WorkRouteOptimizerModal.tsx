@@ -232,9 +232,9 @@ export function WorkRouteOptimizerModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar optimizador de ruta"
-            className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-900"
+            className="sgm-close-btn"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5 sm:h-4 sm:w-4" />
           </button>
         </header>
 
@@ -893,13 +893,6 @@ export function WorkRouteOptimizerModal({
           </p>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="sgm-btn-secondary"
-            >
-              Cerrar
-            </button>
             <button
               type="button"
               disabled={result.steps.length === 0}

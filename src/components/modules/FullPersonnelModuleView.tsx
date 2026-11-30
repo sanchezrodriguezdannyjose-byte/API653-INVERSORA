@@ -725,9 +725,9 @@ export function FullPersonnelModuleView({
                 type="button"
                 onClick={() => setViewingMember(null)}
                 aria-label="Cerrar ficha personal"
-                className="rounded-md border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+                className="sgm-close-btn-dark"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5 sm:h-4 sm:w-4" />
               </button>
             </div>
 
@@ -853,13 +853,6 @@ export function FullPersonnelModuleView({
               >
                 <Edit3 className="h-3.5 w-3.5" />
                 Editar Datos
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewingMember(null)}
-                className="sgm-btn-dark"
-              >
-                Cerrar
               </button>
             </div>
             <DesignerCredit />
@@ -1238,7 +1231,7 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
             type="button"
             onClick={onClose}
             aria-label="Cerrar formulario"
-            className="rounded-md border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+            className="sgm-close-btn-dark"
           >
             <X className="h-4 w-4" />
           </button>

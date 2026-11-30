@@ -4023,16 +4023,6 @@ export function GlobalArchiverModuleView({
                 )}
               </div>
             </div>
-
-            <div className="flex justify-end border-t border-slate-800 px-5 py-3.5">
-              <button
-                type="button"
-                onClick={() => setDeviceModalOpen(false)}
-                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700"
-              >
-                Cerrar
-              </button>
-            </div>
           </div>
         </div>
       )}

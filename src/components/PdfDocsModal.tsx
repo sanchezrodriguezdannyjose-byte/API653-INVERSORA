@@ -348,7 +348,7 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="sgm-close-btn"
             aria-label="Cerrar visor de documentos"
           >
             <X className="h-4 w-4" />

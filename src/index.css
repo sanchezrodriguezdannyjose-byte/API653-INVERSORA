@@ -94,6 +94,22 @@
   .sgm-btn-dark {
     @apply inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
   }
+
+  .sgm-close-btn {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 sm:h-9 sm:w-9;
+  }
+
+  .sgm-close-btn-dark {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-100 transition-colors hover:border-rose-500 hover:bg-rose-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 sm:h-9 sm:w-9;
+  }
+
+  .sgm-window-header {
+    @apply sticky top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6;
+  }
+
+  .sgm-page-stack {
+    @apply min-w-0 space-y-4 sm:space-y-5;
+  }
 }
 
 /* 3D Technological Module Tile Utilities & Click Motion Keyframes */

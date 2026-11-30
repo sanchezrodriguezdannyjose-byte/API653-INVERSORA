@@ -1,5 +1,5 @@
 import { ReactNode, useEffect } from 'react';
-import { ArrowLeft, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { DesignerCredit } from './DesignerCredit';
 
 interface ModuleWindowProps {
@@ -45,9 +45,9 @@ export function ModuleWindow({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="flex h-[94vh] w-full max-w-[1360px] min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-2xl sm:h-[92vh] print:h-auto print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:bg-white print:shadow-none">
-        {/* External Window Header with Back to Main Menu & Close */}
-        <div className="no-print flex flex-col gap-2.5 border-b border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="flex h-[95vh] w-full max-w-[1360px] min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-2xl sm:h-[92vh] print:h-auto print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:bg-white print:shadow-none">
+        {/* Fixed Uniform Top Window Header with Single Top-Right Close Button */}
+        <div className="no-print sgm-window-header">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sky-700 text-white">
               {icon}
@@ -60,27 +60,17 @@ export function ModuleWindow({
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {headerActions}
 
             <button
               type="button"
               onClick={onClose}
-              className="sgm-btn-secondary py-1.5"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Volver al Menú Principal</span>
-              <span className="sm:hidden">Menú Principal</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="sgm-btn-dark py-1.5"
+              className="sgm-close-btn"
               aria-label="Cerrar ventana"
+              title="Cerrar y volver al menú principal"
             >
-              <X className="h-3.5 w-3.5" />
-              Cerrar
+              <X className="h-5 w-5 sm:h-4 sm:w-4" />
             </button>
           </div>
         </div>

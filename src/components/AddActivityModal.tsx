@@ -209,7 +209,7 @@ export function AddActivityModal({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            className="sgm-close-btn"
             aria-label="Cerrar formulario"
           >
             <X className="h-4 w-4" />

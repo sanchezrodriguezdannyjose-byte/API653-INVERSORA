@@ -977,10 +977,10 @@ export function ParetoAnalysisContent({
                 <button
                   type="button"
                   onClick={() => setSelectedItemId(null)}
-                  className="ml-1 inline-flex items-center gap-1 rounded-md bg-white px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-slate-100"
+                  aria-label="Cerrar detalle de análisis Pareto"
+                  className="sgm-close-btn-dark ml-1"
                 >
-                  <X className="h-3.5 w-3.5" />
-                  Cerrar
+                  <X className="h-5 w-5 sm:h-4 sm:w-4" />
                 </button>
               </div>
             </div>
@@ -1035,19 +1035,6 @@ export function ParetoAnalysisContent({
               </div>
             </div>
 
-            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 sm:px-6">
-              <span className="text-[11px] text-slate-500">
-                Principio de Pareto 80/20 · {INSTITUTIONAL_META.empresa}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedItemId(null)}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
-              >
-                <X className="h-3.5 w-3.5" />
-                Cerrar
-              </button>
-            </div>
             <DesignerCredit />
           </div>
         </div>

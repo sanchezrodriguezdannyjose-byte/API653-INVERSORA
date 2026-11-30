@@ -162,9 +162,9 @@ export function MemberQrBadgeModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar código QR"
-            className="rounded-md border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+            className="sgm-close-btn-dark"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5 sm:h-4 sm:w-4" />
           </button>
         </div>
 
@@ -235,13 +235,6 @@ export function MemberQrBadgeModal({
           >
             <Download className="h-3.5 w-3.5" />
             Descargar Carnet QR (PNG)
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="sgm-btn-secondary"
-          >
-            Cerrar
           </button>
         </div>
         <DesignerCredit />
@@ -633,9 +626,9 @@ export function QrCameraScannerModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar escáner QR"
-            className="rounded-md border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+            className="sgm-close-btn-dark"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5 sm:h-4 sm:w-4" />
           </button>
         </div>
 

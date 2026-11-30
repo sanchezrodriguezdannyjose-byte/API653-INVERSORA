@@ -12,7 +12,7 @@ export function DesignerCredit({ dark = false, className = '' }: DesignerCreditP
           : 'border-amber-200/70 bg-slate-50/90 text-[#B8860B]'
       } ${className}`}
     >
-      Sistema diseñado por: Ingeniero Sánchez Danny
+      Sistema diseñado por: Ing. Danny José Sánchez Rodríguez
     </div>
   );
 }

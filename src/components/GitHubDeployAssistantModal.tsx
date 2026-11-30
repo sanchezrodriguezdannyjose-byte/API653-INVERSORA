@@ -580,7 +580,7 @@ export function GitHubDeployAssistantModal({
               type="button"
               onClick={onClose}
               aria-label="Cerrar ventana"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-700 bg-slate-800 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white"
+              className="sgm-close-btn-dark"
             >
               <X className="h-4 w-4" />
             </button>

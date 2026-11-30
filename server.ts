@@ -6,6 +6,7 @@ import path from 'path';
 import zlib from 'zlib';
 import express, { type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
+import { WebSocketServer, WebSocket } from 'ws';
 
 interface StoredTransferSession {
   sessionId: string;
@@ -446,11 +447,516 @@ function loadSessionRecord(sessionId: string): StoredTransferSession | null {
   }
 }
 
+interface CommMessageRecord {
+  id: string;
+  clientMsgId?: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: string;
+  text: string;
+  otRef?: string;
+  tankRef?: string;
+  kind: 'text' | 'system' | 'call_invite';
+  createdAtIso: string;
+}
+
+interface CommRoomRecord {
+  id: string;
+  title: string;
+  subtitle: string;
+  jitsiRoomName: string;
+  messages: CommMessageRecord[];
+  createdAtIso: string;
+}
+
+interface ConnectedCommClient {
+  clientId: string;
+  roomId: string;
+  userName: string;
+  role: string;
+  deviceType: 'Móvil' | 'Escritorio';
+  inVideoCall: boolean;
+  joinedAtIso: string;
+  ws: WebSocket;
+}
+
+const COMM_ROOMS_FILE = path.resolve(os.tmpdir(), 'sgm_api653_comm_rooms.json');
+const MAX_COMM_MESSAGES_PER_ROOM = 250;
+
+const DEFAULT_COMM_ROOMS: Array<{
+  id: string;
+  title: string;
+  subtitle: string;
+}> = [
+  {
+    id: 'general-campana',
+    title: 'Sala General Campaña API 653',
+    subtitle: 'Coordinación integral T-2303 · T-2208 · T-2209',
+  },
+  {
+    id: 'cuadrilla-t2303',
+    title: 'Cuadrilla Tanque T-2303',
+    subtitle: 'Frente de obra, permisos SIAHO y soldadura T-2303',
+  },
+  {
+    id: 'cuadrilla-t2208',
+    title: 'Cuadrilla Tanque T-2208',
+    subtitle: 'Frente de obra, inspección END y recubrimientos T-2208',
+  },
+  {
+    id: 'cuadrilla-t2209',
+    title: 'Cuadrilla Tanque T-2209',
+    subtitle: 'Frente de obra, fondo anular y pruebas T-2209',
+  },
+  {
+    id: 'siaho-qaqc',
+    title: 'Supervisión SIAHO & QA/QC',
+    subtitle: 'Permisos IR-S, atmósferas, LOTO, MTR 3.1 y liberación FME',
+  },
+];
+
+function sanitizeRoomId(raw: string): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 48);
+  return cleaned || 'general-campana';
+}
+
+function buildJitsiRoomSlug(roomId: string): string {
+  const clean = sanitizeRoomId(roomId).replace(/[^a-z0-9]/g, '');
+  return `SGMAPI653Inversora${clean || 'General'}`;
+}
+
+function loadCommRoomsMap(): Map<string, CommRoomRecord> {
+  const map = new Map<string, CommRoomRecord>();
+  const nowIso = new Date().toISOString();
+
+  DEFAULT_COMM_ROOMS.forEach((def) => {
+    map.set(def.id, {
+      id: def.id,
+      title: def.title,
+      subtitle: def.subtitle,
+      jitsiRoomName: buildJitsiRoomSlug(def.id),
+      messages: [
+        {
+          id: `sys-init-${def.id}`,
+          roomId: def.id,
+          senderId: 'system',
+          senderName: 'Centro de Comunicaciones SGM',
+          senderRole: 'Sistema',
+          text: `Canal activo (${def.title}). Puede conversar en tiempo real por chat o iniciar videollamada grupal desde móvil o escritorio.`,
+          kind: 'system',
+          createdAtIso: nowIso,
+        },
+      ],
+      createdAtIso: nowIso,
+    });
+  });
+
+  try {
+    if (fs.existsSync(COMM_ROOMS_FILE)) {
+      const raw = fs.readFileSync(COMM_ROOMS_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, CommRoomRecord>;
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([id, rec]) => {
+          if (rec && typeof rec.id === 'string' && Array.isArray(rec.messages)) {
+            map.set(id, {
+              ...rec,
+              jitsiRoomName: rec.jitsiRoomName || buildJitsiRoomSlug(id),
+              messages: rec.messages.slice(-MAX_COMM_MESSAGES_PER_ROOM),
+            });
+          }
+        });
+      }
+    }
+  } catch {
+    // Keep default rooms if persisted file is corrupted
+  }
+  return map;
+}
+
+const commRooms = loadCommRoomsMap();
+const commClients = new Map<string, ConnectedCommClient>();
+
+function persistCommRooms(): void {
+  try {
+    const obj: Record<string, CommRoomRecord> = {};
+    commRooms.forEach((val, key) => {
+      obj[key] = val;
+    });
+    fs.writeFileSync(COMM_ROOMS_FILE, JSON.stringify(obj), { mode: 0o600 });
+  } catch {
+    // Keep running in memory if tmpdir is read-only
+  }
+}
+
+function getOrCreateCommRoom(roomIdRaw: string, customTitle?: string): CommRoomRecord {
+  const roomId = sanitizeRoomId(roomIdRaw);
+  const existing = commRooms.get(roomId);
+  if (existing) return existing;
+
+  const nowIso = new Date().toISOString();
+  const title = (customTitle || `Sala ${roomId}`).trim().slice(0, 60);
+  const created: CommRoomRecord = {
+    id: roomId,
+    title,
+    subtitle: 'Canal operativo de coordinación de cuadrilla',
+    jitsiRoomName: buildJitsiRoomSlug(roomId),
+    messages: [
+      {
+        id: `sys-init-${roomId}-${Date.now()}`,
+        roomId,
+        senderId: 'system',
+        senderName: 'Centro de Comunicaciones SGM',
+        senderRole: 'Sistema',
+        text: `Canal "${title}" creado y disponible para chat en línea y videollamadas.`,
+        kind: 'system',
+        createdAtIso: nowIso,
+      },
+    ],
+    createdAtIso: nowIso,
+  };
+  commRooms.set(roomId, created);
+  persistCommRooms();
+  return created;
+}
+
+function getRoomParticipants(roomId: string) {
+  const list: Array<{
+    clientId: string;
+    userName: string;
+    role: string;
+    deviceType: 'Móvil' | 'Escritorio';
+    inVideoCall: boolean;
+    joinedAtIso: string;
+  }> = [];
+  commClients.forEach((client) => {
+    if (client.roomId === roomId && client.ws.readyState === WebSocket.OPEN) {
+      list.push({
+        clientId: client.clientId,
+        userName: client.userName,
+        role: client.role,
+        deviceType: client.deviceType,
+        inVideoCall: client.inVideoCall,
+        joinedAtIso: client.joinedAtIso,
+      });
+    }
+  });
+  return list;
+}
+
+function broadcastToCommRoom(roomId: string, payload: unknown, excludeClientId?: string): void {
+  const serialized = JSON.stringify(payload);
+  commClients.forEach((client) => {
+    if (
+      client.roomId === roomId &&
+      client.clientId !== excludeClientId &&
+      client.ws.readyState === WebSocket.OPEN
+    ) {
+      client.ws.send(serialized);
+    }
+  });
+}
+
+function appendRoomMessage(
+  room: CommRoomRecord,
+  input: Omit<CommMessageRecord, 'id' | 'createdAtIso'>
+): { message: CommMessageRecord; duplicate: boolean } {
+  if (input.clientMsgId) {
+    const existing = room.messages.find((m) => m.clientMsgId === input.clientMsgId);
+    if (existing) {
+      return { message: existing, duplicate: true };
+    }
+  }
+
+  const msg: CommMessageRecord = {
+    ...input,
+    id: `msg-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+    createdAtIso: new Date().toISOString(),
+  };
+  room.messages.push(msg);
+  if (room.messages.length > MAX_COMM_MESSAGES_PER_ROOM) {
+    room.messages = room.messages.slice(-MAX_COMM_MESSAGES_PER_ROOM);
+  }
+  persistCommRooms();
+  return { message: msg, duplicate: false };
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   const httpServer = http.createServer(app);
+  const commWss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      if (url.pathname === '/ws/comm-hub') {
+        commWss.handleUpgrade(req, socket, head, (ws) => {
+          commWss.emit('connection', ws, req);
+        });
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
+
+  commWss.on('connection', (ws: WebSocket) => {
+    let activeClientId = '';
+
+    ws.on('message', (rawBuf) => {
+      try {
+        const data = JSON.parse(String(rawBuf)) as Record<string, unknown>;
+        const type = typeof data.type === 'string' ? data.type : '';
+
+        if (type === 'room:join') {
+          const roomId = sanitizeRoomId(String(data.roomId || 'general-campana'));
+          const customTitle =
+            typeof data.roomTitle === 'string' ? data.roomTitle : undefined;
+          const room = getOrCreateCommRoom(roomId, customTitle);
+          const clientId =
+            typeof data.clientId === 'string' && data.clientId.trim()
+              ? data.clientId.trim().slice(0, 64)
+              : `cli-${crypto.randomBytes(6).toString('hex')}`;
+          const userName =
+            typeof data.userName === 'string' && data.userName.trim()
+              ? data.userName.trim().slice(0, 64)
+              : 'Técnico de Campo';
+          const role =
+            typeof data.role === 'string' && data.role.trim()
+              ? data.role.trim().slice(0, 48)
+              : 'Cuadrilla';
+          const deviceType = data.deviceType === 'Móvil' ? 'Móvil' : 'Escritorio';
+          const inVideoCall = Boolean(data.inVideoCall);
+
+          // Remove from previous room if switching
+          const prev = activeClientId ? commClients.get(activeClientId) : undefined;
+          const prevRoomId = prev?.roomId;
+
+          activeClientId = clientId;
+          commClients.set(clientId, {
+            clientId,
+            roomId: room.id,
+            userName,
+            role,
+            deviceType,
+            inVideoCall,
+            joinedAtIso: new Date().toISOString(),
+            ws,
+          });
+
+          if (prevRoomId && prevRoomId !== room.id) {
+            broadcastToCommRoom(prevRoomId, {
+              type: 'presence:update',
+              roomId: prevRoomId,
+              participants: getRoomParticipants(prevRoomId),
+            });
+          }
+
+          ws.send(
+            JSON.stringify({
+              type: 'room:state',
+              clientId,
+              room: {
+                id: room.id,
+                title: room.title,
+                subtitle: room.subtitle,
+                jitsiRoomName: room.jitsiRoomName,
+                messages: room.messages,
+              },
+              participants: getRoomParticipants(room.id),
+              rooms: Array.from(commRooms.values()).map((r) => ({
+                id: r.id,
+                title: r.title,
+                subtitle: r.subtitle,
+                jitsiRoomName: r.jitsiRoomName,
+                onlineCount: getRoomParticipants(r.id).length,
+                messageCount: r.messages.length,
+              })),
+            })
+          );
+
+          broadcastToCommRoom(room.id, {
+            type: 'presence:update',
+            roomId: room.id,
+            participants: getRoomParticipants(room.id),
+          });
+          return;
+        }
+
+        const client = activeClientId ? commClients.get(activeClientId) : undefined;
+        if (!client) return;
+
+        if (type === 'chat:send') {
+          const text = typeof data.text === 'string' ? data.text.trim().slice(0, 2000) : '';
+          if (!text) return;
+          const room = getOrCreateCommRoom(client.roomId);
+          const otRef =
+            typeof data.otRef === 'string' && data.otRef.trim()
+              ? data.otRef.trim().slice(0, 32)
+              : undefined;
+          const tankRef =
+            typeof data.tankRef === 'string' && data.tankRef.trim()
+              ? data.tankRef.trim().slice(0, 16)
+              : undefined;
+          const kind = data.kind === 'call_invite' ? 'call_invite' : 'text';
+          const clientMsgId =
+            typeof data.clientMsgId === 'string'
+              ? data.clientMsgId.slice(0, 64)
+              : undefined;
+
+          const { message, duplicate } = appendRoomMessage(room, {
+            clientMsgId,
+            roomId: room.id,
+            senderId: client.clientId,
+            senderName: client.userName,
+            senderRole: client.role,
+            text,
+            otRef,
+            tankRef,
+            kind,
+          });
+
+          if (!duplicate) {
+            broadcastToCommRoom(room.id, {
+              type: 'chat:message',
+              roomId: room.id,
+              message,
+            });
+          } else {
+            ws.send(
+              JSON.stringify({
+                type: 'chat:message',
+                roomId: room.id,
+                message,
+              })
+            );
+          }
+          return;
+        }
+
+        if (type === 'call:status') {
+          client.inVideoCall = Boolean(data.inVideoCall);
+          broadcastToCommRoom(client.roomId, {
+            type: 'presence:update',
+            roomId: client.roomId,
+            participants: getRoomParticipants(client.roomId),
+          });
+          return;
+        }
+
+        if (type === 'webrtc:signal') {
+          const targetClientId =
+            typeof data.targetClientId === 'string' ? data.targetClientId : '';
+          const target = commClients.get(targetClientId);
+          if (target && target.roomId === client.roomId && target.ws.readyState === WebSocket.OPEN) {
+            target.ws.send(
+              JSON.stringify({
+                type: 'webrtc:signal',
+                fromClientId: client.clientId,
+                fromUserName: client.userName,
+                signal: data.signal,
+              })
+            );
+          }
+        }
+      } catch {
+        // Ignore malformed WS payloads
+      }
+    });
+
+    ws.on('close', () => {
+      if (!activeClientId) return;
+      const client = commClients.get(activeClientId);
+      commClients.delete(activeClientId);
+      if (client) {
+        broadcastToCommRoom(client.roomId, {
+          type: 'presence:update',
+          roomId: client.roomId,
+          participants: getRoomParticipants(client.roomId),
+        });
+      }
+    });
+  });
 
   app.use(express.json({ limit: '25mb' }));
+
+  // Communications Center HTTP endpoints (initial list + HTTP fallback when WS unavailable)
+  app.get('/api/comm/rooms', (_req: Request, res: Response) => {
+    const rooms = Array.from(commRooms.values()).map((r) => ({
+      id: r.id,
+      title: r.title,
+      subtitle: r.subtitle,
+      jitsiRoomName: r.jitsiRoomName,
+      onlineCount: getRoomParticipants(r.id).length,
+      messageCount: r.messages.length,
+    }));
+    res.status(200).json({ ok: true, rooms });
+  });
+
+  app.get('/api/comm/rooms/:roomId', (req: Request, res: Response) => {
+    const room = getOrCreateCommRoom(String(req.params.roomId || 'general-campana'));
+    res.status(200).json({
+      ok: true,
+      room: {
+        id: room.id,
+        title: room.title,
+        subtitle: room.subtitle,
+        jitsiRoomName: room.jitsiRoomName,
+        messages: room.messages,
+      },
+      participants: getRoomParticipants(room.id),
+    });
+  });
+
+  app.post('/api/comm/rooms/:roomId/messages', (req: Request, res: Response) => {
+    const room = getOrCreateCommRoom(
+      String(req.params.roomId || 'general-campana'),
+      typeof req.body?.roomTitle === 'string' ? req.body.roomTitle : undefined
+    );
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 2000) : '';
+    if (!text) {
+      res.status(400).json({ ok: false, error: 'El mensaje no puede estar vacío.' });
+      return;
+    }
+    const senderName =
+      typeof req.body?.senderName === 'string' && req.body.senderName.trim()
+        ? req.body.senderName.trim().slice(0, 64)
+        : 'Técnico de Campo';
+    const senderRole =
+      typeof req.body?.senderRole === 'string' && req.body.senderRole.trim()
+        ? req.body.senderRole.trim().slice(0, 48)
+        : 'Cuadrilla';
+    const senderId =
+      typeof req.body?.senderId === 'string' && req.body.senderId.trim()
+        ? req.body.senderId.trim().slice(0, 64)
+        : `http-${crypto.randomBytes(4).toString('hex')}`;
+
+    const { message, duplicate } = appendRoomMessage(room, {
+      clientMsgId: typeof req.body?.clientMsgId === 'string' ? req.body.clientMsgId : undefined,
+      roomId: room.id,
+      senderId,
+      senderName,
+      senderRole,
+      text,
+      otRef: typeof req.body?.otRef === 'string' ? req.body.otRef.slice(0, 32) : undefined,
+      tankRef: typeof req.body?.tankRef === 'string' ? req.body.tankRef.slice(0, 16) : undefined,
+      kind: req.body?.kind === 'call_invite' ? 'call_invite' : 'text',
+    });
+
+    if (!duplicate) {
+      broadcastToCommRoom(room.id, {
+        type: 'chat:message',
+        roomId: room.id,
+        message,
+      });
+    }
+
+    res.status(201).json({ ok: true, message });
+  });
 
   app.post('/api/qr-transfer', (req: Request, res: Response) => {
     try {

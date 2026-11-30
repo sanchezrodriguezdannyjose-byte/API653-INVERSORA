@@ -56,6 +56,7 @@ import {
   WORK_ORDERS,
   WorkOrder,
 } from '../../data/activitiesData';
+import { OperationalFormatsSuite } from './OperationalFormatsSuite';
 import {
   FieldStateMap,
   OrderHhDeviation,
@@ -3290,7 +3291,11 @@ export function ProgressTrackingModuleView({
  * ============================================================================ */
 interface FormatsNormsModuleViewProps {
   archetypes?: ActivityArchetype[];
+  workOrders?: WorkOrder[];
+  fieldStateMap?: FieldStateMap;
   tankApi653Evaluations?: TankApi653EvaluationsMap;
+  activeUserName?: string;
+  onPhotoWitnessChanged?: (otCode: string, photoCount: number) => void;
   onSelectArchetype: (arch: ActivityArchetype, tank?: TankId) => void;
   onOpenPdfModal: () => void;
   onOpenApi653Calculator?: (target?: Api653CalculatorContextTarget) => void;
@@ -3298,12 +3303,18 @@ interface FormatsNormsModuleViewProps {
 
 export function FormatsNormsModuleView({
   archetypes = ACTIVITY_ARCHETYPES,
+  workOrders = WORK_ORDERS,
+  fieldStateMap,
   tankApi653Evaluations,
+  activeUserName,
+  onPhotoWitnessChanged,
   onSelectArchetype,
   onOpenPdfModal,
   onOpenApi653Calculator,
 }: FormatsNormsModuleViewProps) {
-  const [subTab, setSubTab] = useState<'api653' | 'formatos' | 'siaho'>('formatos');
+  const [subTab, setSubTab] = useState<'operativos_10' | 'api653' | 'formatos' | 'siaho'>(
+    'operativos_10'
+  );
 
   const formatGroups = useMemo(() => {
     const map = new Map<
@@ -3347,15 +3358,27 @@ export function FormatsNormsModuleView({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3.5 sm:px-5">
         <div className="min-w-0">
           <h3 className="text-sm font-bold text-slate-900">
-            Centro Normativo: API 653, Formatos ({formatGroups.length} FMT-SGM) y SIAHO
+            Centro Normativo: 10 Formatos de Campo, API 653 ({formatGroups.length} FMT-SGM) y SIAHO
           </h3>
           <p className="text-xs text-slate-600">
-            {INSTITUTIONAL_META.normativaRectora} · {INSTITUTIONAL_META.normasAuxiliares} · Manual Maestro MM-MANT-API-001 (SOPs 3.1–3.6 · API RP 2003 H₂S &lt; 1 ppm)
+            {INSTITUTIONAL_META.normativaRectora} · {INSTITUTIONAL_META.normasAuxiliares} · Manual Maestro MM-MANT-API-001
           </p>
         </div>
 
         <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
           <div className="flex flex-wrap rounded-md border border-slate-300 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              onClick={() => setSubTab('operativos_10')}
+              className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold transition-colors ${
+                subTab === 'operativos_10'
+                  ? 'bg-sky-700 text-white'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              10 Formatos de Campo
+            </button>
             <button
               type="button"
               onClick={() => setSubTab('formatos')}
@@ -3366,7 +3389,7 @@ export function FormatsNormsModuleView({
               }`}
             >
               <BookOpenCheck className="h-3.5 w-3.5" />
-              Formatos FMT-SGM
+              Catálogo FMT-SGM
             </button>
             <button
               type="button"
@@ -3422,7 +3445,15 @@ export function FormatsNormsModuleView({
         </div>
       </div>
 
-      {subTab === 'api653' ? (
+      {subTab === 'operativos_10' ? (
+        <OperationalFormatsSuite
+          workOrders={workOrders}
+          fieldStateMap={fieldStateMap}
+          tankApi653Evaluations={tankApi653Evaluations}
+          activeUserName={activeUserName}
+          onPhotoWitnessChanged={onPhotoWitnessChanged}
+        />
+      ) : subTab === 'api653' ? (
         <Api653NormModuleView archetypes={archetypes} onSelectArchetype={onSelectArchetype} />
       ) : subTab === 'formatos' ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

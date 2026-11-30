@@ -171,7 +171,7 @@ export function DevicePrintModal({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-300 text-slate-600 hover:bg-slate-100"
+              className="sgm-close-btn"
               aria-label="Cerrar"
             >
               <X className="h-4 w-4" />
@@ -189,13 +189,6 @@ export function DevicePrintModal({
                   className="rounded-md bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
                 >
                   Reintentar
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
-                >
-                  Cerrar
                 </button>
               </div>
             </div>
@@ -268,7 +261,7 @@ export function DevicePrintModal({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            className="sgm-close-btn"
             aria-label="Cerrar opciones de impresión"
           >
             <X className="h-4 w-4" />

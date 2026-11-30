@@ -19,12 +19,14 @@ import {
   Database,
   FileText,
   FolderOpen,
+  GitCompare,
   HardDriveDownload,
   HelpCircle,
   Kanban,
   Layers,
   ListChecks,
   Lock,
+  MessageSquare,
   PackageCheck,
   Play,
   Printer,
@@ -201,6 +203,8 @@ import { ModuleTile3D } from './components/ModuleTile3D';
 import { InteractiveTutorialModal } from './components/InteractiveTutorialModal';
 import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleView';
 import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
+import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
+import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
   EppInspectionRecord,
@@ -1959,6 +1963,19 @@ function AppWorkspace() {
         'Procura Normativa Integral (ISO 9001 Cl. 8.4 / API 653 / MTR 3.1 / Calibración), consumibles críticos y recepción QR',
     },
     {
+      id: 'gestion_procura',
+      group: 'operativo',
+      title: 'Gestión de Procura',
+      subtitle: 'Variables · Proveedores · API 653',
+      meta: `${normativeProcurementAudit.detectedAlerts.length} Alertas · ${normativeProcurementAudit.compliancePct}% QA`,
+      badgeCount: normativeProcurementAudit.detectedAlerts.length,
+      badgeLabel: `${normativeProcurementAudit.detectedAlerts.length} brechas o requerimientos de procura detectados frente al inventario y API 653`,
+      icon: <GitCompare className="h-7 w-7" />,
+      windowIcon: <GitCompare className="h-5 w-5" />,
+      windowSubtitle:
+        'Editor de variables de insumos, comparativa en tiempo real contra consumibles, seguimiento de proveedores ISO 9001 Cl. 8.4 y solicitudes automáticas API 653',
+    },
+    {
       id: 'presupuesto',
       group: 'operativo',
       title: 'Presupuesto',
@@ -2082,6 +2099,17 @@ function AppWorkspace() {
       windowIcon: <FolderOpen className="h-5 w-5" />,
       windowSubtitle:
         'Archivador global API 653 y del sistema SGM: carpetas personalizables, planos, fotos, videos y sincronización en tiempo real en la nube Google',
+    },
+    {
+      id: 'centro_comunicaciones',
+      group: 'ingenieria',
+      title: 'Centro de Comunicaciones',
+      subtitle: 'Chat Grupal · Videollamada WebRTC',
+      meta: 'En Línea · Jitsi + P2P + QR',
+      icon: <MessageSquare className="h-7 w-7" />,
+      windowIcon: <MessageSquare className="h-5 w-5" />,
+      windowSubtitle:
+        'Chat escrito multi-dispositivo en tiempo real, enlace QR móvil y videollamadas gratuitas (Jitsi Meet + WebRTC P2P) para cuadrillas de mantenimiento',
     },
   ];
 
@@ -2464,20 +2492,29 @@ function AppWorkspace() {
 
             <button
               type="button"
-              onClick={() =>
-                setActiveModule('ordenes_compra', undefined, 'procura_normativa')
-              }
-              title="Procura Normativa Integral — ISO 9001 Cl. 8.4, API 653/650, ASME V/IX, MTR 3.1 y Preservación"
+              onClick={() => setActiveModule('gestion_procura')}
+              title="Gestión de Procura — Variables de Insumos, Proveedores y Reposición API 653"
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-600 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 transition-colors hover:bg-emerald-100 sm:gap-1.5 sm:px-3 sm:text-xs"
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
-              <span className="hidden sm:inline">Procura Normativa</span>
+              <GitCompare className="h-3.5 w-3.5 text-emerald-700" />
+              <span className="hidden sm:inline">Gestión de Procura</span>
               <span className="sm:hidden">Procura</span>
               {normativeProcurementAudit.detectedAlerts.length > 0 && (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
                   {normativeProcurementAudit.detectedAlerts.length}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModule('centro_comunicaciones')}
+              title="Abrir Centro de Comunicaciones (Chat grupal y Videollamada en línea)"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-900 transition-colors hover:bg-indigo-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-indigo-700" />
+              <span className="hidden sm:inline">Chat / Video</span>
+              <span className="sm:hidden">Chat</span>
             </button>
 
             <button
@@ -3144,6 +3181,19 @@ function AppWorkspace() {
           />
         )}
 
+        {activeModule === 'gestion_procura' && (
+          <ProcurementManagementModuleView
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            inventoryEval={consumablesEval}
+            tankApi653Evaluations={tankApi653Evaluations}
+            programEpoch={programEpoch}
+            onReceiveRestock={handleReceiveConsumableRestock}
+            onUpdateReorderPoint={handleUpdateReorderPoint}
+            onOpenPurchaseOrders={() => setActiveModule('ordenes_compra', undefined, 'ordenes')}
+          />
+        )}
+
         {activeModule === 'presupuesto' && (
           <BudgetModuleView
             programEpoch={programEpoch}
@@ -3215,7 +3265,11 @@ function AppWorkspace() {
         {activeModule === 'formatos' && (
           <FormatsNormsModuleView
             archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
             tankApi653Evaluations={tankApi653Evaluations}
+            activeUserName={activeUserProfile?.name}
+            onPhotoWitnessChanged={handlePhotoWitnessChanged}
             onOpenApi653Calculator={openApi653Calculator}
             onSelectArchetype={handleOpenArchetype}
             onOpenPdfModal={() => openSimpleModal('pdf_docs')}
@@ -3310,6 +3364,15 @@ function AppWorkspace() {
             siahoUnsafeActs={siahoUnsafeActs}
             siahoEppInspections={siahoEppInspections}
             onPopupOpenChange={setInnerPopupOpen}
+          />
+        )}
+
+        {activeModule === 'centro_comunicaciones' && (
+          <CommunicationsCenterModuleView
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            activeUserRole={activeUserProfile?.roleLabel ?? 'Equipo de Mantenimiento API 653'}
+            workOrders={allWorkOrders}
+            onSelectWorkOrder={handleOpenWorkOrder}
           />
         )}
       </ModuleWindow>

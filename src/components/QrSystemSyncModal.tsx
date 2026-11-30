@@ -965,7 +965,7 @@ export function QrSystemSyncModal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar módulo QR"
-            className="rounded-md border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+            className="sgm-close-btn-dark"
           >
             <X className="h-4 w-4" />
           </button>
@@ -1823,12 +1823,6 @@ export function QrSystemSyncModal({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="sgm-modal-footer">
-          <button type="button" onClick={onClose} className="sgm-btn-dark">
-            Cerrar
-          </button>
-        </div>
         <DesignerCredit />
       </div>
     </div>

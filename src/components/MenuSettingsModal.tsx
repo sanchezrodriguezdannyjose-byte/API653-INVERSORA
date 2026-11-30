@@ -76,7 +76,7 @@ export function MenuSettingsModal<T extends string>({
             type="button"
             onClick={onClose}
             aria-label="Cerrar configuración de menú"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="sgm-close-btn"
           >
             <X className="h-4 w-4" />
           </button>
