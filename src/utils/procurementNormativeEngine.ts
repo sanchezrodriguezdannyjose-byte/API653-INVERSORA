@@ -203,6 +203,7 @@ export interface NormativeProcurementItem {
   linkedConsumableId?: string;
   manualStockAvailable?: number;
   restockSyncedQty?: number;
+  estimatedLeadTimeDays?: number;
   isCustom?: boolean;
   updatedAtIso: string;
 }

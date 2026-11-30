@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Building2,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -33,8 +34,9 @@ import {
   TankId,
   WORK_ORDERS,
   WorkOrder,
+  diffDaysYmd,
 } from '../../data/activitiesData';
-import { FieldStateMap } from '../../types/fieldState';
+import { FieldStateMap, getOrderStatus } from '../../types/fieldState';
 import {
   CRITICAL_CONSUMABLES,
   EvaluatedConsumableStatus,
@@ -70,6 +72,10 @@ import {
   buildProcurementConsolidatedXlsxBlob,
   buildXlsxExportFileName,
 } from '../../utils/procurementXlsxExport';
+import {
+  ProcurementLeadTimeScatterPanel,
+  resolveItemEstimatedLeadTimeDays,
+} from './ProcurementLeadTimeScatterPanel';
 
 interface ProcurementManagementModuleViewProps {
   workOrders?: WorkOrder[];
@@ -82,7 +88,7 @@ interface ProcurementManagementModuleViewProps {
   onOpenPurchaseOrders?: () => void;
 }
 
-type ProcuraHubTab = 'variables' | 'comparativa' | 'proveedores';
+type ProcuraHubTab = 'variables' | 'comparativa' | 'proveedores' | 'brechas';
 
 function triggerDownload(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
@@ -293,6 +299,33 @@ export function ProcurementManagementModuleView({
       })
       .sort((a, b) => b.totalUsd - a.totalUsd);
   }, [items]);
+
+  const supplyGapCount = useMemo(() => {
+    return items.filter((item) => {
+      if (item.stage === 'liberada_obra') return false;
+      const explicitCodes = new Set(
+        (item.linkedOts.match(/OT-\d{4}-P\d{2}/gi) ?? []).map((s) => s.toUpperCase())
+      );
+      const matched =
+        explicitCodes.size > 0
+          ? workOrders.filter((wo) => explicitCodes.has(wo.otCode.toUpperCase()))
+          : workOrders.filter(
+              (wo) =>
+                (item.tankTag === 'Todos' || wo.tank === item.tankTag) &&
+                wo.phaseId === item.phaseId
+            );
+      const open = matched.filter(
+        (wo) => getOrderStatus(fieldStateMap[wo.otCode]) !== 'Completada'
+      );
+      const nearest = (open.length > 0 ? open : matched).sort((a, b) =>
+        a.endDate.localeCompare(b.endDate)
+      )[0];
+      const dueDate = nearest?.endDate || item.targetDateYmd || todayYmd;
+      const daysToDue = diffDaysYmd(todayYmd, dueDate);
+      const leadDays = resolveItemEstimatedLeadTimeDays(item).days;
+      return leadDays > daysToDue;
+    }).length;
+  }, [items, workOrders, fieldStateMap, todayYmd]);
 
   const handlePatchItem = useCallback(
     (itemId: string, patch: Partial<NormativeProcurementItem>) => {
@@ -689,6 +722,23 @@ export function ProcurementManagementModuleView({
             >
               <Truck className="h-3.5 w-3.5" />
               <span>Seguimiento Proveedores ({supplierSummaryRows.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('brechas')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${
+                activeTab === 'brechas'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarClock className="h-3.5 w-3.5 text-rose-700" />
+              <span>Dispersión OT vs. Entrega</span>
+              {supplyGapCount > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-rose-600 px-1 font-mono text-[10px] font-bold text-white">
+                  {supplyGapCount}
+                </span>
+              )}
             </button>
           </div>
 
@@ -1256,6 +1306,26 @@ export function ProcurementManagementModuleView({
                                 />
                               </label>
 
+                              <label className="block">
+                                <span className="text-[11px] font-semibold text-slate-700">
+                                  Tiempo Entrega Proveedor (días)
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={resolveItemEstimatedLeadTimeDays(item).days}
+                                  onChange={(e) =>
+                                    handlePatchItem(item.id, {
+                                      estimatedLeadTimeDays: Math.max(
+                                        0,
+                                        Number(e.target.value) || 0
+                                      ),
+                                    })
+                                  }
+                                  className="sgm-input mt-0.5 font-mono"
+                                />
+                              </label>
+
                               <label className="block sm:col-span-2">
                                 <span className="text-[11px] font-semibold text-slate-700">
                                   OT(s) Vinculadas y Normas Aplicables
@@ -1530,16 +1600,26 @@ export function ProcurementManagementModuleView({
                   Consolidado por proveedor con monto comprometido, fecha meta más próxima, cumplimiento QA/QC y vínculo directo a Órdenes de Compra.
                 </p>
               </div>
-              {onOpenPurchaseOrders && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={onOpenPurchaseOrders}
+                  onClick={() => setActiveTab('brechas')}
                   className="sgm-btn-secondary py-1.5"
                 >
-                  <ShoppingCart className="h-3.5 w-3.5" />
-                  <span>Gestionar Recepciones en OC</span>
+                  <CalendarClock className="h-3.5 w-3.5 text-rose-700" />
+                  <span>Dispersión OT vs. Entrega ({supplyGapCount} brechas)</span>
                 </button>
-              )}
+                {onOpenPurchaseOrders && (
+                  <button
+                    type="button"
+                    onClick={onOpenPurchaseOrders}
+                    className="sgm-btn-secondary py-1.5"
+                  >
+                    <ShoppingCart className="h-3.5 w-3.5" />
+                    <span>Gestionar Recepciones en OC</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {supplierSummaryRows.length === 0 ? (
@@ -1609,6 +1689,20 @@ export function ProcurementManagementModuleView({
             )}
           </div>
         </section>
+      )}
+
+      {/* TAB 4: RECHARTS SCATTER PLOT — OT DUE DATE VS SUPPLIER LEAD TIME */}
+      {activeTab === 'brechas' && (
+        <ProcurementLeadTimeScatterPanel
+          items={items}
+          workOrders={workOrders}
+          fieldStateMap={fieldStateMap}
+          todayYmd={todayYmd}
+          onSelectProcurementItem={(itemId) => {
+            setActiveTab('variables');
+            setExpandedItemId(itemId);
+          }}
+        />
       )}
 
       {/* Modal: New Procurement Record */}
