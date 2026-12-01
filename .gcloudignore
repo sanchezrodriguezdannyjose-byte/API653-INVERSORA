@@ -1,0 +1,10 @@
+node_modules/
+dev-dist/
+.aistudio/
+.git/
+coverage/
+*.log
+.env*
+!.env.example
+.DS_Store
+Thumbs.db

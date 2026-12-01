@@ -1164,6 +1164,20 @@ export function GitHubDeployAssistantModal({
                       </div>
                     </div>
 
+                    <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
+                      <div className="flex items-center gap-1.5 font-bold">
+                        <Cloud className="h-4 w-4 text-sky-700" />
+                        <span>Prevención de Fallas en Publicación Cloud Run (AI Studio)</span>
+                      </div>
+                      <p className="mt-1 leading-relaxed text-sky-900">
+                        El proyecto incluye <span className="font-mono font-semibold">.dockerignore</span> y{' '}
+                        <span className="font-mono font-semibold">.gcloudignore</span> para excluir{' '}
+                        <span className="font-mono">node_modules</span> y{' '}
+                        <span className="font-mono">dev-dist</span> (manteniendo el paquete muy por debajo del límite de 250 MB), cierre ordenado{' '}
+                        <span className="font-mono">SIGTERM</span> y carga diferida de Vite en producción. Si aparece &quot;Failed to update Cloud Run service&quot;, espere 45–60 s sin reintentar en ráfaga y revise <strong>Avisos Cloud Run</strong> en el panel <em>Respaldo y Push</em>.
+                      </p>
+                    </div>
+
                     <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-600 tabular-nums">
                       Origen en ejecución:{' '}
                       <span className="font-mono font-semibold text-slate-900">

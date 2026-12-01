@@ -5,7 +5,6 @@ import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
 import express, { type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 import { WebSocketServer, WebSocket } from 'ws';
 
 interface StoredTransferSession {
@@ -1721,6 +1720,164 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // Cloud Run Healthchecks & Publish Preflight Diagnostics
+  const handleHealthResponse = (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      ok: true,
+      status: 'healthy',
+      uptimeSec: Math.round(process.uptime()),
+      memoryRssMb: Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10,
+      nodeEnv: process.env.NODE_ENV || 'development',
+      port: PORT,
+    });
+  };
+  app.get('/api/health', handleHealthResponse);
+  app.get('/healthz', handleHealthResponse);
+
+  app.get('/api/deploy-preflight', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const rootDir = path.resolve(process.cwd());
+      const calcDirStats = (dirPath: string) => {
+        if (!fs.existsSync(dirPath)) return { bytes: 0, files: 0 };
+        let bytes = 0;
+        let files = 0;
+        const walk = (curr: string) => {
+          const entries = fs.readdirSync(curr, { withFileTypes: true });
+          for (const entry of entries) {
+            if (entry.isSymbolicLink()) continue;
+            const full = path.resolve(curr, entry.name);
+            if (!full.startsWith(rootDir + path.sep)) continue;
+            if (entry.isDirectory()) {
+              if (entry.name === 'node_modules' || entry.name === '.git') continue;
+              walk(full);
+            } else if (entry.isFile()) {
+              bytes += fs.statSync(full).size;
+              files += 1;
+            }
+          }
+        };
+        walk(dirPath);
+        return { bytes, files };
+      };
+
+      const srcStats = calcDirStats(path.join(rootDir, 'src'));
+      const publicStats = calcDirStats(path.join(rootDir, 'public'));
+      const distStats = calcDirStats(path.join(rootDir, 'dist'));
+      const devDistStats = calcDirStats(path.join(rootDir, 'dev-dist'));
+      const projectSourceFiles = listExportableProjectFiles(rootDir);
+      const sourceBundleBytes = projectSourceFiles.reduce((sum, f) => sum + f.sizeBytes, 0);
+      const hasDockerIgnore = fs.existsSync(path.join(rootDir, '.dockerignore'));
+      const hasGcloudIgnore = fs.existsSync(path.join(rootDir, '.gcloudignore'));
+      const hasDistIndex = fs.existsSync(path.join(rootDir, 'dist', 'index.html'));
+      const limitBytes = 250 * 1024 * 1024;
+      const warnBytes = 180 * 1024 * 1024;
+
+      const heavyAssets = projectSourceFiles
+        .filter((f) => f.sizeBytes >= 1024 * 1024)
+        .sort((a, b) => b.sizeBytes - a.sizeBytes)
+        .slice(0, 6);
+
+      const avisos: Array<{
+        id: string;
+        severity: 'ok' | 'warning' | 'critical';
+        title: string;
+        detail: string;
+      }> = [];
+
+      if (sourceBundleBytes >= limitBytes) {
+        avisos.push({
+          id: 'quota_250mb',
+          severity: 'critical',
+          title: 'El proyecto supera el límite de 250 MB para Cloud Run',
+          detail:
+            'Reduzca archivos pesados en public/ o src/assets antes de publicar en Google AI Studio para evitar "Failed to update Cloud Run service".',
+        });
+      } else if (sourceBundleBytes >= warnBytes) {
+        avisos.push({
+          id: 'quota_warn',
+          severity: 'warning',
+          title: 'Tamaño del paquete acercándose al límite de 250 MB',
+          detail:
+            'El código y activos superan 180 MB; evite subir videos o PDFs sin comprimir antes de publicar.',
+        });
+      } else {
+        avisos.push({
+          id: 'quota_ok',
+          severity: 'ok',
+          title: 'Tamaño del paquete dentro de la cuota Cloud Run (< 250 MB)',
+          detail: `Código fuente y activos suman ${(sourceBundleBytes / (1024 * 1024)).toFixed(2)} MB (margen seguro respecto a 250 MB).`,
+        });
+      }
+
+      if (!hasDockerIgnore || !hasGcloudIgnore) {
+        avisos.push({
+          id: 'ignore_missing',
+          severity: 'warning',
+          title: 'Falta archivo de exclusión (.dockerignore / .gcloudignore)',
+          detail:
+            'Sin exclusión de node_modules o dev-dist, la subida a Cloud Run puede exceder la cuota de 250 MB.',
+        });
+      } else {
+        avisos.push({
+          id: 'ignore_ok',
+          severity: 'ok',
+          title: 'Exclusiones Cloud Run activas (.dockerignore y .gcloudignore)',
+          detail:
+            'node_modules, dev-dist, logs y archivos locales quedan excluidos automáticamente del paquete de despliegue.',
+        });
+      }
+
+      if (devDistStats.bytes > 0) {
+        avisos.push({
+          id: 'dev_dist_present',
+          severity: hasDockerIgnore && hasGcloudIgnore ? 'ok' : 'warning',
+          title:
+            hasDockerIgnore && hasGcloudIgnore
+              ? 'Carpeta dev-dist excluida automáticamente del despliegue'
+              : 'Carpeta temporal dev-dist sin regla de exclusión',
+          detail:
+            hasDockerIgnore && hasGcloudIgnore
+              ? `dev-dist (${(devDistStats.bytes / 1024).toFixed(0)} KB) está bloqueada por .dockerignore y .gcloudignore para no inflar la subida.`
+              : 'Agregue dev-dist/ a .dockerignore y .gcloudignore antes de publicar.',
+        });
+      }
+
+      const overallStatus = avisos.some((a) => a.severity === 'critical')
+        ? 'critical'
+        : avisos.some((a) => a.severity === 'warning')
+          ? 'warning'
+          : 'ok';
+
+      res.status(200).json({
+        ok: true,
+        overallStatus,
+        limitBytes,
+        warnBytes,
+        sourceBundleBytes,
+        sourceFileCount: projectSourceFiles.length,
+        srcBytes: srcStats.bytes,
+        publicBytes: publicStats.bytes,
+        distBytes: distStats.bytes,
+        devDistBytes: devDistStats.bytes,
+        hasDockerIgnore,
+        hasGcloudIgnore,
+        hasDistIndex,
+        heavyAssets,
+        nodeVersion: process.version,
+        nodeEnv: process.env.NODE_ENV || 'development',
+        uptimeSec: Math.round(process.uptime()),
+        avisos,
+      });
+    } catch {
+      res.status(500).json({
+        ok: false,
+        error: 'No se pudo completar el diagnóstico preventivo de despliegue.',
+      });
+    }
+  });
+
   // Area User Accounts & Real-Time Online Workspace Routes
   app.get('/api/area-auth/users', (_req: Request, res: Response) => {
     res.status(200).json({
@@ -2309,6 +2466,7 @@ async function startServer(): Promise<void> {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -2331,6 +2489,41 @@ async function startServer(): Promise<void> {
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`SGM API 653 server listening on port ${PORT}`);
   });
+
+  let shuttingDown = false;
+  const gracefulShutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, closing WebSocket & HTTP server cleanly...`);
+    const forceExitTimer = setTimeout(() => {
+      process.exit(0);
+    }, 8000);
+    forceExitTimer.unref();
+
+    for (const cli of commWss.clients) {
+      try {
+        cli.terminate();
+      } catch {
+        // Ignore termination failure
+      }
+    }
+    for (const cli of areaSyncWss.clients) {
+      try {
+        cli.terminate();
+      } catch {
+        // Ignore termination failure
+      }
+    }
+    commWss.close();
+    areaSyncWss.close();
+    httpServer.close(() => {
+      clearTimeout(forceExitTimer);
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
 void startServer();

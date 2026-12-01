@@ -15,6 +15,7 @@ import {
   ChevronDown,
   Clapperboard,
   ClipboardList,
+  Cloud,
   Cpu,
   Database,
   FileText,
@@ -210,6 +211,10 @@ import { CommunicationsCenterModuleView } from './components/modules/Communicati
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
 import { AreaPortalModuleView } from './components/modules/AreaPortalModuleView';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
+import {
+  CloudRunPreflightModal,
+  DeployPreflightResponse,
+} from './components/CloudRunPreflightModal';
 import {
   EppInspectionRecord,
   SiahoIncidentRecord,
@@ -440,6 +445,30 @@ function AppWorkspace() {
     () => loadCorrectiveReportsHistory().length
   );
   const [areaAuthSession, setAreaAuthSession] = useState<AreaAuthSession | null>(null);
+  const [deployPreflightMeta, setDeployPreflightMeta] =
+    useState<DeployPreflightResponse | null>(null);
+  const [dismissedPreflightBanner, setDismissedPreflightBanner] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    fetch('/api/deploy-preflight', { cache: 'no-store' })
+      .then(async (res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) return null;
+        return (await res.json()) as DeployPreflightResponse;
+      })
+      .then((data) => {
+        if (mounted && data?.ok) {
+          setDeployPreflightMeta(data);
+        }
+      })
+      .catch(() => {
+        // Non-fatal on static deployments
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -2631,6 +2660,42 @@ function AppWorkspace() {
         }`}
       >
         <div className="no-print min-w-0 space-y-5">
+          {deployPreflightMeta &&
+            deployPreflightMeta.overallStatus !== 'ok' &&
+            !dismissedPreflightBanner && (
+              <div
+                role="alert"
+                className="flex flex-col justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <div>
+                    <span className="font-bold">Aviso Preventivo de Publicación Cloud Run: </span>
+                    <span>
+                      {deployPreflightMeta.avisos.find((a) => a.severity !== 'ok')?.title ??
+                        'Revise el tamaño del paquete y estado antes de publicar en AI Studio.'}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openSimpleModal('cloudrun_preflight')}
+                    className="rounded-md bg-amber-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-800"
+                  >
+                    Ver Avisos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedPreflightBanner(true)}
+                    className="rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    Ocultar
+                  </button>
+                </div>
+              </div>
+            )}
+
           {/* Unified Workspace Command Card (Title + Campaign + User + Search in 1 clean card) */}
           <section
             data-tour-id="tour-command-bar"
@@ -2716,6 +2781,8 @@ function AppWorkspace() {
                   >
                     {!isOnline ? (
                       <WifiOff className="h-3.5 w-3.5 text-amber-600" />
+                    ) : deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok' ? (
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
                     ) : (
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                     )}
@@ -2797,6 +2864,34 @@ function AppWorkspace() {
                                     )}
                                   </button>
                                 )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSystemPanelOpen(false);
+                                    openSimpleModal('cloudrun_preflight');
+                                  }}
+                                  className={`inline-flex w-full items-center justify-between rounded-md border px-3 py-2 text-xs font-semibold ${
+                                    deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
+                                      ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-sky-600 hover:bg-sky-50'
+                                  }`}
+                                >
+                                  <span>
+                                    Avisos Cloud Run (
+                                    {deployPreflightMeta
+                                      ? `${(deployPreflightMeta.sourceBundleBytes / (1024 * 1024)).toFixed(1)} / 250 MB`
+                                      : 'Preflight'}
+                                    )
+                                  </span>
+                                  <Cloud
+                                    className={`h-3.5 w-3.5 ${
+                                      deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
+                                        ? 'text-amber-700'
+                                        : 'text-sky-700'
+                                    }`}
+                                  />
+                                </button>
 
                                 <button
                                   type="button"
@@ -3680,6 +3775,13 @@ function AppWorkspace() {
       <GitHubDeployAssistantModal
         isOpen={modal.kind === 'github_deploy'}
         onClose={closeModal}
+      />
+
+      {/* Cloud Run / AI Studio Publish Preflight & Preventive Warnings Modal */}
+      <CloudRunPreflightModal
+        isOpen={modal.kind === 'cloudrun_preflight'}
+        onClose={closeModal}
+        onOpenGitHubDeploy={() => openSimpleModal('github_deploy')}
       />
 
       {/* Auto-Detected iOS Safari Install Guide Modal */}

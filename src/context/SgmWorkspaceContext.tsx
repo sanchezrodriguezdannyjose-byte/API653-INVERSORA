@@ -105,7 +105,8 @@ export type SimpleSecondaryModalKind =
   | 'printable_status'
   | 'tutorial'
   | 'api653_calculator'
-  | 'github_deploy';
+  | 'github_deploy'
+  | 'cloudrun_preflight';
 
 export type SecondaryModalState =
   | { kind: 'none' }
