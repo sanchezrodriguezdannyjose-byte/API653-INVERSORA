@@ -53,7 +53,8 @@ export type ModuleId =
   | 'kanban_critico'
   | 'archivador_registro'
   | 'gestion_procura'
-  | 'centro_comunicaciones';
+  | 'centro_comunicaciones'
+  | 'historial_correctivo';
 
 export const VALID_MODULE_IDS = new Set<ModuleId>([
   'tanques',
@@ -75,6 +76,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'archivador_registro',
   'gestion_procura',
   'centro_comunicaciones',
+  'historial_correctivo',
 ]);
 
 export type PlanningSubTab = 'edt' | 'diario' | 'heatmap';

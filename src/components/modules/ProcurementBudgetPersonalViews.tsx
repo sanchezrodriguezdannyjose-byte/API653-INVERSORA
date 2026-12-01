@@ -20,6 +20,7 @@ import {
   FileText,
   FolderArchive,
   HardHat,
+  History,
   ImageUp,
   Layers,
   PackageCheck,
@@ -307,6 +308,7 @@ interface MaintenanceProgramModuleViewProps {
   onOpenAddActivity?: (defaultModality: Modality) => void;
   onDeleteCustomActivity?: (code: string) => void;
   onOpenApi653Calculator?: (target?: Api653CalculatorContextTarget) => void;
+  onOpenCorrectiveHistory?: () => void;
 }
 
 export function MaintenanceProgramModuleView({
@@ -318,6 +320,7 @@ export function MaintenanceProgramModuleView({
   onOpenAddActivity,
   onDeleteCustomActivity,
   onOpenApi653Calculator,
+  onOpenCorrectiveHistory,
 }: MaintenanceProgramModuleViewProps) {
   const [selectedModality, setSelectedModality] = useState<Modality>('Preventivo');
   const [systemFilter, setSystemFilter] = useState<'Todos' | MmSystemCode>('Todos');
@@ -487,6 +490,17 @@ export function MaintenanceProgramModuleView({
                 </option>
               ))}
             </select>
+
+            {onOpenCorrectiveHistory && (
+              <button
+                type="button"
+                onClick={onOpenCorrectiveHistory}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
+              >
+                <History className="h-3.5 w-3.5 text-sky-700" />
+                Historial Correctivo
+              </button>
+            )}
 
             {onOpenAddActivity && (
               <button

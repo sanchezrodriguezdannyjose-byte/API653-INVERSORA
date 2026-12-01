@@ -22,6 +22,7 @@ import {
   GitCompare,
   HardDriveDownload,
   HelpCircle,
+  History,
   Kanban,
   Layers,
   ListChecks,
@@ -205,6 +206,7 @@ import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleVie
 import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
 import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
 import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
+import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
   EppInspectionRecord,
@@ -265,6 +267,7 @@ import {
   loadNormativeProcurementItems,
   resetNormativeProcurementToZero,
 } from './utils/procurementNormativeEngine';
+import { loadCorrectiveReportsHistory } from './utils/correctiveReportsHistory';
 
 const CUSTOM_ACTIVITIES_STORAGE_KEY = 'sgm_api653_custom_activities_v1';
 const HIDDEN_MODULES_STORAGE_KEY = 'sgm_api653_hidden_modules_v1';
@@ -428,6 +431,9 @@ function AppWorkspace() {
   const photoWitnessCountByOtRef = useRef<Record<string, number>>({});
   const [tankApi653Evaluations, setTankApi653Evaluations] = useState<TankApi653EvaluationsMap>(
     loadTankApi653Evaluations
+  );
+  const [correctiveReportsCount, setCorrectiveReportsCount] = useState<number>(
+    () => loadCorrectiveReportsHistory().length
   );
 
   useEffect(() => {
@@ -1913,6 +1919,19 @@ function AppWorkspace() {
       windowSubtitle: `Clasificación normativa y actividades complementarias: Preventivo (${campaignProgress.prevOt} OT), Predictivo (${campaignProgress.predOt} OT) y Correctivo (${campaignProgress.corrOt} OT)`,
     },
     {
+      id: 'historial_correctivo',
+      group: 'operativo',
+      title: 'Historial Correctivo',
+      subtitle: 'Reportes · Lodos · SIHO-A',
+      meta: `${correctiveReportsCount} Rep. · Tanque 23-01`,
+      badgeCount: correctiveReportsCount,
+      badgeLabel: `${correctiveReportsCount} reporte(s) diarios de mantenimiento correctivo y movimiento de lodos`,
+      icon: <History className="h-7 w-7" />,
+      windowIcon: <History className="h-5 w-5" />,
+      windowSubtitle:
+        'Historial de reportes diarios de mantenimiento correctivo, actividades SIHO-A, balance volumétrico de lodos y respaldo PDF',
+    },
+    {
       id: 'planificacion',
       group: 'operativo',
       title: 'Planificación',
@@ -2519,6 +2538,22 @@ function AppWorkspace() {
 
             <button
               type="button"
+              onClick={() => setActiveModule('historial_correctivo')}
+              title="Historial de Reportes de Mantenimiento Correctivo y Movimiento de Lodos"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-amber-500 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 transition-colors hover:bg-amber-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <History className="h-3.5 w-3.5 text-amber-700" />
+              <span className="hidden sm:inline">Historial Correctivo</span>
+              <span className="sm:hidden">Correctivo</span>
+              {correctiveReportsCount > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-amber-700 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
+                  {correctiveReportsCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveModule('archivador_registro')}
               title="Abrir Archivador Global Registro API 653 con respaldo permanente en el dispositivo"
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 transition-colors hover:bg-sky-100 sm:gap-1.5 sm:px-3 sm:text-xs"
@@ -3121,6 +3156,15 @@ function AppWorkspace() {
             onSelectArchetype={handleOpenArchetype}
             onOpenAddActivity={handleOpenAddActivity}
             onDeleteCustomActivity={handleDeleteCustomActivity}
+            onOpenCorrectiveHistory={() => setActiveModule('historial_correctivo')}
+          />
+        )}
+
+        {activeModule === 'historial_correctivo' && (
+          <CorrectiveReportsHistoryView
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            onReportsCountChange={setCorrectiveReportsCount}
+            onPopupOpenChange={setInnerPopupOpen}
           />
         )}
 

@@ -50,7 +50,8 @@ export type ExecutiveModuleId =
   | 'kanban_critico'
   | 'archivador_registro'
   | 'gestion_procura'
-  | 'centro_comunicaciones';
+  | 'centro_comunicaciones'
+  | 'historial_correctivo';
 
 export interface QuickNavModuleItem {
   id: ExecutiveModuleId;

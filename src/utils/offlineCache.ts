@@ -1,5 +1,6 @@
 import { registerSW } from 'virtual:pwa-register';
 import { INSTITUTIONAL_META, withBaseUrl } from '../data/activitiesData';
+import { OFFICIAL_CORRECTIVE_REPORT_PDF_PATH } from './correctiveReportsHistory';
 
 export const OFFLINE_PDF_CACHE_NAME = 'sgm-pdf-docs-cache';
 export const OFFLINE_ASSETS_CACHE_NAME = 'sgm-static-assets-cache';
@@ -8,6 +9,7 @@ export const OFFICIAL_PDF_PATHS = [
   INSTITUTIONAL_META.pdfOrdenesPath,
   INSTITUTIONAL_META.pdfEdtPath,
   INSTITUTIONAL_META.pdfManualMaestroPath,
+  OFFICIAL_CORRECTIVE_REPORT_PDF_PATH,
 ] as const;
 
 const PRECACHE_STATIC_PATHS = [
