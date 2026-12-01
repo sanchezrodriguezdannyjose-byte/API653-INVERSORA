@@ -24,6 +24,7 @@ import {
   HelpCircle,
   History,
   Kanban,
+  KeyRound,
   Layers,
   ListChecks,
   Lock,
@@ -207,6 +208,7 @@ import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverMod
 import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
 import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
+import { AreaPortalModuleView } from './components/modules/AreaPortalModuleView';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
   EppInspectionRecord,
@@ -268,6 +270,8 @@ import {
   resetNormativeProcurementToZero,
 } from './utils/procurementNormativeEngine';
 import { loadCorrectiveReportsHistory } from './utils/correctiveReportsHistory';
+import { AreaAuthSession } from './utils/areaWorkspaceClient';
+import { AREA_BY_ID, AreaModuleLinkId } from './utils/areaWorkspaceTypes';
 
 const CUSTOM_ACTIVITIES_STORAGE_KEY = 'sgm_api653_custom_activities_v1';
 const HIDDEN_MODULES_STORAGE_KEY = 'sgm_api653_hidden_modules_v1';
@@ -435,6 +439,7 @@ function AppWorkspace() {
   const [correctiveReportsCount, setCorrectiveReportsCount] = useState<number>(
     () => loadCorrectiveReportsHistory().length
   );
+  const [areaAuthSession, setAreaAuthSession] = useState<AreaAuthSession | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -650,10 +655,19 @@ function AppWorkspace() {
     [personnelRoster]
   );
 
-  const activeUserProfile = useMemo(
-    () => userDirectory.find((u) => u.id === activeUserId) ?? userDirectory[0],
-    [userDirectory, activeUserId]
-  );
+  const activeUserProfile = useMemo(() => {
+    if (areaAuthSession) {
+      return {
+        id: areaAuthSession.user.id,
+        name: areaAuthSession.user.fullName,
+        roleLabel: `${AREA_BY_ID[areaAuthSession.user.primaryArea]?.shortLabel ?? areaAuthSession.user.primaryArea} · ${areaAuthSession.user.roleTitle}`,
+        specialtyNote: areaAuthSession.user.allowedAreas
+          .map((a) => AREA_BY_ID[a]?.shortLabel ?? a)
+          .join(', '),
+      };
+    }
+    return userDirectory.find((u) => u.id === activeUserId) ?? userDirectory[0];
+  }, [areaAuthSession, userDirectory, activeUserId]);
 
   const emitPushIfAssignedStatusChanged = useCallback(
     (otCode: string, prevState: OrderFieldState | undefined, nextState: OrderFieldState) => {
@@ -687,6 +701,22 @@ function AppWorkspace() {
     setActiveUserId(nextId);
     saveActiveUserId(nextId);
   };
+
+  const handleAreaSessionChange = useCallback(
+    (nextSession: AreaAuthSession | null) => {
+      setAreaAuthSession(nextSession);
+      if (nextSession?.user.linkedProfileId) {
+        const matched = userDirectory.find(
+          (u) => u.id === nextSession.user.linkedProfileId
+        );
+        if (matched) {
+          setActiveUserId(matched.id);
+          saveActiveUserId(matched.id);
+        }
+      }
+    },
+    [userDirectory]
+  );
 
   const handleMarkModuleSeen = useCallback(
     (moduleId: ModuleId) => {
@@ -2130,6 +2160,19 @@ function AppWorkspace() {
       windowSubtitle:
         'Chat escrito multi-dispositivo en tiempo real, enlace QR móvil y videollamadas gratuitas (Jitsi Meet + WebRTC P2P) para cuadrillas de mantenimiento',
     },
+    {
+      id: 'area_portal',
+      group: 'operativo',
+      title: 'Usuarios y Mi Área',
+      subtitle: 'Planif. · Procura · SIAHO · Reportes',
+      meta: areaAuthSession
+        ? `${AREA_BY_ID[areaAuthSession.user.primaryArea]?.shortLabel ?? areaAuthSession.user.primaryArea} · Activo`
+        : 'En Línea · Acceso Personal',
+      icon: <KeyRound className="h-7 w-7" />,
+      windowIcon: <KeyRound className="h-5 w-5" />,
+      windowSubtitle:
+        'Cuentas personales por área (Planificación, Procura, SIAHO, Reportes, Campo) con edición de partes en tiempo real y emisión de reportes desde cualquier lugar',
+    },
   ];
 
   const menuTilesWithDynamicBadges = useMemo(() => {
@@ -2550,6 +2593,21 @@ function AppWorkspace() {
                   {correctiveReportsCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModule('area_portal')}
+              title="Acceso personal por área (Planificación, Procura, SIAHO, Reportes, Campo) para editar y generar partes en línea"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-900 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-slate-800 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-sky-300" />
+              <span className="hidden sm:inline">
+                {areaAuthSession
+                  ? `Mi Área: ${AREA_BY_ID[areaAuthSession.user.primaryArea]?.shortLabel ?? areaAuthSession.user.primaryArea}`
+                  : 'Usuarios por Área'}
+              </span>
+              <span className="sm:hidden">Mi Área</span>
             </button>
 
             <button
@@ -3417,6 +3475,16 @@ function AppWorkspace() {
             activeUserRole={activeUserProfile?.roleLabel ?? 'Equipo de Mantenimiento API 653'}
             workOrders={allWorkOrders}
             onSelectWorkOrder={handleOpenWorkOrder}
+          />
+        )}
+
+        {activeModule === 'area_portal' && (
+          <AreaPortalModuleView
+            session={areaAuthSession}
+            onSessionChange={handleAreaSessionChange}
+            onOpenModule={(modId: AreaModuleLinkId) => setActiveModule(modId)}
+            workOrders={allWorkOrders}
+            onPopupOpenChange={setInnerPopupOpen}
           />
         )}
       </ModuleWindow>

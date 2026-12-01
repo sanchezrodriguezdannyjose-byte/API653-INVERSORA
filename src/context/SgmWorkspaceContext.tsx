@@ -54,7 +54,8 @@ export type ModuleId =
   | 'archivador_registro'
   | 'gestion_procura'
   | 'centro_comunicaciones'
-  | 'historial_correctivo';
+  | 'historial_correctivo'
+  | 'area_portal';
 
 export const VALID_MODULE_IDS = new Set<ModuleId>([
   'tanques',
@@ -77,6 +78,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'gestion_procura',
   'centro_comunicaciones',
   'historial_correctivo',
+  'area_portal',
 ]);
 
 export type PlanningSubTab = 'edt' | 'diario' | 'heatmap';
@@ -1012,8 +1014,11 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
     const params = new URLSearchParams(window.location.search);
     const modParam = params.get('module');
     const roomParam = params.get('room') || params.get('commRoom');
+    const areaUserParam = params.get('user') || params.get('area');
     if (modParam && VALID_MODULE_IDS.has(modParam as ModuleId)) {
       dispatch({ type: 'SET_ACTIVE_MODULE', moduleId: modParam as ModuleId });
+    } else if (areaUserParam && areaUserParam.trim() && !roomParam) {
+      dispatch({ type: 'SET_ACTIVE_MODULE', moduleId: 'area_portal' });
     }
     if (roomParam && roomParam.trim()) {
       dispatch({ type: 'SET_COMM_ROOM_ID', roomId: roomParam.trim() });

@@ -51,7 +51,8 @@ export type ExecutiveModuleId =
   | 'archivador_registro'
   | 'gestion_procura'
   | 'centro_comunicaciones'
-  | 'historial_correctivo';
+  | 'historial_correctivo'
+  | 'area_portal';
 
 export interface QuickNavModuleItem {
   id: ExecutiveModuleId;
