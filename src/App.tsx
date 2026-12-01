@@ -89,6 +89,7 @@ import { ModuleWindow } from './components/ModuleWindow';
 import { AddActivityModal } from './components/AddActivityModal';
 import { GuidedActivityRunnerModal } from './components/GuidedActivityRunnerModal';
 import { HorizonProgressTelemetryPanel } from './components/HorizonProgressTelemetryPanel';
+import { ExpiringOrdersAlertsPanel } from './components/ExpiringOrdersAlertsPanel';
 import {
   ExecutiveSystemHealthDashboard,
   QuickNavModuleItem,
@@ -2997,77 +2998,18 @@ function AppWorkspace() {
             </div>
           </section>
 
-          {/* Visual 48-Hour Expiry Alert System (Shown ONLY when active expiring alerts exist) */}
-          {expiring48hAlerts.length > 0 && (
-            <section
-              aria-label="Alertas visuales de vencimiento menor a 48 horas"
-              className="min-w-0 overflow-hidden rounded-xl border-2 border-red-600 bg-red-50 shadow-sm"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-red-700 px-4 py-2.5 text-white sm:px-5">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-100" />
-                  <h2 className="text-xs font-bold uppercase tracking-wide sm:text-sm">
-                    Alerta Crítica de Cronograma: {expiring48hAlerts.length}{' '}
-                    {expiring48hAlerts.length === 1
-                      ? 'Orden de Trabajo vence'
-                      : 'Órdenes de Trabajo vencen'}{' '}
-                    en menos de 48 horas
-                  </h2>
-                </div>
-
-                {expiring48hAlerts.length > 6 && (
-                  <button
-                    type="button"
-                    onClick={toggleShowAllExpiring48h}
-                    className="rounded border border-red-300 bg-red-800/80 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-900"
-                  >
-                    {showAllExpiring48h
-                      ? 'Ver menos'
-                      : `Ver todas (${expiring48hAlerts.length})`}
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
-                {(showAllExpiring48h
-                  ? expiring48hAlerts
-                  : expiring48hAlerts.slice(0, 6)
-                ).map(({ wo, alert, status }) => (
-                  <button
-                    key={wo.otCode}
-                    type="button"
-                    onClick={() => handleOpenWorkOrder(wo)}
-                    className="flex min-w-0 flex-col justify-between gap-1.5 rounded-lg border border-red-400 bg-red-100/80 p-3 text-left transition-colors hover:border-red-700 hover:bg-red-200/70"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="truncate font-mono text-xs font-bold text-red-900">
-                          {wo.otCode}
-                        </span>
-                        <span className="font-mono text-[11px] font-semibold text-red-800">
-                          · {wo.tank}
-                        </span>
-                      </div>
-                      <span className="shrink-0 rounded bg-red-700 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
-                        {alert.urgencyLabel}
-                      </span>
-                    </div>
-
-                    <div className="truncate text-xs font-semibold text-red-950">{wo.name}</div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-red-900 tabular-nums">
-                      <span className="font-mono">
-                        Vence: <strong>{wo.endDate}</strong> ({wo.hh} HH)
-                      </span>
-                      <span className="font-semibold underline decoration-red-400">
-                        {status} · Abrir →
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+          {/* Visual Expiry Alert System with Recharts Workload Trend */}
+          <ExpiringOrdersAlertsPanel
+            expiring48hAlerts={expiring48hAlerts}
+            allWorkOrders={allWorkOrders}
+            archetypeByCode={archetypeByCode}
+            fieldStateMap={fieldStateMap}
+            refNowMs={syncClockNow}
+            isProgramStarted={programStartState.isStarted}
+            showAllExpiring48h={showAllExpiring48h}
+            onToggleShowAll={toggleShowAllExpiring48h}
+            onSelectWorkOrder={handleOpenWorkOrder}
+          />
 
           {/* Executive System Health Dashboard (KPIs, Tank Status, API 653 % & Quick Module Nav) */}
           <ExecutiveSystemHealthDashboard
