@@ -19,6 +19,7 @@ import {
 } from '../types/fieldState';
 import { DevicePrintModal } from './DevicePrintModal';
 import { DesignerCredit } from './DesignerCredit';
+import { OfficialLogo } from './OfficialLogo';
 import {
   generateStatusReportPdfBlob,
   generateStatusReportPrintHtml,
@@ -162,19 +163,22 @@ export function ExportReportContent({
       {/* Institutional Print Header */}
       <div className="border-b-2 border-slate-900 pb-3">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="break-words text-[10px] font-bold uppercase tracking-wider text-sky-800">
-              {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.sistema}
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <OfficialLogo className="h-12 w-auto" frameClassName="px-1.5 py-1" />
+            <div className="min-w-0 flex-1">
+              <div className="break-words text-[10px] font-bold uppercase tracking-wider text-sky-800">
+                {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.sistema}
+              </div>
+              <h1 className="mt-0.5 break-words text-sm font-bold leading-snug text-slate-900 sm:text-base">
+                REPORTE SIMPLIFICADO DE ESTADO ACTUAL DE ACTIVIDADES — T-2303 · T-2208 · T-2209
+              </h1>
+              <p className="mt-0.5 break-words text-[11px] text-slate-600">
+                Normativa Rectora: {INSTITUTIONAL_META.normativaRectora} · Documento Maestro:{' '}
+                <span className="font-mono font-semibold text-slate-900">
+                  {INSTITUTIONAL_META.documentoMaster}
+                </span>
+              </p>
             </div>
-            <h1 className="mt-0.5 break-words text-sm font-bold leading-snug text-slate-900 sm:text-base">
-              REPORTE SIMPLIFICADO DE ESTADO ACTUAL DE ACTIVIDADES — T-2303 · T-2208 · T-2209
-            </h1>
-            <p className="mt-0.5 break-words text-[11px] text-slate-600">
-              Normativa Rectora: {INSTITUTIONAL_META.normativaRectora} · Documento Maestro:{' '}
-              <span className="font-mono font-semibold text-slate-900">
-                {INSTITUTIONAL_META.documentoMaster}
-              </span>
-            </p>
           </div>
           <div className="shrink-0 text-left text-[11px] text-slate-700 tabular-nums sm:text-right">
             <div>

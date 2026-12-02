@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META, withBaseUrl } from '../data/activitiesData';
+import { drawOfficialLogoInPdf } from './officialLogoAsset';
 
 export const CORRECTIVE_REPORTS_STORAGE_KEY = 'sgm_api653_corrective_reports_history_v1';
 
@@ -256,6 +257,8 @@ export function generateCorrectiveReportPdfBlob(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 16;
+  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 11, 24, 16);
+  const headerMaxW = pageWidth - marginX * 2 - (logoW > 0 ? logoW + 5 : 0);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
@@ -264,21 +267,28 @@ export function generateCorrectiveReportPdfBlob(
 
   doc.setFontSize(15);
   doc.setTextColor(15, 23, 42);
-  doc.text('Reporte Diario de Mantenimiento y Movimiento de Lodos', marginX, 23);
+  doc.text(
+    doc.splitTextToSize('Reporte Diario de Mantenimiento y Movimiento de Lodos', headerMaxW) as string[],
+    marginX,
+    23
+  );
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(51, 65, 85);
   doc.text(
-    `Código: ${report.code}   Revisión: ${report.revision}   Fecha: ${report.dateLabel}   Activo: ${report.asset}`,
+    doc.splitTextToSize(
+      `Código: ${report.code}   Revisión: ${report.revision}   Fecha: ${report.dateLabel}   Activo: ${report.asset}`,
+      headerMaxW
+    ) as string[],
     marginX,
-    29
+    30.5
   );
 
   const objLines = doc.splitTextToSize(`Objeto: ${report.objective}`, pageWidth - marginX * 2);
-  doc.text(objLines, marginX, 34.5);
+  doc.text(objLines, marginX, 36.5);
 
-  const lineY = 34.5 + objLines.length * 4.2 + 2;
+  const lineY = Math.max(30, 36.5 + objLines.length * 4.2 + 2);
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.5);
   doc.line(marginX, lineY, pageWidth - marginX, lineY);

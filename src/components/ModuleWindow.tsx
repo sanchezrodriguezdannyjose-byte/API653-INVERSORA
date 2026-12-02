@@ -1,6 +1,7 @@
 import { ReactNode, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { DesignerCredit } from './DesignerCredit';
+import { OfficialLogo } from './OfficialLogo';
 
 interface ModuleWindowProps {
   isOpen: boolean;
@@ -62,6 +63,11 @@ export function ModuleWindow({
 
           <div className="flex shrink-0 items-center gap-2">
             {headerActions}
+
+            <OfficialLogo
+              className="h-7 w-auto"
+              frameClassName="hidden px-1.5 py-0.5 sm:inline-flex"
+            />
 
             <button
               type="button"

@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
+import { drawOfficialLogoInPdf } from './officialLogoAsset';
 import {
   AREA_BY_ID,
   AreaActivityReportRecord,
@@ -517,6 +518,8 @@ export function generateAreaUserReportPdfBlob(params: {
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 14;
   const nowStr = new Date().toLocaleString('es-VE');
+  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 10, 24, 16);
+  const headerMaxW = pageWidth - marginX * 2 - (logoW > 0 ? logoW + 5 : 0);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
@@ -525,21 +528,28 @@ export function generateAreaUserReportPdfBlob(params: {
 
   doc.setFontSize(14);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Reporte Operativo en Línea — ${areaTitle}`, marginX, 22);
+  doc.text(
+    doc.splitTextToSize(`Reporte Operativo en Línea — ${areaTitle}`, headerMaxW) as string[],
+    marginX,
+    22
+  );
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(51, 65, 85);
   doc.text(
-    `Emitido por: ${generatedByName} (${generatedByRole})   ·   Fecha de emisión: ${nowStr}`,
+    doc.splitTextToSize(
+      `Emitido por: ${generatedByName} (${generatedByRole})   ·   Fecha de emisión: ${nowStr}`,
+      headerMaxW
+    ) as string[],
     marginX,
-    28
+    28.5
   );
-  doc.text(`Filtro aplicado: ${filterSummary}   ·   Total registros: ${records.length}`, marginX, 33);
+  doc.text(`Filtro aplicado: ${filterSummary}   ·   Total registros: ${records.length}`, marginX, 34);
 
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.4);
-  doc.line(marginX, 36, pageWidth - marginX, 36);
+  doc.line(marginX, 37.5, pageWidth - marginX, 37.5);
 
   const totalHours = records.reduce((sum, r) => sum + (Number.isFinite(r.hoursSpent) ? r.hoursSpent : 0), 0);
   const completedCount = records.filter((r) => r.status === 'Completado').length;

@@ -140,6 +140,8 @@ export function withBaseUrl(relativePath: string): string {
 
 export const INSTITUTIONAL_META = {
   empresa: 'Inversora La Experta B.G., C.A.',
+  rif: 'RIF J-410856882',
+  officialLogoPath: withBaseUrl('assets/aistudio/clip_fc3f1d99.png'),
   sistema: 'SGM API 653 — Sistema de Gestión de Mantenimiento Mayor',
   documentoMaster: 'DOC-SGM-653-20261117',
   selloCodigo: 'DOC-SGM-653-2026 · REV-01',

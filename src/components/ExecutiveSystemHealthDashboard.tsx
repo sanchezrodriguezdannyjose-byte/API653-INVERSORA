@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   TrendingUp,
 } from 'lucide-react';
+import { OfficialLogo } from './OfficialLogo';
 
 export type ExecutiveModuleId =
   | 'tanques'
@@ -845,32 +846,38 @@ export function ExecutiveSystemHealthDashboard({
       {/* Top Executive Campaign Compliance Strip */}
       <div className="border-b border-slate-200 bg-slate-50/70 px-4 py-4 sm:px-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
-                <Activity className="h-3.5 w-3.5 text-sky-700" />
-                Dashboard Ejecutivo · Salud del Sistema
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Campaña Mayor API 653</span>
-              <span aria-hidden="true">·</span>
-              <span className={`font-semibold ${statusTextColor(summary.globalHealth)}`}>
-                Estado General: {summary.globalHealth}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-              <div className="font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-3xl">
-                {summary.overallPct}%{' '}
-                <span className="font-sans text-sm font-semibold text-slate-600">
-                  Cumplimiento Total API 653
+          <div className="flex min-w-0 items-start gap-3 sm:items-center">
+            <OfficialLogo
+              className="h-9 w-auto sm:h-11"
+              frameClassName="hidden px-1.5 py-0.5 sm:inline-flex"
+            />
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                  <Activity className="h-3.5 w-3.5 text-sky-700" />
+                  Dashboard Ejecutivo · Salud del Sistema
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Campaña Mayor API 653</span>
+                <span aria-hidden="true">·</span>
+                <span className={`font-semibold ${statusTextColor(summary.globalHealth)}`}>
+                  Estado General: {summary.globalHealth}
                 </span>
               </div>
-              <div className="font-mono text-xs text-slate-600 tabular-nums">
-                {summary.completedOt}/{summary.totalOt} OT completadas ·{' '}
-                {summary.inProgressOt} en ejecución ·{' '}
-                {summary.totalHhExecuted.toLocaleString('es-VE')}/
-                {summary.totalHhPlanned.toLocaleString('es-VE')} HH ({summary.hhPct}%)
+
+              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <div className="font-mono text-2xl font-bold tracking-tight text-slate-900 tabular-nums sm:text-3xl">
+                  {summary.overallPct}%{' '}
+                  <span className="font-sans text-sm font-semibold text-slate-600">
+                    Cumplimiento Total API 653
+                  </span>
+                </div>
+                <div className="font-mono text-xs text-slate-600 tabular-nums">
+                  {summary.completedOt}/{summary.totalOt} OT completadas ·{' '}
+                  {summary.inProgressOt} en ejecución ·{' '}
+                  {summary.totalHhExecuted.toLocaleString('es-VE')}/
+                  {summary.totalHhPlanned.toLocaleString('es-VE')} HH ({summary.hhPct}%)
+                </div>
               </div>
             </div>
           </div>

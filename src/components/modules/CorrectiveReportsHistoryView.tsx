@@ -36,6 +36,7 @@ import {
   saveCorrectiveReportsHistory,
 } from '../../utils/correctiveReportsHistory';
 import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
+import { OfficialLogo } from '../OfficialLogo';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -618,21 +619,24 @@ export function CorrectiveReportsHistoryView({
       {/* Executive Header & Action Strip */}
       <section className="rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
-                <History className="h-4 w-4 text-sky-700" />
-                Historial de Reportes de Mantenimiento Correctivo
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Inversora La Experta B.G., C.A.</span>
-              <span aria-hidden="true">·</span>
-              <span>Control SIHO-A y Movimiento de Lodos</span>
+          <div className="flex min-w-0 items-start gap-3 sm:items-center">
+            <OfficialLogo className="h-10 w-auto" frameClassName="px-1.5 py-0.5" />
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                  <History className="h-4 w-4 text-sky-700" />
+                  Historial de Reportes de Mantenimiento Correctivo
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Inversora La Experta B.G., C.A.</span>
+                <span aria-hidden="true">·</span>
+                <span>Control SIHO-A y Movimiento de Lodos</span>
+              </div>
+              <p className="text-xs text-slate-600">
+                Repositorio cronológico de reportes diarios de mantenimiento correctivo, saneamiento,
+                seguridad SIHO-A y balance volumétrico de lodos con respaldo PDF integrado.
+              </p>
             </div>
-            <p className="text-xs text-slate-600">
-              Repositorio cronológico de reportes diarios de mantenimiento correctivo, saneamiento,
-              seguridad SIHO-A y balance volumétrico de lodos con respaldo PDF integrado.
-            </p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">

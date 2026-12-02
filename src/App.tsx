@@ -90,6 +90,7 @@ import { AddActivityModal } from './components/AddActivityModal';
 import { GuidedActivityRunnerModal } from './components/GuidedActivityRunnerModal';
 import { HorizonProgressTelemetryPanel } from './components/HorizonProgressTelemetryPanel';
 import { ExpiringOrdersAlertsPanel } from './components/ExpiringOrdersAlertsPanel';
+import { OfficialLogo } from './components/OfficialLogo';
 import {
   ExecutiveSystemHealthDashboard,
   QuickNavModuleItem,
@@ -2488,29 +2489,7 @@ function AppWorkspace() {
             onClick={() => setActiveModule(null)}
             className="flex min-w-0 items-center gap-2.5 text-left sm:gap-3"
           >
-            <svg
-              width="34"
-              height="34"
-              viewBox="0 0 36 36"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-              className="shrink-0"
-            >
-              <rect width="36" height="36" rx="7" fill="#0F172A" />
-              <ellipse cx="18" cy="11" rx="9" ry="2.6" stroke="#38BDF8" strokeWidth="1.7" />
-              <path
-                d="M9 11V24.5C9 25.9 13.03 27 18 27C22.97 27 27 25.9 27 24.5V11"
-                stroke="#38BDF8"
-                strokeWidth="1.7"
-              />
-              <path
-                d="M9 18C9 19.38 13.03 20.5 18 20.5C22.97 20.5 27 19.38 27 18"
-                stroke="#94A3B8"
-                strokeWidth="1.2"
-                strokeDasharray="2 2"
-              />
-            </svg>
+            <OfficialLogo className="h-9 w-auto sm:h-10" frameClassName="px-1.5 py-0.5" />
             <div className="min-w-0">
               <div className="text-xs font-bold leading-tight tracking-tight text-slate-900 sm:text-sm">
                 INVERSORA LA EXPERTA B.G., C.A.

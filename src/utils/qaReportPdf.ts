@@ -23,6 +23,7 @@ import {
   getOrderStatus,
 } from '../types/fieldState';
 import { QaPhotoEvidenceItem } from './evidenceStorage';
+import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
 
 type JsPdfWithAutoTable = jsPDF & {
   lastAutoTable?: { finalY: number };
@@ -327,17 +328,19 @@ export function generateQaQualityReportPdfBlob(input: QaReportPdfInput): Blob {
   const signedCount = signatures.filter((s) => s.signed).length;
   const allSigned = signedCount === 4;
 
-  // Institutional Top Banner (dynamically wrapped inside contentWidth)
+  const bannerTextWidth = contentWidth - 36;
+
+  // Institutional Top Banner (dynamically wrapped inside bannerTextWidth)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   const headerTopLines = doc.splitTextToSize(
     `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · ASEGURAMIENTO QA/QC`,
-    contentWidth - 8
+    bannerTextWidth
   ) as string[];
   doc.setFontSize(11.5);
   const bannerTitleLines = doc.splitTextToSize(
     `REPORTE ESTRUCTURADO DE CONTROL DE CALIDAD QA/QC — ${workOrder.otCode}`,
-    contentWidth - 8
+    bannerTextWidth
   ) as string[];
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.6);
@@ -349,18 +352,21 @@ export function generateQaQualityReportPdfBlob(input: QaReportPdfInput): Blob {
         ? 'Generación Automática al Completar OT (4/4 Firmas)'
         : 'Emisión Manual Auditada'
     }`,
-    contentWidth - 8
+    bannerTextWidth
   ) as string[];
 
-  const bannerHeight =
+  const bannerHeight = Math.max(
+    22,
     6 +
-    headerTopLines.length * 3.8 +
-    bannerTitleLines.length * 4.8 +
-    bannerSubLines.length * 3.6 +
-    3;
+      headerTopLines.length * 3.8 +
+      bannerTitleLines.length * 4.8 +
+      bannerSubLines.length * 3.6 +
+      3
+  );
 
   doc.setFillColor(15, 23, 42);
   doc.rect(marginX, 11, contentWidth, bannerHeight, 'F');
+  drawOfficialLogoInPdf(doc, marginX + contentWidth - 26, 13.5, 22, 15);
 
   let cursorY = 15.8;
   doc.setFont('helvetica', 'bold');
@@ -937,10 +943,13 @@ export function generateQaQualityReportPrintHtml(input: QaReportPdfInput): strin
     <button type="button" class="btn-print" onclick="window.print()">Imprimir / Guardar PDF</button>
   </div>
   <div class="sheet">
-    <div class="banner">
-      <small>${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</small>
-      <h1>REPORTE ESTRUCTURADO DE CONTROL DE CALIDAD QA/QC — ${escapeHtml(workOrder.otCode)}</h1>
-      <div>Código: ${escapeHtml(resolvedRecord.reportCode)} · Emisión: ${escapeHtml(formatShortStamp(resolvedRecord.generatedAt))}</div>
+    <div class="banner" style="display:flex;align-items:center;justify-content:space-between;gap:14px;">
+      <div style="min-width:0;flex:1;">
+        <small>${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</small>
+        <h1>REPORTE ESTRUCTURADO DE CONTROL DE CALIDAD QA/QC — ${escapeHtml(workOrder.otCode)}</h1>
+        <div>Código: ${escapeHtml(resolvedRecord.reportCode)} · Emisión: ${escapeHtml(formatShortStamp(resolvedRecord.generatedAt))}</div>
+      </div>
+      <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:54px;width:auto;background:#fff;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
     </div>
     <div class="verdict">
       ${allSigned ? `DICTAMEN QA/QC: APROBADO Y LIBERADO · 4/4 FIRMAS NIVELES I–IV VALIDADAS · SELLO ${escapeHtml(INSTITUTIONAL_META.selloCodigo)}` : `DICTAMEN QA/QC: EN LIBERACIÓN (${signedCount}/4 FIRMAS) · ESTADO: ${escapeHtml(status.toUpperCase())}`}

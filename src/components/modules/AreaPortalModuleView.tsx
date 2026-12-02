@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { WorkOrder, WORK_ORDERS } from '../../data/activitiesData';
+import { OfficialLogo } from '../OfficialLogo';
 import {
   AREA_BY_ID,
   AREA_DEFINITIONS,
@@ -695,20 +696,22 @@ export function AreaPortalModuleView({
       {/* Top Online Session & Sync Status Bar */}
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-                {session
-                  ? session.user.fullName
-                  : 'Acceso Personal por Área — Sin Sesión Activa'}
-              </h2>
-              <span className="text-xs font-semibold text-slate-500">·</span>
-              <span className="text-xs font-semibold text-sky-700">
-                {session
-                  ? `${AREA_BY_ID[session.user.primaryArea]?.label ?? session.user.primaryArea}`
-                  : 'Seleccione su cuenta de área para editar y emitir reportes en línea'}
-              </span>
-            </div>
+          <div className="flex min-w-0 items-start gap-3 sm:items-center">
+            <OfficialLogo className="h-10 w-auto" frameClassName="px-1.5 py-0.5" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h2 className="text-sm font-bold text-slate-900 sm:text-base">
+                  {session
+                    ? session.user.fullName
+                    : 'Acceso Personal por Área — Sin Sesión Activa'}
+                </h2>
+                <span className="text-xs font-semibold text-slate-500">·</span>
+                <span className="text-xs font-semibold text-sky-700">
+                  {session
+                    ? `${AREA_BY_ID[session.user.primaryArea]?.label ?? session.user.primaryArea}`
+                    : 'Seleccione su cuenta de área para editar y emitir reportes en línea'}
+                </span>
+              </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums">
               <span className="inline-flex items-center gap-1 font-medium">
                 <Wifi
@@ -743,6 +746,7 @@ export function AreaPortalModuleView({
                   </span>
                 </>
               )}
+            </div>
             </div>
           </div>
 

@@ -33,6 +33,7 @@ import {
   buildApi653ReportTableRows,
   resolveApi653LinkForArchetype,
 } from './api653SystemIntegration';
+import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
 
 type JsPdfWithAutoTable = jsPDF & {
   lastAutoTable?: { finalY: number };
@@ -181,12 +182,14 @@ export function generateWorkOrderPdfBlob({
   });
 
   // Header Banner
+  const otLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 10, 24, 16);
+  const otHeaderW = contentWidth - (otLogoW > 0 ? otLogoW + 5 : 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(3, 105, 161);
   const eyebrowLines = doc.splitTextToSize(
     `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema}`,
-    contentWidth
+    otHeaderW
   ) as string[];
   doc.text(eyebrowLines, marginX, 13);
 
@@ -195,7 +198,7 @@ export function generateWorkOrderPdfBlob({
   doc.setTextColor(15, 23, 42);
   const titleLines = doc.splitTextToSize(
     `${workOrder.otCode} — ${archetype.edt} · ${archetype.name}`,
-    contentWidth
+    otHeaderW
   ) as string[];
   doc.text(titleLines, marginX, y);
 
@@ -205,10 +208,10 @@ export function generateWorkOrderPdfBlob({
   doc.setTextColor(71, 85, 105);
   const descLines = doc.splitTextToSize(
     `${archetype.formatoNormativo} · ${archetype.formatoDescripcion} | Estado: ${status} (${progress.checked}/${progress.total} pasos · ${progress.signatures}/4 firmas)`,
-    contentWidth
+    otHeaderW
   ) as string[];
   doc.text(descLines, marginX, y);
-  y += descLines.length * 4 + 2;
+  y = Math.max(28, y + descLines.length * 4 + 2);
 
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.5);
@@ -584,9 +587,14 @@ export function generateWorkOrderPrintHtml({
     <button class="btn-print" type="button" onclick="window.print()">Imprimir / Guardar PDF / Buscar Impresora</button>
   </div>
   <div class="sheet">
-    <div class="eyebrow">${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(INSTITUTIONAL_META.sistema)} · ${escapeHtml(workOrder.otCode)}</div>
-    <h1>${escapeHtml(archetype.edt)} · ${escapeHtml(archetype.name)}</h1>
-    <div class="subtitle">${escapeHtml(archetype.formatoNormativo)} · ${escapeHtml(archetype.formatoDescripcion)} · Estado: <strong>${escapeHtml(status)}</strong> (${progress.checked}/${progress.total} pasos · ${progress.signatures}/4 firmas)</div>
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;">
+      <div style="min-width:0;flex:1;">
+        <div class="eyebrow">${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(INSTITUTIONAL_META.sistema)} · ${escapeHtml(workOrder.otCode)}</div>
+        <h1>${escapeHtml(archetype.edt)} · ${escapeHtml(archetype.name)}</h1>
+        <div class="subtitle">${escapeHtml(archetype.formatoNormativo)} · ${escapeHtml(archetype.formatoDescripcion)} · Estado: <strong>${escapeHtml(status)}</strong> (${progress.checked}/${progress.total} pasos · ${progress.signatures}/4 firmas)</div>
+      </div>
+      <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:56px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
+    </div>
 
     <div class="meta-grid">
       <div class="meta-cell"><div class="meta-k">Tanque / Frente</div><div class="meta-v">${escapeHtml(workOrder.tank)} (${escapeHtml(TANK_INFO[workOrder.tank].label)})</div></div>
@@ -734,12 +742,15 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   const contentWidth = pageWidth - marginX * 2;
   const dateStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
+  const statusLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9.5, 24, 16);
+  const statusHeaderW = contentWidth - (statusLogoW > 0 ? statusLogoW + 5 : 0);
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(3, 105, 161);
   const statusEyebrow = doc.splitTextToSize(
     `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema}`,
-    contentWidth
+    statusHeaderW
   ) as string[];
   doc.text(statusEyebrow, marginX, 12);
 
@@ -748,7 +759,7 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   doc.setTextColor(15, 23, 42);
   const statusTitle = doc.splitTextToSize(
     'REPORTE DE ESTADO DE ACTIVIDADES — T-2303 · T-2208 · T-2209',
-    contentWidth
+    statusHeaderW
   ) as string[];
   doc.text(statusTitle, marginX, headerY);
 
@@ -758,13 +769,13 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   doc.setTextColor(71, 85, 105);
   const statusSub = doc.splitTextToSize(
     `Documento: ${INSTITUTIONAL_META.documentoMaster} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${dateStamp}`,
-    contentWidth
+    statusHeaderW
   ) as string[];
   doc.text(statusSub, marginX, headerY);
 
   // KPI strip
   autoTable(doc, {
-    startY: headerY + statusSub.length * 3.8 + 2,
+    startY: Math.max(27, headerY + statusSub.length * 3.8 + 2),
     margin: { top: 14, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -1211,12 +1222,15 @@ export function generateWeeklyReportPdfBlob({
   const contentWidth = pageWidth - marginX * 2;
   const issuedStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
+  const weekLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9.5, 24, 16);
+  const weekHeaderW = contentWidth - (weekLogoW > 0 ? weekLogoW + 5 : 0);
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(3, 105, 161);
   const weekEyebrow = doc.splitTextToSize(
     `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema}`,
-    contentWidth
+    weekHeaderW
   ) as string[];
   doc.text(weekEyebrow, marginX, 12);
 
@@ -1225,7 +1239,7 @@ export function generateWeeklyReportPdfBlob({
   doc.setTextColor(15, 23, 42);
   const weekTitle = doc.splitTextToSize(
     'INFORME SEMANAL DE ACTIVIDADES, HORAS-HOMBRE Y CUMPLIMIENTO',
-    contentWidth
+    weekHeaderW
   ) as string[];
   doc.text(weekTitle, marginX, headerY);
 
@@ -1235,13 +1249,13 @@ export function generateWeeklyReportPdfBlob({
   doc.setTextColor(71, 85, 105);
   const weekSub = doc.splitTextToSize(
     `Semana en Curso: ${summary.week.label} · Tanques: T-2303, T-2208, T-2209 · Emisión: ${issuedStamp}`,
-    contentWidth
+    weekHeaderW
   ) as string[];
   doc.text(weekSub, marginX, headerY);
 
   // Weekly KPI Summary
   autoTable(doc, {
-    startY: headerY + weekSub.length * 3.8 + 2,
+    startY: Math.max(27, headerY + weekSub.length * 3.8 + 2),
     margin: { top: 14, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -1477,14 +1491,19 @@ export function generateWeeklyReportPrintHtml({
   return generateStatusReportPrintHtml(
     `
     <div>
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#0369a1;">${escapeHtml(
-        INSTITUTIONAL_META.empresa
-      )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
-      <h1 style="margin:4px 0;font-size:16px;">INFORME SEMANAL DE ACTIVIDADES, HORAS-HOMBRE Y CUMPLIMIENTO</h1>
-      <div style="font-size:11px;color:#475569;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
-        Semana en Curso: <strong>${escapeHtml(summary.week.label)}</strong> · Ing. Residente: ${escapeHtml(
-      INSTITUTIONAL_META.residente
-    )}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#0369a1;">${escapeHtml(
+            INSTITUTIONAL_META.empresa
+          )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
+          <h1 style="margin:4px 0;font-size:16px;">INFORME SEMANAL DE ACTIVIDADES, HORAS-HOMBRE Y CUMPLIMIENTO</h1>
+          <div style="font-size:11px;color:#475569;">
+            Semana en Curso: <strong>${escapeHtml(summary.week.label)}</strong> · Ing. Residente: ${escapeHtml(
+          INSTITUTIONAL_META.residente
+        )}
+          </div>
+        </div>
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-5">
@@ -1667,12 +1686,14 @@ export function generateConsolidatedHistoryPdfBlob({
   const contentWidth = pageWidth - marginX * 2;
 
   // Header
+  const histLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9, 24, 16);
+  const histHeaderW = contentWidth - (histLogoW > 0 ? histLogoW + 5 : 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(3, 105, 161);
   const histEyebrow = doc.splitTextToSize(
     `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · ${INSTITUTIONAL_META.documentoMaster}`,
-    contentWidth
+    histHeaderW
   ) as string[];
   doc.text(histEyebrow, marginX, 11);
 
@@ -1681,7 +1702,7 @@ export function generateConsolidatedHistoryPdfBlob({
   doc.setTextColor(15, 23, 42);
   const histTitle = doc.splitTextToSize(
     'INFORME CONSOLIDADO HISTÓRICO DE ÓRDENES DE TRABAJO (MATRIZ PARA ANÁLISIS EN HOJA DE CÁLCULO)',
-    contentWidth
+    histHeaderW
   ) as string[];
   doc.text(histTitle, marginX, histY);
 
@@ -1691,7 +1712,7 @@ export function generateConsolidatedHistoryPdfBlob({
   doc.setTextColor(71, 85, 105);
   const histSub = doc.splitTextToSize(
     `Inicio Programa: ${programStartDate} · Total OT: ${workOrders.length} (${completedCount} Comp. / ${inProgressCount} Ejec. / ${scheduledCount} Prog.) · HH Plan: ${totalPlannedHh.toLocaleString('es-VE')} · HH Ganadas: ${totalEarnedHh.toLocaleString('es-VE')} · Alertas <48h: ${alert48hCount} · Desv. HH: ${hhAlertCount} · Emisión: ${issuedStamp}`,
-    contentWidth
+    histHeaderW
   ) as string[];
   doc.text(histSub, marginX, histY);
 
@@ -1964,14 +1985,19 @@ export function generateConsolidatedHistoryPrintHtml({
   return generateStatusReportPrintHtml(
     `
     <div>
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#0369a1;">${escapeHtml(
-        INSTITUTIONAL_META.empresa
-      )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
-      <h1 style="margin:4px 0;font-size:16px;">INFORME CONSOLIDADO HISTÓRICO DE ÓRDENES DE TRABAJO (${workOrders.length} OT)</h1>
-      <div style="font-size:11px;color:#475569;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
-        Inicio Programa: <strong>${escapeHtml(programStartDate)}</strong> · Matriz completa compatible con análisis en hojas de cálculo · Ing. Residente: ${escapeHtml(
-      INSTITUTIONAL_META.residente
-    )}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#0369a1;">${escapeHtml(
+            INSTITUTIONAL_META.empresa
+          )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
+          <h1 style="margin:4px 0;font-size:16px;">INFORME CONSOLIDADO HISTÓRICO DE ÓRDENES DE TRABAJO (${workOrders.length} OT)</h1>
+          <div style="font-size:11px;color:#475569;">
+            Inicio Programa: <strong>${escapeHtml(programStartDate)}</strong> · Matriz completa compatible con análisis en hojas de cálculo · Ing. Residente: ${escapeHtml(
+          INSTITUTIONAL_META.residente
+        )}
+          </div>
+        </div>
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
       </div>
       <div class="overflow-x-auto">
         <table>
@@ -2163,12 +2189,14 @@ export function generateTrackingAuditPdfBlob({
   const contentWidth = pageWidth - marginX * 2;
 
   // Header
+  const trackLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9, 24, 16);
+  const trackHeaderW = contentWidth - (trackLogoW > 0 ? trackLogoW + 5 : 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(3, 105, 161);
   const trackEyebrow = doc.splitTextToSize(
     `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · SEGUIMIENTO Y AUDITORÍA`,
-    contentWidth
+    trackHeaderW
   ) as string[];
   doc.text(trackEyebrow, marginX, 11);
 
@@ -2177,7 +2205,7 @@ export function generateTrackingAuditPdfBlob({
   doc.setTextColor(15, 23, 42);
   const trackTitle = doc.splitTextToSize(
     'AUDITORÍA CONSOLIDADA DE COMENTARIOS, NOTAS DE CAMPO Y REGISTRO DE FIRMAS (TODAS LAS OT)',
-    contentWidth
+    trackHeaderW
   ) as string[];
   doc.text(trackTitle, marginX, trackY);
 
@@ -2187,13 +2215,13 @@ export function generateTrackingAuditPdfBlob({
   doc.setTextColor(71, 85, 105);
   const trackSub = doc.splitTextToSize(
     `Inicio Vigente: ${programStartDate} · Total OT Auditadas: ${workOrders.length} · 4/4 Firmas: ${countFullSigned} · Con Notas/Comentarios: ${countWithNotes} · En Revisión: ${countNeedsReview} · Emisión: ${issuedStamp}`,
-    contentWidth
+    trackHeaderW
   ) as string[];
   doc.text(trackSub, marginX, trackY);
 
   // Summary Table of Signatures per Role
   autoTable(doc, {
-    startY: trackY + trackSub.length * 3.8 + 2,
+    startY: Math.max(27, trackY + trackSub.length * 3.8 + 2),
     margin: { top: 12, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -2357,14 +2385,19 @@ export function generateTrackingAuditPrintHtml({
   return generateStatusReportPrintHtml(
     `
     <div>
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#0369a1;">${escapeHtml(
-        INSTITUTIONAL_META.empresa
-      )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
-      <h1 style="margin:4px 0;font-size:16px;">AUDITORÍA CONSOLIDADA DE COMENTARIOS, NOTAS Y FIRMAS (${workOrders.length} OT)</h1>
-      <div style="font-size:11px;color:#475569;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
-        Inicio Vigente: <strong>${escapeHtml(programStartDate)}</strong> · Todas las Órdenes de Trabajo con desglose de Firmas Niveles I–IV y Bitácora · Ing. Residente: ${escapeHtml(
-      INSTITUTIONAL_META.residente
-    )}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#0369a1;">${escapeHtml(
+            INSTITUTIONAL_META.empresa
+          )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
+          <h1 style="margin:4px 0;font-size:16px;">AUDITORÍA CONSOLIDADA DE COMENTARIOS, NOTAS Y FIRMAS (${workOrders.length} OT)</h1>
+          <div style="font-size:11px;color:#475569;">
+            Inicio Vigente: <strong>${escapeHtml(programStartDate)}</strong> · Todas las Órdenes de Trabajo con desglose de Firmas Niveles I–IV y Bitácora · Ing. Residente: ${escapeHtml(
+          INSTITUTIONAL_META.residente
+        )}
+          </div>
+        </div>
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
       </div>
       <div class="overflow-x-auto">
         <table>
@@ -2463,29 +2496,34 @@ export function generateReviewDailyClosePdfBlob({
     };
   });
 
-  // Header Banner (dynamically wrapped inside contentWidth - 8)
+  const revHeaderW = contentWidth - 34;
+
+  // Header Banner (dynamically wrapped inside revHeaderW)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.2);
   const revEyebrow = doc.splitTextToSize(
     `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · REUNIÓN DE CIERRE DIARIO`,
-    contentWidth - 8
+    revHeaderW
   ) as string[];
   doc.setFontSize(11.5);
   const revTitle = doc.splitTextToSize(
     "REPORTE DE OBSERVACIONES Y NOTAS DESTACADAS — ÓRDENES DE TRABAJO 'EN REVISIÓN'",
-    contentWidth - 8
+    revHeaderW
   ) as string[];
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   const revSub = doc.splitTextToSize(
     `Emisión Cierre Diario: ${issuedStamp} · Inicio Campaña: ${programStartDate} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Total OT En Revisión: ${reviewOrders.length}`,
-    contentWidth - 8
+    revHeaderW
   ) as string[];
 
-  const bannerH =
-    5 + revEyebrow.length * 3.8 + revTitle.length * 4.8 + revSub.length * 3.6 + 3;
+  const bannerH = Math.max(
+    21,
+    5 + revEyebrow.length * 3.8 + revTitle.length * 4.8 + revSub.length * 3.6 + 3
+  );
   doc.setFillColor(120, 53, 15);
   doc.rect(marginX, 10, contentWidth, bannerH, 'F');
+  drawOfficialLogoInPdf(doc, marginX + contentWidth - 26, 12.5, 22, 15);
 
   let bannerCursorY = 14.5;
   doc.setFont('helvetica', 'bold');
@@ -2677,14 +2715,19 @@ export function generateReviewDailyClosePrintHtml({
   return generateStatusReportPrintHtml(
     `
     <div>
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#b45309;">${escapeHtml(
-        INSTITUTIONAL_META.empresa
-      )} · REUNIÓN DE CIERRE DIARIO</div>
-      <h1 style="margin:4px 0;font-size:16px;">OBSERVACIONES Y NOTAS DESTACADAS — OT 'EN REVISIÓN' (${reviewOrders.length})</h1>
-      <div style="font-size:11px;color:#475569;border-bottom:2px solid #78350f;padding-bottom:8px;margin-bottom:12px;">
-        Emisión: <strong>${escapeHtml(issuedStamp)}</strong> · Inicio Vigente: <strong>${escapeHtml(programStartDate)}</strong> · Ing. Residente: ${escapeHtml(
-      INSTITUTIONAL_META.residente
-    )}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:2px solid #78350f;padding-bottom:8px;margin-bottom:12px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#b45309;">${escapeHtml(
+            INSTITUTIONAL_META.empresa
+          )} · REUNIÓN DE CIERRE DIARIO</div>
+          <h1 style="margin:4px 0;font-size:16px;">OBSERVACIONES Y NOTAS DESTACADAS — OT 'EN REVISIÓN' (${reviewOrders.length})</h1>
+          <div style="font-size:11px;color:#475569;">
+            Emisión: <strong>${escapeHtml(issuedStamp)}</strong> · Inicio Vigente: <strong>${escapeHtml(programStartDate)}</strong> · Ing. Residente: ${escapeHtml(
+          INSTITUTIONAL_META.residente
+        )}
+          </div>
+        </div>
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
       </div>
       <div class="overflow-x-auto">
         <table>
@@ -3286,12 +3329,14 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   const issuedStamp = formatIsoStampShort(new Date().toISOString());
 
   // Header
+  const kpiLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9.5, 24, 16);
+  const kpiHeaderW = contentWidth - (kpiLogoW > 0 ? kpiLogoW + 5 : 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(3, 105, 161);
   const kpiEyebrow = doc.splitTextToSize(
     `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · INDICADORES DE GESTIÓN`,
-    contentWidth
+    kpiHeaderW
   ) as string[];
   doc.text(kpiEyebrow, marginX, 12);
 
@@ -3300,7 +3345,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   doc.setTextColor(15, 23, 42);
   const kpiTitle = doc.splitTextToSize(
     `INFORME MENSUAL CONSOLIDADO DE INDICADORES DE GESTIÓN (${summary.monthLabel.toUpperCase()})`,
-    contentWidth
+    kpiHeaderW
   ) as string[];
   doc.text(kpiTitle, marginX, kpiY);
 
@@ -3312,13 +3357,13 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
     `Período: ${summary.monthLabel} (${summary.monthKey}) · Estado: ${
       summary.isProgramStarted ? `Activo desde ${summary.programStartDate}` : `Sin Iniciar (Base ${summary.programStartDate})`
     } · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${issuedStamp}`,
-    contentWidth
+    kpiHeaderW
   ) as string[];
   doc.text(kpiSub, marginX, kpiY);
 
   // Executive Period vs Campaign Strip
   autoTable(doc, {
-    startY: kpiY + kpiSub.length * 3.8 + 2,
+    startY: Math.max(27, kpiY + kpiSub.length * 3.8 + 2),
     margin: { top: 14, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -3917,20 +3962,25 @@ export function generateMonthlyKpiPrintHtml(input: MonthlyKpiReportInput): strin
   return generateStatusReportPrintHtml(
     `
     <div>
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#0369a1;">${escapeHtml(
-        INSTITUTIONAL_META.empresa
-      )} · ${escapeHtml(INSTITUTIONAL_META.sistema)} · INDICADORES DE GESTIÓN</div>
-      <h1 style="margin:4px 0;font-size:16px;">INFORME MENSUAL CONSOLIDADO DE INDICADORES — ${escapeHtml(
-        summary.monthLabel.toUpperCase()
-      )}</h1>
-      <div style="font-size:11px;color:#475569;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
-        Período: <strong>${escapeHtml(summary.monthLabel)} (${escapeHtml(
-      summary.monthKey
-    )})</strong> · Estado: <strong>${
-      summary.isProgramStarted ? `Activo (${escapeHtml(summary.programStartDate)})` : `Sin iniciar (Base ${escapeHtml(summary.programStartDate)})`
-    }</strong> · Emisión: ${escapeHtml(issuedStamp)} · Ing. Residente: ${escapeHtml(
-      INSTITUTIONAL_META.residente
-    )}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#0369a1;">${escapeHtml(
+            INSTITUTIONAL_META.empresa
+          )} · ${escapeHtml(INSTITUTIONAL_META.sistema)} · INDICADORES DE GESTIÓN</div>
+          <h1 style="margin:4px 0;font-size:16px;">INFORME MENSUAL CONSOLIDADO DE INDICADORES — ${escapeHtml(
+            summary.monthLabel.toUpperCase()
+          )}</h1>
+          <div style="font-size:11px;color:#475569;">
+            Período: <strong>${escapeHtml(summary.monthLabel)} (${escapeHtml(
+          summary.monthKey
+        )})</strong> · Estado: <strong>${
+          summary.isProgramStarted ? `Activo (${escapeHtml(summary.programStartDate)})` : `Sin iniciar (Base ${escapeHtml(summary.programStartDate)})`
+        }</strong> · Emisión: ${escapeHtml(issuedStamp)} · Ing. Residente: ${escapeHtml(
+          INSTITUTIONAL_META.residente
+        )}
+          </div>
+        </div>
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-4" style="margin-bottom:12px;">

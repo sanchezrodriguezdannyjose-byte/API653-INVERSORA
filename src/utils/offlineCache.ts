@@ -13,7 +13,8 @@ export const OFFICIAL_PDF_PATHS = [
 ] as const;
 
 const PRECACHE_STATIC_PATHS = [
-  withBaseUrl('icon.svg'),
+  INSTITUTIONAL_META.officialLogoPath,
+  withBaseUrl('favicon.png'),
   withBaseUrl('apple-touch-icon.png'),
   withBaseUrl('pwa-192x192.png'),
   withBaseUrl('pwa-512x512.png'),

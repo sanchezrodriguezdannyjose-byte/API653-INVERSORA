@@ -23,6 +23,7 @@ import {
   resolveMemberDefaultTank,
 } from '../../utils/qrAttendance';
 import { DesignerCredit } from '../DesignerCredit';
+import { OfficialLogo } from '../OfficialLogo';
 
 interface MemberQrBadgeModalProps {
   member: PersonnelMember;
@@ -92,6 +93,20 @@ export function MemberQrBadgeModal({
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '15px monospace';
     ctx.fillText(`SGM API 653 · ${member.id} · ${token}`, 36, 114);
+
+    // Draw official logo badge on top-right of header band
+    const logoImg = new Image();
+    logoImg.crossOrigin = 'anonymous';
+    logoImg.src = INSTITUTIONAL_META.officialLogoPath;
+    await new Promise<void>((resolve) => {
+      logoImg.onload = () => resolve();
+      logoImg.onerror = () => resolve();
+    });
+    if (logoImg.complete && logoImg.naturalWidth > 0) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(canvas.width - 134, 18, 106, 74);
+      ctx.drawImage(logoImg, canvas.width - 130, 21, 98, 68);
+    }
 
     // QR Code centered
     const img = new Image();
@@ -170,6 +185,7 @@ export function MemberQrBadgeModal({
 
         <div className="sgm-modal-body text-xs">
           <div className="flex flex-col items-center rounded-md border border-slate-200 bg-slate-50 p-4">
+            <OfficialLogo className="h-11 w-auto" frameClassName="mb-2 px-2 py-1" />
             <div className="text-[11px] font-bold tracking-wide text-slate-700">
               INVERSORA LA EXPERTA B.G., C.A.
             </div>
