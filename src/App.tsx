@@ -2009,8 +2009,16 @@ function AppWorkspace() {
       title: 'Órdenes de Trabajo',
       subtitle: `Cronograma Gantt · ${allWorkOrders.length} OT`,
       meta: `${allArchetypes.length} Maestras · ${campaignProgress.totalHh.toLocaleString('es-VE')} HH`,
-      icon: <ClipboardList className="h-7 w-7" />,
-      windowIcon: <ClipboardList className="h-5 w-5" />,
+      icon: (
+        <span className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-1 py-0.5 shadow-sm">
+          <OfficialLogo framed={false} className="h-7 w-auto" heightPx={26} />
+        </span>
+      ),
+      windowIcon: (
+        <span className="inline-flex items-center justify-center rounded border border-slate-200 bg-white px-0.5 py-0.5">
+          <OfficialLogo framed={false} className="h-5 w-auto" heightPx={20} />
+        </span>
+      ),
       windowSubtitle: `Cronograma Gantt y listado completo de ${allWorkOrders.length} Órdenes de Trabajo con fichas Niveles I–V`,
     },
     {

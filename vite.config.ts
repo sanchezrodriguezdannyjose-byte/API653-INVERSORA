@@ -25,6 +25,7 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'assets/aistudio/clip_fc3f1d99.png',
+          'assets/aistudio/official_logo_hd.png',
         ],
         manifest: {
           id: basePath,

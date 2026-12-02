@@ -1,54 +1,43 @@
+import type ExcelJS from 'exceljs';
 import type { jsPDF } from 'jspdf';
-import { INSTITUTIONAL_META } from '../data/activitiesData';
+import {
+  OFFICIAL_LOGO_ASPECT_RATIO,
+  OFFICIAL_LOGO_DATA_URL,
+  OFFICIAL_LOGO_PNG_BASE64,
+} from './officialLogoBase64';
 
-const LOGO_ASPECT_RATIO = 215 / 146; // Official clip_fc3f1d99.png dimensions
-
-let cachedDataUrl: string | null = null;
 let cachedImage: HTMLImageElement | null = null;
 let loadPromise: Promise<string | null> | null = null;
 
 export function warmOfficialLogoAsset(): Promise<string | null> {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return Promise.resolve(null);
+    return Promise.resolve(OFFICIAL_LOGO_DATA_URL);
   }
-  if (cachedDataUrl) return Promise.resolve(cachedDataUrl);
+  if (cachedImage) return Promise.resolve(OFFICIAL_LOGO_DATA_URL);
   if (loadPromise) return loadPromise;
 
   loadPromise = new Promise<string | null>((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => {
       cachedImage = img;
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth || 215;
-        canvas.height = img.naturalHeight || 146;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        cachedDataUrl = canvas.toDataURL('image/png');
-        resolve(cachedDataUrl);
-      } catch {
-        resolve(null);
-      }
+      resolve(OFFICIAL_LOGO_DATA_URL);
     };
-    img.onerror = () => resolve(null);
-    img.src = INSTITUTIONAL_META.officialLogoPath;
+    img.onerror = () => resolve(OFFICIAL_LOGO_DATA_URL);
+    img.src = OFFICIAL_LOGO_DATA_URL;
   });
 
   return loadPromise;
 }
 
-export function getOfficialLogoDataUrl(): string | null {
-  if (!cachedDataUrl && typeof window !== 'undefined') {
+export function getOfficialLogoDataUrl(): string {
+  if (!cachedImage && typeof window !== 'undefined') {
     void warmOfficialLogoAsset();
   }
-  return cachedDataUrl;
+  return OFFICIAL_LOGO_DATA_URL;
+}
+
+export function getOfficialLogoBase64(): string {
+  return OFFICIAL_LOGO_PNG_BASE64;
 }
 
 export function getOfficialLogoImageElement(): HTMLImageElement | null {
@@ -59,8 +48,8 @@ export function getOfficialLogoImageElement(): HTMLImageElement | null {
 }
 
 /**
- * Draws the official company logo inside a jsPDF document if already cached.
- * Returns the rendered width in mm (0 if not yet cached).
+ * Draws the official crisp HD company logo inside a jsPDF document synchronously.
+ * Returns the rendered width in mm.
  */
 export function drawOfficialLogoInPdf(
   doc: jsPDF,
@@ -70,14 +59,11 @@ export function drawOfficialLogoInPdf(
   maxHeightMm: number,
   withWhiteFrame = true
 ): number {
-  const dataUrl = getOfficialLogoDataUrl();
-  if (!dataUrl) return 0;
-
   let renderW = maxWidthMm;
-  let renderH = renderW / LOGO_ASPECT_RATIO;
+  let renderH = renderW / OFFICIAL_LOGO_ASPECT_RATIO;
   if (renderH > maxHeightMm) {
     renderH = maxHeightMm;
-    renderW = renderH * LOGO_ASPECT_RATIO;
+    renderW = renderH * OFFICIAL_LOGO_ASPECT_RATIO;
   }
 
   try {
@@ -85,11 +71,41 @@ export function drawOfficialLogoInPdf(
       doc.setFillColor(255, 255, 255);
       doc.setDrawColor(203, 213, 225);
       doc.setLineWidth(0.2);
-      doc.roundedRect(x - 0.8, y - 0.8, renderW + 1.6, renderH + 1.6, 1.2, 1.2, 'FD');
+      doc.roundedRect(x - 0.6, y - 0.5, renderW + 1.2, renderH + 1.0, 0.9, 0.9, 'FD');
     }
-    doc.addImage(dataUrl, 'PNG', x, y, renderW, renderH);
+    doc.addImage(OFFICIAL_LOGO_DATA_URL, 'PNG', x, y, renderW, renderH, undefined, 'FAST');
     return renderW;
   } catch {
     return 0;
+  }
+}
+
+/**
+ * Embeds the crisp HD official PNG logo into an ExcelJS worksheet with exact aspect ratio.
+ */
+export function addOfficialLogoToExcelWorksheet(
+  workbook: ExcelJS.Workbook,
+  ws: ExcelJS.Worksheet,
+  placement: {
+    tlCol: number;
+    tlRow: number;
+    heightPx: number;
+    widthPx?: number;
+  }
+): void {
+  try {
+    const imageId = workbook.addImage({
+      base64: OFFICIAL_LOGO_PNG_BASE64,
+      extension: 'png',
+    });
+    const width =
+      placement.widthPx ?? Math.round(placement.heightPx * OFFICIAL_LOGO_ASPECT_RATIO);
+    ws.addImage(imageId, {
+      tl: { col: placement.tlCol, row: placement.tlRow },
+      ext: { width, height: placement.heightPx },
+      editAs: 'oneCell',
+    });
+  } catch {
+    // Graceful no-op in unsupported Excel environments
   }
 }

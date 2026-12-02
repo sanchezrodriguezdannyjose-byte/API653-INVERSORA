@@ -24,6 +24,7 @@ import {
 } from '../../utils/qrAttendance';
 import { DesignerCredit } from '../DesignerCredit';
 import { OfficialLogo } from '../OfficialLogo';
+import { getOfficialLogoDataUrl } from '../../utils/officialLogoAsset';
 
 interface MemberQrBadgeModalProps {
   member: PersonnelMember;
@@ -96,16 +97,19 @@ export function MemberQrBadgeModal({
 
     // Draw official logo badge on top-right of header band
     const logoImg = new Image();
-    logoImg.crossOrigin = 'anonymous';
-    logoImg.src = INSTITUTIONAL_META.officialLogoPath;
+    logoImg.src = getOfficialLogoDataUrl();
     await new Promise<void>((resolve) => {
+      if (logoImg.complete && logoImg.naturalWidth > 0) {
+        resolve();
+        return;
+      }
       logoImg.onload = () => resolve();
       logoImg.onerror = () => resolve();
     });
     if (logoImg.complete && logoImg.naturalWidth > 0) {
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(canvas.width - 134, 18, 106, 74);
-      ctx.drawImage(logoImg, canvas.width - 130, 21, 98, 68);
+      ctx.fillRect(canvas.width - 134, 18, 108, 74);
+      ctx.drawImage(logoImg, canvas.width - 131, 20, 102, 70);
     }
 
     // QR Code centered

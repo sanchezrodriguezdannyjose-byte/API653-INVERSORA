@@ -257,7 +257,7 @@ export function generateCorrectiveReportPdfBlob(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 16;
-  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 11, 24, 16);
+  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 19, 11, 19, 13);
   const headerMaxW = pageWidth - marginX * 2 - (logoW > 0 ? logoW + 5 : 0);
 
   doc.setFont('helvetica', 'bold');

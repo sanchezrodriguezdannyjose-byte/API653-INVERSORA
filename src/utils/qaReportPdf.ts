@@ -366,7 +366,7 @@ export function generateQaQualityReportPdfBlob(input: QaReportPdfInput): Blob {
 
   doc.setFillColor(15, 23, 42);
   doc.rect(marginX, 11, contentWidth, bannerHeight, 'F');
-  drawOfficialLogoInPdf(doc, marginX + contentWidth - 26, 13.5, 22, 15);
+  drawOfficialLogoInPdf(doc, marginX + contentWidth - 22.5, 14, 18.5, 12.5);
 
   let cursorY = 15.8;
   doc.setFont('helvetica', 'bold');
@@ -949,7 +949,7 @@ export function generateQaQualityReportPrintHtml(input: QaReportPdfInput): strin
         <h1>REPORTE ESTRUCTURADO DE CONTROL DE CALIDAD QA/QC — ${escapeHtml(workOrder.otCode)}</h1>
         <div>Código: ${escapeHtml(resolvedRecord.reportCode)} · Emisión: ${escapeHtml(formatShortStamp(resolvedRecord.generatedAt))}</div>
       </div>
-      <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:54px;width:auto;background:#fff;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
+      <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:40px;max-height:40px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />
     </div>
     <div class="verdict">
       ${allSigned ? `DICTAMEN QA/QC: APROBADO Y LIBERADO · 4/4 FIRMAS NIVELES I–IV VALIDADAS · SELLO ${escapeHtml(INSTITUTIONAL_META.selloCodigo)}` : `DICTAMEN QA/QC: EN LIBERACIÓN (${signedCount}/4 FIRMAS) · ESTADO: ${escapeHtml(status.toUpperCase())}`}

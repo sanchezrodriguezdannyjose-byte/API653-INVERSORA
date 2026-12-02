@@ -518,7 +518,7 @@ export function generateAreaUserReportPdfBlob(params: {
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 14;
   const nowStr = new Date().toLocaleString('es-VE');
-  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 10, 24, 16);
+  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 19, 10, 19, 13);
   const headerMaxW = pageWidth - marginX * 2 - (logoW > 0 ? logoW + 5 : 0);
 
   doc.setFont('helvetica', 'bold');

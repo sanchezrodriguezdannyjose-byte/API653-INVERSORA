@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META, TankId } from '../data/activitiesData';
 import { loadOtPhotoEvidencesForPdf } from './evidenceStorage';
+import { drawOfficialLogoInPdf } from './officialLogoAsset';
 
 export type FormatCategoryId = 'seguridad' | 'inspeccion' | 'recubrimientos' | 'mantenimiento';
 
@@ -1154,19 +1155,31 @@ export async function buildOperationalFormatPdfBlob(
     format: 'letter',
   });
 
-  // Official PDVSA-inspired institutional header band (deep red + slate industrial bar)
-  doc.setFillColor(185, 28, 28); // PDVSA Institutional Red
+  // Institutional header band with official company logo + normative reference
+  doc.setFillColor(185, 28, 28); // Institutional Accent Bar
   doc.rect(12, 10, 192, 14, 'F');
   doc.setFillColor(15, 23, 42); // Technical Slate Strip
   doc.rect(12, 24, 192, 8, 'F');
 
+  drawOfficialLogoInPdf(doc, 182.5, 10.9, 18.5, 12.2);
+
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text('PDVSA  |  GERENCIA DE MANTENIMIENTO MAYOR E INTEGRIDAD MECANICA', 16, 17);
+  doc.setFontSize(10.8);
+  doc.text(
+    `${INSTITUTIONAL_META.empresa.toUpperCase()} (${INSTITUTIONAL_META.rif})  |  SGM API 653`,
+    16,
+    16.2,
+    { maxWidth: 160 }
+  );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text(`${INSTITUTIONAL_META.empresa}  |  FORMATO OPERATIVO ${meta.code} (${meta.norma})`, 16, 22);
+  doc.setFontSize(8);
+  doc.text(
+    `FORMATO NORMATIVO ${meta.code} (${meta.norma})  |  PDVSA / ISO 9001 / COVENIN 3049-93`,
+    16,
+    21.6,
+    { maxWidth: 160 }
+  );
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);

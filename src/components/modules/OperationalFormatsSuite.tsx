@@ -50,6 +50,7 @@ import {
   saveOperationalPackages,
 } from '../../utils/operationalFormatsData';
 import { DesignerCredit } from '../DesignerCredit';
+import { OfficialLogo } from '../OfficialLogo';
 
 interface OperationalFormatsSuiteProps {
   workOrders?: WorkOrder[];
@@ -626,15 +627,25 @@ export function OperationalFormatsSuite({
       )}
 
       {/* Active Format Header Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
-        <div className="min-w-0">
-          <div className="font-mono text-[11px] font-bold text-sky-700">
-            {OPERATIONAL_FORMATS_META[activeFormatId].code} ·{' '}
-            {OPERATIONAL_FORMATS_META[activeFormatId].norma}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <OfficialLogo
+            className="h-9 w-auto"
+            frameClassName="px-1.5 py-0.5"
+            heightPx={34}
+          />
+          <div className="min-w-0">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              {INSTITUTIONAL_META.empresa} · RIF {INSTITUTIONAL_META.rif}
+            </div>
+            <div className="font-mono text-[11px] font-bold text-sky-700">
+              {OPERATIONAL_FORMATS_META[activeFormatId].code} ·{' '}
+              {OPERATIONAL_FORMATS_META[activeFormatId].norma}
+            </div>
+            <h4 className="text-sm font-bold text-slate-900">
+              {OPERATIONAL_FORMATS_META[activeFormatId].title}
+            </h4>
           </div>
-          <h4 className="text-sm font-bold text-slate-900">
-            {OPERATIONAL_FORMATS_META[activeFormatId].title}
-          </h4>
         </div>
         <StateIndicator state={formatState} />
       </div>

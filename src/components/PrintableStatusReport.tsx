@@ -164,7 +164,7 @@ export function ExportReportContent({
       <div className="border-b-2 border-slate-900 pb-3">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div className="flex min-w-0 flex-1 items-start gap-3">
-            <OfficialLogo className="h-12 w-auto" frameClassName="px-1.5 py-1" />
+            <OfficialLogo className="h-10 w-auto" frameClassName="px-1.5 py-1" heightPx={38} />
             <div className="min-w-0 flex-1">
               <div className="break-words text-[10px] font-bold uppercase tracking-wider text-sky-800">
                 {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.sistema}
@@ -582,6 +582,52 @@ export function PrintableStatusReportModal({
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #ffffff; margin: 16px; font-size: 11px; line-height: 1.4; }
+  .flex { display: flex; }
+  .flex-col { flex-direction: column; }
+  .flex-wrap { flex-wrap: wrap; }
+  .flex-1 { flex: 1 1 0%; }
+  .min-w-0 { min-width: 0; }
+  .items-start { align-items: flex-start; }
+  .items-center { align-items: center; }
+  .justify-between { justify-content: space-between; }
+  .justify-center { justify-content: center; }
+  .inline-flex { display: inline-flex; }
+  .shrink-0 { flex-shrink: 0; }
+  .gap-2\\.5 { gap: 10px; }
+  .gap-3 { gap: 12px; }
+  .gap-4 { gap: 16px; }
+  .gap-x-4 { column-gap: 16px; }
+  .gap-y-1 { row-gap: 4px; }
+  .rounded-lg, .rounded-md { border-radius: 6px; }
+  .border { border: 1px solid #cbd5e1; }
+  .border-b-2 { border-bottom: 2px solid #0f172a; }
+  .border-slate-900 { border-color: #0f172a; }
+  .border-slate-200 { border-color: #e2e8f0; }
+  .border-t { border-top: 1px solid #e2e8f0; }
+  .bg-white { background: #ffffff; }
+  .pb-3 { padding-bottom: 10px; }
+  .pt-2 { padding-top: 8px; }
+  .px-1\\.5 { padding-left: 6px; padding-right: 6px; }
+  .py-1 { padding-top: 4px; padding-bottom: 4px; }
+  .mt-0\\.5 { margin-top: 2px; }
+  .mt-2\\.5 { margin-top: 8px; }
+  .my-3 { margin-top: 10px; margin-bottom: 10px; }
+  .tabular-nums { font-variant-numeric: tabular-nums; }
+  .uppercase { text-transform: uppercase; }
+  .tracking-wider { letter-spacing: 0.05em; }
+  .leading-snug { line-height: 1.3; }
+  .text-\\[10px\\] { font-size: 10px; }
+  .text-\\[11px\\] { font-size: 11px; }
+  .text-sm { font-size: 13px; }
+  .text-base { font-size: 14.5px; }
+  .sgm-official-logo-img { display: block; height: 38px !important; max-height: 38px !important; width: auto !important; object-fit: contain; }
+  img { max-height: 44px; width: auto; object-fit: contain; }
+  @media (min-width: 640px), print {
+    .sm\\:flex-row { flex-direction: row; }
+    .sm\\:items-start { align-items: flex-start; }
+    .sm\\:justify-between { justify-content: space-between; }
+    .sm\\:text-right { text-align: right; }
+  }
   .overflow-x-auto { width: 100%; overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; font-size: 10px; }
   th, td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
@@ -596,14 +642,17 @@ export function PrintableStatusReportModal({
   .grid { display: grid; }
   .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; border: 1px solid #cbd5e1; margin: 12px 0; background: #cbd5e1; }
   .grid-cols-2 > div { padding: 8px 10px; background: #f8fafc; }
-  .grid-cols-2 > div:last-child { grid-column: span 2; }
-  @media (min-width: 768px), print {
-    .md\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .sm\\:col-span-1 { grid-column: span 1 !important; }
-  }
+  .col-span-2 { grid-column: span 2; }
   .grid-cols-1 { grid-template-columns: 1fr; gap: 16px; margin-top: 24px; padding-top: 12px; border-top: 1px solid #cbd5e1; }
   @media (min-width: 640px), print {
     .sm\\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sm\\:col-span-1 { grid-column: span 1 !important; }
+  }
+  @media (min-width: 768px), print {
+    .md\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  }
+  @media print {
+    .print\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
   }
   .h-8 { height: 32px; border-bottom: 1px solid #94a3b8; }
   .font-bold { font-weight: 700; }

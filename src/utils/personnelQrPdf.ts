@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import { PersonnelMember } from '../types/personnel';
 import { buildMemberQrPayload, buildMemberQrToken } from './qrAttendance';
+import { drawOfficialLogoInPdf } from './officialLogoAsset';
 
 export interface PersonnelQrPdfResult {
   fileName: string;
@@ -32,20 +33,23 @@ function drawPageHeader(
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 12;
   const contentWidth = pageWidth - marginX * 2;
-  const leftMaxW = contentWidth - 58;
+  const leftMaxW = contentWidth - 84;
 
   // Top navy institutional banner
   doc.setFillColor(15, 23, 42);
   doc.rect(marginX, 10, contentWidth, 16.5, 'F');
+  drawOfficialLogoInPdf(doc, pageWidth - marginX - 21, 12, 18.5, 12.5);
 
   doc.setTextColor(56, 189, 248);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.text(INSTITUTIONAL_META.empresa, marginX + 4, 15.2, { maxWidth: leftMaxW });
+  doc.text(`${INSTITUTIONAL_META.empresa} · ${INSTITUTIONAL_META.rif}`, marginX + 4, 15.2, {
+    maxWidth: leftMaxW,
+  });
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.2);
+  doc.setFontSize(10);
   doc.text('CARNETS QR DE ASISTENCIA Y CONTROL DE JORNADA (HH)', marginX + 4, 21.5, {
     maxWidth: leftMaxW,
   });
@@ -55,13 +59,13 @@ function drawPageHeader(
   doc.setFontSize(7.4);
   doc.text(
     `Página ${pageNumber} de ${totalPages}`,
-    pageWidth - marginX - 4,
+    pageWidth - marginX - 28,
     15.2,
     { align: 'right' }
   );
   doc.text(
     `${totalMembers} trabajadores · ${generatedLabel}`,
-    pageWidth - marginX - 4,
+    pageWidth - marginX - 28,
     21.5,
     { align: 'right' }
   );

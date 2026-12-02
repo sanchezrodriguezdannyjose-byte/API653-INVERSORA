@@ -22,6 +22,8 @@ import {
   getOrderProgress,
   getOrderStatus,
 } from '../types/fieldState';
+import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import { OFFICIAL_LOGO_DATA_URL } from './officialLogoBase64';
 
 type JsPdfWithAutoTable = jsPDF & {
   lastAutoTable?: { finalY: number };
@@ -133,29 +135,33 @@ export function generateIso9001MasterPdfBlob(input: Iso9001ExportInput): Blob {
   const contentWidth = pageWidth - marginX * 2;
   const stats = buildSystemSummaryStats(input);
 
-  // Header Block with dynamic wrapping inside contentWidth - 8
+  // Header Block with dynamic wrapping leaving clean room on right for official logo
+  const textMaxW = contentWidth - 34;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.3);
   const hdrEyebrow = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · SISTEMA INTEGRADO DE CALIDAD Y MANTENIMIENTO API 653`,
-    contentWidth - 8
+    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif} · SGM API 653`,
+    textMaxW
   ) as string[];
-  doc.setFontSize(12);
+  doc.setFontSize(11.5);
   const hdrTitle = doc.splitTextToSize(
     'DOCUMENTO MAESTRO DE MANTENIMIENTO INTEGRAL — NORMA ISO 9001:2026',
-    contentWidth - 8
+    textMaxW
   ) as string[];
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   const hdrSub = doc.splitTextToSize(
     `Códigos: ${ISO_9001_DOC_META.code} · ${ISO_9001_DOC_META.masterManualCode} · Sistemas 100/200/300 · Inicio: ${input.programStartDate}`,
-    contentWidth - 8
+    textMaxW
   ) as string[];
 
-  const bannerH =
-    5 + hdrEyebrow.length * 3.8 + hdrTitle.length * 5.0 + hdrSub.length * 3.6 + 3;
+  const bannerH = Math.max(
+    22,
+    5 + hdrEyebrow.length * 3.8 + hdrTitle.length * 5.0 + hdrSub.length * 3.6 + 3
+  );
   doc.setFillColor(15, 23, 42);
   doc.rect(marginX, 11, contentWidth, bannerH, 'F');
+  drawOfficialLogoInPdf(doc, marginX + contentWidth - 22.5, 14, 18.5, 12.5);
 
   let bannerY = 16;
   doc.setFont('helvetica', 'bold');
@@ -164,7 +170,7 @@ export function generateIso9001MasterPdfBlob(input: Iso9001ExportInput): Blob {
   doc.text(hdrEyebrow, marginX + 4, bannerY);
   bannerY += hdrEyebrow.length * 3.8 + 1;
 
-  doc.setFontSize(12);
+  doc.setFontSize(11.5);
   doc.setTextColor(255, 255, 255);
   doc.text(hdrTitle, marginX + 4, bannerY);
   bannerY += hdrTitle.length * 5.0;
@@ -787,8 +793,9 @@ export function generateIso9001MasterPrintHtml(input: Iso9001ExportInput): strin
   body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 16px; font-size: 11px; line-height: 1.4; }
   h1 { font-size: 16px; margin: 4px 0; }
   h2 { font-size: 13px; color: #0369a1; border-bottom: 2px solid #0369a1; padding-bottom: 3px; margin: 16px 0 8px; page-break-after: avoid; }
-  .banner { background: #0f172a; color: #fff; padding: 12px 14px; border-radius: 6px; margin-bottom: 10px; break-inside: avoid; }
+  .banner { background: #0f172a; color: #fff; padding: 12px 14px; border-radius: 6px; margin-bottom: 10px; break-inside: avoid; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
   .banner small { color: #38bdf8; font-weight: bold; display: block; }
+  .banner img.logo { height: 40px; max-height: 40px; width: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 5px; padding: 3px 5px; flex-shrink: 0; }
   .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; break-inside: avoid; }
   .kpi { border: 1px solid #cbd5e1; border-radius: 5px; padding: 8px; background: #f8fafc; }
   .kpi strong { display: block; font-size: 13px; color: #0f172a; }
@@ -806,9 +813,12 @@ export function generateIso9001MasterPrintHtml(input: Iso9001ExportInput): strin
 </head>
 <body>
   <div class="banner">
-    <small>${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(ISO_9001_DOC_META.code)} · ${escapeHtml(ISO_9001_DOC_META.masterManualCode)}</small>
-    <h1>DOCUMENTO MAESTRO DE MANTENIMIENTO INTEGRAL — ISO 9001:2026 Y MP/MPd</h1>
-    <div>${escapeHtml(ISO_9001_DOC_META.standard)} · Sistemas 100/200/300 (Tanques T-2303, T-2208, T-2209, STAA y SCI)</div>
+    <div>
+      <small>${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(INSTITUTIONAL_META.rif)} · ${escapeHtml(ISO_9001_DOC_META.code)} · ${escapeHtml(ISO_9001_DOC_META.masterManualCode)}</small>
+      <h1>DOCUMENTO MAESTRO DE MANTENIMIENTO INTEGRAL — ISO 9001:2026 Y MP/MPd</h1>
+      <div>${escapeHtml(ISO_9001_DOC_META.standard)} · Sistemas 100/200/300 (Tanques T-2303, T-2208, T-2209, STAA y SCI)</div>
+    </div>
+    <img src="${OFFICIAL_LOGO_DATA_URL}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" class="logo" />
   </div>
   <p><strong>Alcance y Transición:</strong> ${escapeHtml(ISO_9001_DOC_META.transitionNote)} ${escapeHtml(ISO_9001_DOC_META.scope)}</p>
 

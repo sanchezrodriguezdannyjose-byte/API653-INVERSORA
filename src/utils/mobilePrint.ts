@@ -22,6 +22,7 @@ import {
   evaluateOrderHhDeviation,
   getOrderProgress,
   getOrderStatus,
+  resolveOrderAssignee,
 } from '../types/fieldState';
 import {
   RealHhOverrideMap,
@@ -181,44 +182,93 @@ export function generateWorkOrderPdfBlob({
     mmFrequencyCode: archetype.mmFrequencyCode,
   });
 
-  // Header Banner
-  const otLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 10, 24, 16);
-  const otHeaderW = contentWidth - (otLogoW > 0 ? otLogoW + 5 : 0);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(3, 105, 161);
-  const eyebrowLines = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema}`,
-    otHeaderW
-  ) as string[];
-  doc.text(eyebrowLines, marginX, 13);
+  const assignee = resolveOrderAssignee(workOrder, orderState);
+  const executedHhDisplay =
+    typeof orderState.executedHh === 'number' && Number.isFinite(orderState.executedHh)
+      ? `${orderState.executedHh} HH`
+      : status === 'Completada'
+        ? `${workOrder.hh} HH`
+        : 'Pendiente';
+  const issuedStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-  let y = 13 + eyebrowLines.length * 4 + 1.5;
-  doc.setFontSize(12.5);
-  doc.setTextColor(15, 23, 42);
-  const titleLines = doc.splitTextToSize(
-    `${workOrder.otCode} — ${archetype.edt} · ${archetype.name}`,
-    otHeaderW
-  ) as string[];
-  doc.text(titleLines, marginX, y);
-
-  y += titleLines.length * 5.2;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.3);
-  doc.setTextColor(71, 85, 105);
-  const descLines = doc.splitTextToSize(
-    `${archetype.formatoNormativo} · ${archetype.formatoDescripcion} | Estado: ${status} (${progress.checked}/${progress.total} pasos · ${progress.signatures}/4 firmas)`,
-    otHeaderW
-  ) as string[];
-  doc.text(descLines, marginX, y);
-  y = Math.max(28, y + descLines.length * 4 + 2);
+  // Cajetín Normativo de Orden de Trabajo (ISO 9001 / COVENIN 3049-93 / API 653 / MM-001)
+  const boxTop = 10;
+  const boxH = 22;
+  const logoColW = 26;
+  const ctrlColW = 50;
+  const titleColW = contentWidth - logoColW - ctrlColW;
 
   doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.5);
-  doc.line(marginX, y, pageWidth - marginX, y);
-  y += 4;
+  doc.setLineWidth(0.45);
+  doc.rect(marginX, boxTop, contentWidth, boxH);
+  doc.setLineWidth(0.25);
+  doc.line(marginX + logoColW, boxTop, marginX + logoColW, boxTop + boxH);
+  doc.line(
+    marginX + logoColW + titleColW,
+    boxTop,
+    marginX + logoColW + titleColW,
+    boxTop + boxH
+  );
 
-  // Metadata Summary Table
+  // Columna Izquierda: Logo Oficial de la Empresa (compacto, nítido y proporcional)
+  drawOfficialLogoInPdf(doc, marginX + (logoColW - 18.5) / 2, boxTop + 4.75, 18.5, 12.5);
+
+  // Columna Central: Título y Alcance Controlado OT
+  const titleX = marginX + logoColW + 3;
+  const titleMaxW = titleColW - 6;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(3, 105, 161);
+  doc.text(
+    `ORDEN DE TRABAJO DE MANTENIMIENTO (OT) · ${INSTITUTIONAL_META.empresa.toUpperCase()}`,
+    titleX,
+    boxTop + 4.4,
+    { maxWidth: titleMaxW }
+  );
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  const titleLines = doc.splitTextToSize(
+    `${workOrder.otCode} — EDT ${archetype.edt}: ${archetype.name}`,
+    titleMaxW
+  ) as string[];
+  doc.text(titleLines.slice(0, 2), titleX, boxTop + 9.2);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.3);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `RIF: ${INSTITUTIONAL_META.rif} · Norma: ${workOrder.norma} · ${archetype.formatoDescripcion}`,
+    titleX,
+    boxTop + 19.6,
+    { maxWidth: titleMaxW }
+  );
+
+  // Columna Derecha: Control Documental ISO 9001 Cl. 7.5
+  const ctrlX = marginX + logoColW + titleColW + 2.5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Código: ${workOrder.otCode}`, ctrlX, boxTop + 4.4);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.text(`Formato: ${archetype.formatoNormativo}`, ctrlX, boxTop + 8.3);
+  doc.text(`Rev.: REV-01 · ${INSTITUTIONAL_META.selloCodigo}`, ctrlX, boxTop + 12.1);
+  doc.text(`Emisión: ${issuedStamp}`, ctrlX, boxTop + 15.9);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(
+    status === 'Completada' ? 5 : status === 'En Ejecución' ? 3 : 71,
+    status === 'Completada' ? 120 : status === 'En Ejecución' ? 105 : 85,
+    status === 'Completada' ? 85 : status === 'En Ejecución' ? 161 : 105
+  );
+  doc.text(
+    `Estado: ${status} (${progress.checked}/${progress.total})`,
+    ctrlX,
+    boxTop + 19.7
+  );
+
+  let y = boxTop + boxH + 4;
+
+  // Bloque 1: Identificación del Activo, Programación y Responsables
   const thirdColW = Math.floor((contentWidth / 3) * 10) / 10;
   autoTable(doc, {
     startY: y,
@@ -227,8 +277,8 @@ export function generateWorkOrderPdfBlob({
     rowPageBreak: 'avoid',
     theme: 'grid',
     styles: {
-      fontSize: 7.8,
-      cellPadding: 2.1,
+      fontSize: 7.7,
+      cellPadding: 2,
       textColor: [15, 23, 42],
       lineColor: [203, 213, 225],
       overflow: 'linebreak',
@@ -241,28 +291,28 @@ export function generateWorkOrderPdfBlob({
     },
     body: [
       [
-        `Tanque / Frente: ${workOrder.tank} (${TANK_INFO[workOrder.tank].label})`,
+        `Activo / Tanque: ${workOrder.tank} (${TANK_INFO[workOrder.tank].label})`,
         `Fase / EDT: ${workOrder.phaseLabel}`,
-        `Norma: ${workOrder.norma}`,
+        `Norma Rectora: ${workOrder.norma}`,
       ],
       [
-        `Modalidad: ${workOrder.modality} · Prioridad: ${workOrder.priority}`,
+        `Modalidad / Prioridad: ${workOrder.modality} · ${workOrder.priority}`,
         `Ventana: ${
           workOrder.startDate === workOrder.endDate
             ? workOrder.startDate
             : `${workOrder.startDate} a ${workOrder.endDate}`
         } (${workOrder.days}d)`,
-        `Carga: ${workOrder.hh} HH (${workOrder.headcount} pers. · ${workOrder.turno})`,
+        `HH Plan / Ejec.: ${workOrder.hh} HH / ${executedHhDisplay} (${workOrder.headcount} pers. · ${workOrder.turno})`,
       ],
       [
         `Permiso SIAHO: ${workOrder.permisoSiaho} (${workOrder.permitType})`,
-        `Cuadrilla: ${workOrder.cuadrilla}`,
-        `Precedencias: ${archetype.predecessors}`,
+        `Emisor / Ing. Residente: ${INSTITUTIONAL_META.residente}`,
+        `Responsable / Cuadrilla: ${assignee.userName} (${workOrder.cuadrilla})`,
       ],
       [
         `MM-001: ${mmBinding.mmProgramCodes.join(' / ')} (${mmBinding.mmFrequencyCode})`,
-        `Sistema: ${mmBinding.mmSystemGroup}`,
-        `Procedimiento: ${mmBinding.mmSopSection}`,
+        `Sistema Taxonómico: ${mmBinding.mmSystemLabel}`,
+        `Procedimiento SOP: ${mmBinding.mmSopSection} · Prec.: ${archetype.predecessors}`,
       ],
     ],
   });
@@ -377,32 +427,51 @@ export function generateWorkOrderPdfBlob({
     y = 16;
   }
 
-  // Section C: Signatures
+  // Section C: Formal Normative Signatures & Release Block (ISO 9001 / COVENIN 3049-93 / API 653)
   autoTable(doc, {
     startY: y,
     margin: { top: 14, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
     theme: 'grid',
-    head: [['Sección C · Nivel y Rol de Validación', 'Alcance de Control', 'Estado Firma']],
-    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 8.5 },
+    head: [
+      [
+        'Sección C · Nivel y Rol',
+        'Responsable / Alcance de Control',
+        'Fecha / Verificación',
+        'Firma y Sello',
+      ],
+    ],
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 8.2 },
     styles: {
-      fontSize: 8,
-      cellPadding: 2.2,
+      fontSize: 7.7,
+      cellPadding: 2.3,
       textColor: [15, 23, 42],
       lineColor: [203, 213, 225],
       overflow: 'linebreak',
     },
     columnStyles: {
-      0: { cellWidth: 56, fontStyle: 'bold' },
-      1: { cellWidth: contentWidth - 84 },
-      2: { cellWidth: 28, halign: 'center', fontStyle: 'bold' },
+      0: { cellWidth: 48, fontStyle: 'bold' },
+      1: { cellWidth: contentWidth - 116 },
+      2: { cellWidth: 36, fontStyle: 'normal' },
+      3: { cellWidth: 32, halign: 'center', fontStyle: 'bold' },
     },
-    body: SIGNATORY_LIST.map((sig) => [
-      sig.title,
-      sig.subtitle,
-      orderState.signatures[sig.role] ? 'FIRMADO' : 'PENDIENTE',
-    ]),
+    body: SIGNATORY_LIST.map((sig) => {
+      const signed = Boolean(orderState.signatures[sig.role]);
+      const meta = orderState.signatureDetails?.[sig.role];
+      const signerText = meta?.signerName
+        ? `${meta.signerName} — ${sig.subtitle}`
+        : sig.subtitle;
+      const stampText = signed
+        ? `${(meta?.signedAt ?? issuedStamp).slice(0, 16).replace('T', ' ')}\n${meta?.verificationCode ?? INSTITUTIONAL_META.selloCodigo}`
+        : 'Fecha: ____/____/20__\nC.I.: _______________';
+      return [
+        sig.title,
+        signerText,
+        stampText,
+        signed ? 'FIRMADO' : '_________________\nPENDIENTE',
+      ];
+    }),
   });
 
   if (api653Link.isApplicable) {
@@ -519,12 +588,27 @@ export function generateWorkOrderPrintHtml({
     )
     .join('');
 
+  const assignee = resolveOrderAssignee(workOrder, orderState);
+  const executedHhLabel =
+    typeof orderState.executedHh === 'number' && Number.isFinite(orderState.executedHh)
+      ? `${orderState.executedHh} HH`
+      : status === 'Completada'
+        ? `${workOrder.hh} HH`
+        : 'Pendiente';
+  const issuedStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+
   const signaturesHtml = SIGNATORY_LIST.map((sig) => {
     const signed = orderState.signatures[sig.role];
+    const meta = orderState.signatureDetails?.[sig.role];
     return `<div class="sig-card ${signed ? 'signed' : ''}">
       <div class="sig-title">${escapeHtml(sig.title)}</div>
-      <div class="sig-sub">${escapeHtml(sig.subtitle)}</div>
-      <div class="sig-status">${signed ? 'FIRMADO ✓' : 'PENDIENTE DE FIRMA'}</div>
+      <div class="sig-sub">${escapeHtml(meta?.signerName ? `${meta.signerName} · ${sig.subtitle}` : sig.subtitle)}</div>
+      <div class="sig-line">${
+        signed
+          ? `FIRMADO ✓ · ${escapeHtml((meta?.signedAt ?? issuedStamp).slice(0, 16).replace('T', ' '))} · ${escapeHtml(meta?.verificationCode ?? INSTITUTIONAL_META.selloCodigo)}`
+          : 'Firma: ______________________ · Fecha: ____/____/____'
+      }</div>
+      <div class="sig-status">${signed ? 'VALIDADO Y LIBERADO' : 'PENDIENTE DE FIRMA'}</div>
     </div>`;
   }).join('');
 
@@ -533,7 +617,7 @@ export function generateWorkOrderPrintHtml({
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Ficha ${escapeHtml(workOrder.otCode)} — SGM API 653</title>
+<title>Orden de Trabajo ${escapeHtml(workOrder.otCode)} — SGM API 653</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; color: #0f172a; background: #f8fafc; font-size: 12px; line-height: 1.45; }
@@ -542,11 +626,16 @@ export function generateWorkOrderPrintHtml({
   .toolbar-sub { font-size: 11px; color: #cbd5e1; }
   .btn-print { background: #0284c7; color: #fff; border: 0; border-radius: 6px; padding: 9px 16px; font-size: 12px; font-weight: 700; cursor: pointer; }
   .sheet { max-width: 900px; margin: 16px auto; background: #fff; border: 1px solid #cbd5e1; padding: 20px; }
-  .eyebrow { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #0369a1; }
-  h1 { margin: 4px 0; font-size: 17px; line-height: 1.3; }
-  .subtitle { font-size: 11px; color: #475569; margin-bottom: 12px; border-bottom: 2px solid #0f172a; padding-bottom: 10px; }
+  .ot-cajetin { display: grid; grid-template-columns: 108px 1fr 195px; border: 2px solid #0f172a; margin-bottom: 12px; background: #fff; }
+  .ot-cajetin-logo { display: flex; align-items: center; justify-content: center; padding: 6px; border-right: 1px solid #0f172a; background: #fff; }
+  .ot-cajetin-logo img { height: 40px; max-height: 40px; width: auto; object-fit: contain; display: block; }
+  .ot-cajetin-main { padding: 8px 12px; border-right: 1px solid #0f172a; min-width: 0; }
+  .ot-cajetin-ctrl { padding: 7px 10px; background: #f8fafc; font-size: 10px; line-height: 1.45; }
+  .eyebrow { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #0369a1; }
+  h1 { margin: 3px 0; font-size: 15px; line-height: 1.25; color: #0f172a; }
+  .subtitle { font-size: 10.5px; color: #475569; margin: 0; }
   .meta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: #cbd5e1; border: 1px solid #cbd5e1; margin-bottom: 14px; }
-  .meta-cell { background: #fff; padding: 8px 10px; }
+  .meta-cell { background: #fff; padding: 7px 10px; }
   .meta-k { font-size: 9px; font-weight: 700; text-transform: uppercase; color: #64748b; }
   .meta-v { font-size: 11px; font-weight: 600; margin-top: 2px; }
   .section-hdr { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin: 14px 0 8px; }
@@ -568,8 +657,9 @@ export function generateWorkOrderPrintHtml({
   .sig-card.signed { border-color: #059669; background: #ecfdf5; }
   .sig-title { font-size: 11px; font-weight: 700; }
   .sig-sub { font-size: 10px; color: #475569; margin-top: 2px; }
-  .sig-status { margin-top: 8px; font-size: 10px; font-weight: 700; color: #0f172a; }
-  @media (max-width: 640px) { .meta-grid, .sig-grid { grid-template-columns: 1fr; } .sheet { margin: 0; border: 0; padding: 14px; } }
+  .sig-line { margin-top: 10px; padding-top: 6px; border-top: 1px dashed #94a3b8; font-size: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #334155; }
+  .sig-status { margin-top: 5px; font-size: 10px; font-weight: 700; color: #0f172a; }
+  @media (max-width: 640px) { .ot-cajetin { grid-template-columns: 1fr; } .ot-cajetin-logo, .ot-cajetin-main { border-right: 0; border-bottom: 1px solid #0f172a; } .meta-grid, .sig-grid { grid-template-columns: 1fr; } .sheet { margin: 0; border: 0; padding: 14px; } }
   @media print {
     @page { size: letter portrait; margin: 12mm 14mm; }
     body { background: #fff; }
@@ -581,31 +671,43 @@ export function generateWorkOrderPrintHtml({
 <body>
   <div class="toolbar">
     <div>
-      <div class="toolbar-title">Ficha Técnica Imprimible · ${escapeHtml(workOrder.otCode)}</div>
+      <div class="toolbar-title">Orden de Trabajo Normativa · ${escapeHtml(workOrder.otCode)}</div>
       <div class="toolbar-sub">Pulse Imprimir para elegir Guardar como PDF o impresora externa</div>
     </div>
     <button class="btn-print" type="button" onclick="window.print()">Imprimir / Guardar PDF / Buscar Impresora</button>
   </div>
   <div class="sheet">
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;">
-      <div style="min-width:0;flex:1;">
-        <div class="eyebrow">${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(INSTITUTIONAL_META.sistema)} · ${escapeHtml(workOrder.otCode)}</div>
-        <h1>${escapeHtml(archetype.edt)} · ${escapeHtml(archetype.name)}</h1>
-        <div class="subtitle">${escapeHtml(archetype.formatoNormativo)} · ${escapeHtml(archetype.formatoDescripcion)} · Estado: <strong>${escapeHtml(status)}</strong> (${progress.checked}/${progress.total} pasos · ${progress.signatures}/4 firmas)</div>
+    <div class="ot-cajetin">
+      <div class="ot-cajetin-logo">
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" />
       </div>
-      <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:56px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
+      <div class="ot-cajetin-main">
+        <div class="eyebrow">ORDEN DE TRABAJO DE MANTENIMIENTO (OT) · ${escapeHtml(INSTITUTIONAL_META.empresa)} · RIF ${escapeHtml(INSTITUTIONAL_META.rif)}</div>
+        <h1>${escapeHtml(workOrder.otCode)} — EDT ${escapeHtml(archetype.edt)} · ${escapeHtml(archetype.name)}</h1>
+        <p class="subtitle">${escapeHtml(archetype.formatoDescripcion)} · Norma: ${escapeHtml(workOrder.norma)}</p>
+      </div>
+      <div class="ot-cajetin-ctrl">
+        <div><strong>Código OT:</strong> ${escapeHtml(workOrder.otCode)}</div>
+        <div><strong>Formato:</strong> ${escapeHtml(archetype.formatoNormativo)}</div>
+        <div><strong>Rev.:</strong> REV-01 · ${escapeHtml(INSTITUTIONAL_META.selloCodigo)}</div>
+        <div><strong>Emisión:</strong> ${escapeHtml(issuedStamp)}</div>
+        <div><strong>Estado:</strong> ${escapeHtml(status)} (${progress.checked}/${progress.total} · ${progress.signatures}/4)</div>
+      </div>
     </div>
 
     <div class="meta-grid">
-      <div class="meta-cell"><div class="meta-k">Tanque / Frente</div><div class="meta-v">${escapeHtml(workOrder.tank)} (${escapeHtml(TANK_INFO[workOrder.tank].label)})</div></div>
+      <div class="meta-cell"><div class="meta-k">Activo / Tanque</div><div class="meta-v">${escapeHtml(workOrder.tank)} (${escapeHtml(TANK_INFO[workOrder.tank].label)})</div></div>
       <div class="meta-cell"><div class="meta-k">Fase / EDT</div><div class="meta-v">${escapeHtml(workOrder.phaseLabel)}</div></div>
       <div class="meta-cell"><div class="meta-k">Norma Rectora</div><div class="meta-v">${escapeHtml(workOrder.norma)}</div></div>
       <div class="meta-cell"><div class="meta-k">Modalidad / Prioridad</div><div class="meta-v">${escapeHtml(workOrder.modality)} · ${escapeHtml(workOrder.priority)}</div></div>
-      <div class="meta-cell"><div class="meta-k">Ventana Ejecución</div><div class="meta-v">${escapeHtml(workOrder.startDate === workOrder.endDate ? workOrder.startDate : `${workOrder.startDate} → ${workOrder.endDate}`)} (${workOrder.days}d)</div></div>
-      <div class="meta-cell"><div class="meta-k">Carga HH / Permiso</div><div class="meta-v">${workOrder.hh} HH · ${escapeHtml(workOrder.permisoSiaho)}</div></div>
+      <div class="meta-cell"><div class="meta-k">Ventana Programada</div><div class="meta-v">${escapeHtml(workOrder.startDate === workOrder.endDate ? workOrder.startDate : `${workOrder.startDate} → ${workOrder.endDate}`)} (${workOrder.days}d)</div></div>
+      <div class="meta-cell"><div class="meta-k">HH Plan / Ejecutada</div><div class="meta-v">${workOrder.hh} HH / ${escapeHtml(executedHhLabel)} (${workOrder.headcount} pers. · ${escapeHtml(workOrder.turno)})</div></div>
+      <div class="meta-cell"><div class="meta-k">Permiso SIAHO</div><div class="meta-v">${escapeHtml(workOrder.permisoSiaho)} (${escapeHtml(workOrder.permitType)})</div></div>
+      <div class="meta-cell"><div class="meta-k">Emisor / Ing. Residente</div><div class="meta-v">${escapeHtml(INSTITUTIONAL_META.residente)}</div></div>
+      <div class="meta-cell"><div class="meta-k">Responsable / Cuadrilla</div><div class="meta-v">${escapeHtml(assignee.userName)} (${escapeHtml(workOrder.cuadrilla)})</div></div>
       <div class="meta-cell"><div class="meta-k">Manual Maestro MM-001</div><div class="meta-v">${escapeHtml(mmBinding.mmProgramCodes.join(' / '))} · ${escapeHtml(mmBinding.mmSopSection)}</div></div>
       <div class="meta-cell"><div class="meta-k">Sistema Taxonómico</div><div class="meta-v">${escapeHtml(mmBinding.mmSystemLabel)}</div></div>
-      <div class="meta-cell"><div class="meta-k">Frecuencia MM-001</div><div class="meta-v">${escapeHtml(mmBinding.mmFrequencyCode)} · ${escapeHtml(mmBinding.mmFrequencyLabel)}</div></div>
+      <div class="meta-cell"><div class="meta-k">Frecuencia / Precedencias</div><div class="meta-v">${escapeHtml(mmBinding.mmFrequencyCode)} (${escapeHtml(mmBinding.mmFrequencyLabel)}) · ${escapeHtml(archetype.predecessors)}</div></div>
     </div>
 
     <div class="section-hdr">Sección A · Procedimiento Operativo Normativo (Niveles I–V)</div>
@@ -742,7 +844,7 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   const contentWidth = pageWidth - marginX * 2;
   const dateStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-  const statusLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9.5, 24, 16);
+  const statusLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9.5, 18.5, 12.5);
   const statusHeaderW = contentWidth - (statusLogoW > 0 ? statusLogoW + 5 : 0);
 
   doc.setFont('helvetica', 'bold');
@@ -972,6 +1074,53 @@ export function generateStatusReportPrintHtml(reportInnerHtml: string, title: st
   .toolbar-sub { font-size: 11px; color: #cbd5e1; }
   .btn-print { background: #0284c7; color: #fff; border: 0; border-radius: 6px; padding: 9px 16px; font-size: 12px; font-weight: 700; cursor: pointer; }
   .sheet { max-width: 1000px; margin: 16px auto; background: #ffffff; border: 1px solid #cbd5e1; padding: 18px; }
+  .flex { display: flex; }
+  .flex-col { flex-direction: column; }
+  .flex-wrap { flex-wrap: wrap; }
+  .flex-1 { flex: 1 1 0%; }
+  .min-w-0 { min-width: 0; }
+  .items-start { align-items: flex-start; }
+  .items-center { align-items: center; }
+  .justify-between { justify-content: space-between; }
+  .justify-center { justify-content: center; }
+  .inline-flex { display: inline-flex; }
+  .shrink-0 { flex-shrink: 0; }
+  .gap-2\\.5 { gap: 10px; }
+  .gap-3 { gap: 12px; }
+  .gap-4 { gap: 16px; }
+  .gap-x-4 { column-gap: 16px; }
+  .gap-y-1 { row-gap: 4px; }
+  .rounded-lg, .rounded-md { border-radius: 6px; }
+  .border { border: 1px solid #cbd5e1; }
+  .border-b-2 { border-bottom: 2px solid #0f172a; }
+  .border-slate-900 { border-color: #0f172a; }
+  .border-slate-200 { border-color: #e2e8f0; }
+  .border-t { border-top: 1px solid #e2e8f0; }
+  .bg-white { background: #ffffff; }
+  .pb-3 { padding-bottom: 10px; }
+  .pt-2 { padding-top: 8px; }
+  .px-1\\.5 { padding-left: 6px; padding-right: 6px; }
+  .py-1 { padding-top: 4px; padding-bottom: 4px; }
+  .mt-0\\.5 { margin-top: 2px; }
+  .mt-2\\.5 { margin-top: 8px; }
+  .my-3 { margin-top: 10px; margin-bottom: 10px; }
+  .tabular-nums { font-variant-numeric: tabular-nums; }
+  .whitespace-nowrap { white-space: nowrap; }
+  .uppercase { text-transform: uppercase; }
+  .tracking-wider { letter-spacing: 0.05em; }
+  .leading-snug { line-height: 1.3; }
+  .text-\\[10px\\] { font-size: 10px; }
+  .text-\\[11px\\] { font-size: 11px; }
+  .text-sm { font-size: 13px; }
+  .text-base { font-size: 14.5px; }
+  .sgm-official-logo-img { display: block; height: 38px !important; max-height: 38px !important; width: auto !important; object-fit: contain; }
+  img { max-height: 44px; width: auto; object-fit: contain; }
+  @media (min-width: 640px), print {
+    .sm\\:flex-row { flex-direction: row; }
+    .sm\\:items-start { align-items: flex-start; }
+    .sm\\:justify-between { justify-content: space-between; }
+    .sm\\:text-right { text-align: right; }
+  }
   .overflow-x-auto { width: 100%; overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }
   thead { display: table-header-group; }
@@ -985,14 +1134,18 @@ export function generateStatusReportPrintHtml(reportInnerHtml: string, title: st
   .grid { display: grid; }
   .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; border: 1px solid #cbd5e1; margin: 12px 0; background: #cbd5e1; }
   .grid-cols-2 > div { padding: 8px 10px; background: #f8fafc; }
-  .grid-cols-2 > div:last-child { grid-column: span 2; }
-  @media (min-width: 768px), print {
-    .md\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .sm\\:col-span-1 { grid-column: span 1 !important; }
-  }
+  .col-span-2 { grid-column: span 2; }
   .grid-cols-1 { grid-template-columns: 1fr; gap: 16px; margin-top: 24px; padding-top: 12px; border-top: 1px solid #cbd5e1; }
   @media (min-width: 640px), print {
     .sm\\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sm\\:col-span-1 { grid-column: span 1 !important; }
+  }
+  @media (min-width: 768px), print {
+    .md\\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .md\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  }
+  @media print {
+    .print\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
   }
   .h-8 { height: 32px; border-bottom: 1px solid #94a3b8; }
   .font-bold { font-weight: 700; }
@@ -1222,7 +1375,7 @@ export function generateWeeklyReportPdfBlob({
   const contentWidth = pageWidth - marginX * 2;
   const issuedStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-  const weekLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9.5, 24, 16);
+  const weekLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9.5, 18.5, 12.5);
   const weekHeaderW = contentWidth - (weekLogoW > 0 ? weekLogoW + 5 : 0);
 
   doc.setFont('helvetica', 'bold');
@@ -1503,7 +1656,7 @@ export function generateWeeklyReportPrintHtml({
         )}
           </div>
         </div>
-        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-5">
@@ -1686,7 +1839,7 @@ export function generateConsolidatedHistoryPdfBlob({
   const contentWidth = pageWidth - marginX * 2;
 
   // Header
-  const histLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9, 24, 16);
+  const histLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9, 18.5, 12.5);
   const histHeaderW = contentWidth - (histLogoW > 0 ? histLogoW + 5 : 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
@@ -1997,7 +2150,7 @@ export function generateConsolidatedHistoryPrintHtml({
         )}
           </div>
         </div>
-        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />
       </div>
       <div class="overflow-x-auto">
         <table>
@@ -2189,7 +2342,7 @@ export function generateTrackingAuditPdfBlob({
   const contentWidth = pageWidth - marginX * 2;
 
   // Header
-  const trackLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9, 24, 16);
+  const trackLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9, 18.5, 12.5);
   const trackHeaderW = contentWidth - (trackLogoW > 0 ? trackLogoW + 5 : 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
@@ -2397,7 +2550,7 @@ export function generateTrackingAuditPrintHtml({
         )}
           </div>
         </div>
-        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />
       </div>
       <div class="overflow-x-auto">
         <table>
@@ -2523,7 +2676,7 @@ export function generateReviewDailyClosePdfBlob({
   );
   doc.setFillColor(120, 53, 15);
   doc.rect(marginX, 10, contentWidth, bannerH, 'F');
-  drawOfficialLogoInPdf(doc, marginX + contentWidth - 26, 12.5, 22, 15);
+  drawOfficialLogoInPdf(doc, marginX + contentWidth - 22.5, 13.2, 18.5, 12.5);
 
   let bannerCursorY = 14.5;
   doc.setFont('helvetica', 'bold');
@@ -2727,7 +2880,7 @@ export function generateReviewDailyClosePrintHtml({
         )}
           </div>
         </div>
-        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />
       </div>
       <div class="overflow-x-auto">
         <table>
@@ -3329,7 +3482,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   const issuedStamp = formatIsoStampShort(new Date().toISOString());
 
   // Header
-  const kpiLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 24, 9.5, 24, 16);
+  const kpiLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9.5, 18.5, 12.5);
   const kpiHeaderW = contentWidth - (kpiLogoW > 0 ? kpiLogoW + 5 : 0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
@@ -3980,7 +4133,7 @@ export function generateMonthlyKpiPrintHtml(input: MonthlyKpiReportInput): strin
         )}
           </div>
         </div>
-        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:52px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:4px 6px;flex-shrink:0;" />
+        <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-4" style="margin-bottom:12px;">

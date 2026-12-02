@@ -11,6 +11,7 @@ import {
   PROCUREMENT_STAGES,
   SystemProcurementAudit,
 } from './procurementNormativeEngine';
+import { addOfficialLogoToExcelWorksheet } from './officialLogoAsset';
 
 export interface ConsolidatedSupplierExcelRow {
   supplierName: string;
@@ -46,6 +47,7 @@ const HEADER_BORDER: Partial<ExcelJS.Borders> = {
 };
 
 function addInstitutionalBanner(
+  workbook: ExcelJS.Workbook,
   ws: ExcelJS.Worksheet,
   colCount: number,
   sheetTitle: string,
@@ -53,33 +55,52 @@ function addInstitutionalBanner(
   generatedAtLabel: string
 ): void {
   const lastColLetter = ws.getColumn(colCount).letter;
+  const bannerEndCol = colCount > 1 ? ws.getColumn(colCount - 1).letter : lastColLetter;
 
   // Row 1: Corporate Banner
-  ws.mergeCells(`A1:${lastColLetter}1`);
+  ws.mergeCells(`A1:${bannerEndCol}1`);
   const r1 = ws.getCell('A1');
-  r1.value = `${INSTITUTIONAL_META.empresa}  |  SGM API 653 — GESTIÓN DE PROCURA NORMATIVA`;
-  r1.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+  r1.value = `${INSTITUTIONAL_META.empresa}  |  ${INSTITUTIONAL_META.rif}  |  SGM API 653 — PROCURA NORMATIVA`;
+  r1.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
   r1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
   r1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-  ws.getRow(1).height = 26;
+  ws.getRow(1).height = 24;
 
   // Row 2: Sheet Specific Subtitle
-  ws.mergeCells(`A2:${lastColLetter}2`);
+  ws.mergeCells(`A2:${bannerEndCol}2`);
   const r2 = ws.getCell('A2');
   r2.value = sheetTitle;
-  r2.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  r2.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
   r2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
   r2.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-  ws.getRow(2).height = 21;
+  ws.getRow(2).height = 20;
 
   // Row 3: Normative Framework & Generation Timestamp
-  ws.mergeCells(`A3:${lastColLetter}3`);
+  ws.mergeCells(`A3:${bannerEndCol}3`);
   const r3 = ws.getCell('A3');
   r3.value = `Marco Normativo: ${normRef}   ·   Tanques: ${INSTITUTIONAL_META.tanques.join(', ')}   ·   Generado: ${generatedAtLabel}`;
-  r3.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF334155' } };
+  r3.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF334155' } };
   r3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
   r3.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   ws.getRow(3).height = 18;
+
+  // Right-side Pure-White Brand Logo Block spanning rows 1..3
+  if (colCount > 1) {
+    ws.mergeCells(`${lastColLetter}1:${lastColLetter}3`);
+    const logoCell = ws.getCell(`${lastColLetter}1`);
+    logoCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+    logoCell.border = {
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'medium', color: { argb: 'FF0369A1' } },
+      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    };
+    addOfficialLogoToExcelWorksheet(workbook, ws, {
+      tlCol: colCount - 1 + 0.18,
+      tlRow: 0.12,
+      heightPx: 66,
+    });
+  }
 
   ws.getRow(4).height = 8;
 
@@ -211,6 +232,7 @@ export async function buildProcurementConsolidatedXlsxBlob(
     { width: 28 },
   ];
   addInstitutionalBanner(
+    workbook,
     wsExec,
     4,
     'RESUMEN CONSOLIDADO DE PROCURA, CONSUMIBLES, PROVEEDORES Y ALERTAS DE REPOSICIÓN',
@@ -403,6 +425,7 @@ export async function buildProcurementConsolidatedXlsxBlob(
     { width: 26 }, // 18 OC / Variables Procura Vinculadas
   ];
   addInstitutionalBanner(
+    workbook,
     wsCons,
     18,
     'RESUMEN CONSOLIDADO DE CONSUMIBLES CRÍTICOS, COBERTURA Y PUNTOS DE PEDIDO (ROP)',
@@ -547,6 +570,7 @@ export async function buildProcurementConsolidatedXlsxBlob(
     { width: 24 }, // 12 Estatus Homologacion
   ];
   addInstitutionalBanner(
+    workbook,
     wsProv,
     12,
     'SEGUIMIENTO DE PROVEEDORES, EVALUACIÓN DE DESEMPEÑO Y ÓRDENES COMPROMETIDAS',
@@ -681,6 +705,7 @@ export async function buildProcurementConsolidatedXlsxBlob(
     { width: 24 }, // 10 Estado Gestion
   ];
   addInstitutionalBanner(
+    workbook,
     wsAlerts,
     10,
     'ALERTAS DE REPOSICIÓN DETECTADAS EN TIEMPO REAL Y SOLICITUDES API 653 EMITIDAS',
@@ -858,6 +883,7 @@ export async function buildProcurementConsolidatedXlsxBlob(
     { width: 34 }, // 17 Requisitos QA y Preservacion
   ];
   addInstitutionalBanner(
+    workbook,
     wsMat,
     17,
     'MATRIZ COMPLETA DE VARIABLES DE INSUMOS, REQUISICIONES Y PRESERVACIÓN QA/QC',

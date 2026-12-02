@@ -53,6 +53,7 @@ import {
   resolveApi653LinkForArchetype,
   summarizeTankApi653Status,
 } from '../utils/api653SystemIntegration';
+import { OfficialLogo } from './OfficialLogo';
 
 interface ScheduleViewProps {
   fieldStateMap: FieldStateMap;
@@ -183,21 +184,28 @@ export function ScheduleView({
       {/* Control Header */}
       <section className="sgm-card sgm-card-body">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <CalendarDays className="h-4 w-4 text-sky-700" />
-              <h2 className="text-sm font-bold text-slate-900">
-                Cronograma Maestro de {workOrders.length} Órdenes Programadas (Fast-Tracking +14 Días)
+          <div className="flex items-start gap-3">
+            <OfficialLogo
+              className="h-9 w-auto"
+              frameClassName="px-1.5 py-0.5"
+              heightPx={34}
+            />
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-800">
+                {INSTITUTIONAL_META.empresa} · RIF {INSTITUTIONAL_META.rif} · FORMATO OT ISO 9001 / API 653
+              </div>
+              <h2 className="mt-0.5 text-sm font-bold text-slate-900">
+                Órdenes de Trabajo y Cronograma Maestro ({workOrders.length} OT · Fast-Tracking +14 Días)
               </h2>
+              <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
+                Campaña {programStartDate} → {campaignEndDate} · Mostrando{' '}
+                <span className="font-bold text-slate-900">{filteredOrders.length}</span> de{' '}
+                {workOrders.length} OT · Carga filtrada:{' '}
+                <span className="font-bold text-sky-700">
+                  {totalFilteredHh.toLocaleString('es-VE')} HH
+                </span>
+              </p>
             </div>
-            <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
-              Campaña {programStartDate} → {campaignEndDate} · Mostrando{' '}
-              <span className="font-bold text-slate-900">{filteredOrders.length}</span> de{' '}
-              {workOrders.length} OT · Carga filtrada:{' '}
-              <span className="font-bold text-sky-700">
-                {totalFilteredHh.toLocaleString('es-VE')} HH
-              </span>
-            </p>
           </div>
 
           <div className="no-print flex flex-wrap items-center gap-2">
@@ -974,34 +982,49 @@ export function ScheduleView({
                       key={wo.otCode}
                       className="sgm-card overflow-hidden border-slate-300"
                     >
-                      {/* OT Card Top Banner */}
-                      <div className="flex flex-col gap-2 border-b border-slate-200 bg-slate-900 px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                            <span className="rounded bg-sky-600 px-2 py-0.5 font-bold text-white">
-                              {wo.otCode}
-                            </span>
-                            <span className="font-bold text-sky-300">{wo.tank}</span>
-                            <span className="text-slate-400">·</span>
-                            <span className="text-slate-200">EDT {wo.edt}</span>
-                            <span className="text-slate-400">·</span>
-                            <span className="text-indigo-300">
-                              {mm.mmProgramCodes.join(' / ')} ({mm.mmSopSection})
-                            </span>
-                            <span className="text-slate-400">·</span>
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                status === 'Completada'
-                                  ? 'bg-emerald-600 text-white'
-                                  : status === 'En Ejecución'
-                                    ? 'bg-sky-500 text-white'
-                                    : 'bg-slate-700 text-slate-200'
-                              }`}
-                            >
-                              {status} ({progressPct}%)
-                            </span>
+                      {/* OT Card Top Banner — Cajetín Institucional Normativo */}
+                      <div className="flex flex-col gap-3 border-b-2 border-slate-900 bg-slate-900 px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <OfficialLogo
+                            className="h-9 w-auto"
+                            frameClassName="px-1.5 py-0.5"
+                            heightPx={34}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                              ORDEN DE TRABAJO (OT) · {INSTITUTIONAL_META.empresa} · RIF{' '}
+                              {INSTITUTIONAL_META.rif}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                              <span className="rounded bg-sky-600 px-2 py-0.5 font-bold text-white">
+                                {wo.otCode}
+                              </span>
+                              <span className="font-bold text-sky-300">{wo.tank}</span>
+                              <span className="text-slate-400">·</span>
+                              <span className="text-slate-200">EDT {wo.edt}</span>
+                              <span className="text-slate-400">·</span>
+                              <span className="text-slate-200">
+                                {arch?.formatoNormativo ?? wo.formatoNormativo} (REV-01)
+                              </span>
+                              <span className="text-slate-400">·</span>
+                              <span className="text-indigo-300">
+                                {mm.mmProgramCodes.join(' / ')} ({mm.mmSopSection})
+                              </span>
+                              <span className="text-slate-400">·</span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  status === 'Completada'
+                                    ? 'bg-emerald-600 text-white'
+                                    : status === 'En Ejecución'
+                                      ? 'bg-sky-500 text-white'
+                                      : 'bg-slate-700 text-slate-200'
+                                }`}
+                              >
+                                {status} ({progressPct}%)
+                              </span>
+                            </div>
+                            <h3 className="mt-1 text-sm font-bold text-white">{wo.name}</h3>
                           </div>
-                          <h3 className="mt-1 text-sm font-bold text-white">{wo.name}</h3>
                         </div>
 
                         <div className="no-print flex shrink-0 items-center gap-2">

@@ -51,6 +51,7 @@ import {
 } from '../types/fieldState';
 import { DevicePrintModal } from './DevicePrintModal';
 import { DesignerCredit } from './DesignerCredit';
+import { OfficialLogo } from './OfficialLogo';
 import {
   generateWorkOrderPdfBlob,
   generateWorkOrderPrintHtml,
@@ -390,41 +391,56 @@ export function OrderDetailModal({
       aria-label={`Orden de Trabajo ${workOrder.otCode}`}
     >
       <div className="flex max-h-[94vh] w-full max-w-5xl min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
-        {/* Top Modal Header */}
-        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-mono font-bold text-sky-700">
-                {workOrder.otCode}
-              </span>
-              <span className="text-slate-300">·</span>
-              <span className="font-mono font-semibold text-slate-700">
-                {archetype.formatoNormativo}
-              </span>
-              <span className="text-slate-300">·</span>
-              <span className="font-semibold text-slate-700">
-                {archetype.bannerTipo}
-              </span>
-              <span className="text-slate-300">·</span>
-              <span
-                className={`font-semibold ${
-                  status === 'Completada'
-                    ? 'text-emerald-700'
-                    : status === 'En Ejecución'
-                      ? 'text-sky-700'
-                      : 'text-slate-600'
-                }`}
-              >
-                {status}
-              </span>
-            </div>
+        {/* Top Modal Header — Cajetín Normativo OT */}
+        <div className="flex flex-col gap-3 border-b-2 border-slate-900 bg-white px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <OfficialLogo
+              className="h-10 w-auto"
+              frameClassName="px-1.5 py-1"
+              heightPx={38}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-800">
+                ORDEN DE TRABAJO DE MANTENIMIENTO (OT) · {INSTITUTIONAL_META.empresa} · RIF{' '}
+                {INSTITUTIONAL_META.rif}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono font-bold text-white">
+                  {workOrder.otCode}
+                </span>
+                <span className="font-mono font-semibold text-slate-700">
+                  {archetype.formatoNormativo}
+                </span>
+                <span className="text-slate-300">·</span>
+                <span className="font-mono text-[11px] font-semibold text-slate-600">
+                  REV-01 · {INSTITUTIONAL_META.selloCodigo}
+                </span>
+                <span className="text-slate-300">·</span>
+                <span className="font-semibold text-slate-700">
+                  {archetype.bannerTipo}
+                </span>
+                <span className="text-slate-300">·</span>
+                <span
+                  className={`font-semibold ${
+                    status === 'Completada'
+                      ? 'text-emerald-700'
+                      : status === 'En Ejecución'
+                        ? 'text-sky-700'
+                        : 'text-slate-600'
+                  }`}
+                >
+                  {status}
+                </span>
+              </div>
 
-            <h2 className="mt-1.5 text-base font-bold leading-snug text-slate-900 sm:text-lg">
-              {archetype.edt} · {archetype.name}
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              {archetype.formatoDescripcion}
-            </p>
+              <h2 className="mt-1.5 text-base font-bold leading-snug text-slate-900 sm:text-lg">
+                {archetype.edt} · {archetype.name}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {archetype.formatoDescripcion} · Emisor: {INSTITUTIONAL_META.residente} ·{' '}
+                Responsable: {resolveOrderAssignee(workOrder, orderState).userName}
+              </p>
+            </div>
           </div>
 
           <div className="no-print flex shrink-0 flex-wrap items-center gap-2">

@@ -1304,13 +1304,13 @@ export function ProcurementModuleView({
     });
   }, [normativeItems, normativeAudit]);
 
-  const handleExportProcurementExcel = useCallback(() => {
+  const handleExportProcurementExcel = useCallback(async () => {
     const stamp = new Date().toISOString().slice(0, 10);
-    const blob = buildProcurementMatrixExcelBlob(normativeItems, normativeAudit);
-    triggerProcurementBlobDownload(blob, `Matriz_Procura_Normativa_API653_${stamp}.xls`);
+    const blob = await buildProcurementMatrixExcelBlob(normativeItems, normativeAudit);
+    triggerProcurementBlobDownload(blob, `Matriz_Procura_Normativa_API653_${stamp}.xlsx`);
     setNormativeToast({
       tone: 'success',
-      message: `Libro Excel (.XLS) de Procura Normativa descargado (${normativeItems.length} ítems).`,
+      message: `Libro Excel (.XLSX) de Procura Normativa descargado (${normativeItems.length} ítems).`,
     });
   }, [normativeItems, normativeAudit]);
 

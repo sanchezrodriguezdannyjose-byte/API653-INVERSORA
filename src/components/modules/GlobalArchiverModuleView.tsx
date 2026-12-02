@@ -42,6 +42,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import ExcelJS from 'exceljs';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
@@ -50,7 +51,13 @@ import {
   TankId,
   WorkOrder,
 } from '../../data/activitiesData';
-import { FieldStateMap, getOrderStatus } from '../../types/fieldState';
+import {
+  FieldStateMap,
+  evaluateOrderExpiry48h,
+  evaluateOrderHhDeviation,
+  getOrderProgress,
+  getOrderStatus,
+} from '../../types/fieldState';
 import {
   EvidenceRecord,
   listAllEvidences,
@@ -67,11 +74,15 @@ import {
 } from '../../utils/api653SystemIntegration';
 import { generateIso9001MasterPdfBlob } from '../../utils/iso9001PdfExport';
 import {
-  generateConsolidatedHistoryCsv,
   generateConsolidatedHistoryPdfBlob,
   generateTrackingAuditPdfBlob,
 } from '../../utils/mobilePrint';
 import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
+import {
+  addOfficialLogoToExcelWorksheet,
+  drawOfficialLogoInPdf,
+} from '../../utils/officialLogoAsset';
+import { OFFICIAL_LOGO_DATA_URL } from '../../utils/officialLogoBase64';
 import { SiahoIncidentRecord, UnsafeActRecord, EppInspectionRecord } from '../../types/siaho';
 import { MEDIA_ITEMS } from './MediaGalleryModuleView';
 import {
@@ -313,7 +324,9 @@ function buildTankBlueprintSvg(tankEvaluations: TankApi653EvaluationsMap): strin
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="420" viewBox="0 0 840 420">
   <rect width="840" height="420" fill="#020617"/>
   <rect x="16" y="16" width="808" height="388" rx="8" fill="none" stroke="#1e293b" stroke-width="2"/>
-  <text x="36" y="48" fill="#38bdf8" font-family="monospace" font-size="15" font-weight="bold">PLANOS ESQUEMÁTICOS API 653 / API 650 — INVERSORA LA EXPERTA B.G., C.A.</text>
+  <rect x="702" y="22" width="108" height="70" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+  <image href="${OFFICIAL_LOGO_DATA_URL}" x="708" y="25" width="96" height="64" preserveAspectRatio="xMidYMid meet"/>
+  <text x="36" y="48" fill="#38bdf8" font-family="monospace" font-size="14.5" font-weight="bold">PLANOS ESQUEMÁTICOS API 653 / API 650 — INVERSORA LA EXPERTA B.G., C.A.</text>
   <text x="36" y="68" fill="#94a3b8" font-family="monospace" font-size="11">TANQUES ATMOSFÉRICOS T-2303 · T-2208 · T-2209 | DOC: ${INSTITUTIONAL_META.documentoMaster}</text>
   ${rows}
   <text x="36" y="388" fill="#64748b" font-family="monospace" font-size="10">Generado en vivo por SGM API 653 · ${new Date().toISOString()}</text>
@@ -379,17 +392,29 @@ function buildChecklistWordDocBlob(params: {
 <title>Checklist API 653 - SGM</title>
 <style>
   body { font-family: Calibri, Arial, sans-serif; color: #0f172a; font-size: 11pt; }
-  h1 { color: #0369a1; font-size: 16pt; margin-bottom: 4pt; }
+  h1 { color: #0369a1; font-size: 16pt; margin: 0 0 4pt 0; }
   h2 { color: #0f172a; font-size: 12pt; margin-top: 14pt; border-bottom: 1px solid #cbd5e1; padding-bottom: 2pt; }
-  p.meta { color: #475569; font-size: 9.5pt; margin: 2pt 0 10pt 0; }
+  p.meta { color: #475569; font-size: 9.5pt; margin: 2pt 0 0 0; }
+  table.hdr { border: none; border-bottom: 2pt solid #0f172a; margin-bottom: 10pt; width: 100%; }
+  table.hdr td { border: none; padding: 4pt 2pt; vertical-align: middle; }
   table { border-collapse: collapse; width: 100%; margin-top: 6pt; font-size: 9.5pt; }
   th, td { border: 1px solid #cbd5e1; padding: 5pt 6pt; text-align: left; }
   th { background-color: #e0f2fe; color: #0c4a6e; font-weight: bold; }
 </style>
 </head>
 <body>
-  <h1>Lista de Verificación Integral API 653</h1>
-  <p class="meta"><b>Empresa:</b> ${escapeXmlHtml(INSTITUTIONAL_META.empresa)} &nbsp;|&nbsp; <b>Sistema:</b> ${escapeXmlHtml(INSTITUTIONAL_META.sistema)} &nbsp;|&nbsp; <b>Documento:</b> ${escapeXmlHtml(INSTITUTIONAL_META.documentoMaster)} &nbsp;|&nbsp; <b>Generado:</b> ${escapeXmlHtml(new Date().toLocaleString('es-VE'))}</p>
+  <table class="hdr">
+    <tr>
+      <td style="width:76%;">
+        <h1>Lista de Verificación Integral API 653</h1>
+        <p class="meta"><b>Empresa:</b> ${escapeXmlHtml(INSTITUTIONAL_META.empresa)} (${escapeXmlHtml(INSTITUTIONAL_META.rif)}) &nbsp;|&nbsp; <b>Sistema:</b> ${escapeXmlHtml(INSTITUTIONAL_META.sistema)}</p>
+        <p class="meta"><b>Documento:</b> ${escapeXmlHtml(INSTITUTIONAL_META.documentoMaster)} &nbsp;|&nbsp; <b>Generado:</b> ${escapeXmlHtml(new Date().toLocaleString('es-VE'))}</p>
+      </td>
+      <td style="width:24%;text-align:right;background-color:#ffffff;">
+        <img src="${OFFICIAL_LOGO_DATA_URL}" alt="${escapeXmlHtml(INSTITUTIONAL_META.empresa)}" width="84" height="57" style="border:1pt solid #cbd5e1;padding:2pt;background:#ffffff;" />
+      </td>
+    </tr>
+  </table>
 
   <h2>1. Resumen de Campaña y Órdenes de Trabajo</h2>
   <table>
@@ -417,78 +442,362 @@ function buildChecklistWordDocBlob(params: {
   return new Blob(['\ufeff' + html], { type: 'application/msword;charset=utf-8' });
 }
 
-function buildApi653EvaluationExcelBlob(
+function applyArchiverExcelBanner(
+  workbook: ExcelJS.Workbook,
+  ws: ExcelJS.Worksheet,
+  colCount: number,
+  title: string,
+  subtitle: string
+): void {
+  const lastCol = ws.getColumn(colCount).letter;
+  const endBanner = colCount > 1 ? ws.getColumn(colCount - 1).letter : lastCol;
+
+  ws.mergeCells(`A1:${endBanner}1`);
+  const r1 = ws.getCell('A1');
+  r1.value = `${INSTITUTIONAL_META.empresa}  |  ${INSTITUTIONAL_META.rif}  |  SGM API 653`;
+  r1.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  r1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+  r1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  ws.getRow(1).height = 24;
+
+  ws.mergeCells(`A2:${endBanner}2`);
+  const r2 = ws.getCell('A2');
+  r2.value = title;
+  r2.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+  r2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
+  r2.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  ws.getRow(2).height = 20;
+
+  ws.mergeCells(`A3:${endBanner}3`);
+  const r3 = ws.getCell('A3');
+  r3.value = subtitle;
+  r3.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF334155' } };
+  r3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+  r3.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  ws.getRow(3).height = 18;
+
+  if (colCount > 1) {
+    ws.mergeCells(`${lastCol}1:${lastCol}3`);
+    const logoCell = ws.getCell(`${lastCol}1`);
+    logoCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+    logoCell.border = {
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'medium', color: { argb: 'FF0369A1' } },
+      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    };
+    addOfficialLogoToExcelWorksheet(workbook, ws, {
+      tlCol: colCount - 1 + 0.18,
+      tlRow: 0.12,
+      heightPx: 66,
+    });
+  }
+
+  ws.getRow(4).height = 8;
+}
+
+async function buildApi653EvaluationExcelBlob(
   tankId: TankId,
   rec: TankApi653EvaluationsMap[TankId]
-): Blob {
+): Promise<Blob> {
   const summary = summarizeTankApi653Status(rec);
   const res = summary.evalResult;
   const u = res.unitLabels;
+  const generatedLabel = new Date().toLocaleString('es-VE');
 
-  const xmlRow = (cells: Array<string | number>, isHeader = false) => {
-    const style = isHeader ? ' ss:StyleID="Header"' : '';
-    const cellXml = cells
-      .map((val) => {
-        const isNum = typeof val === 'number' && Number.isFinite(val);
-        const type = isNum ? 'Number' : 'String';
-        return `<Cell${style}><Data ss:Type="${type}">${escapeXmlHtml(val)}</Data></Cell>`;
-      })
-      .join('');
-    return `<Row>${cellXml}</Row>`;
-  };
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Ing. Danny José Sánchez Rodríguez — SGM API 653';
+  workbook.company = INSTITUTIONAL_META.empresa;
+  workbook.created = new Date();
 
-  const summaryRows = [
-    xmlRow(['Parámetro API 653', 'Valor / Dictamen', 'Unidad / Referencia'], true),
-    xmlRow(['Tanque Evaluado', tankId, INSTITUTIONAL_META.empresa]),
-    xmlRow(['Dictamen Integral', summary.status, `${summary.evaluatedCount}/5 pasos confirmados`]),
-    xmlRow(['Altura Máxima Llenado (H_max)', summary.hMaxLabel, u.lenLarge]),
-    xmlRow(['Espesor Mínimo Proyectado Fondo (MRT)', summary.mrtLabel, u.lenSmall]),
-    xmlRow(['Intervalos de Inspección', summary.intervalsLabel, 'API 653 Sec. 6']),
-    xmlRow(['Estado Envolvente (Sec. 4.3)', res.shellStatus, res.vdpActive ? 'Método VDP' : 'Método 1-Pie']),
-    xmlRow(['Evaluación Picaduras', res.pittingStatus, 'API 653 Sec. 4.3.2']),
-    xmlRow(['Protección Catódica', res.cpStatus, `${rec.input.cpPotentialMv.toFixed(0)} mV`]),
-    xmlRow(['Asentamientos (Anexo B)', res.settlementStatus, `R2 = ${rec.input.cosineR2.toFixed(2)}`]),
-    xmlRow(['Diámetro Nominal', Number(rec.input.diameter.toFixed(2)), u.lenLarge]),
-    xmlRow(['Altura Total', Number(rec.input.totalHeight.toFixed(2)), u.lenLarge]),
-    xmlRow(['Gravedad Específica Fluido (G)', Number(rec.input.specificGravity.toFixed(3)), 'Adimensional']),
-    xmlRow(['Factor UT', Number(res.factorUt.toFixed(4)), 'API 653']),
-    xmlRow(['Actualizado Por', rec.updatedBy || 'Sistema SGM', rec.updatedAt || new Date().toISOString()]),
-  ].join('\n');
+  const wsSum = workbook.addWorksheet(`Resumen_${tankId}`, {
+    views: [{ state: 'frozen', ySplit: 5 }],
+  });
+  wsSum.columns = [{ width: 40 }, { width: 28 }, { width: 30 }];
+  applyArchiverExcelBanner(
+    workbook,
+    wsSum,
+    3,
+    `EVALUACIÓN DE INTEGRIDAD Y ESPESORES API 653 — ${tankId}`,
+    `Documento: ${INSTITUTIONAL_META.documentoMaster}   ·   Generado: ${generatedLabel}`
+  );
 
-  const stepsRows = [
-    xmlRow(['Paso', 'Módulo de Evaluación', 'Confirmado'], true),
-    xmlRow([1, 'Paso 1: Datos, UT y Cargas Externas', rec.evaluatedSteps[1] ? 'SÍ' : 'PENDIENTE']),
-    xmlRow([2, 'Paso 2: Envolvente y Picaduras', rec.evaluatedSteps[2] ? 'SÍ' : 'PENDIENTE']),
-    xmlRow([3, 'Paso 3: Fondo, Anular y Techo', rec.evaluatedSteps[3] ? 'SÍ' : 'PENDIENTE']),
-    xmlRow([4, 'Paso 4: Asentamientos y Verticalidad', rec.evaluatedSteps[4] ? 'SÍ' : 'PENDIENTE']),
-    xmlRow([5, 'Paso 5: Intervalos, Secc. 9 y 13', rec.evaluatedSteps[5] ? 'SÍ' : 'PENDIENTE']),
-  ].join('\n');
+  const h1 = wsSum.getRow(5);
+  h1.values = ['Parámetro API 653', 'Valor / Dictamen', 'Unidad / Referencia'];
+  h1.height = 24;
+  for (let c = 1; c <= 3; c += 1) {
+    const cell = h1.getCell(c);
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+  }
 
-  const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Styles>
-  <Style ss:ID="Header">
-   <Font ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="#0369A1" ss:Pattern="Solid"/>
-  </Style>
- </Styles>
- <Worksheet ss:Name="Resumen_${escapeXmlHtml(tankId)}">
-  <Table>
-   ${summaryRows}
-  </Table>
- </Worksheet>
- <Worksheet ss:Name="Pasos_Evaluados">
-  <Table>
-   ${stepsRows}
-  </Table>
- </Worksheet>
-</Workbook>`;
+  const summaryRows: Array<[string, string | number, string]> = [
+    ['Tanque Evaluado', tankId, INSTITUTIONAL_META.empresa],
+    ['Dictamen Integral', summary.status, `${summary.evaluatedCount}/5 pasos confirmados`],
+    ['Altura Máxima Llenado (H_max)', summary.hMaxLabel, u.lenLarge],
+    ['Espesor Mínimo Proyectado Fondo (MRT)', summary.mrtLabel, u.lenSmall],
+    ['Intervalos de Inspección', summary.intervalsLabel, 'API 653 Sec. 6'],
+    ['Estado Envolvente (Sec. 4.3)', res.shellStatus, res.vdpActive ? 'Método VDP' : 'Método 1-Pie'],
+    ['Evaluación Picaduras', res.pittingStatus, 'API 653 Sec. 4.3.2'],
+    ['Protección Catódica', res.cpStatus, `${rec.input.cpPotentialMv.toFixed(0)} mV`],
+    ['Asentamientos (Anexo B)', res.settlementStatus, `R2 = ${rec.input.cosineR2.toFixed(2)}`],
+    ['Diámetro Nominal', Number(rec.input.diameter.toFixed(2)), u.lenLarge],
+    ['Altura Total', Number(rec.input.totalHeight.toFixed(2)), u.lenLarge],
+    ['Gravedad Específica Fluido (G)', Number(rec.input.specificGravity.toFixed(3)), 'Adimensional'],
+    ['Factor UT', Number(res.factorUt.toFixed(4)), 'API 653'],
+    ['Actualizado Por', rec.updatedBy || 'Sistema SGM', rec.updatedAt || new Date().toISOString()],
+  ];
+  summaryRows.forEach((vals, idx) => {
+    const r = wsSum.getRow(6 + idx);
+    r.values = vals;
+    r.height = 21;
+    const bg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+    for (let c = 1; c <= 3; c += 1) {
+      const cell = r.getCell(c);
+      cell.font = {
+        name: 'Calibri',
+        size: 9.5,
+        bold: c <= 2,
+        color: { argb: c === 2 ? 'FF0369A1' : 'FF0F172A' },
+      };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+    }
+  });
 
-  return new Blob([workbookXml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  const wsSteps = workbook.addWorksheet('Pasos_Evaluados', {
+    views: [{ state: 'frozen', ySplit: 5 }],
+  });
+  wsSteps.columns = [{ width: 12 }, { width: 44 }, { width: 28 }];
+  applyArchiverExcelBanner(
+    workbook,
+    wsSteps,
+    3,
+    `PASOS DE EVALUACIÓN ESTRUCTURAL API 653 — ${tankId}`,
+    `Documento: ${INSTITUTIONAL_META.documentoMaster}   ·   Generado: ${generatedLabel}`
+  );
+
+  const h2 = wsSteps.getRow(5);
+  h2.values = ['Paso', 'Módulo de Evaluación', 'Confirmado'];
+  h2.height = 24;
+  for (let c = 1; c <= 3; c += 1) {
+    const cell = h2.getCell(c);
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+  }
+
+  const stepsRows: Array<[number, string, string]> = [
+    [1, 'Paso 1: Datos, UT y Cargas Externas', rec.evaluatedSteps[1] ? 'SÍ' : 'PENDIENTE'],
+    [2, 'Paso 2: Envolvente y Picaduras', rec.evaluatedSteps[2] ? 'SÍ' : 'PENDIENTE'],
+    [3, 'Paso 3: Fondo, Anular y Techo', rec.evaluatedSteps[3] ? 'SÍ' : 'PENDIENTE'],
+    [4, 'Paso 4: Asentamientos y Verticalidad', rec.evaluatedSteps[4] ? 'SÍ' : 'PENDIENTE'],
+    [5, 'Paso 5: Intervalos, Secc. 9 y 13', rec.evaluatedSteps[5] ? 'SÍ' : 'PENDIENTE'],
+  ];
+  stepsRows.forEach((vals, idx) => {
+    const r = wsSteps.getRow(6 + idx);
+    r.values = vals;
+    r.height = 22;
+    for (let c = 1; c <= 3; c += 1) {
+      const cell = r.getCell(c);
+      cell.font = {
+        name: 'Calibri',
+        size: 9.5,
+        bold: c !== 2,
+        color: { argb: vals[2] === 'SÍ' && c === 3 ? 'FF166534' : 'FF0F172A' },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: {
+          argb: c === 3 ? (vals[2] === 'SÍ' ? 'FFDCFCE7' : 'FFFEF3C7') : idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF',
+        },
+      };
+      cell.alignment = { vertical: 'middle', horizontal: c === 2 ? 'left' : 'center' };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+    }
+  });
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+}
+
+async function buildConsolidatedHistoryXlsxBlob(params: {
+  workOrders: WorkOrder[];
+  archetypes: ActivityArchetype[];
+  fieldStateMap: FieldStateMap;
+  programStartDate: string;
+}): Promise<Blob> {
+  const { workOrders, archetypes, fieldStateMap, programStartDate } = params;
+  const archetypeMap = new Map(archetypes.map((a) => [a.code, a]));
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Ing. Danny José Sánchez Rodríguez — SGM API 653';
+  workbook.company = INSTITUTIONAL_META.empresa;
+  workbook.created = new Date();
+
+  const generatedLabel = new Date().toLocaleString('es-VE');
+  const ws = workbook.addWorksheet('Historial_OT', {
+    views: [{ state: 'frozen', ySplit: 5 }],
+  });
+  ws.columns = [
+    { width: 15 },
+    { width: 10 },
+    { width: 10 },
+    { width: 22 },
+    { width: 34 },
+    { width: 20 },
+    { width: 13 },
+    { width: 12 },
+    { width: 13 },
+    { width: 13 },
+    { width: 11 },
+    { width: 13 },
+    { width: 13 },
+    { width: 13 },
+    { width: 13 },
+    { width: 12 },
+    { width: 12 },
+    { width: 12 },
+    { width: 14 },
+    { width: 13 },
+    { width: 13 },
+    { width: 13 },
+    { width: 12 },
+    { width: 15 },
+    { width: 12 },
+    { width: 12 },
+    { width: 14 },
+    { width: 20 },
+    { width: 30 },
+  ];
+
+  applyArchiverExcelBanner(
+    workbook,
+    ws,
+    29,
+    'HISTORIAL CONSOLIDADO DE ÓRDENES DE TRABAJO, AVANCE Y CONTROL HH (API 653)',
+    `Inicio Programa: ${programStartDate}   ·   Documento: ${INSTITUTIONAL_META.documentoMaster}   ·   Generado: ${generatedLabel}`
+  );
+
+  const headerRow = ws.getRow(5);
+  headerRow.values = [
+    'Codigo_OT',
+    'Tanque',
+    'EDT',
+    'Fase',
+    'Actividad',
+    'Norma',
+    'Modalidad',
+    'Prioridad',
+    'Fecha_Inicio',
+    'Fecha_Fin',
+    'Dias_Plan',
+    'HH_Plan',
+    'HH_Ganadas',
+    'HH_Reales',
+    'Desviacion_HH',
+    'Pasos_OK',
+    'Pasos_Tot',
+    'Avance_Pct',
+    'Firma_Residente',
+    'Firma_SIAHO',
+    'Firma_QAQC',
+    'Firma_Frente',
+    'Total_Firmas',
+    'Estado_OT',
+    'Alerta_48h',
+    'Alerta_HH',
+    'Req_Revision',
+    'Ultima_Act',
+    'Bitacora_Campo',
+  ];
+  headerRow.height = 26;
+  for (let c = 1; c <= 29; c += 1) {
+    const cell = headerRow.getCell(c);
+    cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  }
+  ws.autoFilter = 'A5:AC5';
+
+  workOrders.forEach((wo, idx) => {
+    const arch = archetypeMap.get(wo.archetypeCode);
+    const state = fieldStateMap[wo.otCode];
+    const status = getOrderStatus(state);
+    const prog = arch
+      ? getOrderProgress(arch, state)
+      : { checked: 0, total: 0, signatures: 0 };
+    const dev = evaluateOrderHhDeviation(wo, arch, state);
+    const exp = evaluateOrderExpiry48h(wo, state);
+    const realHh = dev.recordedHh !== null ? dev.recordedHh : dev.earnedHh;
+    const deltaHh = Math.round((realHh - wo.hh) * 10) / 10;
+    const pct = prog.total > 0 ? Math.round((prog.checked / prog.total) * 100) : 0;
+
+    const r = ws.getRow(6 + idx);
+    r.values = [
+      wo.otCode,
+      wo.tank,
+      wo.edt,
+      wo.phaseLabel,
+      wo.name,
+      wo.norma,
+      wo.modality,
+      wo.priority,
+      wo.startDate,
+      wo.endDate,
+      wo.days,
+      wo.hh,
+      dev.earnedHh,
+      realHh,
+      deltaHh,
+      prog.checked,
+      prog.total,
+      pct / 100,
+      state?.signatures?.residente ? 'Sí' : 'No',
+      state?.signatures?.siaho ? 'Sí' : 'No',
+      state?.signatures?.qaqc ? 'Sí' : 'No',
+      state?.signatures?.frente ? 'Sí' : 'No',
+      prog.signatures,
+      status,
+      exp.isExpiringUnder48h ? exp.urgencyLabel : exp.isOverdue ? exp.urgencyLabel : 'OK',
+      dev.severity === 'none' ? 'En Plan' : dev.reasonLabel,
+      state?.needsReview ? 'SÍ' : 'NO',
+      state?.updatedAt ?? '—',
+      state?.notes ?? '',
+    ];
+    r.height = 20;
+    const bg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+    for (let c = 1; c <= 29; c += 1) {
+      const cell = r.getCell(c);
+      cell.font = { name: 'Calibri', size: 9, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+    }
+    r.getCell(18).numFmt = '0%';
+  });
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
 }
 
 function buildSiahoSummaryPdfBlob(params: {
@@ -501,18 +810,22 @@ function buildSiahoSummaryPdfBlob(params: {
   const pageWidth = doc.internal.pageSize.getWidth();
 
   doc.setFillColor(15, 23, 42);
-  doc.rect(0, 0, pageWidth, 24, 'F');
+  doc.rect(0, 0, pageWidth, 22, 'F');
+  drawOfficialLogoInPdf(doc, pageWidth - 30.5, 4.5, 18.5, 12.5);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
+  doc.setFontSize(12);
   doc.setTextColor(255, 255, 255);
-  doc.text('REGISTRO CONSOLIDADO SIAHO — INCIDENTES, ACTOS INSEGUROS Y EPP', 12, 11);
+  doc.text('REGISTRO CONSOLIDADO SIAHO — INCIDENTES, ACTOS INSEGUROS Y EPP', 12, 11, {
+    maxWidth: pageWidth - 50,
+  });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(148, 163, 184);
   doc.text(
-    `${INSTITUTIONAL_META.empresa} · ${INSTITUTIONAL_META.sistema} · ${new Date().toLocaleString('es-VE')}`,
+    `${INSTITUTIONAL_META.empresa} · ${INSTITUTIONAL_META.rif} · ${new Date().toLocaleString('es-VE')}`,
     12,
-    18
+    18.5,
+    { maxWidth: pageWidth - 50 }
   );
 
   let cursorY = 30;
@@ -792,21 +1105,19 @@ export function GlobalArchiverModuleView({
       name: 'historial.xlsx',
       extension: 'XLSX',
       fileCategory: 'spreadsheet',
-      sizeLabel: 'CSV/Excel',
+      sizeLabel: 'Excel .xlsx',
       sizeBytesApprox: 420,
       tankTag: 'Todos',
-      description: `Matriz exportable de las ${workOrders.length} Órdenes de Trabajo, HH y estatus`,
+      description: `Libro Excel (.xlsx) con logo oficial de las ${workOrders.length} Órdenes de Trabajo, HH y estatus`,
       sourceLabel: 'Sistema SGM',
-      previewKind: 'text_builder',
-      buildBlob: async () => {
-        const csv = generateConsolidatedHistoryCsv({
+      previewKind: 'office_doc',
+      buildBlob: async () =>
+        buildConsolidatedHistoryXlsxBlob({
           workOrders,
           archetypes,
           fieldStateMap,
           programStartDate,
-        });
-        return new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      },
+        }),
     });
 
     items.push({
@@ -937,10 +1248,10 @@ export function GlobalArchiverModuleView({
       items.push({
         id: `sys-api653-eval-${tankId}`,
         folderId: '04_espesores_ut',
-        name: `Evaluacion_Espesores_API653_${tankId}.xls`,
-        extension: 'XLS',
+        name: `Evaluacion_Espesores_API653_${tankId}.xlsx`,
+        extension: 'XLSX',
         fileCategory: 'spreadsheet',
-        sizeLabel: `Excel · ${summary.evaluatedCount}/5`,
+        sizeLabel: `Excel .xlsx · ${summary.evaluatedCount}/5`,
         sizeBytesApprox: 240,
         tankTag: tankId,
         description: `Estado: ${summary.status} · H_max: ${summary.hMaxLabel} · MRT: ${summary.mrtLabel}`,

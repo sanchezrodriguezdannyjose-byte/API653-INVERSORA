@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
@@ -25,6 +26,7 @@ import {
   saveLocalArchiveBlob,
   saveLocalArchiveFiles,
 } from './archiveStorage';
+import { addOfficialLogoToExcelWorksheet, drawOfficialLogoInPdf } from './officialLogoAsset';
 
 export type ProcurementLifecycleStage =
   | 'solped'
@@ -1107,18 +1109,22 @@ export function buildProcurementMatrixPdfBlob(
   const pageWidth = doc.internal.pageSize.getWidth();
 
   doc.setFillColor(15, 23, 42);
-  doc.rect(0, 0, pageWidth, 24, 'F');
+  doc.rect(0, 0, pageWidth, 22, 'F');
+  drawOfficialLogoInPdf(doc, pageWidth - 31, 4.5, 19, 13);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(255, 255, 255);
-  doc.text('MATRIZ MAESTRA DE PROCURA NORMATIVA — SGM API 653 / ISO 9001:2026', 12, 11);
+  doc.text('MATRIZ MAESTRA DE PROCURA NORMATIVA — SGM API 653 / ISO 9001:2026', 12, 11, {
+    maxWidth: pageWidth - 54,
+  });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(148, 163, 184);
   doc.text(
-    `${INSTITUTIONAL_META.empresa} · ${INSTITUTIONAL_META.documentoMaster} · Generado: ${new Date().toLocaleString('es-VE')}`,
+    `${INSTITUTIONAL_META.empresa} · ${INSTITUTIONAL_META.rif} · ${INSTITUTIONAL_META.documentoMaster} · Generado: ${new Date().toLocaleString('es-VE')}`,
     12,
-    18
+    18,
+    { maxWidth: pageWidth - 54 }
   );
 
   autoTable(doc, {
@@ -1194,116 +1200,232 @@ export function buildProcurementMatrixPdfBlob(
   return doc.output('blob');
 }
 
-function escapeXmlCell(value: unknown): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+function styleProcurementBannerSheet(
+  workbook: ExcelJS.Workbook,
+  ws: ExcelJS.Worksheet,
+  colCount: number,
+  title: string,
+  subtitle: string
+): void {
+  const lastCol = ws.getColumn(colCount).letter;
+  const endBannerCol = colCount > 1 ? ws.getColumn(colCount - 1).letter : lastCol;
+
+  ws.mergeCells(`A1:${endBannerCol}1`);
+  const c1 = ws.getCell('A1');
+  c1.value = `${INSTITUTIONAL_META.empresa}  |  ${INSTITUTIONAL_META.rif}  |  SGM API 653`;
+  c1.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  c1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+  c1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  ws.getRow(1).height = 24;
+
+  ws.mergeCells(`A2:${endBannerCol}2`);
+  const c2 = ws.getCell('A2');
+  c2.value = title;
+  c2.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+  c2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
+  c2.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  ws.getRow(2).height = 20;
+
+  ws.mergeCells(`A3:${endBannerCol}3`);
+  const c3 = ws.getCell('A3');
+  c3.value = subtitle;
+  c3.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF334155' } };
+  c3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+  c3.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  ws.getRow(3).height = 18;
+
+  if (colCount > 1) {
+    ws.mergeCells(`${lastCol}1:${lastCol}3`);
+    const logoCell = ws.getCell(`${lastCol}1`);
+    logoCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+    logoCell.border = {
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'medium', color: { argb: 'FF0369A1' } },
+      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    };
+    addOfficialLogoToExcelWorksheet(workbook, ws, {
+      tlCol: colCount - 1 + 0.18,
+      tlRow: 0.12,
+      heightPx: 66,
+    });
+  }
+
+  ws.getRow(4).height = 8;
 }
 
-export function buildProcurementMatrixExcelBlob(
+export async function buildProcurementMatrixExcelBlob(
   items: NormativeProcurementItem[],
   audit: SystemProcurementAudit
-): Blob {
+): Promise<Blob> {
   const stageLabelMap = new Map(PROCUREMENT_STAGES.map((s) => [s.id, s.label]));
   const pkgMap = new Map(PROCUREMENT_PACKAGES.map((p) => [p.id, p.shortTitle]));
 
-  const rowXml = (cells: Array<string | number>, isHeader = false) => {
-    const style = isHeader ? ' ss:StyleID="Header"' : '';
-    const content = cells
-      .map((c) => {
-        const isNum = typeof c === 'number' && Number.isFinite(c);
-        return `<Cell${style}><Data ss:Type="${isNum ? 'Number' : 'String'}">${escapeXmlCell(c)}</Data></Cell>`;
-      })
-      .join('');
-    return `<Row>${content}</Row>`;
-  };
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Ing. Danny José Sánchez Rodríguez — SGM API 653';
+  workbook.company = INSTITUTIONAL_META.empresa;
+  workbook.created = new Date();
 
-  const matrixRows = [
-    rowXml(
-      [
-        'Código',
-        'Paquete Normativo',
-        'Título / Requerimiento',
-        'Fase',
-        'Tanque',
-        'OT Vinculadas',
-        'Normativa',
-        'Cantidad',
-        'Unidad',
-        'Prioridad',
-        'Etapa Ciclo ISO 8.4',
-        'Proveedor',
-        'N° OC',
-        'Fecha Meta',
-        'Presupuesto USD',
-        'Cumplimiento QA',
-        'Requisitos QA/QC y Preservación',
-      ],
-      true
-    ),
-    ...items.map((item) => {
-      const done = item.checklist.filter((c) => c.done).length;
-      return rowXml([
-        item.code,
-        pkgMap.get(item.packageId) ?? item.packageId,
-        item.title,
-        item.phaseId,
-        item.tankTag,
-        item.linkedOts,
-        item.normaRefs,
-        item.quantity,
-        item.unit,
-        item.priority,
-        stageLabelMap.get(item.stage) ?? item.stage,
-        item.supplierName,
-        item.ocNumber || 'Pendiente',
-        item.targetDateYmd,
-        item.estimatedCostUsd,
-        `${done}/${item.checklist.length}`,
-        `${item.qaRequirements} | ${item.preservationSpec}`,
-      ]);
-    }),
-  ].join('\n');
+  const generatedLabel = new Date().toLocaleString('es-VE');
 
-  const summaryRows = [
-    rowXml(['Indicador de Procura Normativa', 'Valor'], true),
-    rowXml(['Empresa', INSTITUTIONAL_META.empresa]),
-    rowXml(['Total Requisiciones', audit.totalItems]),
-    rowXml(['Liberadas a Frente de Obra', `${audit.releasedCount} (${audit.releasedPct}%)`]),
-    rowXml(['Cumplimiento Requisitos Normativos', `${audit.compliancePct}%`]),
-    rowXml(['Presupuesto Total Estimado USD', audit.totalBudgetUsd]),
-    rowXml(['Comprometido en OC USD', audit.committedBudgetUsd]),
-    rowXml(['Ítems Críticos Pendientes', audit.criticalPendingCount]),
-  ].join('\n');
+  const wsMatrix = workbook.addWorksheet('Matriz_Procura_Normativa', {
+    views: [{ state: 'frozen', ySplit: 5 }],
+  });
+  wsMatrix.columns = [
+    { width: 14 },
+    { width: 22 },
+    { width: 32 },
+    { width: 12 },
+    { width: 12 },
+    { width: 20 },
+    { width: 24 },
+    { width: 12 },
+    { width: 10 },
+    { width: 12 },
+    { width: 24 },
+    { width: 24 },
+    { width: 18 },
+    { width: 14 },
+    { width: 16 },
+    { width: 14 },
+    { width: 34 },
+  ];
+  styleProcurementBannerSheet(
+    workbook,
+    wsMatrix,
+    17,
+    'MATRIZ MAESTRA DE PROCURA NORMATIVA — API 653 / ISO 9001 CL. 8.4',
+    `Documento: ${INSTITUTIONAL_META.documentoMaster}   ·   Tanques: ${INSTITUTIONAL_META.tanques.join(', ')}   ·   Generado: ${generatedLabel}`
+  );
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Styles>
-  <Style ss:ID="Header">
-   <Font ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="#0369A1" ss:Pattern="Solid"/>
-  </Style>
- </Styles>
- <Worksheet ss:Name="Matriz_Procura_Normativa">
-  <Table>
-   ${matrixRows}
-  </Table>
- </Worksheet>
- <Worksheet ss:Name="Resumen_Ejecutivo">
-  <Table>
-   ${summaryRows}
-  </Table>
- </Worksheet>
-</Workbook>`;
+  const headerRow = wsMatrix.getRow(5);
+  headerRow.values = [
+    'Código',
+    'Paquete Normativo',
+    'Título / Requerimiento',
+    'Fase',
+    'Tanque',
+    'OT Vinculadas',
+    'Normativa',
+    'Cantidad',
+    'Unidad',
+    'Prioridad',
+    'Etapa Ciclo ISO 8.4',
+    'Proveedor',
+    'N° OC',
+    'Fecha Meta',
+    'Presupuesto USD',
+    'Cumplimiento QA',
+    'Requisitos QA/QC y Preservación',
+  ];
+  headerRow.height = 26;
+  for (let c = 1; c <= 17; c += 1) {
+    const cell = headerRow.getCell(c);
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  }
+  wsMatrix.autoFilter = 'A5:Q5';
 
-  return new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  items.forEach((item, idx) => {
+    const done = item.checklist.filter((c) => c.done).length;
+    const r = wsMatrix.getRow(6 + idx);
+    r.values = [
+      item.code,
+      pkgMap.get(item.packageId) ?? item.packageId,
+      item.title,
+      item.phaseId,
+      item.tankTag,
+      item.linkedOts,
+      item.normaRefs,
+      item.quantity,
+      item.unit,
+      item.priority,
+      stageLabelMap.get(item.stage) ?? item.stage,
+      item.supplierName,
+      item.ocNumber || 'Pendiente',
+      item.targetDateYmd,
+      item.estimatedCostUsd,
+      `${done}/${item.checklist.length}`,
+      `${item.qaRequirements} | ${item.preservationSpec}`,
+    ];
+    r.height = 22;
+    const bg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+    for (let c = 1; c <= 17; c += 1) {
+      const cell = r.getCell(c);
+      cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+      cell.alignment = { vertical: 'middle', wrapText: true };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+    }
+    r.getCell(15).numFmt = '"$"#,##0.00';
+    r.getCell(15).alignment = { vertical: 'middle', horizontal: 'right' };
+  });
+
+  const wsSummary = workbook.addWorksheet('Resumen_Ejecutivo', {
+    views: [{ state: 'frozen', ySplit: 5 }],
+  });
+  wsSummary.columns = [{ width: 42 }, { width: 28 }];
+  styleProcurementBannerSheet(
+    workbook,
+    wsSummary,
+    2,
+    'RESUMEN EJECUTIVO DE PROCURA NORMATIVA',
+    `Documento: ${INSTITUTIONAL_META.documentoMaster}   ·   Generado: ${generatedLabel}`
+  );
+
+  const sumHeader = wsSummary.getRow(5);
+  sumHeader.values = ['Indicador de Procura Normativa', 'Valor'];
+  sumHeader.height = 24;
+  for (let c = 1; c <= 2; c += 1) {
+    const cell = sumHeader.getCell(c);
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+  }
+
+  const summaryRows: Array<[string, string | number, string?]> = [
+    ['Empresa / Razón Social', `${INSTITUTIONAL_META.empresa} (${INSTITUTIONAL_META.rif})`],
+    ['Total Requisiciones', audit.totalItems, '#,##0'],
+    ['Liberadas a Frente de Obra', `${audit.releasedCount} (${audit.releasedPct}%)`],
+    ['Cumplimiento Requisitos Normativos', `${audit.compliancePct}%`],
+    ['Presupuesto Total Estimado USD', audit.totalBudgetUsd, '"$"#,##0.00'],
+    ['Comprometido en OC USD', audit.committedBudgetUsd, '"$"#,##0.00'],
+    ['Ítems Críticos Pendientes', audit.criticalPendingCount, '#,##0'],
+  ];
+  summaryRows.forEach(([label, value, fmt], idx) => {
+    const r = wsSummary.getRow(6 + idx);
+    r.values = [label, value];
+    r.height = 22;
+    const bg = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+    for (let c = 1; c <= 2; c += 1) {
+      const cell = r.getCell(c);
+      cell.font = {
+        name: 'Calibri',
+        size: 10,
+        bold: c === 2,
+        color: { argb: c === 2 ? 'FF0369A1' : 'FF0F172A' },
+      };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+    }
+    if (fmt) r.getCell(2).numFmt = fmt;
+  });
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
 }
 
 export async function saveProcurementMatrixToArchiver(
@@ -1319,10 +1441,10 @@ export async function saveProcurementMatrixToArchiver(
 ): Promise<{ pdfName: string; xlsName: string }> {
   const stamp = new Date().toISOString().slice(0, 10);
   const pdfName = `Matriz_Procura_Normativa_API653_${stamp}.pdf`;
-  const xlsName = prebuiltExcel?.fileName ?? `Matriz_Procura_Normativa_API653_${stamp}.xls`;
+  const xlsName = prebuiltExcel?.fileName ?? `Matriz_Procura_Normativa_API653_${stamp}.xlsx`;
 
   const pdfBlob = buildProcurementMatrixPdfBlob(items, audit);
-  const xlsBlob = prebuiltExcel?.blob ?? buildProcurementMatrixExcelBlob(items, audit);
+  const xlsBlob = prebuiltExcel?.blob ?? (await buildProcurementMatrixExcelBlob(items, audit));
 
   const folders = loadLocalArchiveFolders();
   const targetFolderId = folders.some((f) => f.id === '13_procura_scada_kpi')
@@ -1363,8 +1485,10 @@ export async function saveProcurementMatrixToArchiver(
       ownerId: 'dispositivo',
       folderId: targetFolderId,
       name: xlsName,
-      extension: prebuiltExcel?.extension ?? 'XLS',
-      mimeType: prebuiltExcel?.mimeType ?? 'application/vnd.ms-excel',
+      extension: prebuiltExcel?.extension ?? 'XLSX',
+      mimeType:
+        prebuiltExcel?.mimeType ??
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       fileCategory: 'spreadsheet',
       sizeBytes: xlsBlob.size,
       chunkCount: 1,
@@ -1372,7 +1496,7 @@ export async function saveProcurementMatrixToArchiver(
       otCode: 'PROCURA-API653',
       notes:
         prebuiltExcel?.notes ??
-        `Libro Excel SpreadsheetML de Procura Normativa (${audit.totalItems} ítems).`,
+        `Libro Excel (.xlsx) de Procura Normativa (${audit.totalItems} ítems).`,
       sourceType: 'system_sync',
       uploadedByEmail: 'Módulo Procura Normativa',
       createdAtIso: nowIso,

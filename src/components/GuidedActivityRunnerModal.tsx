@@ -54,6 +54,7 @@ import {
 } from '../utils/evidenceStorage';
 import { CameraPhotoCaptureControl } from './CameraPhotoCaptureControl';
 import { DesignerCredit } from './DesignerCredit';
+import { OfficialLogo } from './OfficialLogo';
 
 interface GuidedActivityRunnerModalProps {
   isOpen: boolean;
@@ -775,30 +776,39 @@ export function GuidedActivityRunnerModal({
     >
       <div className="flex max-h-[94vh] w-full max-w-6xl min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
         {/* Top Modal Header */}
-        <header className="flex flex-col gap-3 border-b border-slate-200 bg-white px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-              <span className="font-semibold text-sky-800">
-                Ejecución Guiada Paso a Paso
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{INSTITUTIONAL_META.empresa}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                Operador: <strong className="text-slate-900">{activeUserName}</strong>
-              </span>
-              {!isProgramStarted && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-semibold text-amber-700">
-                    Programa Base (sin iniciar fecha real)
-                  </span>
-                </>
-              )}
+        <header className="flex flex-col gap-3 border-b-2 border-slate-900 bg-white px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <OfficialLogo
+              className="h-9 w-auto"
+              frameClassName="px-1.5 py-0.5"
+              heightPx={34}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <span className="font-semibold text-sky-800">
+                  Ejecución Guiada OT (ISO 9001 / API 653)
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {INSTITUTIONAL_META.empresa} · RIF {INSTITUTIONAL_META.rif}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">
+                  Operador: <strong className="text-slate-900">{activeUserName}</strong>
+                </span>
+                {!isProgramStarted && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-amber-700">
+                      Programa Base (sin iniciar fecha real)
+                    </span>
+                  </>
+                )}
+              </div>
+              <h2 className="mt-1 truncate text-base font-bold text-slate-900 sm:text-lg">
+                {activePhaseMeta.roman}: {activeWorkOrder.otCode} — {activeWorkOrder.name}
+              </h2>
             </div>
-            <h2 className="mt-1 truncate text-base font-bold text-slate-900 sm:text-lg">
-              {activePhaseMeta.roman}: {activeWorkOrder.otCode} — {activeWorkOrder.name}
-            </h2>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">

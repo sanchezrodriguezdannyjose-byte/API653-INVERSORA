@@ -66,7 +66,8 @@ export function ModuleWindow({
 
             <OfficialLogo
               className="h-7 w-auto"
-              frameClassName="hidden px-1.5 py-0.5 sm:inline-flex"
+              frameClassName="inline-flex px-1 py-0.5"
+              heightPx={26}
             />
 
             <button
