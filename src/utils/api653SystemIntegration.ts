@@ -1,9 +1,12 @@
 import {
   ActivityArchetype,
+  DEFAULT_TANK_ID,
   INSTITUTIONAL_META,
   Modality,
+  TANK_INFO,
   TankId,
   WorkOrder,
+  normalizeTankId,
 } from '../data/activitiesData';
 import {
   ALL_STEPS_EVALUATED,
@@ -14,6 +17,7 @@ import {
   NO_STEPS_EVALUATED,
   StepId,
   UnitSystem,
+  convertInputUnits,
   createDefaultApi653Input,
   evaluateApi653Integrity,
 } from './api653CalculatorEngine';
@@ -95,11 +99,44 @@ export function createDefaultTankApi653Input(
   tankId: TankId,
   unitSystem: UnitSystem = 'US'
 ): Api653CalculatorInput {
-  const base = createDefaultApi653Input(unitSystem);
-  return {
-    ...base,
-    tag: tankId,
+  const info = TANK_INFO[tankId];
+  const baseUs = createDefaultApi653Input('US');
+  const diameterFt = Number((info.diameterM / 0.3048).toFixed(2));
+  const totalHeightFt = Number((info.heightM / 0.3048).toFixed(2));
+  const liquidHeightFt = Number((totalHeightFt * 0.88).toFixed(2));
+  const specificGravity =
+    info.fuelType === 'Gasolina' ? 0.74 : info.fuelType === 'Diésel' ? 0.85 : 0.88;
+  const roofType = info.roofType === 'Flotante' ? 'FLOTANTE_EXTERNO' : 'FIJO_CONICO';
+
+  const courses =
+    tankId === 'T-23-08'
+      ? baseUs.courses.slice(0, 3).map((c, idx) => ({
+          ...c,
+          courseNumber: idx + 1,
+          height: Number((totalHeightFt / 3).toFixed(2)),
+          tNom: idx === 0 ? 0.3125 : 0.25,
+          tPrev: idx === 0 ? 0.298 : 0.24,
+          t1: idx === 0 ? 0.29 : 0.234,
+          t2: idx === 0 ? 0.275 : 0.22,
+        }))
+      : baseUs.courses.map((c) => ({
+          ...c,
+          height: Number((totalHeightFt / baseUs.courses.length).toFixed(2)),
+        }));
+
+  const configuredUs: Api653CalculatorInput = {
+    ...baseUs,
+    tag: info.id,
+    diameter: diameterFt,
+    totalHeight: totalHeightFt,
+    liquidHeight: liquidHeightFt,
+    specificGravity,
+    unstiffenedHeight: totalHeightFt,
+    roofType,
+    courses,
   };
+
+  return unitSystem === 'SI' ? convertInputUnits(configuredUs, 'SI') : configuredUs;
 }
 
 export function createDefaultTankEvaluationRecord(
@@ -117,11 +154,11 @@ export function createDefaultTankEvaluationRecord(
 }
 
 export function createDefaultTankEvaluationsMap(): TankApi653EvaluationsMap {
-  return {
-    'T-2303': createDefaultTankEvaluationRecord('T-2303'),
-    'T-2208': createDefaultTankEvaluationRecord('T-2208'),
-    'T-2209': createDefaultTankEvaluationRecord('T-2209'),
-  };
+  const map = {} as TankApi653EvaluationsMap;
+  INSTITUTIONAL_META.tanques.forEach((tankId) => {
+    map[tankId] = createDefaultTankEvaluationRecord(tankId);
+  });
+  return map;
 }
 
 function normalizeEvaluatedSteps(raw: unknown): EvaluatedStepsMap {
@@ -157,9 +194,10 @@ export function loadTankApi653Evaluations(): TankApi653EvaluationsMap {
   try {
     const raw = window.localStorage.getItem(TANK_API653_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Record<TankId, Partial<TankApi653EvaluationRecord>>>;
+      const parsed = JSON.parse(raw) as Record<string, Partial<TankApi653EvaluationRecord>>;
       INSTITUTIONAL_META.tanques.forEach((tankId) => {
-        const entry = parsed?.[tankId];
+        const legacyFallback = tankId === 'T-23-03' ? parsed?.['T-2303'] : undefined;
+        const entry = parsed?.[tankId] ?? legacyFallback;
         if (entry) {
           defaults[tankId] = {
             tankId,
@@ -187,10 +225,9 @@ export function loadTankApi653Evaluations(): TankApi653EvaluationsMap {
       const legacySteps = legacyStepsRaw
         ? normalizeEvaluatedSteps(JSON.parse(legacyStepsRaw))
         : { ...NO_STEPS_EVALUATED };
-      const tagUpper = (legacyInput.tag ?? '').toUpperCase().trim();
-      const targetTank: TankId = INSTITUTIONAL_META.tanques.includes(tagUpper as TankId)
-        ? (tagUpper as TankId)
-        : 'T-2303';
+      const targetTank: TankId = legacyInput.tag
+        ? normalizeTankId(legacyInput.tag)
+        : DEFAULT_TANK_ID;
       defaults[targetTank] = {
         tankId: targetTank,
         input: normalizeTankInput(targetTank, legacyInput),

@@ -1537,7 +1537,10 @@ function AppWorkspace() {
 
   const handleOpenArchetype = (arch: ActivityArchetype, preferredTank?: TankId) => {
     const firstAssignedOrder = allWorkOrders.find((w) => w.archetypeCode === arch.code);
-    openOrderDetail(arch, preferredTank ?? firstAssignedOrder?.tank ?? 'T-2303');
+    openOrderDetail(
+      arch,
+      preferredTank ?? firstAssignedOrder?.tank ?? INSTITUTIONAL_META.tanques[0]
+    );
   };
 
   const handleOpenWorkOrder = (wo: WorkOrder) => {
@@ -1893,20 +1896,14 @@ function AppWorkspace() {
 
         if (incoming.scadaAlarmHistory) {
           const currScada = loadScadaAlarmHistory();
-          saveScadaAlarmHistory({
-            'T-2303': mergeByIdNewest(
-              currScada['T-2303'],
-              incoming.scadaAlarmHistory['T-2303'] ?? []
-            ),
-            'T-2208': mergeByIdNewest(
-              currScada['T-2208'],
-              incoming.scadaAlarmHistory['T-2208'] ?? []
-            ),
-            'T-2209': mergeByIdNewest(
-              currScada['T-2209'],
-              incoming.scadaAlarmHistory['T-2209'] ?? []
-            ),
+          const mergedScada = { ...currScada };
+          INSTITUTIONAL_META.tanques.forEach((tankId) => {
+            mergedScada[tankId] = mergeByIdNewest(
+              currScada[tankId] ?? [],
+              incoming.scadaAlarmHistory?.[tankId] ?? []
+            );
           });
+          saveScadaAlarmHistory(mergedScada);
         }
 
         if (incoming.tankApi653Evaluations) {
@@ -1962,12 +1959,12 @@ function AppWorkspace() {
       id: 'tanques',
       group: 'operativo',
       title: 'Tanques',
-      subtitle: 'T-2303 · T-2208 · T-2209',
-      meta: `3 Activos · ${allWorkOrders.length} OT`,
+      subtitle: 'T-23-01 a T-23-08 · Guatire',
+      meta: `${INSTITUTIONAL_META.tanques.length} Activos · ${allWorkOrders.length} OT`,
       icon: <Database className="h-7 w-7" />,
       windowIcon: <Database className="h-5 w-5" />,
       windowSubtitle:
-        'Estado individual, ventanas Fast-Tracking y órdenes asignadas a T-2303, T-2208 y T-2209',
+        'Estado individual, capacidades volumétricas, ventanas Fast-Tracking y órdenes asignadas a T-23-01 a T-23-08 (Planta Guatire)',
     },
     {
       id: 'programa',
@@ -2175,7 +2172,7 @@ function AppWorkspace() {
       icon: <Kanban className="h-7 w-7" />,
       windowIcon: <Kanban className="h-5 w-5" />,
       windowSubtitle:
-        'Tablero visual Kanban de alta prioridad: agrupación transversal de OT críticas de T-2303, T-2208 y T-2209 según estatus y tiempo restante',
+        'Tablero visual Kanban de alta prioridad: agrupación transversal de OT críticas de T-23-01 a T-23-08 según estatus y tiempo restante',
     },
     {
       id: 'archivador_registro',
@@ -2292,7 +2289,7 @@ function AppWorkspace() {
         return {
           title: `Informe Consolidado Histórico de Órdenes de Trabajo (${allWorkOrders.length} OT)`,
           subtitle:
-            'Historial completo, HH plan/ganadas/reales, firmas I–IV y bitácoras (T-2303 · T-2208 · T-2209)',
+            'Historial completo, HH plan/ganadas/reales, firmas I–IV y bitácoras (T-23-01 a T-23-08)',
           documentName: `SGM-API653-Consolidado-Historico-OT-${getTodayLocalYmd()}`,
           buildPdfBlob: () =>
             generateConsolidatedHistoryPdfBlob({
@@ -2372,7 +2369,7 @@ function AppWorkspace() {
         return {
           title: `Informe Mensual Consolidado de Indicadores (${formatMonthKeyLabel(monthKey)})`,
           subtitle:
-            'Estadísticas comparativas (Preventivo · Predictivo · Correctivo), desglose HH por tanque (T-2303 · T-2208 · T-2209) y cumplimiento de objetivos de mantenimiento',
+            'Estadísticas comparativas (Preventivo · Predictivo · Correctivo), desglose HH por tanque (T-23-01 a T-23-08) y cumplimiento de objetivos de mantenimiento',
           documentName: `SGM-API653-Reporte-Mensual-KPIs-${monthKey}`,
           buildPdfBlob: () =>
             generateMonthlyKpiPdfBlob({
@@ -2525,7 +2522,7 @@ function AppWorkspace() {
               type="button"
               onClick={() =>
                 openApi653Calculator({
-                  tankId: 'T-2303',
+                  tankId: INSTITUTIONAL_META.tanques[0],
                   initialStep: 1,
                   sourceLabel: 'Encabezado SGM',
                 })
@@ -2694,7 +2691,7 @@ function AppWorkspace() {
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="min-w-0">
                 <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
-                  Panel de Gestión Mayor — Tanques T-2303 · T-2208 · T-2209
+                  Panel de Gestión Mayor — Planta Guatire (8 Tanques: T-23-01 a T-23-08)
                 </h1>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums">
                   <span>{INSTITUTIONAL_META.residente}</span>
@@ -2707,10 +2704,11 @@ function AppWorkspace() {
                   <span aria-hidden="true" className="text-slate-300">·</span>
                   {(() => {
                     const campaignEnd = getCampaignEndDate(programStartState.startDate);
+                    const totalDays = INSTITUTIONAL_META.totalCampanaDias;
                     if (!programStartState.isStarted) {
                       return (
                         <span className="font-mono font-semibold text-slate-700">
-                          Sin iniciar (Día 0/93) · Base: {programStartState.startDate} → {campaignEnd}
+                          Sin iniciar (Día 0/{totalDays}) · Base: {programStartState.startDate} → {campaignEnd}
                         </span>
                       );
                     }
@@ -2718,9 +2716,9 @@ function AppWorkspace() {
                     const dayStatusLabel =
                       currentDay < 1
                         ? `Inicia en ${1 - currentDay} d`
-                        : currentDay <= 93
-                          ? `Día ${currentDay}/93`
-                          : 'Ciclo 93d completado';
+                        : currentDay <= totalDays
+                          ? `Día ${currentDay}/${totalDays}`
+                          : `Ciclo ${totalDays}d completado`;
                     return (
                       <span className="font-mono font-semibold text-slate-700">
                         Activo: {programStartState.startDate} → {campaignEnd} ({dayStatusLabel})
@@ -3516,7 +3514,7 @@ function AppWorkspace() {
       {/* Work Order Technical Detail Modal (layered above ModuleWindow) */}
       <OrderDetailModal
         archetype={modal.kind === 'order_detail' ? modal.archetype : null}
-        activeTank={modal.kind === 'order_detail' ? modal.tank : 'T-2303'}
+        activeTank={modal.kind === 'order_detail' ? modal.tank : INSTITUTIONAL_META.tanques[0]}
         workOrders={allWorkOrders}
         onChangeTank={setOrderDetailTank}
         fieldStateMap={fieldStateMap}

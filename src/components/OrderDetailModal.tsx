@@ -516,7 +516,7 @@ export function OrderDetailModal({
           </div>
         </div>
 
-        {/* Tank Switcher Bar (T-2303 / T-2208 / T-2209) */}
+        {/* Tank Switcher Bar (T-23-01 .. T-23-08) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-xs font-semibold text-slate-600">

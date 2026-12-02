@@ -59,7 +59,7 @@ export function TankCircularProgress({
   return (
     <section
       aria-label="Progreso de órdenes completadas por tanque"
-      className="no-print mb-5 grid grid-cols-1 gap-3 md:grid-cols-3"
+      className="no-print mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
     >
       {tankStats.map(({ tankId, total, completed, inProgress, percentage }) => {
         const info = tankWindows[tankId];
@@ -82,7 +82,7 @@ export function TankCircularProgress({
               onSelectTank?.(isActiveFilter ? 'Todos' : tankId)
             }
             aria-pressed={isActiveFilter}
-            className={`flex w-full min-w-0 items-center gap-3.5 rounded-lg border bg-white px-4 py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 sm:gap-4 ${
+            className={`flex w-full min-w-0 items-center gap-3 rounded-lg border bg-white px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 ${
               isActiveFilter
                 ? 'border-sky-700 bg-sky-50/30'
                 : 'border-slate-200 hover:border-sky-600'
@@ -127,22 +127,30 @@ export function TankCircularProgress({
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-sm font-bold text-slate-900">
-                  {tankId}
+                  {info.displayCode}
                 </span>
                 <span className="font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
                   {info.desfaseDias === 0 ? 'Base' : `+${info.desfaseDias}d`}
                 </span>
               </div>
 
+              <div className="mt-0.5 truncate text-[10px] font-semibold text-slate-600">
+                {info.fuelType} · Techo {info.roofType} · Ø {info.diameterM}m
+              </div>
+
               <div className="mt-1 text-xs font-semibold text-slate-800 tabular-nums">
                 <span className={isComplete ? 'text-emerald-700' : 'text-sky-700'}>
                   {completed}
                 </span>{' '}
-                / {total} órdenes completadas
+                / {total} órdenes
               </div>
 
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 tabular-nums">
-                <span>{inProgress} en ejecución</span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10px] text-slate-500 tabular-nums">
+                <span>{inProgress} ejec.</span>
+                <span>·</span>
+                <span className="font-mono">
+                  {info.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 0 })} Bbl
+                </span>
                 <span>·</span>
                 <span className="font-mono">
                   {info.ventanaInicio} → {info.ventanaFin}

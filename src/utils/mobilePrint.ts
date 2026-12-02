@@ -837,10 +837,14 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   const isSingleTank = tankFilter !== 'Todos';
   const showDetailedOt = granularity === '84' || isSingleTank;
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' }) as JsPdfWithAutoTable;
+  const doc = new jsPDF({
+    orientation: showDetailedOt ? 'portrait' : 'landscape',
+    unit: 'mm',
+    format: 'letter',
+  }) as JsPdfWithAutoTable;
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 12;
+  const marginX = showDetailedOt ? 12 : 10;
   const contentWidth = pageWidth - marginX * 2;
   const dateStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
@@ -860,7 +864,7 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   doc.setFontSize(11.5);
   doc.setTextColor(15, 23, 42);
   const statusTitle = doc.splitTextToSize(
-    'REPORTE DE ESTADO DE ACTIVIDADES — T-2303 · T-2208 · T-2209',
+    `REPORTE DE ESTADO DE ACTIVIDADES — ${INSTITUTIONAL_META.tanques.join(' · ')}`,
     statusHeaderW
   ) as string[];
   doc.text(statusTitle, marginX, headerY);
@@ -905,6 +909,8 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   const tableStartY = (doc.lastAutoTable?.finalY ?? 42) + 4;
 
   if (!showDetailedOt) {
+    const tankCount = INSTITUTIONAL_META.tanques.length;
+    const totalCols = 5 + tankCount;
     const rows: (string | { content: string; colSpan?: number; styles?: Record<string, unknown> })[][] = [];
     visiblePhases.forEach((phase) => {
       const items = filteredArchetypes.filter((a) => a.phaseId === phase.id);
@@ -912,7 +918,7 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
       rows.push([
         {
           content: `${phase.isRoutine ? 'RUTINAS CBM' : `EDT ${phase.edt}`} · ${phase.roman}: ${phase.title} (${phase.norma})`,
-          colSpan: 8,
+          colSpan: totalCols,
           styles: { fillColor: [241, 245, 249], fontStyle: 'bold', textColor: [15, 23, 42] },
         },
       ]);
@@ -922,7 +928,7 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
           const state = wo ? fieldStateMap[wo.otCode] : undefined;
           const st = getOrderStatus(state);
           const prog = getOrderProgress(arch, state);
-          return `${compactTankStatusLabel(st)}\n${prog.checked}/${prog.total} · ${prog.signatures}/4F`;
+          return `${compactTankStatusLabel(st)}\n${prog.checked}/${prog.total}·${prog.signatures}F`;
         });
         rows.push([
           `${arch.code}\n${arch.edt}`,
@@ -930,38 +936,49 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
           `${arch.modality}\n${arch.norma}`,
           `${arch.days}d\n${arch.hh} HH`,
           arch.permitType,
-          tankCells[0],
-          tankCells[1],
-          tankCells[2],
+          ...tankCells,
         ]);
       });
+    });
+
+    const tankColWidth = 17.5;
+    const fixedSum = 16 + 22 + 14 + 20 + tankCount * tankColWidth;
+    const columnStyles: Record<number, { cellWidth: number }> = {
+      0: { cellWidth: 16 },
+      1: { cellWidth: Math.max(36, contentWidth - fixedSum) },
+      2: { cellWidth: 22 },
+      3: { cellWidth: 14 },
+      4: { cellWidth: 20 },
+    };
+    INSTITUTIONAL_META.tanques.forEach((_, idx) => {
+      columnStyles[5 + idx] = { cellWidth: tankColWidth };
     });
 
     autoTable(doc, {
       startY: tableStartY,
       margin: { top: 14, left: marginX, right: marginX, bottom: 18 },
-    showHead: 'everyPage',
-    rowPageBreak: 'avoid',
+      showHead: 'everyPage',
+      rowPageBreak: 'avoid',
       theme: 'grid',
       styles: {
-        fontSize: 7.0,
-        cellPadding: 1.7,
+        fontSize: 6.3,
+        cellPadding: 1.3,
         textColor: [15, 23, 42],
         lineColor: [203, 213, 225],
         overflow: 'linebreak',
       },
-      headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 6.9 },
-      columnStyles: {
-        0: { cellWidth: 21 },
-        1: { cellWidth: contentWidth - 149 },
-        2: { cellWidth: 24 },
-        3: { cellWidth: 16 },
-        4: { cellWidth: 22 },
-        5: { cellWidth: 22 },
-        6: { cellWidth: 22 },
-        7: { cellWidth: 22 },
-      },
-      head: [['Cód./EDT', 'Actividad Normativa', 'Modalidad', 'Días·HH', 'Permiso SIAHO', 'T-2303', 'T-2208', 'T-2209']],
+      headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 6.2 },
+      columnStyles,
+      head: [
+        [
+          'Cód./EDT',
+          'Actividad Normativa',
+          'Modalidad',
+          'Días·HH',
+          'Permiso SIAHO',
+          ...INSTITUTIONAL_META.tanques.map((t) => t.replace('T-', 'T ')),
+        ],
+      ],
       body: rows,
     });
   } else {
@@ -1401,7 +1418,7 @@ export function generateWeeklyReportPdfBlob({
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
   const weekSub = doc.splitTextToSize(
-    `Semana en Curso: ${summary.week.label} · Tanques: T-2303, T-2208, T-2209 · Emisión: ${issuedStamp}`,
+    `Semana en Curso: ${summary.week.label} · Tanques: ${INSTITUTIONAL_META.tanques.join(', ')} · Emisión: ${issuedStamp}`,
     weekHeaderW
   ) as string[];
   doc.text(weekSub, marginX, headerY);
@@ -2596,11 +2613,10 @@ export function generateReviewDailyClosePdfBlob({
   let withNotesCount = 0;
   let hhAlertCount = 0;
   let expiryAlertCount = 0;
-  const perTankCounts: Record<TankId, number> = {
-    'T-2303': 0,
-    'T-2208': 0,
-    'T-2209': 0,
-  };
+  const perTankCounts = {} as Record<TankId, number>;
+  INSTITUTIONAL_META.tanques.forEach((tId) => {
+    perTankCounts[tId] = 0;
+  });
 
   const rows = reviewOrders.map((wo) => {
     const arch = archetypeMap.get(wo.archetypeCode);
@@ -2718,7 +2734,7 @@ export function generateReviewDailyClosePdfBlob({
       [
         "Total OT 'En Revisión'",
         'Con Notas de Campo',
-        'Por Tanque (T-2303 / T-2208 / T-2209)',
+        `Por Tanque (${INSTITUTIONAL_META.tanques.length} Tanques)`,
         'Alertas Plazo (<48h / Venc.)',
         'Desviaciones de HH',
       ],
@@ -2727,7 +2743,9 @@ export function generateReviewDailyClosePdfBlob({
       [
         `${reviewOrders.length} de ${workOrders.length} OT`,
         `${withNotesCount} con observaciones`,
-        `${perTankCounts['T-2303']} / ${perTankCounts['T-2208']} / ${perTankCounts['T-2209']}`,
+        INSTITUTIONAL_META.tanques
+          .map((tId) => `${tId.replace('T-', '')}:${perTankCounts[tId] ?? 0}`)
+          .join(' · '),
         `${expiryAlertCount} OT`,
         `${hhAlertCount} OT`,
       ],
@@ -3228,12 +3246,12 @@ export function buildMonthlyKpiReportSummary({
     };
   });
 
-  // Specialty comparison (Campaign 3 Tanks)
+  // Specialty comparison (Campaign 8 Tanks)
   const specialtyRows = buildSpecialtyHhComparison(
     workOrders,
     archetypeMap,
     fieldStateMap,
-    'Campana3Tanques',
+    'Campana8Tanques',
     realHhOverrides
   );
 
@@ -3283,9 +3301,9 @@ export function buildMonthlyKpiReportSummary({
     },
     {
       id: 'obj-campaign-ot',
-      objective: 'Avance Global de Campaña (3 Tanques)',
+      objective: `Avance Global de Campaña (${INSTITUTIONAL_META.tanques.length} Tanques)`,
       category: 'Alcance Mayor',
-      target: '100% al cierre de 93 días',
+      target: `100% al cierre de ${INSTITUTIONAL_META.totalCampanaDias} días`,
       actual: `${campaignCompliancePct}% (${allCompletedCount}/${allEvaluated.length} OT)`,
       progressPct: campaignCompliancePct,
       status: resolveObjectiveStatus(
@@ -3718,7 +3736,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
     );
   });
 
-  // 2. Breakdown of Man-Hours per Tank (T-2303, T-2208, T-2209)
+  // 2. Breakdown of Man-Hours per Tank (8 Guatire Tanks)
   let tankY = barBoxY + 25;
   if (tankY > pageHeight - 48) {
     doc.addPage();
@@ -3728,7 +3746,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
   const tankHeading = doc.splitTextToSize(
-    '2. DESGLOSE DE HORAS-HOMBRE POR TANQUE (T-2303 · T-2208 · T-2209)',
+    `2. DESGLOSE DE HORAS-HOMBRE POR TANQUE (${INSTITUTIONAL_META.tanques.join(' · ')})`,
     contentWidth
   ) as string[];
   doc.text(tankHeading, marginX, tankY);
@@ -3788,7 +3806,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
       ]),
       [
         { content: 'TOTAL CONSOLIDADO', styles: { fontStyle: 'bold', fillColor: [241, 245, 249] } },
-        { content: 'Campaña 3 Tanques', styles: { fillColor: [241, 245, 249] } },
+        { content: `Campaña ${INSTITUTIONAL_META.tanques.length} Tanques`, styles: { fillColor: [241, 245, 249] } },
         {
           content: `${summary.monthStats.totalMonthOt} / ${summary.campaignStats.totalOt}`,
           styles: { fontStyle: 'bold', fillColor: [241, 245, 249] },
@@ -4159,7 +4177,7 @@ export function generateMonthlyKpiPrintHtml(input: MonthlyKpiReportInput): strin
         </table>
       </div>
 
-      <h3 style="margin:14px 0 6px;font-size:12px;text-transform:uppercase;">2. Desglose de Horas-Hombre por Tanque (T-2303 · T-2208 · T-2209)</h3>
+      <h3 style="margin:14px 0 6px;font-size:12px;text-transform:uppercase;">2. Desglose de Horas-Hombre por Tanque (${INSTITUTIONAL_META.tanques.join(' · ')})</h3>
       <div class="overflow-x-auto">
         <table>
           <thead><tr><th>Tanque</th><th>Ventana Frente</th><th>OT Mes/Tot</th><th>HH Plan. Mes</th><th>HH Real Mes</th><th>HH Plan. Tot</th><th>HH Gan.</th><th>HH Reales Tot</th><th>Cumplimiento</th></tr></thead>

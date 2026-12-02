@@ -121,7 +121,7 @@ export function GlobalOrderSearchBar({
               setQuery(e.target.value);
               setIsOpen(true);
             }}
-            placeholder="Buscar OT (OT-2303-P15), descripción o tanque (T-2303, T-2208, T-2209)..."
+            placeholder="Buscar OT (OT-23-01-P15), descripción o tanque (T-23-01 .. T-23-08)..."
             aria-label="Búsqueda global de órdenes de trabajo por código OT, descripción o ID de tanque"
             className="h-9 w-full rounded-lg border border-slate-300 bg-slate-50 pl-9 pr-9 text-xs text-slate-900 placeholder:text-slate-500 focus:border-sky-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600/20"
           />

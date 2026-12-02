@@ -71,7 +71,7 @@ export function ProgramStartModal({
       : INSTITUTIONAL_META.inicioCampana;
     const tankWindows = getTankWindowsForStart(validDate);
     const campaignEnd = getCampaignEndDate(validDate);
-    const cbmStart = addDaysToYmd(validDate, 85);
+    const cbmStart = addDaysToYmd(validDate, INSTITUTIONAL_META.totalCampanaDias - 8);
     return {
       validDate,
       tankWindows,
@@ -171,7 +171,7 @@ export function ProgramStartModal({
               Proyección Prevista de Planificación para Todo el Sistema
             </div>
             <div className="divide-y divide-slate-200 text-xs">
-              {INSTITUTIONAL_META.tanques.map((tId) => {
+              {INSTITUTIONAL_META.tanques.map((tId, idx) => {
                 const win = preview.tankWindows[tId];
                 return (
                   <div
@@ -179,11 +179,11 @@ export function ProgramStartModal({
                     className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
                   >
                     <div>
-                      <span className="font-mono font-bold text-slate-900">{tId}</span>
+                      <span className="font-mono font-bold text-slate-900">{win.displayCode}</span>
                       <span className="ml-2 text-slate-600">
                         {win.desfaseDias === 0
-                          ? 'Frente 1 (Base · Ruta Crítica 55d)'
-                          : `Frente ${win.desfaseDias === 14 ? '2' : '3'} (Fast-Tracking +${win.desfaseDias}d)`}
+                          ? `Frente 1 (${win.fuelType} · ${win.roofType} · Base 55d)`
+                          : `Frente ${idx + 1} (${win.fuelType} · ${win.roofType} · +${win.desfaseDias}d)`}
                       </span>
                     </div>
                     <div className="font-mono font-semibold text-sky-700 tabular-nums">
@@ -196,7 +196,10 @@ export function ProgramStartModal({
               <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/50 px-3.5 py-2.5">
                 <div>
                   <span className="font-bold text-slate-900">Rutinas CBM y Cierre Total</span>
-                  <span className="ml-2 text-slate-600">(Días 86–93 del Programa)</span>
+                  <span className="ml-2 text-slate-600">
+                    (Días {INSTITUTIONAL_META.totalCampanaDias - 7}–{INSTITUTIONAL_META.totalCampanaDias}{' '}
+                    del Programa)
+                  </span>
                 </div>
                 <div className="font-mono font-semibold text-emerald-700 tabular-nums">
                   {preview.cbmStart} → {preview.campaignEnd}

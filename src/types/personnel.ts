@@ -2,6 +2,7 @@ import {
   ActivityArchetype,
   CONSOLIDATED_HH_ROWS,
   INSTITUTIONAL_META,
+  normalizeTankId,
   TankId,
   WorkOrder,
 } from '../data/activitiesData';
@@ -36,7 +37,7 @@ export interface PersonnelMember {
   level: PersonnelLevel;
   cargoEspecifico: string;
   certificationCode: string;
-  assignedTank: 'Multitanque (3 Activos)' | TankId;
+  assignedTank: 'Multitanque (8 Activos)' | TankId;
   turno: 'Diurno (07:00-15:00)' | 'Mixto / Rotativo' | 'Permanencia Obra';
   hireDate: string;
   aptitude: MedicalAptitude;
@@ -72,7 +73,7 @@ export const DEFAULT_PERSONNEL_ROSTER: PersonnelMember[] = [
     level: 'Nivel I · Dirección Técnica',
     cargoEspecifico: 'Ingeniero Residente y Director de Campaña API 653',
     certificationCode: 'CIV / Inspector & Dirección API 653',
-    assignedTank: 'Multitanque (3 Activos)',
+    assignedTank: 'Multitanque (8 Activos)',
     turno: 'Permanencia Obra',
     hireDate: INSTITUTIONAL_META.inicioCampana,
     aptitude: 'Apto SIAHO Vigente',
@@ -87,7 +88,14 @@ export function loadPersonnelRoster(): PersonnelMember[] {
     if (!raw) return DEFAULT_PERSONNEL_ROSTER;
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed as PersonnelMember[];
+      return (parsed as PersonnelMember[]).map((m) => ({
+        ...m,
+        assignedTank:
+          (m.assignedTank as string) === 'Multitanque (3 Activos)' ||
+          (m.assignedTank as string) === 'Multitanque (8 Activos)'
+            ? 'Multitanque (8 Activos)'
+            : normalizeTankId(m.assignedTank),
+      }));
     }
     return DEFAULT_PERSONNEL_ROSTER;
   } catch {
@@ -223,7 +231,7 @@ function doesOrderMatchSpecialty(wo: WorkOrder, specialtyIdx: number): boolean {
   }
 }
 
-export type ChartTankScope = 'Campana3Tanques' | 'Base1Tanque' | TankId;
+export type ChartTankScope = 'Campana8Tanques' | 'Base1Tanque' | TankId;
 
 export function buildSpecialtyHhComparison(
   workOrders: WorkOrder[],
@@ -233,16 +241,16 @@ export function buildSpecialtyHhComparison(
   realHhOverrides: RealHhOverrideMap,
   attendanceRecords: { especialidad: string; tank: TankId; workedHh: number; status: string }[] = []
 ): SpecialtyHhChartRow[] {
-  const multiplier = scope === 'Campana3Tanques' ? 3 : 1;
+  const multiplier = scope === 'Campana8Tanques' ? INSTITUTIONAL_META.tanques.length : 1;
   const scopedOrders =
-    scope === 'Campana3Tanques' || scope === 'Base1Tanque'
+    scope === 'Campana8Tanques' || scope === 'Base1Tanque'
       ? workOrders
       : workOrders.filter((w) => w.tank === scope);
 
   const attendanceHhBySpec: Record<string, number> = {};
   attendanceRecords.forEach((rec) => {
     if (rec.status !== 'Completada' || rec.workedHh <= 0) return;
-    if (scope !== 'Campana3Tanques' && scope !== 'Base1Tanque' && rec.tank !== scope) {
+    if (scope !== 'Campana8Tanques' && scope !== 'Base1Tanque' && rec.tank !== scope) {
       return;
     }
     attendanceHhBySpec[rec.especialidad] =

@@ -67,12 +67,12 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
   > = useMemo(
     () => ({
       ordenes: {
-        title: 'Órdenes Programadas y Procedimientos Normativos (T-2303, T-2208, T-2209)',
+        title: 'Archivo Normativo de Órdenes y Procedimientos (Referencia Base → Planta Guatire T-23-01 a T-23-08)',
         subtitle:
-          '96 Órdenes de Trabajo (OT) integradas con MM-MANT-API-001, formatos FMT-SGM, cuadrillas, límites SIAHO, EPP y procedimientos Niveles I–V',
+          'Procedimientos de referencia para las 256 OT del sistema integrado Guatire con MM-MANT-API-001, formatos FMT-SGM, cuadrillas, límites SIAHO, EPP y Niveles I–V',
         pages: '136 páginas',
         path: INSTITUTIONAL_META.pdfOrdenesPath,
-        filename: 'Ordenes_Programadas_Normativas_T2303_T2208_T2209_2026-11-10.pdf',
+        filename: 'Ordenes_Programadas_Normativas_Planta_Guatire_API653.pdf',
       },
       edt: {
         title: 'EDT, Cronograma Maestro y Especificaciones Técnicas (API 653)',

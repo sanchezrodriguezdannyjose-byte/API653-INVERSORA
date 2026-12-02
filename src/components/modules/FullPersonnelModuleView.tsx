@@ -494,7 +494,7 @@ export function FullPersonnelModuleView({
             className="w-full max-w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 sm:w-auto"
           >
             <option value="Todos">Todos los Frentes</option>
-            <option value="Multitanque (3 Activos)">Multitanque (3 Activos)</option>
+            <option value="Multitanque (8 Activos)">Multitanque (8 Activos)</option>
             {INSTITUTIONAL_META.tanques.map((t) => (
               <option key={t} value={t}>
                 Tanque {t}
@@ -1147,8 +1147,8 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
   const [certificationCode, setCertificationCode] = useState<string>(
     initialMember?.certificationCode ?? ''
   );
-  const [assignedTank, setAssignedTank] = useState<'Multitanque (3 Activos)' | TankId>(
-    initialMember?.assignedTank ?? 'T-2303'
+  const [assignedTank, setAssignedTank] = useState<'Multitanque (8 Activos)' | TankId>(
+    initialMember?.assignedTank ?? INSTITUTIONAL_META.tanques[0]
   );
   const [turno, setTurno] = useState<
     'Diurno (07:00-15:00)' | 'Mixto / Rotativo' | 'Permanencia Obra'
@@ -1431,11 +1431,11 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
                 <select
                   value={assignedTank}
                   onChange={(e) =>
-                    setAssignedTank(e.target.value as 'Multitanque (3 Activos)' | TankId)
+                    setAssignedTank(e.target.value as 'Multitanque (8 Activos)' | TankId)
                   }
                   className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 focus:border-sky-600 focus:outline-none"
                 >
-                  <option value="Multitanque (3 Activos)">Multitanque (3 Activos)</option>
+                  <option value="Multitanque (8 Activos)">Multitanque (8 Activos)</option>
                   {INSTITUTIONAL_META.tanques.map((t) => (
                     <option key={t} value={t}>
                       Tanque {t}

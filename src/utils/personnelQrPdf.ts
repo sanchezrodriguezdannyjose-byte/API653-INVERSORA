@@ -194,7 +194,8 @@ export async function generatePersonnelQrBadgesPdf(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7);
       const tankText =
-        member.assignedTank === 'Multitanque (3 Activos)'
+        member.assignedTank === 'Multitanque (8 Activos)' ||
+        (member.assignedTank as string) === 'Multitanque (3 Activos)'
           ? 'MULTITANQUE'
           : member.assignedTank;
       doc.text(tankText, x + cardW - 3.5, y + 6.3, { align: 'right' });

@@ -1,4 +1,4 @@
-import { TankId, WorkOrder } from '../data/activitiesData';
+import { INSTITUTIONAL_META, TankId, WorkOrder } from '../data/activitiesData';
 import { FieldStateMap } from '../types/fieldState';
 
 export type IncidentSeverity =
@@ -198,7 +198,7 @@ export function buildSiahoDashboardStats(params: {
   fieldStateMap: FieldStateMap;
 }) {
   const { incidents, unsafeActs, eppInspections, workOrders, fieldStateMap } = params;
-  const tanks: TankId[] = ['T-2303', 'T-2208', 'T-2209'];
+  const tanks: TankId[] = INSTITUTIONAL_META.tanques;
 
   const perTank: TankEppPieSummary[] = tanks.map((tank) => {
     const tankEpp = eppInspections.filter((e) => e.tank === tank);

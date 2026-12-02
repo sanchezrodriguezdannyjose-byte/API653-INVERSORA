@@ -1,4 +1,4 @@
-import { TankId, Modality } from '../data/activitiesData';
+import { INSTITUTIONAL_META, TankId, Modality } from '../data/activitiesData';
 import { CustomActivityRecord, FieldStateMap, OrderFieldState } from '../types/fieldState';
 import { PersonnelMember, RealHhOverrideMap } from '../types/personnel';
 import { EppInspectionRecord, SiahoIncidentRecord, UnsafeActRecord } from '../types/siaho';
@@ -576,11 +576,11 @@ function packSnapshot(snapshot: SystemSyncSnapshot): CompactWireSnapshot {
   if (snapshot.scadaAlarmHistory) {
     const hasScada = Object.values(snapshot.scadaAlarmHistory).some((arr) => arr.length > 0);
     if (hasScada) {
-      wire.sh = {
-        'T-2303': snapshot.scadaAlarmHistory['T-2303'].slice(0, 40),
-        'T-2208': snapshot.scadaAlarmHistory['T-2208'].slice(0, 40),
-        'T-2209': snapshot.scadaAlarmHistory['T-2209'].slice(0, 40),
-      };
+      const compactHistory = {} as Record<TankId, typeof snapshot.scadaAlarmHistory[TankId]>;
+      INSTITUTIONAL_META.tanques.forEach((tankId) => {
+        compactHistory[tankId] = (snapshot.scadaAlarmHistory?.[tankId] ?? []).slice(0, 40);
+      });
+      wire.sh = compactHistory;
     }
   }
   if (snapshot.tankApi653Evaluations) {

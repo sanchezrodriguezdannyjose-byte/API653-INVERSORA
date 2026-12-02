@@ -1354,7 +1354,7 @@ export function CorrectiveReportsHistoryView({
                     required
                     value={formAsset}
                     onChange={(e) => setFormAsset(e.target.value)}
-                    placeholder="Ej. Tanque 23-01, T-2303, T-2208"
+                    placeholder="Ej. T-23-01, T-23-03, T-23-08"
                     className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
                   />
                 </label>

@@ -49,7 +49,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     phaseLabel: 'Introducción al Flujo SGM API 653',
     title: 'Bienvenido al Sistema de Gestión de Mantenimiento Mayor',
     summary:
-      'Este entorno coordina las 96 Órdenes de Trabajo de los tanques T-2303, T-2208 y T-2209 bajo la norma API 653 y el Manual Maestro MM-MANT-API-001 en ciclos escalonados Fast-Tracking (+14 días).',
+      'Este entorno coordina las 256 Órdenes de Trabajo de los 8 tanques de Planta Guatire (T-23-01 a T-23-08) bajo la norma API 653 y el Manual Maestro MM-MANT-API-001 en ciclos escalonados Fast-Tracking (+14 días).',
     checklist: [
       'Seleccione su perfil de usuario en la barra superior para recibir notificaciones personalizadas.',
       'Cada módulo guarda automáticamente su avance en el navegador y opera incluso sin conexión.',
@@ -66,7 +66,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
       'En esta barra superior usted selecciona quién está operando, verifica el respaldo local y fija la fecha real de arranque de la campaña para recalcular automáticamente todo el cronograma.',
     checklist: [
       'Seleccione su nombre en el selector de Usuario para recibir avisos sobre sus órdenes asignadas.',
-      'Pulse "Iniciar Programa" para ajustar las fechas reales de las 96 OT automáticamente.',
+      'Pulse "Iniciar Programa" para ajustar las fechas reales de las 256 OT automáticamente.',
       'Abra "Respaldo y Push" para precargar los PDFs oficiales en caché antes de ir a campo.',
     ],
     icon: Sparkles,
@@ -90,7 +90,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     phaseLabel: 'Paso 3 · Estado de Tanques y Alertas < 48h',
     title: 'Anillos de Avance por Tanque y Alertas Críticas',
     summary:
-      'Estos indicadores circulares muestran el porcentaje real de cumplimiento de T-2303, T-2208 y T-2209. Si alguna orden vence en menos de 48 horas, se mostrará una alerta roja encima de los anillos.',
+      'Estos indicadores circulares muestran el porcentaje real de cumplimiento de los 8 tanques Guatire (T-23-01 a T-23-08). Si alguna orden vence en menos de 48 horas, se mostrará una alerta roja encima de los anillos.',
     checklist: [
       'Haga clic sobre cualquier anillo para abrir el detalle de activos y ventanas Fast-Tracking.',
       'Priorice siempre las órdenes marcadas en rojo (< 48h) para proteger la ruta crítica.',
@@ -121,7 +121,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     summary:
       'Antes de liberar cualquier trabajo, el módulo Seguridad y Salud (SIAHO) consolida el cumplimiento de EPP por tanque en gráficos de pastel, el reporte de actos inseguros, incidentes y límites API 2015.',
     checklist: [
-      'Registre inspecciones de EPP por turno para actualizar los gráficos circulares de T-2303, T-2208 y T-2209.',
+      'Registre inspecciones de EPP por turno para actualizar los gráficos circulares de T-23-01 a T-23-08.',
       'Reporte actos inseguros o cuasi-incidentes vinculados a su OT y cierre las acciones correctivas.',
       'Consulte el Manual Técnico Digital y el simulador SCADA para verificar enclavamientos y alarmas históricas.',
     ],

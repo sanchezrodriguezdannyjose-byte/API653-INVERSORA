@@ -216,7 +216,7 @@ export const DEFAULT_SYSTEM_FOLDERS: DefaultSystemFolderSeed[] = [
   {
     id: '09_ordenes_trabajo_ot',
     name: '09_ordenes_trabajo_ot',
-    description: 'Órdenes de Trabajo (OT T-2303, T-2208, T-2209), EDT y fichas Niveles I–V',
+    description: 'Órdenes de Trabajo (OT T-23-01 a T-23-08 · Planta Guatire), EDT y fichas Niveles I–V',
     category: 'sistema_sgm',
     parentId: 'root',
     color: 'cyan',

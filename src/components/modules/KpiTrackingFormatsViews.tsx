@@ -310,7 +310,7 @@ export function PlanningModuleView({
                 type="button"
                 onClick={() =>
                   onOpenApi653Calculator({
-                    tankId: 'T-2303',
+                    tankId: INSTITUTIONAL_META.tanques[0],
                     initialStep: 5,
                     sourceLabel: 'Planificación EDT (Secc. 6)',
                   })
@@ -1062,7 +1062,7 @@ export function KpiModuleView({
   onOpenGuidedForOrder,
 }: KpiModuleViewProps) {
   const [kpiSubTab, setKpiSubTab] = useState<'tablero' | 'proyeccion_30d'>('tablero');
-  const [chartScope, setChartScope] = useState<ChartTankScope>('Campana3Tanques');
+  const [chartScope, setChartScope] = useState<ChartTankScope>('Campana8Tanques');
   const [realHhOverrides, setRealHhOverrides] =
     useState<RealHhOverrideMap>(loadRealHhOverrides);
   const [isEditingRealHh, setIsEditingRealHh] = useState<boolean>(false);
@@ -1423,8 +1423,8 @@ export function KpiModuleView({
                   </div>
                   <p className="mt-0.5 text-xs text-slate-600">
                     Consolidado de {monthlyReportPreview.monthLabel}: estadísticas comparativas
-                    (Preventivo / Predictivo / Correctivo), desglose de HH por tanque (T-2303,
-                    T-2208, T-2209) y cumplimiento de objetivos de mantenimiento.
+                    (Preventivo / Predictivo / Correctivo), desglose de HH por tanque (T-23-01 a
+                    T-23-08) y cumplimiento de objetivos de mantenimiento.
                   </p>
                 </div>
 
@@ -1736,11 +1736,17 @@ export function KpiModuleView({
               aria-label="Alcance del gráfico comparativo de HH"
               className="w-full max-w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 sm:w-auto"
             >
-              <option value="Campana3Tanques">Campaña 3 Tanques (10,608 HH EDT)</option>
-              <option value="Base1Tanque">Base Estándar 1 Tanque (3,536 HH)</option>
-              <option value="T-2303">Tanque T-2303 (3,536 HH)</option>
-              <option value="T-2208">Tanque T-2208 (3,536 HH)</option>
-              <option value="T-2209">Tanque T-2209 (3,536 HH)</option>
+              <option value="Campana8Tanques">
+                Campaña {INSTITUTIONAL_META.tanques.length} Tanques ({INSTITUTIONAL_META.hhProyeccionCampanaEdt.toLocaleString('es-VE')} HH EDT)
+              </option>
+              <option value="Base1Tanque">
+                Base Estándar 1 Tanque ({INSTITUTIONAL_META.hhTotalTanqueBase.toLocaleString('es-VE')} HH)
+              </option>
+              {INSTITUTIONAL_META.tanques.map((tId) => (
+                <option key={tId} value={tId}>
+                  Tanque {tId} ({INSTITUTIONAL_META.hhTotalTanqueBase.toLocaleString('es-VE')} HH)
+                </option>
+              ))}
             </select>
 
             <button
@@ -2303,7 +2309,7 @@ export function KpiModuleView({
         <section className="min-w-0 rounded-lg border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-5 py-3.5">
             <h3 className="text-sm font-bold text-slate-900">
-              Avance Físico por Fase EDT (3 Tanques Consolidados)
+              Avance Físico por Fase EDT ({INSTITUTIONAL_META.tanques.length} Tanques Consolidados)
             </h3>
           </div>
           <div className="divide-y divide-slate-200">
@@ -3422,7 +3428,7 @@ export function FormatsNormsModuleView({
               type="button"
               onClick={() =>
                 onOpenApi653Calculator({
-                  tankId: 'T-2303',
+                  tankId: INSTITUTIONAL_META.tanques[0],
                   initialStep: 1,
                   sourceLabel: 'Centro Normativo y Formatos',
                 })
@@ -3492,7 +3498,7 @@ export function FormatsNormsModuleView({
                             type="button"
                             onClick={() =>
                               onOpenApi653Calculator({
-                                tankId: 'T-2303',
+                                tankId: INSTITUTIONAL_META.tanques[0],
                                 initialStep: fmtLink.primaryStep,
                                 formatCode: grp.formato,
                                 sourceLabel: `Formato ${grp.formato}`,

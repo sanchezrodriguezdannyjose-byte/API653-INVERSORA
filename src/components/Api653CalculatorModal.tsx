@@ -177,7 +177,9 @@ export function Api653CalculatorModal({
   );
   const effectiveMap = evaluationsMap ?? fallbackMap;
 
-  const [activeTank, setActiveTank] = useState<TankId>(initialTarget?.tankId ?? 'T-2303');
+  const [activeTank, setActiveTank] = useState<TankId>(
+    initialTarget?.tankId ?? INSTITUTIONAL_META.tanques[0]
+  );
   const activeRecord = effectiveMap[activeTank];
   const input = activeRecord.input;
   const evaluatedSteps = activeRecord.evaluatedSteps;
@@ -198,7 +200,7 @@ export function Api653CalculatorModal({
       setSyncedFlashMsg('');
       return;
     }
-    const targetTank = initialTarget?.tankId ?? 'T-2303';
+    const targetTank = initialTarget?.tankId ?? INSTITUTIONAL_META.tanques[0];
     setActiveTank(targetTank);
     setOpenStepWindow(initialTarget?.initialStep ?? null);
     if (initialTarget?.otCode) {
@@ -589,9 +591,9 @@ export function Api653CalculatorModal({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
-            {/* Tank Selector (T-2303 / T-2208 / T-2209) */}
+            {/* Tank Selector (T-23-01 .. T-23-08) */}
             <div
-              className="flex items-center rounded-lg border border-slate-700 bg-slate-800 p-0.5"
+              className="flex flex-wrap items-center rounded-lg border border-slate-700 bg-slate-800 p-0.5"
               role="group"
               aria-label="Selector de tanque activo del sistema"
             >

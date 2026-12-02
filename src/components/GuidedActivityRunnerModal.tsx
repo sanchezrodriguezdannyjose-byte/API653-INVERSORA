@@ -192,11 +192,9 @@ export function GuidedActivityRunnerModal({
   }, [archetypes]);
 
   const hierarchicalOrders = useMemo(() => {
-    const tankRank: Record<TankId, number> = {
-      'T-2303': 1,
-      'T-2208': 2,
-      'T-2209': 3,
-    };
+    const tankRank = Object.fromEntries(
+      INSTITUTIONAL_META.tanques.map((tId, idx) => [tId, idx + 1])
+    ) as Record<TankId, number>;
 
     return workOrders
       .filter((wo) => tankFilter === 'Todos' || wo.tank === tankFilter)

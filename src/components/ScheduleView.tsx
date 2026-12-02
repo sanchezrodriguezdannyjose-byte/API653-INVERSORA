@@ -68,7 +68,7 @@ interface ScheduleViewProps {
 
 type ScheduleSubView = 'tabla' | 'gantt' | 'anual_mm001' | 'contenido_completo';
 
-const TOTAL_CAMPAIGN_DAYS = 93;
+const BASE_CAMPAIGN_DAYS = INSTITUTIONAL_META.totalCampanaDias;
 
 export function ScheduleView({
   fieldStateMap,
@@ -106,6 +106,10 @@ export function ScheduleView({
   const ganttMilestones = useMemo(
     () => buildGanttMilestones(programStartDate),
     [programStartDate]
+  );
+  const totalCampaignDays = useMemo(
+    () => Math.max(BASE_CAMPAIGN_DAYS, ...workOrders.map((w) => w.endDay)),
+    [workOrders]
   );
 
   const archetypeByCode = useMemo(() => {
@@ -232,7 +236,7 @@ export function ScheduleView({
                 }`}
               >
                 <GanttChartSquare className="h-3.5 w-3.5" />
-                Gantt Días 1–93
+                Gantt Días 1–{totalCampaignDays}
               </button>
               <button
                 type="button"
@@ -570,7 +574,7 @@ export function ScheduleView({
         <section className="sgm-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs sm:px-5">
             <div className="font-semibold text-slate-800">
-              Línea de Tiempo Fast-Tracking (Días 1–93 · {programStartDate} → {campaignEndDate})
+              Línea de Tiempo Fast-Tracking (Días 1–{totalCampaignDays} · {programStartDate} → {campaignEndDate})
             </div>
             <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
               <span className="inline-flex items-center gap-1.5">
@@ -600,7 +604,7 @@ export function ScheduleView({
                     <div
                       key={m.day}
                       style={{
-                        left: `${((m.day - 1) / TOTAL_CAMPAIGN_DAYS) * 100}%`,
+                        left: `${((m.day - 1) / totalCampaignDays) * 100}%`,
                       }}
                       className="absolute top-0 bottom-0 border-l border-slate-200 px-1.5 py-2 font-mono text-[10px] tabular-nums"
                     >
@@ -615,9 +619,9 @@ export function ScheduleView({
                 {filteredOrders.map((wo) => {
                   const arch = archetypeByCode.get(wo.archetypeCode);
                   const status = getOrderStatus(fieldStateMap[wo.otCode]);
-                  const leftPct = ((wo.startDay - 1) / TOTAL_CAMPAIGN_DAYS) * 100;
+                  const leftPct = ((wo.startDay - 1) / totalCampaignDays) * 100;
                   const widthPct = Math.max(
-                    (wo.days / TOTAL_CAMPAIGN_DAYS) * 100,
+                    (wo.days / totalCampaignDays) * 100,
                     1.2
                   );
 
@@ -698,7 +702,9 @@ export function ScheduleView({
                 <p className="mt-0.5 text-xs text-slate-600">
                   Cada código del programa anual enlaza directamente con las {workOrders.length} OT
                   ejecutables en campo (
-                  {tankFilter === 'Todos' ? 'abre frente T-2303 o tanque activo' : `frente ${tankFilter}`}
+                  {tankFilter === 'Todos'
+                    ? `abre frente ${INSTITUTIONAL_META.tanques[0]} o tanque activo`
+                    : `frente ${tankFilter}`}
                   ).
                 </p>
               </div>
@@ -737,7 +743,7 @@ export function ScheduleView({
                     (row) => mmProgramFilter === 'Todos' || row.code === mmProgramFilter
                   ).map((row) => {
                     const preferredTank: TankId =
-                      tankFilter !== 'Todos' ? tankFilter : 'T-2303';
+                      tankFilter !== 'Todos' ? tankFilter : INSTITUTIONAL_META.tanques[0];
                     return (
                       <tr key={row.code} className="hover:bg-slate-50">
                         <td className="whitespace-nowrap px-3 py-2.5 font-mono font-bold text-indigo-800">

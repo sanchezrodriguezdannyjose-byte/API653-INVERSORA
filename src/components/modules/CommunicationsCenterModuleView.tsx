@@ -19,7 +19,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { TankId, WorkOrder, WORK_ORDERS } from '../../data/activitiesData';
+import { INSTITUTIONAL_META, TankId, WorkOrder, WORK_ORDERS } from '../../data/activitiesData';
 import { useSgmWorkspace } from '../../context/SgmWorkspaceContext';
 
 interface CommMessage {
@@ -112,32 +112,32 @@ export function CommunicationsCenterModuleView({
     {
       id: 'general-campana',
       title: 'Sala General Campaña API 653',
-      subtitle: 'Coordinación integral T-2303 · T-2208 · T-2209',
+      subtitle: 'Coordinación integral Planta Guatire (T-23-01 a T-23-08)',
       jitsiRoomName: 'SGMAPI653Inversorageneralcampana',
       onlineCount: 0,
       messageCount: 0,
     },
     {
-      id: 'cuadrilla-t2303',
-      title: 'Cuadrilla Tanque T-2303',
-      subtitle: 'Frente de obra, permisos SIAHO y soldadura T-2303',
-      jitsiRoomName: 'SGMAPI653Inversoracuadrillat2303',
+      id: 'cuadrilla-diesel-01-02',
+      title: 'Cuadrilla Diésel (T-23-01 / T-23-02)',
+      subtitle: 'Frente techos cónicos Diésel, permisos SIAHO y soldadura',
+      jitsiRoomName: 'SGMAPI653Inversoracuadrilladiesel0102',
       onlineCount: 0,
       messageCount: 0,
     },
     {
-      id: 'cuadrilla-t2208',
-      title: 'Cuadrilla Tanque T-2208',
-      subtitle: 'Frente de obra, inspección END y recubrimientos T-2208',
-      jitsiRoomName: 'SGMAPI653Inversoracuadrillat2208',
+      id: 'cuadrilla-gasolina-03-05',
+      title: 'Cuadrilla Gasolina A (T-23-03 / T-23-04 / T-23-05)',
+      subtitle: 'Frente techos flotantes, sellos, inspección END y recubrimientos',
+      jitsiRoomName: 'SGMAPI653Inversoracuadrillagasolina0305',
       onlineCount: 0,
       messageCount: 0,
     },
     {
-      id: 'cuadrilla-t2209',
-      title: 'Cuadrilla Tanque T-2209',
-      subtitle: 'Frente de obra, fondo anular y pruebas T-2209',
-      jitsiRoomName: 'SGMAPI653Inversoracuadrillat2209',
+      id: 'cuadrilla-gasolina-06-07-08',
+      title: 'Cuadrilla Gasolina B & Recup. (T-23-06 a T-23-08)',
+      subtitle: 'Frente flotantes, tanque recuperación, fondo anular y pruebas',
+      jitsiRoomName: 'SGMAPI653Inversoracuadrillagasolina060708',
       onlineCount: 0,
       messageCount: 0,
     },
@@ -933,9 +933,11 @@ export function CommunicationsCenterModuleView({
                 className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700"
               >
                 <option value="">Tanque (opcional)</option>
-                <option value="T-2303">T-2303</option>
-                <option value="T-2208">T-2208</option>
-                <option value="T-2209">T-2209</option>
+                {INSTITUTIONAL_META.tanques.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
               </select>
 
               <select

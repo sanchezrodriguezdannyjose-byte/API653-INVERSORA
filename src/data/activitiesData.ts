@@ -4,7 +4,38 @@ import {
   resolveMm001Binding,
 } from './mmMantApi001Catalog';
 
-export type TankId = 'T-2303' | 'T-2208' | 'T-2209';
+export type TankId =
+  | 'T-23-01'
+  | 'T-23-02'
+  | 'T-23-03'
+  | 'T-23-04'
+  | 'T-23-05'
+  | 'T-23-06'
+  | 'T-23-07'
+  | 'T-23-08';
+
+export type TankRoofKind = 'Cónico' | 'Flotante';
+export type TankFuelKind = 'Diésel' | 'Gasolina' | 'Recuperación';
+
+export interface TankTechMetadata {
+  id: TankId;
+  displayCode: string;
+  label: string;
+  planta: string;
+  roofType: TankRoofKind;
+  fuelType: TankFuelKind;
+  diameterM: number;
+  radiusM: number;
+  heightM: number;
+  volumeM3: number;
+  volumeLiters: number;
+  volumeBarrels: number;
+  ventanaInicio: string;
+  ventanaFin: string;
+  desfaseDias: number;
+  ordenCount: number;
+  hhTotal: number;
+}
 
 export type PhaseId =
   | 'FASE_I'
@@ -73,7 +104,7 @@ export interface ActivityArchetype {
 }
 
 export interface WorkOrder {
-  otCode: string; // e.g. 'OT-2303-P01', 'OT-2208-RUT-M01'
+  otCode: string; // e.g. 'OT-23-01-P01', 'OT-23-02-RUT-M01'
   tank: TankId;
   archetypeCode: string;
   edt: string;
@@ -93,7 +124,7 @@ export interface WorkOrder {
   headcount: number;
   turno: string;
   permitType: string;
-  permisoSiaho: string; // e.g. 'PT-2303-EDT11'
+  permisoSiaho: string; // e.g. 'PT-23-01-EDT11'
   cuadrilla: string;
   mmProgramCodes?: MmProgramCode[];
   mmSopSection?: string;
@@ -138,30 +169,46 @@ export function withBaseUrl(relativePath: string): string {
   return `${normalizedBase}${relativePath.replace(/^\/+/, '')}`;
 }
 
+export const PLANT_GUATIRE_NAME =
+  'Planta de Distribución y Llenado Guatire, Estado Miranda';
+
+export const DEFAULT_TANK_ID: TankId = 'T-23-01';
+
 export const INSTITUTIONAL_META = {
   empresa: 'Inversora La Experta B.G., C.A.',
   rif: 'RIF J-410856882',
   officialLogoPath: withBaseUrl('assets/aistudio/official_logo_hd.png'),
   sistema: 'SGM API 653 — Sistema de Gestión de Mantenimiento Mayor',
+  planta: PLANT_GUATIRE_NAME,
   documentoMaster: 'DOC-SGM-653-20261117',
   selloCodigo: 'DOC-SGM-653-2026 · REV-01',
   residente: 'Ing. Sánchez Danny',
-  tanques: ['T-2303', 'T-2208', 'T-2209'] as TankId[],
+  tanques: [
+    'T-23-01',
+    'T-23-02',
+    'T-23-03',
+    'T-23-04',
+    'T-23-05',
+    'T-23-06',
+    'T-23-07',
+    'T-23-08',
+  ] as TankId[],
   inicioCampana: '2026-11-10',
   emision: '2026-11-17',
   normativaRectora: 'API 653 · API 650 · ASME Sec. V, VIII y IX',
   normasAuxiliares:
     'API 510/570 · API 2000 · API RP 575/2003/2350 · API 2015/2016 · OSHA 1910.147 · ISA-5.1 · IEC 61511 · SSPC-NACE SP0169 · NFPA 11/15/25/30/70B/326/780 · ISO 18434-1 · ISO 10816-3',
-  totalOrdenes: 96,
-  distribucionModalidad: '57 / 15 / 24',
+  totalOrdenes: 256,
+  distribucionModalidad: '152 / 40 / 64',
   distribucionDetalle: 'Preventivo / Correctivo / Predictivo',
-  totalHhCampana: 8112,
-  jornada: 'Jornada 8h–11h · Fast-Tracking cada 14 días',
+  totalHhCampana: 21632,
+  jornada: 'Jornada 8h–11h · Fast-Tracking cada 14 días (8 Tanques Guatire)',
   rutaCriticaBaseDias: 55,
+  totalCampanaDias: 163,
   hhDirectasTanqueBase: 2624,
   hhPermObraTanqueBase: 912,
   hhTotalTanqueBase: 3536,
-  hhProyeccion3TanquesEdt: 10608,
+  hhProyeccionCampanaEdt: 28288,
   pdfOrdenesPath: withBaseUrl(
     'assets/aistudio/Ordenes_Programadas_Normativas_T2303_T2208_T2209_2026-11-10__1__d0f143c1.pdf'
   ),
@@ -173,42 +220,172 @@ export const INSTITUTIONAL_META = {
   ),
 };
 
-export const TANK_INFO: Record<
-  TankId,
-  {
-    id: TankId;
-    label: string;
-    ventanaInicio: string;
-    ventanaFin: string;
-    desfaseDias: number;
-    ordenCount: number;
-    hhTotal: number;
+export function normalizeTankId(raw?: string | null): TankId {
+  if (!raw) return DEFAULT_TANK_ID;
+  const cleaned = raw.trim().toUpperCase().replace(/\s+/g, '-');
+  if ((INSTITUTIONAL_META.tanques as string[]).includes(cleaned)) {
+    return cleaned as TankId;
   }
-> = {
-  'T-2303': {
-    id: 'T-2303',
-    label: 'Tanque T-2303 (Frente 1)',
+  if (cleaned === 'T-2303' || cleaned === '2303' || cleaned === '23-03') {
+    return 'T-23-03';
+  }
+  const withoutPrefix = cleaned.replace(/^T-?/, '');
+  const matched = INSTITUTIONAL_META.tanques.find(
+    (t) => t.replace('T-', '') === withoutPrefix
+  );
+  return matched ?? DEFAULT_TANK_ID;
+}
+
+export const TANK_INFO: Record<TankId, TankTechMetadata> = {
+  'T-23-01': {
+    id: 'T-23-01',
+    displayCode: 'T 23-01',
+    label: 'Tanque T 23-01 (Diésel · Cónico · Frente 1)',
+    planta: PLANT_GUATIRE_NAME,
+    roofType: 'Cónico',
+    fuelType: 'Diésel',
+    diameterM: 33.528,
+    radiusM: 16.764,
+    heightM: 14.643,
+    volumeM3: 12928.14621,
+    volumeLiters: 12928146.21,
+    volumeBarrels: 81823.71017,
     ventanaInicio: '2026-11-10',
     ventanaFin: '2026-12-25',
     desfaseDias: 0,
     ordenCount: 32,
     hhTotal: 2704,
   },
-  'T-2208': {
-    id: 'T-2208',
-    label: 'Tanque T-2208 (Frente 2 · +14d)',
+  'T-23-02': {
+    id: 'T-23-02',
+    displayCode: 'T 23-02',
+    label: 'Tanque T 23-02 (Diésel · Cónico · Frente 2 · +14d)',
+    planta: PLANT_GUATIRE_NAME,
+    roofType: 'Cónico',
+    fuelType: 'Diésel',
+    diameterM: 39.624,
+    radiusM: 19.812,
+    heightM: 14.643,
+    volumeM3: 18056.66702,
+    volumeLiters: 18056667.02,
+    volumeBarrels: 114282.7026,
     ventanaInicio: '2026-11-24',
     ventanaFin: '2027-01-08',
     desfaseDias: 14,
     ordenCount: 32,
     hhTotal: 2704,
   },
-  'T-2209': {
-    id: 'T-2209',
-    label: 'Tanque T-2209 (Frente 3 · +28d)',
+  'T-23-03': {
+    id: 'T-23-03',
+    displayCode: 'T 23-03',
+    label: 'Tanque T 23-03 (Gasolina · Flotante · Frente 3 · +28d)',
+    planta: PLANT_GUATIRE_NAME,
+    roofType: 'Flotante',
+    fuelType: 'Gasolina',
+    diameterM: 42.672,
+    radiusM: 21.336,
+    heightM: 14.643,
+    volumeM3: 20941.45997,
+    volumeLiters: 20941459.97,
+    volumeBarrels: 132540.8859,
     ventanaInicio: '2026-12-08',
     ventanaFin: '2027-01-22',
     desfaseDias: 28,
+    ordenCount: 32,
+    hhTotal: 2704,
+  },
+  'T-23-04': {
+    id: 'T-23-04',
+    displayCode: 'T 23-04',
+    label: 'Tanque T 23-04 (Gasolina · Flotante · Frente 4 · +42d)',
+    planta: PLANT_GUATIRE_NAME,
+    roofType: 'Flotante',
+    fuelType: 'Gasolina',
+    diameterM: 36.576,
+    radiusM: 18.288,
+    heightM: 14.656,
+    volumeM3: 15399.22167,
+    volumeLiters: 15399221.67,
+    volumeBarrels: 97463.4283,
+    ventanaInicio: '2026-12-22',
+    ventanaFin: '2027-02-05',
+    desfaseDias: 42,
+    ordenCount: 32,
+    hhTotal: 2704,
+  },
+  'T-23-05': {
+    id: 'T-23-05',
+    displayCode: 'T 23-05',
+    label: 'Tanque T 23-05 (Gasolina · Flotante · Frente 5 · +56d)',
+    planta: PLANT_GUATIRE_NAME,
+    roofType: 'Flotante',
+    fuelType: 'Gasolina',
+    diameterM: 36.576,
+    radiusM: 18.288,
+    heightM: 14.643,
+    volumeM3: 15385.56243,
+    volumeLiters: 15385562.43,
+    volumeBarrels: 97376.97739,
+    ventanaInicio: '2027-01-05',
+    ventanaFin: '2027-02-19',
+    desfaseDias: 56,
+    ordenCount: 32,
+    hhTotal: 2704,
+  },
+  'T-23-06': {
+    id: 'T-23-06',
+    displayCode: 'T 23-06',
+    label: 'Tanque T 23-06 (Gasolina · Flotante · Frente 6 · +70d)',
+    planta: PLANT_GUATIRE_NAME,
+    roofType: 'Flotante',
+    fuelType: 'Gasolina',
+    diameterM: 36.576,
+    radiusM: 18.288,
+    heightM: 14.618,
+    volumeM3: 15359.29465,
+    volumeLiters: 15359294.65,
+    volumeBarrels: 97210.72563,
+    ventanaInicio: '2027-01-19',
+    ventanaFin: '2027-03-05',
+    desfaseDias: 70,
+    ordenCount: 32,
+    hhTotal: 2704,
+  },
+  'T-23-07': {
+    id: 'T-23-07',
+    displayCode: 'T 23-07',
+    label: 'Tanque T 23-07 (Gasolina · Flotante · Frente 7 · +84d)',
+    planta: PLANT_GUATIRE_NAME,
+    roofType: 'Flotante',
+    fuelType: 'Gasolina',
+    diameterM: 27.432,
+    radiusM: 13.716,
+    heightM: 14.656,
+    volumeM3: 8662.06219,
+    volumeLiters: 8662062.19,
+    volumeBarrels: 54823.17842,
+    ventanaInicio: '2027-02-02',
+    ventanaFin: '2027-03-19',
+    desfaseDias: 84,
+    ordenCount: 32,
+    hhTotal: 2704,
+  },
+  'T-23-08': {
+    id: 'T-23-08',
+    displayCode: 'T 23-08',
+    label: 'Tanque T 23-08 (Recuperación · Cónico · Frente 8 · +98d)',
+    planta: PLANT_GUATIRE_NAME,
+    roofType: 'Cónico',
+    fuelType: 'Recuperación',
+    diameterM: 7.62,
+    radiusM: 3.81,
+    heightM: 7.315,
+    volumeM3: 333.5916489,
+    volumeLiters: 333591.6489,
+    volumeBarrels: 2111.33955,
+    ventanaInicio: '2027-02-16',
+    ventanaFin: '2027-04-02',
+    desfaseDias: 98,
     ordenCount: 32,
     hhTotal: 2704,
   },
@@ -1451,9 +1628,9 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     permitType: 'Trabajo en Altura',
     permitCodeSuffix: 'RUT-M01',
     cuadrilla: '1 Inspector API 653 / Operador + 1 Técnico Mecánico',
-    t2303StartOffsetDays: 85,
-    fixedDate: '2027-02-03',
-    fixedDayNum: 86,
+    t2303StartOffsetDays: 155,
+    fixedDate: '2027-04-14',
+    fixedDayNum: 156,
     equipos:
       'Banco móvil de calibración de válvulas P-V (en mantenimiento semestral)',
     herramientas:
@@ -1500,9 +1677,9 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     permitType: 'Trabajo en Frío',
     permitCodeSuffix: 'CBM-IRT',
     cuadrilla: '1 Termógrafo Nivel I/II + 1 Electricista',
-    t2303StartOffsetDays: 88,
-    fixedDate: '2027-02-06',
-    fixedDayNum: 89,
+    t2303StartOffsetDays: 158,
+    fixedDate: '2027-04-17',
+    fixedDayNum: 159,
     equipos:
       'Cámara termográfica infrarroja certificada (resolución ≥ 320×240 px, Ex para campo)',
     herramientas:
@@ -1547,9 +1724,9 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     permitType: 'Trabajo en Frío',
     permitCodeSuffix: 'CBM-VIB',
     cuadrilla: '1 Analista Vibraciones Nivel II + 1 Mecánico Equipos Rotativos',
-    t2303StartOffsetDays: 90,
-    fixedDate: '2027-02-08',
-    fixedDayNum: 91,
+    t2303StartOffsetDays: 160,
+    fixedDate: '2027-04-19',
+    fixedDayNum: 161,
     equipos: 'Alineador láser de ejes (en caso de corrección)',
     herramientas:
       'Engrasadora manual calibrada con contador de emboladas, Juegos de lainas calibradas inox para corrección de alineación',
@@ -1595,9 +1772,9 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     permitType: 'Trabajo en Frío',
     permitCodeSuffix: 'CBM-PC',
     cuadrilla: '1 Especialista Corrosión/Eléctrico + 1 Ayudante',
-    t2303StartOffsetDays: 92,
-    fixedDate: '2027-02-10',
-    fixedDayNum: 93,
+    t2303StartOffsetDays: 162,
+    fixedDate: '2027-04-21',
+    fixedDayNum: 163,
     equipos:
       'Equipo de protección catódica / rectificador existente en subestación',
     herramientas:
@@ -1642,9 +1819,9 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     permitType: 'Trabajo en Altura',
     permitCodeSuffix: 'RUT-SCI01',
     cuadrilla: '1 Técnico SCI Certificado + 1 Mecánico Diésel',
-    t2303StartOffsetDays: 86,
-    fixedDate: '2027-02-04',
-    fixedDayNum: 87,
+    t2303StartOffsetDays: 156,
+    fixedDate: '2027-04-15',
+    fixedDayNum: 157,
     equipos:
       'Motobomba diésel principal SCI y bomba Jockey, banco de baterías redundantes y tablero automático NFPA 20',
     herramientas:
@@ -1690,9 +1867,9 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     permitType: 'Trabajo en Altura',
     permitCodeSuffix: 'RUT-INS01',
     cuadrilla: '1 Instrumentista Senior + 1 Aforador / Operador',
-    t2303StartOffsetDays: 87,
-    fixedDate: '2027-02-05',
-    fixedDayNum: 88,
+    t2303StartOffsetDays: 157,
+    fixedDate: '2027-04-16',
+    fixedDayNum: 158,
     equipos:
       'Radar servo/guiado ATG en boquilla de techo y transmisor independiente LAHH SIL-2 conectado a válvulas motorizadas (MOV)',
     herramientas:
@@ -1738,9 +1915,9 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     permitType: 'Espacio Confinado',
     permitCodeSuffix: 'RUT-STAA',
     cuadrilla: '1 Mecánico Servicios Auxiliares + 1 Instrumentista PLC/STAA',
-    t2303StartOffsetDays: 89,
-    fixedDate: '2027-02-07',
-    fixedDayNum: 90,
+    t2303StartOffsetDays: 159,
+    fixedDate: '2027-04-18',
+    fixedDayNum: 160,
     equipos:
       'Separadores API/CPI con paquetes coalescentes, unidad de flotación DAF, bombas dosificadoras y PLC de control STAA',
     herramientas:
@@ -1786,9 +1963,9 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     permitType: 'Trabajo en Frío',
     permitCodeSuffix: 'RUT-HID01',
     cuadrilla: '1 Especialista Hidráulico/Neumático + 1 Analista Ultrasonido',
-    t2303StartOffsetDays: 91,
-    fixedDate: '2027-02-09',
-    fixedDayNum: 92,
+    t2303StartOffsetDays: 161,
+    fixedDate: '2027-04-20',
+    fixedDayNum: 162,
     equipos:
       'Compresores de aire de instrumentos con secador regenerativo desecante y Centrales Hidráulicas HPU de válvulas MOV/actuadores',
     herramientas:
@@ -1841,8 +2018,8 @@ function addDaysToBase(daysOffset: number): string {
   return `${y}-${m}-${d}`;
 }
 
-const TANKS_ORDER: TankId[] = ['T-2303', 'T-2208', 'T-2209'];
-const ROUTINE_TANK_ORDER: TankId[] = ['T-2208', 'T-2209', 'T-2303']; // Matches PDF 1 pp. 3-4 order
+const TANKS_ORDER: TankId[] = INSTITUTIONAL_META.tanques;
+const ROUTINE_TANK_ORDER: TankId[] = INSTITUTIONAL_META.tanques;
 
 export const WORK_ORDERS: WorkOrder[] = (() => {
   const list: WorkOrder[] = [];
@@ -1850,7 +2027,7 @@ export const WORK_ORDERS: WorkOrder[] = (() => {
   for (const arch of ACTIVITY_ARCHETYPES) {
     const tankSeq = arch.fixedDate ? ROUTINE_TANK_ORDER : TANKS_ORDER;
     for (const tank of tankSeq) {
-      const tankNum = tank.replace('T-', ''); // '2303', '2208', '2209'
+      const tankNum = tank.replace('T-', ''); // '23-01'..'23-08'
       const otCode = `OT-${tankNum}-${arch.code}`;
       const permisoSiaho = `PT-${tankNum}-${arch.permitCodeSuffix}`;
 
@@ -1957,29 +2134,22 @@ export function diffDaysYmd(fromYmd: string, toYmd: string): number {
 }
 
 export function getCampaignEndDate(programStartDate: string = INSTITUTIONAL_META.inicioCampana): string {
-  return addDaysToYmd(programStartDate, 92);
+  return addDaysToYmd(programStartDate, INSTITUTIONAL_META.totalCampanaDias - 1);
 }
 
 export function getTankWindowsForStart(
   programStartDate: string = INSTITUTIONAL_META.inicioCampana
 ): typeof TANK_INFO {
-  return {
-    'T-2303': {
-      ...TANK_INFO['T-2303'],
-      ventanaInicio: addDaysToYmd(programStartDate, 0),
-      ventanaFin: addDaysToYmd(programStartDate, 45),
-    },
-    'T-2208': {
-      ...TANK_INFO['T-2208'],
-      ventanaInicio: addDaysToYmd(programStartDate, 14),
-      ventanaFin: addDaysToYmd(programStartDate, 59),
-    },
-    'T-2209': {
-      ...TANK_INFO['T-2209'],
-      ventanaInicio: addDaysToYmd(programStartDate, 28),
-      ventanaFin: addDaysToYmd(programStartDate, 73),
-    },
-  };
+  const result = {} as Record<TankId, TankTechMetadata>;
+  INSTITUTIONAL_META.tanques.forEach((tankId) => {
+    const base = TANK_INFO[tankId];
+    result[tankId] = {
+      ...base,
+      ventanaInicio: addDaysToYmd(programStartDate, base.desfaseDias),
+      ventanaFin: addDaysToYmd(programStartDate, base.desfaseDias + 45),
+    };
+  });
+  return result;
 }
 
 export function buildGanttMilestones(
@@ -1993,13 +2163,16 @@ export function buildGanttMilestones(
   };
 
   return [
-    { day: 1, label: `D1 · ${formatDayShort(1)}` },
-    { day: 15, label: `D15 · ${formatDayShort(15)}` },
-    { day: 29, label: `D29 · ${formatDayShort(29)}` },
-    { day: 46, label: `D46 · ${formatDayShort(46)}` },
-    { day: 60, label: `D60 · ${formatDayShort(60)}` },
-    { day: 74, label: `D74 · ${formatDayShort(74)}` },
-    { day: 86, label: `D86–93 · ${SPANISH_MONTH_ABBR[new Date(parseYmdUtcMs(programStartDate) + 85 * 86400000).getUTCMonth()]} CBM` },
+    { day: 1, label: `D1 · ${formatDayShort(1)} (T 23-01)` },
+    { day: 29, label: `D29 · ${formatDayShort(29)} (T 23-03)` },
+    { day: 57, label: `D57 · ${formatDayShort(57)} (T 23-05)` },
+    { day: 85, label: `D85 · ${formatDayShort(85)} (T 23-07)` },
+    { day: 99, label: `D99 · ${formatDayShort(99)} (T 23-08)` },
+    { day: 144, label: `D144 · ${formatDayShort(144)} (Cierre PM)` },
+    {
+      day: 156,
+      label: `D156–163 · ${SPANISH_MONTH_ABBR[new Date(parseYmdUtcMs(programStartDate) + 155 * 86400000).getUTCMonth()]} CBM`,
+    },
   ];
 }
 
@@ -2282,7 +2455,7 @@ export const PHASE_TECH_SPECS: PhaseTechSpec[] = [
   },
   {
     fase: 'RUTINAS Y CBM · Programa Sistemático En Servicio (MM-MANT-API-001)',
-    edtRange: 'Días 86 - 93 · S/M/T/SM/A',
+    edtRange: 'Días 156 - 163 · S/M/T/SM/A',
     procedimientos: [
       'Inspección externa mensual API 653 Anexo C, sellos de techo flotante, válvulas P-V y arrestallamas (SOP 3.1).',
       'Arranque semanal motobomba diésel SCI (30 min), refractometría AFFF 3%, vidrios frangibles y caudal Pitot (SOP 3.6 · RUT-SCI01).',

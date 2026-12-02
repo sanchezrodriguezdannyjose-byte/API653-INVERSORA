@@ -163,7 +163,7 @@ export function computeExecutionRhythmTelemetry(params: {
   const archMap = new Map<string, ActivityArchetype>();
   archetypes.forEach((a) => archMap.set(a.code, a));
 
-  const totalCampaignDays = 93;
+  const totalCampaignDays = INSTITUTIONAL_META.totalCampanaDias;
   const rawDay = diffDaysYmd(programStartDate, todayYmd) + 1;
   const currentDayIndex = isProgramStarted
     ? Math.max(1, Math.min(totalCampaignDays, rawDay))
@@ -520,10 +520,10 @@ export function computeDeviationPredictionTelemetry(params: {
 
   let headline = 'PROYECCIÓN DE CIERRE EN FECHA ORIGINAL';
   let recommendation =
-    'El ritmo de avance actual sostiene el cierre dentro de los 93 días programados de campaña.';
+    `El ritmo de avance actual sostiene el cierre dentro de los ${totalCampaignDays} días programados de campaña.`;
 
   if (!isProgramStarted) {
-    headline = 'LÍNEA BASE DE CIERRE CONFIGURADA (93 DÍAS)';
+    headline = `LÍNEA BASE DE CIERRE CONFIGURADA (${totalCampaignDays} DÍAS)`;
     recommendation = `Fecha meta original: ${originalEndDate}. Inicie el programa para activar la proyección dinámica de ritmo y alertas >10%.`;
   } else if (actualPctToDate >= 99.9) {
     headline = 'CAMPAÑA COMPLETADA DENTRO DEL HORIZONTE DE CONTROL';
@@ -744,7 +744,7 @@ export function ExecutiveSystemHealthDashboard({
       totalHhPlanned > 0 ? Math.min(100, Math.round((totalHhExecuted / totalHhPlanned) * 100)) : 0;
 
     const campaignEnd = getCampaignEndDate(programStartDate);
-    const totalCampaignDays = 93;
+    const totalCampaignDays = INSTITUTIONAL_META.totalCampanaDias;
     const rawDay = diffDaysYmd(programStartDate, todayYmd) + 1;
     const currentDay = isProgramStarted
       ? Math.max(1, Math.min(totalCampaignDays, rawDay))
@@ -833,9 +833,10 @@ export function ExecutiveSystemHealthDashboard({
 
   const tankAccentBar = (tankId: TankId, pct: number) => {
     if (pct === 100) return 'bg-emerald-600';
-    if (tankId === 'T-2303') return 'bg-sky-700';
-    if (tankId === 'T-2208') return 'bg-indigo-600';
-    return 'bg-teal-600';
+    if (tankId === 'T-23-01' || tankId === 'T-23-02') return 'bg-amber-600';
+    if (tankId === 'T-23-08') return 'bg-teal-600';
+    const idx = INSTITUTIONAL_META.tanques.indexOf(tankId);
+    return idx % 2 === 0 ? 'bg-sky-700' : 'bg-indigo-600';
   };
 
   return (
@@ -925,7 +926,7 @@ export function ExecutiveSystemHealthDashboard({
               · Correctivo: <strong className="font-mono text-slate-900">{summary.corrCompleted}/{summary.corrTotal}</strong>
             </span>
             <span className="font-mono">
-              Pendientes: {summary.pendingOt} OT · Vigencia API 653 (93 días)
+              Pendientes: {summary.pendingOt} OT · Vigencia API 653 ({INSTITUTIONAL_META.totalCampanaDias} días)
             </span>
           </div>
         </div>
@@ -1229,14 +1230,20 @@ export function ExecutiveSystemHealthDashboard({
                   })}
 
                   {/* X Labels */}
-                  {[1, 15, 30, 45, 60, 75, 93].map((dNum) => {
+                  {[1, 28, 55, 85, 115, 144, INSTITUTIONAL_META.totalCampanaDias].map((dNum) => {
                     const x = toX(dNum - 1);
                     return (
                       <text
                         key={dNum}
                         x={x}
                         y={chartH - 6}
-                        textAnchor={dNum === 1 ? 'start' : dNum === 93 ? 'end' : 'middle'}
+                        textAnchor={
+                          dNum === 1
+                            ? 'start'
+                            : dNum === INSTITUTIONAL_META.totalCampanaDias
+                              ? 'end'
+                              : 'middle'
+                        }
                         className="fill-slate-500 font-mono text-[9.5px]"
                       >
                         D{dNum}
@@ -1670,7 +1677,7 @@ export function ExecutiveSystemHealthDashboard({
                 </div>
               </div>
               <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums">
-                3 Frentes
+                {INSTITUTIONAL_META.tanques.length} Frentes
               </span>
             </div>
 

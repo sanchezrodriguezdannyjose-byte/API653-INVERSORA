@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   ActivityArchetype,
+  INSTITUTIONAL_META,
   TankId,
   WorkOrder,
 } from '../../data/activitiesData';
@@ -195,7 +196,7 @@ export function WorkRouteOptimizerModal({
 
   if (!isOpen) return null;
 
-  const tankIds: TankId[] = ['T-2303', 'T-2208', 'T-2209'];
+  const tankIds: TankId[] = INSTITUTIONAL_META.tanques;
 
   return (
     <div
@@ -219,10 +220,10 @@ export function WorkRouteOptimizerModal({
                 id="route-optimizer-title"
                 className="text-sm font-bold text-slate-900 sm:text-base"
               >
-                Optimización de Ruta de Trabajo en Patio
+                Optimización de Ruta de Trabajo en Patio — Planta Guatire
               </h2>
               <p className="mt-0.5 text-xs text-slate-600">
-                Secuenciación lógica según proximidad física entre cubetos (T-2303 · T-2208 · T-2209),
+                Secuenciación lógica según proximidad física entre cubetos (T-23-01 a T-23-08),
                 precedencias EDT y criticidad operativa API 653.
               </p>
             </div>
@@ -464,20 +465,21 @@ export function WorkRouteOptimizerModal({
                         Mapa Esquemático de Proximidad del Patio
                       </h3>
                       <span className="font-mono text-[11px] font-semibold text-indigo-700">
-                        3 Cubetos
+                        3 Áreas · 8 Tanques
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Agrupa frentes cercanos (<strong className="text-slate-700">T-2208 ↔ T-2209: 45 m</strong>)
-                      y evita traslados repetitivos hacia <strong className="text-slate-700">T-2303</strong>.
+                      Agrupa frentes cercanos por cubeto (<strong className="text-slate-700">Diésel T-23-01/02</strong>,{' '}
+                      <strong className="text-slate-700">Gasolina T-23-03..07</strong> y{' '}
+                      <strong className="text-slate-700">Recuperación T-23-08</strong>).
                     </p>
 
                     <div className="mt-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-50/70 p-2">
                       <svg
-                        viewBox="0 0 570 225"
+                        viewBox="0 0 555 278"
                         className="h-auto w-full select-none"
                         role="img"
-                        aria-label="Diagrama esquemático de distancias y secuencia optimizada entre tanques"
+                        aria-label="Diagrama esquemático de distancias y secuencia optimizada entre los 8 tanques de Planta Guatire"
                       >
                         <defs>
                           <marker
@@ -496,19 +498,19 @@ export function WorkRouteOptimizerModal({
                         {/* Containment Berm / Sector Labels */}
                         <rect
                           x="18"
-                          y="18"
-                          width="132"
-                          height="190"
+                          y="20"
+                          width="116"
+                          height="242"
                           rx="10"
                           fill="#f1f5f9"
                           stroke="#cbd5e1"
                           strokeDasharray="4 3"
                         />
                         <text
-                          x="84"
-                          y="36"
+                          x="76"
+                          y="38"
                           textAnchor="middle"
-                          fontSize="9.5"
+                          fontSize="9"
                           fontWeight="700"
                           fill="#475569"
                         >
@@ -516,55 +518,60 @@ export function WorkRouteOptimizerModal({
                         </text>
 
                         <rect
-                          x="166"
-                          y="108"
-                          width="124"
-                          height="100"
+                          x="150"
+                          y="20"
+                          width="230"
+                          height="82"
                           rx="10"
-                          fill="#f8fafc"
-                          stroke="#cbd5e1"
+                          fill="#fffbeb"
+                          stroke="#fcd34d"
                           strokeDasharray="4 3"
                         />
                         <text
-                          x="228"
-                          y="200"
+                          x="265"
+                          y="34"
                           textAnchor="middle"
-                          fontSize="9"
+                          fontSize="8.5"
                           fontWeight="700"
-                          fill="#475569"
+                          fill="#92400e"
                         >
-                          CUBETO SUR
+                          CUBETO DIÉSEL (CÓNICO · T-23-01 / T-23-02)
                         </text>
 
                         <rect
-                          x="306"
-                          y="18"
-                          width="246"
-                          height="104"
+                          x="150"
+                          y="108"
+                          width="390"
+                          height="154"
                           rx="10"
                           fill="#f8fafc"
                           stroke="#cbd5e1"
                           strokeDasharray="4 3"
                         />
                         <text
-                          x="429"
-                          y="34"
+                          x="426"
+                          y="250"
                           textAnchor="middle"
-                          fontSize="9"
+                          fontSize="8.5"
                           fontWeight="700"
-                          fill="#475569"
+                          fill="#334155"
                         >
-                          CUBETO NORTE (ADYACENTES · 45 m)
+                          CUBETO GASOLINA (T-23-03..07) &amp; RECUP. (T-23-08)
                         </text>
 
                         {/* Physical Distance Reference Edges */}
                         {(
                           [
-                            ['BASE', 'T-2303'],
-                            ['BASE', 'T-2208'],
-                            ['T-2303', 'T-2208'],
-                            ['T-2303', 'T-2209'],
-                            ['T-2208', 'T-2209'],
+                            ['BASE', 'T-23-01'],
+                            ['BASE', 'T-23-04'],
+                            ['BASE', 'T-23-08'],
+                            ['T-23-01', 'T-23-02'],
+                            ['T-23-02', 'T-23-03'],
+                            ['T-23-03', 'T-23-06'],
+                            ['T-23-04', 'T-23-05'],
+                            ['T-23-05', 'T-23-06'],
+                            ['T-23-05', 'T-23-07'],
+                            ['T-23-08', 'T-23-07'],
                           ] as Array<[YardLocationId, YardLocationId]>
                         ).map(([a, b]) => {
                           const na = YARD_NODES[a];
@@ -580,15 +587,15 @@ export function WorkRouteOptimizerModal({
                                 x2={nb.x}
                                 y2={nb.y}
                                 stroke="#cbd5e1"
-                                strokeWidth="1.5"
+                                strokeWidth="1.4"
                                 strokeDasharray="3 3"
                               />
                               <rect
-                                x={mx - 17}
-                                y={my - 8}
-                                width="34"
-                                height="14"
-                                rx="4"
+                                x={mx - 15}
+                                y={my - 7}
+                                width="30"
+                                height="13"
+                                rx="3"
                                 fill="#ffffff"
                                 stroke="#e2e8f0"
                               />
@@ -596,7 +603,7 @@ export function WorkRouteOptimizerModal({
                                 x={mx}
                                 y={my + 2.5}
                                 textAnchor="middle"
-                                fontSize="8.5"
+                                fontSize="8"
                                 fontWeight="600"
                                 fill="#64748b"
                               >
@@ -614,8 +621,8 @@ export function WorkRouteOptimizerModal({
                           const dy = toNode.y - fromNode.y;
                           const len = Math.hypot(dx, dy) || 1;
                           // Offset endpoints so arrows sit cleanly outside circle rims
-                          const startPad = leg.from === 'BASE' ? 24 : 28;
-                          const endPad = 31;
+                          const startPad = leg.from === 'BASE' ? 22 : 24;
+                          const endPad = 26;
                           const x1 = fromNode.x + (dx / len) * startPad;
                           const y1 = fromNode.y + (dy / len) * startPad;
                           const x2 = toNode.x - (dx / len) * endPad;
@@ -689,7 +696,7 @@ export function WorkRouteOptimizerModal({
                           </text>
                         </g>
 
-                        {/* 3 Tank Nodes */}
+                        {/* 8 Guatire Tank Nodes */}
                         {tankIds.map((tankId) => {
                           const node = YARD_NODES[tankId];
                           const info = result.tankTaskBreakdown[tankId];
@@ -699,16 +706,16 @@ export function WorkRouteOptimizerModal({
                               <circle
                                 cx={node.x}
                                 cy={node.y}
-                                r="27"
+                                r="22"
                                 fill={colors.fill}
                                 stroke={colors.stroke}
-                                strokeWidth="2.5"
+                                strokeWidth="2.2"
                               />
                               <text
                                 x={node.x}
                                 y={node.y - 2}
                                 textAnchor="middle"
-                                fontSize="10.5"
+                                fontSize="9.5"
                                 fontWeight="800"
                                 fill={colors.text}
                               >
@@ -716,9 +723,9 @@ export function WorkRouteOptimizerModal({
                               </text>
                               <text
                                 x={node.x}
-                                y={node.y + 11}
+                                y={node.y + 9.5}
                                 textAnchor="middle"
-                                fontSize="8.5"
+                                fontSize="8"
                                 fontWeight="700"
                                 fill={colors.text}
                               >

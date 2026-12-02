@@ -136,20 +136,21 @@ export function CampaignProjectionChart({
       scope === 'Todos' ? workOrders : workOrders.filter((w) => w.tank === scope);
 
     if (scopedOrders.length === 0) {
+      const defaultDays = INSTITUTIONAL_META.totalCampanaDias;
       return {
         series: [] as CampaignTimelinePoint[],
         totalPlannedHh: 0,
         executedHhTotal: 0,
         remainingHh: 0,
-        plannedCampaignDays: 93,
+        plannedCampaignDays: defaultDays,
         elapsedDays: 0,
         nominalRateHhDay: 0,
         observedRateHhDay: 0,
         activeProjectionRateHhDay: 0,
         estimatedRemainingDays: 0,
-        projectedTotalDays: 93,
-        projectedEndDateYmd: addDaysToYmd(programStartDate, 92),
-        plannedEndDateYmd: addDaysToYmd(programStartDate, 92),
+        projectedTotalDays: defaultDays,
+        projectedEndDateYmd: addDaysToYmd(programStartDate, defaultDays - 1),
+        plannedEndDateYmd: addDaysToYmd(programStartDate, defaultDays - 1),
         deltaDaysVsPlan: 0,
         todayMarkerLabel: null as string | null,
         plannedEndMarkerLabel: null as string | null,
@@ -279,7 +280,10 @@ export function CampaignProjectionChart({
     const projectedEndDateYmd = addDaysToYmd(minStartDate, projectedTotalDays - 1);
     const deltaDaysVsPlan = projectedTotalDays - plannedCampaignDays;
 
-    const chartMaxDays = Math.min(180, Math.max(plannedCampaignDays, projectedTotalDays));
+    const chartMaxDays = Math.min(
+      Math.max(260, plannedCampaignDays + 90),
+      Math.max(plannedCampaignDays, projectedTotalDays)
+    );
     const stepDays = chartMaxDays > 110 ? 3 : 2;
 
     // Build daily cumulative points, then sample every `stepDays` + exact key milestones
@@ -416,7 +420,7 @@ export function CampaignProjectionChart({
             aria-label="Filtrar proyección de campaña por tanque"
             className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
           >
-            <option value="Todos">Campaña 3 Tanques</option>
+            <option value="Todos">Campaña {INSTITUTIONAL_META.tanques.length} Tanques</option>
             {INSTITUTIONAL_META.tanques.map((t) => (
               <option key={t} value={t}>
                 Tanque {t}

@@ -172,12 +172,11 @@ export function resetAttendanceStorageToZero(): PersonnelAttendanceRecord[] {
 }
 
 export function resolveMemberDefaultTank(member: PersonnelMember): TankId {
-  if (
-    member.assignedTank === 'T-2303' ||
-    member.assignedTank === 'T-2208' ||
-    member.assignedTank === 'T-2209'
-  ) {
-    return member.assignedTank;
+  if (INSTITUTIONAL_META.tanques.includes(member.assignedTank as TankId)) {
+    return member.assignedTank as TankId;
+  }
+  if ((member.assignedTank as string) === 'T-2303') {
+    return 'T-23-03';
   }
   return INSTITUTIONAL_META.tanques[0];
 }

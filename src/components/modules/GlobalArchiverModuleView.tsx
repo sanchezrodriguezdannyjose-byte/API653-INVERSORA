@@ -48,6 +48,7 @@ import autoTable from 'jspdf-autotable';
 import {
   ActivityArchetype,
   INSTITUTIONAL_META,
+  TANK_INFO,
   TankId,
   WorkOrder,
 } from '../../data/activitiesData';
@@ -301,35 +302,40 @@ function renderCategoryIcon(cat: FileCategory) {
 }
 
 function buildTankBlueprintSvg(tankEvaluations: TankApi653EvaluationsMap): string {
-  const tanks: TankId[] = ['T-2303', 'T-2208', 'T-2209'];
+  const tanks: TankId[] = INSTITUTIONAL_META.tanques;
   const rows = tanks
     .map((id, idx) => {
       const summary = summarizeTankApi653Status(tankEvaluations[id]);
-      const x = 40 + idx * 250;
+      const spec = TANK_INFO[id];
+      const col = idx % 4;
+      const row = Math.floor(idx / 4);
+      const x = 32 + col * 222;
+      const y = 102 + row * 198;
       return `
-      <g transform="translate(${x}, 95)">
-        <rect x="0" y="0" width="210" height="260" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
-        <ellipse cx="105" cy="58" rx="68" ry="18" fill="none" stroke="#38bdf8" stroke-width="2"/>
-        <path d="M37 58 V175 C37 186 68 195 105 195 C142 195 173 186 173 175 V58" fill="none" stroke="#38bdf8" stroke-width="2"/>
-        <line x1="37" y1="100" x2="173" y2="100" stroke="#475569" stroke-dasharray="4 3"/>
-        <line x1="37" y1="140" x2="173" y2="140" stroke="#475569" stroke-dasharray="4 3"/>
-        <text x="105" y="28" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="14" font-weight="bold">${id}</text>
-        <text x="105" y="220" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="11">H_max: ${summary.hMaxLabel}</text>
-        <text x="105" y="238" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="10">MRT Fondo: ${summary.mrtLabel}</text>
+      <g transform="translate(${x}, ${y})">
+        <rect x="0" y="0" width="206" height="182" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+        <ellipse cx="103" cy="48" rx="52" ry="12" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+        <path d="M51 48 V112 C51 120 74 126 103 126 C132 126 155 120 155 112 V48" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+        <line x1="51" y1="74" x2="155" y2="74" stroke="#475569" stroke-dasharray="4 3"/>
+        <line x1="51" y1="96" x2="155" y2="96" stroke="#475569" stroke-dasharray="4 3"/>
+        <text x="103" y="24" text-anchor="middle" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="bold">${spec.displayCode} (${spec.fuelType})</text>
+        <text x="103" y="143" text-anchor="middle" fill="#cbd5e1" font-family="monospace" font-size="9.5">Ø ${spec.diameterM}m · H ${spec.heightM}m · ${spec.roofType}</text>
+        <text x="103" y="159" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="10">H_max: ${summary.hMaxLabel}</text>
+        <text x="103" y="173" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="9.5">MRT Fondo: ${summary.mrtLabel}</text>
       </g>`;
     })
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="420" viewBox="0 0 840 420">
-  <rect width="840" height="420" fill="#020617"/>
-  <rect x="16" y="16" width="808" height="388" rx="8" fill="none" stroke="#1e293b" stroke-width="2"/>
-  <rect x="702" y="22" width="108" height="70" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
-  <image href="${OFFICIAL_LOGO_DATA_URL}" x="708" y="25" width="96" height="64" preserveAspectRatio="xMidYMid meet"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="532" viewBox="0 0 940 532">
+  <rect width="940" height="532" fill="#020617"/>
+  <rect x="16" y="16" width="908" height="500" rx="8" fill="none" stroke="#1e293b" stroke-width="2"/>
+  <rect x="802" y="22" width="108" height="70" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+  <image href="${OFFICIAL_LOGO_DATA_URL}" x="808" y="25" width="96" height="64" preserveAspectRatio="xMidYMid meet"/>
   <text x="36" y="48" fill="#38bdf8" font-family="monospace" font-size="14.5" font-weight="bold">PLANOS ESQUEMÁTICOS API 653 / API 650 — INVERSORA LA EXPERTA B.G., C.A.</text>
-  <text x="36" y="68" fill="#94a3b8" font-family="monospace" font-size="11">TANQUES ATMOSFÉRICOS T-2303 · T-2208 · T-2209 | DOC: ${INSTITUTIONAL_META.documentoMaster}</text>
+  <text x="36" y="68" fill="#94a3b8" font-family="monospace" font-size="11">PLANTA GUATIRE (8 TANQUES: T-23-01 a T-23-08) | DOC: ${INSTITUTIONAL_META.documentoMaster}</text>
   ${rows}
-  <text x="36" y="388" fill="#64748b" font-family="monospace" font-size="10">Generado en vivo por SGM API 653 · ${new Date().toISOString()}</text>
+  <text x="36" y="504" fill="#64748b" font-family="monospace" font-size="10">Generado en vivo por SGM API 653 · ${new Date().toISOString()}</text>
 </svg>`;
 }
 
@@ -1085,8 +1091,8 @@ export function GlobalArchiverModuleView({
       fileCategory: 'document',
       sizeLabel: 'PDF Vivo',
       sizeBytesApprox: 480,
-      tankTag: 'T-2303 / T-2208 / T-2209',
-      description: 'Ficha técnica e historial consolidado de los 3 tanques API 653',
+      tankTag: 'T-23-01 a T-23-08',
+      description: 'Ficha técnica e historial consolidado de los 8 tanques API 653 (Planta Guatire)',
       sourceLabel: 'Sistema SGM',
       previewKind: 'pdf_builder',
       buildBlob: async () =>
@@ -1151,7 +1157,7 @@ export function GlobalArchiverModuleView({
       fileCategory: 'blueprint',
       sizeLabel: 'Plano SVG/CAD',
       sizeBytesApprox: 440,
-      tankTag: 'T-2303 / T-2208 / T-2209',
+      tankTag: 'T-23-01 a T-23-08',
       description: 'Esquema geométrico dimensional de virolas, techo y fondo API 653/650',
       sourceLabel: 'Sistema SGM',
       previewKind: 'image_url',
@@ -1188,13 +1194,13 @@ export function GlobalArchiverModuleView({
       {
         id: 'sys-pdf-ordenes-normativas',
         folderId: 'normativa_api_653',
-        name: 'Ordenes_Programadas_Normativas_T2303_T2208_T2209.pdf',
+        name: 'Ordenes_Programadas_Normativas_Planta_Guatire_API653.pdf',
         extension: 'PDF',
         fileCategory: 'document',
         sizeLabel: '136 págs.',
         sizeBytesApprox: 2450,
-        tankTag: 'T-2303 / T-2208 / T-2209',
-        description: '96 OT integradas con MM-MANT-API-001, formatos FMT-SGM y Niveles I–V',
+        tankTag: 'T-23-01 a T-23-08',
+        description: '256 OT integradas con MM-MANT-API-001, formatos FMT-SGM y Niveles I–V',
         sourceLabel: 'Documento Oficial',
         previewKind: 'pdf_asset',
         assetUrl: INSTITUTIONAL_META.pdfOrdenesPath,
@@ -3598,9 +3604,11 @@ export function GlobalArchiverModuleView({
                     className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
                   >
                     <option value="General">General (Todos)</option>
-                    <option value="T-2303">T-2303</option>
-                    <option value="T-2208">T-2208</option>
-                    <option value="T-2209">T-2209</option>
+                    {INSTITUTIONAL_META.tanques.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -3613,7 +3621,7 @@ export function GlobalArchiverModuleView({
                     maxLength={40}
                     value={uploadOtCode}
                     onChange={(e) => setUploadOtCode(e.target.value)}
-                    placeholder="Ej: OT-2303-P06"
+                    placeholder="Ej: OT-23-01-P06"
                     className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white focus:border-sky-500 focus:outline-none"
                   />
                 </div>
@@ -3855,9 +3863,11 @@ export function GlobalArchiverModuleView({
                     className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
                   >
                     <option value="General">General</option>
-                    <option value="T-2303">T-2303</option>
-                    <option value="T-2208">T-2208</option>
-                    <option value="T-2209">T-2209</option>
+                    {INSTITUTIONAL_META.tanques.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>

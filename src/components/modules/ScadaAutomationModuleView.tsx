@@ -46,11 +46,29 @@ import {
 type TankSimMap = Record<TankId, ScadaTankSimState>;
 
 function buildInitialFleet(): TankSimMap {
-  return {
-    'T-2303': createInitialScadaTankState('T-2303', 'OP_NORMAL'),
-    'T-2208': createInitialScadaTankState('T-2208', 'FASE_I'),
-    'T-2209': createInitialScadaTankState('T-2209', 'FASE_IV'),
-  };
+  const map = {} as TankSimMap;
+  INSTITUTIONAL_META.tanques.forEach((tankId, idx) => {
+    const initialPhase: ScadaPhaseId =
+      idx === 0
+        ? 'OP_NORMAL'
+        : idx === 1
+          ? 'FASE_I'
+          : idx === 2
+            ? 'FASE_IV'
+            : idx % 2 === 0
+              ? 'OP_NORMAL'
+              : 'FASE_II';
+    map[tankId] = createInitialScadaTankState(tankId, initialPhase);
+  });
+  return map;
+}
+
+function buildNullSigMap(): Record<TankId, string | null> {
+  const map = {} as Record<TankId, string | null>;
+  INSTITUTIONAL_META.tanques.forEach((tankId) => {
+    map[tankId] = null;
+  });
+  return map;
 }
 
 function LadderNodeBox({ node }: { node: LadderContactNode }) {
@@ -103,7 +121,7 @@ interface ScadaAutomationModuleViewProps {
 
 export function ScadaAutomationModuleView({ programEpoch = 0 }: ScadaAutomationModuleViewProps = {}) {
   const [fleet, setFleet] = useState<TankSimMap>(buildInitialFleet);
-  const [activeTank, setActiveTank] = useState<TankId>('T-2303');
+  const [activeTank, setActiveTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
   const [bottomPanelTab, setBottomPanelTab] = useState<'io' | 'trends'>('io');
 
   // Historical alarm & auto-shutdown heatmap persisted in localStorage
@@ -113,20 +131,18 @@ export function ScadaAutomationModuleView({ programEpoch = 0 }: ScadaAutomationM
   const [showHeatmapOverlay, setShowHeatmapOverlay] = useState(true);
   const [heatmapFilterMode, setHeatmapFilterMode] = useState<ScadaHeatmapFilterMode>('ALL');
   const [selectedHeatmapZone, setSelectedHeatmapZone] = useState<ScadaHeatmapZoneId | null>(null);
-  const lastIncidentSigRef = useRef<Record<TankId, string | null>>({
-    'T-2303': null,
-    'T-2208': null,
-    'T-2209': null,
-  });
+  const lastIncidentSigRef = useRef<Record<TankId, string | null>>(buildNullSigMap());
 
-  // Real-time 250ms simulation loop updating all 3 tanks simultaneously
+  // Real-time 250ms simulation loop updating all 8 Guatire tanks simultaneously
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setFleet((prev) => ({
-        'T-2303': stepScadaTankSimulation(prev['T-2303']),
-        'T-2208': stepScadaTankSimulation(prev['T-2208']),
-        'T-2209': stepScadaTankSimulation(prev['T-2209']),
-      }));
+      setFleet((prev) => {
+        const next = { ...prev };
+        INSTITUTIONAL_META.tanques.forEach((tId) => {
+          next[tId] = stepScadaTankSimulation(prev[tId]);
+        });
+        return next;
+      });
     }, 250);
     return () => window.clearInterval(timer);
   }, []);
@@ -137,11 +153,7 @@ export function ScadaAutomationModuleView({ programEpoch = 0 }: ScadaAutomationM
     setFleet(buildInitialFleet());
     setAlarmHistory(loadScadaAlarmHistory());
     setSelectedHeatmapZone(null);
-    lastIncidentSigRef.current = {
-      'T-2303': null,
-      'T-2208': null,
-      'T-2209': null,
-    };
+    lastIncidentSigRef.current = buildNullSigMap();
   }, [programEpoch]);
 
   // Persist alarm & auto-shutdown history to localStorage whenever updated
@@ -149,9 +161,9 @@ export function ScadaAutomationModuleView({ programEpoch = 0 }: ScadaAutomationM
     saveScadaAlarmHistory(alarmHistory);
   }, [alarmHistory]);
 
-  // Edge-triggered capture of real-time alarms / auto-trips across all 3 tanks
+  // Edge-triggered capture of real-time alarms / auto-trips across all 8 Guatire tanks
   useEffect(() => {
-    const tankIds: TankId[] = ['T-2303', 'T-2208', 'T-2209'];
+    const tankIds: TankId[] = INSTITUTIONAL_META.tanques;
     const pending: Array<{
       tankId: TankId;
       incident: NonNullable<ReturnType<typeof detectScadaIncident>>;
@@ -283,7 +295,7 @@ export function ScadaAutomationModuleView({ programEpoch = 0 }: ScadaAutomationM
 
   return (
     <div className="min-w-0 space-y-4">
-      {/* Fleet Selector Strip (T-2303 / T-2208 / T-2209) + Master ON/OFF + Auto-Cycle & Reset */}
+      {/* Fleet Selector Strip (T-23-01 .. T-23-08) + Master ON/OFF + Auto-Cycle & Reset */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           {INSTITUTIONAL_META.tanques.map((tId) => {

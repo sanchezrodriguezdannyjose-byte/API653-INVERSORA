@@ -153,7 +153,7 @@ export function ProcurementManagementModuleView({
   const [newPackageId, setNewPackageId] =
     useState<ProcurementDisciplinePackageId>('aceros_mtr');
   const [newPhase, setNewPhase] = useState<PhaseId>('FASE_III');
-  const [newTank, setNewTank] = useState<TankId | 'Todos'>('T-2303');
+  const [newTank, setNewTank] = useState<TankId | 'Todos'>(INSTITUTIONAL_META.tanques[0]);
   const [newPriority, setNewPriority] = useState<ProcurementPriority>('Alta');
   const [newQty, setNewQty] = useState('1');
   const [newUnit, setNewUnit] = useState('Lote');
@@ -1337,7 +1337,7 @@ export function ProcurementManagementModuleView({
                                     onChange={(e) =>
                                       handlePatchItem(item.id, { linkedOts: e.target.value })
                                     }
-                                    placeholder="OT-2303-P11..."
+                                    placeholder="OT-23-01-P11..."
                                     className="sgm-input font-mono"
                                   />
                                   <input
@@ -1743,7 +1743,7 @@ export function ProcurementManagementModuleView({
                     required
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="Ej. Electrodos E7018 1/8 para soldadura anillo anular T-2303"
+                    placeholder="Ej. Electrodos E7018 1/8 para soldadura anillo anular T-23-01"
                     className="sgm-input mt-1"
                   />
                 </label>
@@ -1894,7 +1894,7 @@ export function ProcurementManagementModuleView({
                     type="text"
                     value={newLinkedOts}
                     onChange={(e) => setNewLinkedOts(e.target.value)}
-                    placeholder="Ej. OT-2303-P11, OT-2303-P12"
+                    placeholder="Ej. OT-23-01-P11, OT-23-01-P12"
                     className="sgm-input mt-1 font-mono"
                   />
                 </label>

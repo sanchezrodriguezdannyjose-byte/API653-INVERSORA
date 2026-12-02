@@ -87,7 +87,7 @@ export function SiahoSafetyModuleView({
   const [showUnsafeActForm, setShowUnsafeActForm] = useState<boolean>(false);
 
   // EPP Form State
-  const [eppTank, setEppTank] = useState<TankId>('T-2303');
+  const [eppTank, setEppTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
   const [eppShift, setEppShift] =
     useState<EppInspectionRecord['shift']>('Diurno (07:00-15:00)');
   const [eppCategory, setEppCategory] = useState<EppInspectionRecord['eppCategory']>(
@@ -99,8 +99,8 @@ export function SiahoSafetyModuleView({
   const [eppObs, setEppObs] = useState<string>('');
 
   // Incident Form State
-  const [incTank, setIncTank] = useState<TankId>('T-2303');
-  const [incOt, setIncOt] = useState<string>(workOrders[0]?.otCode ?? 'OT-2303-P01');
+  const [incTank, setIncTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
+  const [incOt, setIncOt] = useState<string>(workOrders[0]?.otCode ?? 'OT-23-01-P01');
   const [incSeverity, setIncSeverity] = useState<IncidentSeverity>('Cuasi-Incidente');
   const [incCategory, setIncCategory] = useState<SafetyRiskCategory>('Atmósfera / LEL');
   const [incTitle, setIncTitle] = useState<string>('');
@@ -108,8 +108,12 @@ export function SiahoSafetyModuleView({
   const [incAction, setIncAction] = useState<string>('');
 
   // Unsafe Act Form State
-  const [actTank, setActTank] = useState<TankId>('T-2208');
-  const [actOt, setActOt] = useState<string>(workOrders[0]?.otCode ?? 'OT-2208-P11');
+  const [actTank, setActTank] = useState<TankId>(INSTITUTIONAL_META.tanques[2]);
+  const [actOt, setActOt] = useState<string>(
+    workOrders.find((w) => w.tank === INSTITUTIONAL_META.tanques[2])?.otCode ??
+      workOrders[0]?.otCode ??
+      'OT-23-03-P11'
+  );
   const [actType, setActType] = useState<UnsafeActType>('Acto Inseguro');
   const [actRisk, setActRisk] = useState<RiskLevel>('Alto');
   const [actCategory, setActCategory] = useState<SafetyRiskCategory>('Altura');
@@ -343,7 +347,7 @@ export function SiahoSafetyModuleView({
                   </h4>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-600">
-                  Distribución en tiempo real de inspecciones de Equipo de Protección Personal en T-2303, T-2208 y T-2209
+                  Distribución en tiempo real de inspecciones de Equipo de Protección Personal en Planta Guatire (T-23-01 a T-23-08)
                 </p>
               </div>
               <button

@@ -23,7 +23,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { WorkOrder, WORK_ORDERS } from '../../data/activitiesData';
+import { INSTITUTIONAL_META, WorkOrder, WORK_ORDERS } from '../../data/activitiesData';
 import { OfficialLogo } from '../OfficialLogo';
 import {
   AREA_BY_ID,
@@ -70,10 +70,7 @@ const RECORD_STATUS_OPTIONS: AreaRecordStatus[] = [
 
 const TANK_REF_OPTIONS = [
   'Multitanque',
-  'T-2303',
-  'T-2208',
-  'T-2209',
-  'Tanque 23-01',
+  ...INSTITUTIONAL_META.tanques,
   'Planta / Talleres',
 ];
 
@@ -129,7 +126,7 @@ export function AreaPortalModuleView({
   const [formAreaId, setFormAreaId] = useState<AreaId>('planificacion');
   const [formTitle, setFormTitle] = useState<string>('');
   const [formActivityType, setFormActivityType] = useState<string>('');
-  const [formTankRef, setFormTankRef] = useState<string>('T-2303');
+  const [formTankRef, setFormTankRef] = useState<string>(INSTITUTIONAL_META.tanques[0]);
   const [formOtRef, setFormOtRef] = useState<string>('');
   const [formDateYmd, setFormDateYmd] = useState<string>(getTodayYmd);
   const [formStatus, setFormStatus] = useState<AreaRecordStatus>('En Progreso');
@@ -382,7 +379,7 @@ export function AreaPortalModuleView({
     setFormAreaId(targetArea);
     setFormTitle('');
     setFormActivityType(areaDef.defaultActivityTypes[0] ?? 'Parte Diario de Área');
-    setFormTankRef('T-2303');
+    setFormTankRef(INSTITUTIONAL_META.tanques[0]);
     setFormOtRef('');
     setFormDateYmd(getTodayYmd());
     setFormStatus('En Progreso');
@@ -1693,7 +1690,7 @@ export function AreaPortalModuleView({
                   required
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
-                  placeholder="Ej. Actualización de requisición de electrodos E7018 o Inspección diaria SIAHO T-2303"
+                  placeholder="Ej. Actualización de requisición de electrodos E7018 o Inspección diaria SIAHO T-23-01"
                   className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
                 />
               </div>

@@ -77,10 +77,8 @@ export function AddActivityModal({
   const [stepsText, setStepsText] = useState<string>(
     'Participar en charla ART pre-jornada, verificar permiso de trabajo vigente y aislamiento LOTO.\nEjecutar inspección preliminar y medición de parámetros base en campo.\nRealizar la actividad técnica conforme a norma API 653 y procedimiento aprobado.\nVerificar limpieza final FME, documentar resultados y liberar frente con QA/QC.'
   );
-  const [assignedTanks, setAssignedTanks] = useState<TankId[]>([
-    'T-2303',
-    'T-2208',
-    'T-2209',
+  const [assignedTanks, setAssignedTanks] = useState<TankId[]>(() => [
+    ...INSTITUTIONAL_META.tanques,
   ]);
   const [useFastTrackingStagger, setUseFastTrackingStagger] = useState<boolean>(true);
   const [mmSystemGroup, setMmSystemGroup] = useState<MmSystemCode>('Sistema 100');
@@ -114,7 +112,7 @@ export function AddActivityModal({
       return;
     }
     if (assignedTanks.length === 0) {
-      setError('Seleccione al menos un tanque (T-2303, T-2208 o T-2209).');
+      setError('Seleccione al menos un tanque de Planta Guatire (T-23-01 a T-23-08).');
       return;
     }
 
@@ -426,13 +424,13 @@ export function AddActivityModal({
                   onChange={(e) => setUseFastTrackingStagger(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-sky-700"
                 />
-                <span>Aplicar desfase Fast-Tracking (+14d T-2208 / +28d T-2209)</span>
+                <span>Aplicar desfase Fast-Tracking (+14d escalonado por frente Guatire)</span>
               </label>
             </div>
 
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>
-                <label className="block font-semibold text-slate-700">Inicio Base (T-2303)</label>
+                <label className="block font-semibold text-slate-700">Inicio Base (T-23-01)</label>
                 <input
                   type="date"
                   value={startDateBase}

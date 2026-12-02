@@ -1,5 +1,6 @@
 import {
   ActivityArchetype,
+  INSTITUTIONAL_META,
   TankId,
   WorkOrder,
 } from '../data/activitiesData';
@@ -29,66 +30,98 @@ export const YARD_NODES: Record<YardLocationId, TankYardNodeMeta> = {
     id: 'BASE',
     label: 'Taller Central / Permisos SIAHO',
     shortLabel: 'Base SIAHO',
-    sector: 'Zona Administrativa y Pañol',
-    x: 84,
-    y: 122,
+    sector: 'Zona Administrativa Guatire',
+    x: 78,
+    y: 148,
   },
-  'T-2303': {
-    id: 'T-2303',
-    label: 'Tanque T-2303 (Frente 1)',
-    shortLabel: 'T-2303',
-    sector: 'Cubeto Sur · Serie 2300',
-    x: 224,
-    y: 162,
+  'T-23-01': {
+    id: 'T-23-01',
+    label: 'Tanque T 23-01 (Diésel · Cónico)',
+    shortLabel: 'T-23-01',
+    sector: 'Cubeto Diésel Norte · 33.53 m',
+    x: 200,
+    y: 66,
   },
-  'T-2208': {
-    id: 'T-2208',
-    label: 'Tanque T-2208 (Frente 2)',
-    shortLabel: 'T-2208',
-    sector: 'Cubeto Norte A · Serie 2200',
-    x: 368,
-    y: 74,
+  'T-23-02': {
+    id: 'T-23-02',
+    label: 'Tanque T 23-02 (Diésel · Cónico)',
+    shortLabel: 'T-23-02',
+    sector: 'Cubeto Diésel Este · 39.62 m',
+    x: 332,
+    y: 66,
   },
-  'T-2209': {
-    id: 'T-2209',
-    label: 'Tanque T-2209 (Frente 3)',
-    shortLabel: 'T-2209',
-    sector: 'Cubeto Norte B · Serie 2200',
-    x: 492,
-    y: 74,
+  'T-23-03': {
+    id: 'T-23-03',
+    label: 'Tanque T 23-03 (Gasolina · Flotante)',
+    shortLabel: 'T-23-03',
+    sector: 'Cubeto Gasolina Noreste · 42.67 m',
+    x: 472,
+    y: 66,
+  },
+  'T-23-04': {
+    id: 'T-23-04',
+    label: 'Tanque T 23-04 (Gasolina · Flotante)',
+    shortLabel: 'T-23-04',
+    sector: 'Cubeto Gasolina Oeste · 36.58 m',
+    x: 200,
+    y: 148,
+  },
+  'T-23-05': {
+    id: 'T-23-05',
+    label: 'Tanque T 23-05 (Gasolina · Flotante)',
+    shortLabel: 'T-23-05',
+    sector: 'Cubeto Gasolina Central · 36.58 m',
+    x: 332,
+    y: 148,
+  },
+  'T-23-06': {
+    id: 'T-23-06',
+    label: 'Tanque T 23-06 (Gasolina · Flotante)',
+    shortLabel: 'T-23-06',
+    sector: 'Cubeto Gasolina Sureste · 36.58 m',
+    x: 472,
+    y: 148,
+  },
+  'T-23-07': {
+    id: 'T-23-07',
+    label: 'Tanque T 23-07 (Gasolina · Flotante)',
+    shortLabel: 'T-23-07',
+    sector: 'Cubeto Gasolina Sur · 27.43 m',
+    x: 332,
+    y: 226,
+  },
+  'T-23-08': {
+    id: 'T-23-08',
+    label: 'Tanque T 23-08 (Recuperación · Cónico)',
+    shortLabel: 'T-23-08',
+    sector: 'Área Recuperación Suroeste · 7.62 m',
+    x: 200,
+    y: 226,
   },
 };
 
+const ALL_YARD_LOCS: YardLocationId[] = ['BASE', ...INSTITUTIONAL_META.tanques];
+
 /**
  * Matriz simétrica de distancias operativas reales en metros dentro del patio de tanques
- * (incluyendo accesos peatonales, escaleras de diques/cubetos y traslado de equipos).
+ * de Planta Guatire (accesos peatonales, escaleras de diques/cubetos y traslado de equipos).
  */
-export const YARD_DISTANCE_METERS: Record<YardLocationId, Record<YardLocationId, number>> = {
-  BASE: {
-    BASE: 0,
-    'T-2303': 80,
-    'T-2208': 145,
-    'T-2209': 190,
-  },
-  'T-2303': {
-    BASE: 80,
-    'T-2303': 0,
-    'T-2208': 165,
-    'T-2209': 210,
-  },
-  'T-2208': {
-    BASE: 145,
-    'T-2303': 165,
-    'T-2208': 0,
-    'T-2209': 45,
-  },
-  'T-2209': {
-    BASE: 190,
-    'T-2303': 210,
-    'T-2208': 45,
-    'T-2209': 0,
-  },
-};
+export const YARD_DISTANCE_METERS: Record<YardLocationId, Record<YardLocationId, number>> = (() => {
+  const matrix = {} as Record<YardLocationId, Record<YardLocationId, number>>;
+  ALL_YARD_LOCS.forEach((from) => {
+    matrix[from] = {} as Record<YardLocationId, number>;
+    ALL_YARD_LOCS.forEach((to) => {
+      if (from === to) {
+        matrix[from][to] = 0;
+      } else {
+        const dx = YARD_NODES[to].x - YARD_NODES[from].x;
+        const dy = YARD_NODES[to].y - YARD_NODES[from].y;
+        matrix[from][to] = Math.max(35, Math.round((Math.hypot(dx, dy) * 0.55) / 5) * 5);
+      }
+    });
+  });
+  return matrix;
+})();
 
 export function getYardDistanceMeters(from: YardLocationId, to: YardLocationId): number {
   return YARD_DISTANCE_METERS[from][to];
@@ -394,16 +427,12 @@ export function optimizeWorkRoute(params: {
   const baselineMetrics = evaluateMetricsForSequence(baselineItems);
 
   // Tank anchor urgency (helps select optimal starting tank and reward finishing critical clusters)
-  const tankAnchorScore: Record<TankId, number> = {
-    'T-2303': 0,
-    'T-2208': 0,
-    'T-2209': 0,
-  };
-  const tankTaskBreakdown: WorkRouteOptimizationResult['tankTaskBreakdown'] = {
-    'T-2303': { count: 0, hh: 0, peakCriticality: 0 },
-    'T-2208': { count: 0, hh: 0, peakCriticality: 0 },
-    'T-2209': { count: 0, hh: 0, peakCriticality: 0 },
-  };
+  const tankAnchorScore = {} as Record<TankId, number>;
+  const tankTaskBreakdown = {} as WorkRouteOptimizationResult['tankTaskBreakdown'];
+  INSTITUTIONAL_META.tanques.forEach((tankId) => {
+    tankAnchorScore[tankId] = 0;
+    tankTaskBreakdown[tankId] = { count: 0, hh: 0, peakCriticality: 0 };
+  });
 
   selected.forEach((wo) => {
     const crit = evalByOt.get(wo.otCode)!;

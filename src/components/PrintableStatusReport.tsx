@@ -170,7 +170,7 @@ export function ExportReportContent({
                 {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.sistema}
               </div>
               <h1 className="mt-0.5 break-words text-sm font-bold leading-snug text-slate-900 sm:text-base">
-                REPORTE SIMPLIFICADO DE ESTADO ACTUAL DE ACTIVIDADES — T-2303 · T-2208 · T-2209
+                REPORTE SIMPLIFICADO DE ESTADO ACTUAL DE ACTIVIDADES — T-23-01 a T-23-08 (GUATIRE)
               </h1>
               <p className="mt-0.5 break-words text-[11px] text-slate-600">
                 Normativa Rectora: {INSTITUTIONAL_META.normativaRectora} · Documento Maestro:{' '}
@@ -208,7 +208,9 @@ export function ExportReportContent({
           </span>
           <span>
             <strong className="text-slate-900">Tanque:</strong>{' '}
-            {filters.tankFilter === 'Todos' ? 'Todos (T-2303, T-2208, T-2209)' : filters.tankFilter}
+            {filters.tankFilter === 'Todos'
+              ? `Todos (${INSTITUTIONAL_META.tanques.join(', ')})`
+              : filters.tankFilter}
           </span>
           <span>
             <strong className="text-slate-900">Fase:</strong> {activePhaseLabel}
@@ -267,41 +269,49 @@ export function ExportReportContent({
         </div>
       </div>
 
-      {/* Mode A: Simplified 28-Activity Macro Table across 3 Tanks */}
+      {/* Mode A: Simplified Activity Macro Table across all 8 Guatire Tanks */}
       {!showDetailedOtTable && (
         <div className="w-full overflow-x-auto print:overflow-visible">
-          <table className="w-full min-w-[680px] border-collapse border border-slate-300 text-left text-[11px] print:min-w-0 print:table-fixed print:text-[9px]">
+          <table className="w-full min-w-[920px] border-collapse border border-slate-300 text-left text-[10px] print:min-w-0 print:table-fixed print:text-[7.5px]">
             <colgroup>
+              <col className="w-[8%]" />
+              <col className="w-[15%]" />
               <col className="w-[10%]" />
-              <col className="w-[22%]" />
-              <col className="w-[14%]" />
+              <col className="w-[7%]" />
               <col className="w-[10%]" />
-              <col className="w-[14%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
+              {INSTITUTIONAL_META.tanques.map((tId) => (
+                <col key={tId} className="w-[6.25%]" />
+              ))}
             </colgroup>
             <thead>
-              <tr className="border-b border-slate-300 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-700 print:text-[8.5px]">
-              <th className="border-r border-slate-300 px-2.5 py-2 print:px-1.5 print:py-1">Cód. / EDT</th>
-              <th className="border-r border-slate-300 px-2.5 py-2 print:px-1.5 print:py-1">Actividad Normativa</th>
-              <th className="border-r border-slate-300 px-2.5 py-2 print:px-1.5 print:py-1">Modalidad / Norma</th>
-              <th className="border-r border-slate-300 px-2.5 py-2 text-right print:px-1.5 print:py-1">Días · HH</th>
-              <th className="border-r border-slate-300 px-2.5 py-2 print:px-1.5 print:py-1">Permiso SIAHO</th>
-              <th className="border-r border-slate-300 px-2 py-2 text-center print:px-1 print:py-1">T-2303</th>
-              <th className="border-r border-slate-300 px-2 py-2 text-center print:px-1 print:py-1">T-2208</th>
-              <th className="px-2 py-2 text-center print:px-1 print:py-1">T-2209</th>
+              <tr className="border-b border-slate-300 bg-slate-100 text-[9px] font-bold uppercase tracking-wider text-slate-700 print:text-[7px]">
+              <th className="border-r border-slate-300 px-1.5 py-2 print:px-1 print:py-1">Cód. / EDT</th>
+              <th className="border-r border-slate-300 px-1.5 py-2 print:px-1 print:py-1">Actividad Normativa</th>
+              <th className="border-r border-slate-300 px-1.5 py-2 print:px-1 print:py-1">Modalidad / Norma</th>
+              <th className="border-r border-slate-300 px-1.5 py-2 text-right print:px-1 print:py-1">Días · HH</th>
+              <th className="border-r border-slate-300 px-1.5 py-2 print:px-1 print:py-1">Permiso SIAHO</th>
+              {INSTITUTIONAL_META.tanques.map((tId, tIdx) => (
+                <th
+                  key={tId}
+                  className={`px-1 py-2 text-center print:px-0.5 print:py-1 ${
+                    tIdx < INSTITUTIONAL_META.tanques.length - 1 ? 'border-r border-slate-300' : ''
+                  }`}
+                >
+                  {tId}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {visiblePhases.map((phase) => {
               const items = filteredArchetypes.filter((a) => a.phaseId === phase.id);
               if (items.length === 0) return null;
+              const totalCols = 5 + INSTITUTIONAL_META.tanques.length;
 
               return (
                 <Fragment key={phase.id}>
                   <tr className="border-y border-slate-300 bg-slate-100/90 font-bold text-slate-900">
-                    <td colSpan={8} className="px-2.5 py-1.5 text-[10px] uppercase tracking-wide">
+                    <td colSpan={totalCols} className="px-2 py-1.5 text-[9.5px] uppercase tracking-wide print:text-[7.5px]">
                       {phase.isRoutine ? 'RUTINAS EN SERVICIO / CBM' : `EDT ${phase.edt}`} ·{' '}
                       {phase.roman}: {phase.title} ({phase.norma})
                     </td>
@@ -324,26 +334,26 @@ export function ExportReportContent({
                     return (
                       <Fragment key={arch.code}>
                         <tr className="border-b border-slate-200 print-avoid-break">
-                          <td className="border-r border-slate-200 px-2.5 py-1.5 font-mono font-bold text-slate-900 tabular-nums break-words print:px-1.5 print:py-1">
+                          <td className="border-r border-slate-200 px-1.5 py-1 font-mono font-bold text-slate-900 tabular-nums break-words print:px-1 print:py-0.5">
                             {arch.code} · {arch.edt}
                           </td>
-                          <td className="border-r border-slate-200 px-2.5 py-1.5 font-medium text-slate-900 break-words print:px-1.5 print:py-1">
+                          <td className="border-r border-slate-200 px-1.5 py-1 font-medium text-slate-900 break-words print:px-1 print:py-0.5">
                             {arch.shortName}
                           </td>
-                          <td className="border-r border-slate-200 px-2.5 py-1.5 text-slate-700 break-words print:px-1.5 print:py-1">
+                          <td className="border-r border-slate-200 px-1.5 py-1 text-slate-700 break-words print:px-1 print:py-0.5">
                             <span className="font-semibold">{arch.modality}</span> · {arch.norma}
                           </td>
-                          <td className="whitespace-nowrap border-r border-slate-200 px-2.5 py-1.5 text-right font-mono tabular-nums print:whitespace-normal print:px-1.5 print:py-1">
+                          <td className="whitespace-nowrap border-r border-slate-200 px-1.5 py-1 text-right font-mono tabular-nums print:whitespace-normal print:px-1 print:py-0.5">
                             {arch.days}d · {arch.hh} HH
                           </td>
-                          <td className="border-r border-slate-200 px-2.5 py-1.5 text-slate-700 break-words print:px-1.5 print:py-1">
+                          <td className="border-r border-slate-200 px-1.5 py-1 text-slate-700 break-words print:px-1 print:py-0.5">
                             {arch.permitType}
                           </td>
                           {tankCells.map((cell, idx) => (
                             <td
                               key={cell.tId}
-                              className={`whitespace-nowrap px-2 py-1.5 text-center font-mono text-[10px] tabular-nums print:whitespace-normal print:px-1 print:py-1 print:text-[8.5px] ${
-                                idx < 2 ? 'border-r border-slate-200' : ''
+                              className={`whitespace-nowrap px-1 py-1 text-center font-mono text-[9px] tabular-nums print:whitespace-normal print:px-0.5 print:py-0.5 print:text-[7px] ${
+                                idx < tankCells.length - 1 ? 'border-r border-slate-200' : ''
                               } ${
                                 cell.st === 'Completada'
                                   ? 'font-bold text-emerald-800'
@@ -353,15 +363,15 @@ export function ExportReportContent({
                               }`}
                             >
                               <div>{compactTankStatusLabel(cell.st)}</div>
-                              <div className="text-[9px] text-slate-500">
-                                {cell.prog.checked}/{cell.prog.total} · {cell.prog.signatures}/4F
+                              <div className="text-[8px] text-slate-500 print:text-[6.5px]">
+                                {cell.prog.checked}/{cell.prog.total}·{cell.prog.signatures}/4F
                               </div>
                             </td>
                           ))}
                         </tr>
                         {notesWithText.length > 0 && (
-                          <tr className="border-b border-slate-200 bg-slate-50/70 text-[10px] text-slate-700">
-                            <td colSpan={8} className="px-3 py-1">
+                          <tr className="border-b border-slate-200 bg-slate-50/70 text-[9.5px] text-slate-700">
+                            <td colSpan={totalCols} className="px-3 py-1">
                               <strong className="text-slate-900">Bitácora:</strong>{' '}
                               {notesWithText
                                 .map((c) => `${c.tId}: ${c.notes}`)

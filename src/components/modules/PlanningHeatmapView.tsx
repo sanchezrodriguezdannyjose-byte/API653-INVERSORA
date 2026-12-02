@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   ActivityArchetype,
+  INSTITUTIONAL_META,
   TankId,
   WorkOrder,
   addDaysToYmd,
@@ -422,7 +423,7 @@ export function PlanningHeatmapView({
         dailyHhRate += item.dailyHh;
       });
 
-      const activeTanks = (['T-2303', 'T-2208', 'T-2209'] as TankId[]).filter((t) =>
+      const activeTanks = INSTITUTIONAL_META.tanques.filter((t) =>
         tankSet.has(t)
       );
       const tankConcurrency = activeTanks.length;
@@ -851,10 +852,12 @@ export function PlanningHeatmapView({
               onChange={(e) => setTankFilter(e.target.value as 'Todos' | TankId)}
               className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-sky-600 focus:outline-none"
             >
-              <option value="Todos">Todos los Tanques</option>
-              <option value="T-2303">Tanque T-2303</option>
-              <option value="T-2208">Tanque T-2208</option>
-              <option value="T-2209">Tanque T-2209</option>
+              <option value="Todos">Todos los Tanques ({INSTITUTIONAL_META.tanques.length})</option>
+              {INSTITUTIONAL_META.tanques.map((tId) => (
+                <option key={tId} value={tId}>
+                  Tanque {tId}
+                </option>
+              ))}
             </select>
 
             <select

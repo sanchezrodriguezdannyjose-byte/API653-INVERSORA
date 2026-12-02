@@ -127,7 +127,7 @@ export const ISO_9001_DOC_META = {
   transitionNote:
     'Sustituye a ISO 9001:2015, integra nativamente Amd 1:2024 (Cambio Climático) y unifica el Manual Maestro de Mantenimiento Preventivo y Predictivo MM-MANT-API-001 (Taxonomía Sistemas 100/200/300, Matriz M1–M12, SOPs 3.1–3.6, Programa END y Protocolos SIAHO).',
   scope:
-    'Gestión integral de mantenimiento mayor (Fast-Tracking), rutinas preventivas M1–M12 en servicio y predictivo CBM/END para Sistemas 100 (Tanques T-2303, T-2208, T-2209), Sistema 200 (Bombas de Trasiego, Separadores API/CPI/DAF, Aire de Instrumentos, HPU) y Sistema 300 (Red Contra Incendio SCI e Instrumentación API RP 2350).',
+    'Gestión integral de mantenimiento mayor (Fast-Tracking), rutinas preventivas M1–M12 en servicio y predictivo CBM/END para Sistemas 100 (Tanques T-23-01 a T-23-08 de Planta Guatire), Sistema 200 (Bombas de Trasiego, Separadores API/CPI/DAF, Aire de Instrumentos, HPU) y Sistema 300 (Red Contra Incendio SCI e Instrumentación API RP 2350).',
 };
 
 export const ISO_9001_CLAUSES: Iso9001ClauseSpec[] = [
@@ -141,7 +141,7 @@ export const ISO_9001_CLAUSES: Iso9001ClauseSpec[] = [
     requirements: [
       '4.1 Análisis del entorno operativo: exposición ambiental (lluvias torrenciales, radiación UV, humedad relativa costera/industrial), corrosión atmosférica y suelo agresivo bajo el fondo.',
       '4.2 Partes interesadas pertinentes: Operaciones de planta, Ingeniería de Confiabilidad, Inspectores Autorizados API 653, SIAHO, Autoridad Ambiental, Contratistas de Soldadura/NDT y Proveedores de aceros/revestimientos.',
-      '4.3 Alcance documentado del SGC de Mantenimiento: cobertura de los 3 tanques (T-2303, T-2208, T-2209), bombas API 610, tableros CCM, rectificadores de protección catódica, SCI e instrumentación API 2350.',
+      '4.3 Alcance documentado del SGC de Mantenimiento: cobertura de los 8 tanques disponibles en Planta Guatire (T-23-01 a T-23-08), bombas API 610, tableros CCM, rectificadores de protección catódica, SCI e instrumentación API 2350.',
       '4.4 Enfoque basado en procesos: interacción entre Planificación EDT, Bloqueo/Saneamiento, Inspección NDT, Reparación Calificada, Protección Anticorrosiva, Pruebas Finales y Rutinas CBM.',
     ],
     maintenanceApplication:
@@ -980,7 +980,7 @@ export const FREQUENCY_NOMENCLATURE_MM001: FrequencyNomenclatureSpec[] = [
 export const MASTER_ANNUAL_MATRIX_MM001: MasterAnnualMatrixRow[] = [
   {
     code: 'MEC-01',
-    sistemaEquipo: 'Tanques T-2303 / 2208 / 2209',
+    sistemaEquipo: 'Tanques Guatire (T-23-01 a T-23-08)',
     disciplina: 'Mecánica',
     actividad: 'Inspección sellos techo flotante, pontones y drenajes',
     months: ['M', 'M', 'M/T', 'M', 'M', 'M/T', 'M', 'M', 'M/T', 'M', 'M', 'M/T'],
@@ -1107,7 +1107,7 @@ export const OPERATING_PROCEDURES_MM001: OperatingProcedureMmSpec[] = [
     programCodes: 'MEC-01 / MEC-02',
     title: 'Inspección de Tanques Atmosféricos y Techo Flotante en Servicio (API 653)',
     norma: 'API 653 · API 650 Anexo C/H · API Std 2000 · API RP 2003',
-    systemScope: 'Sistema 100 · Tanques T-2303, T-2208 y T-2209',
+    systemScope: 'Sistema 100 · Tanques T-23-01 a T-23-08 (Planta Guatire)',
     toolsAndEquipment: [
       'Explosímetro multigas calibrado (LEL, O₂, H₂S, CO)',
       'Galga pasa/no pasa API de 1/8" (3 mm) y 1/2" (12.7 mm)',
@@ -1154,7 +1154,7 @@ export const OPERATING_PROCEDURES_MM001: OperatingProcedureMmSpec[] = [
     id: 'sop-3-2',
     sectionNum: '3.2',
     programCodes: 'MEC-05 (Parada Mayor)',
-    title: 'Rehabilitación Integral de Tanques Fuera de Servicio (T-2303, T-2208, T-2209)',
+    title: 'Rehabilitación Integral de Tanques Fuera de Servicio (T-23-01 a T-23-08)',
     norma: 'API 653 · API 2015 / 2016 · ASME Sec. V/IX · SSPC-SP10 · NACE SP0188',
     systemScope: 'Sistema 100 · Parada Mayor Programada (5–10 años)',
     toolsAndEquipment: [
@@ -1386,7 +1386,7 @@ export const MPD_NDT_PROGRAM_MM001: PredictiveNdtSpec[] = [
     id: 'mpd-mfl',
     mmCode: 'MPD-02',
     technique: 'Escaneo Magnético de Piso (MFL)',
-    equipment: 'Planchas de Fondo de Tanques (T-2303 / 2208 / 2209)',
+    equipment: 'Planchas de Fondo de Tanques (T-23-01 a T-23-08)',
     instrumentation: 'Escáner MFL + confirmación UT',
     frequency: 'Parada Mayor (5–10 años)',
     alarmCriteria: 'Pérdida > 20% espesor nominal o mínimo remanente < 2.5 mm (0.100")',
@@ -1438,13 +1438,13 @@ export const EFFICIENCY_PILLARS: EfficiencyPillarSpec[] = [
     title: 'Planificación Fast-Tracking, Ruta Crítica y Control Pareto',
     isoClause: 'ISO 9001:2026 Cláusula 6.2 y 8.1',
     summary:
-      'Sincronizar cuadrillas multi-especialidad entre los 3 tanques (desfase de 14 días) protegiendo holguras y horas-hombre.',
+      'Sincronizar cuadrillas multi-especialidad entre los 8 tanques de Planta Guatire (desfase de 14 días) protegiendo holguras y horas-hombre.',
     practices: [
-      'Ejecutar nivelación de recursos entre T-2303, T-2208 y T-2209 para evitar cuellos de botella en equipos críticos (MFL, Sand Blasting, Soldadores 6G).',
+      'Ejecutar nivelación de recursos entre T-23-01, T-23-02, T-23-03, T-23-04, T-23-05, T-23-06, T-23-07 y T-23-08 para evitar cuellos de botella en equipos críticos (MFL, Sand Blasting, Soldadores 6G).',
       'Monitorear diariamente el sistema de alertas < 48 horas y desviaciones de HH (avance real vs. HH ejecutadas).',
       'Aplicar el Principio de Pareto (80/20) para concentrar supervisión sobre las 2–3 fases/especialidades de Zona A que concentran el mayor volumen de HH y riesgo.',
     ],
-    impactMetrics: 'Cumplimiento de campaña de 93 días con SPI ≥ 0.95',
+    impactMetrics: 'Cumplimiento de campaña de 163 días (8 tanques) con SPI ≥ 0.95',
   },
   {
     id: 'pil-3',
@@ -1511,7 +1511,7 @@ export const EFFICIENCY_PILLARS: EfficiencyPillarSpec[] = [
       'Equilibrar la inversión en mantenimiento preventivo/predictivo frente al costo de falla catastrófica o lucro cesante por parada.',
     practices: [
       'Analizar mensualmente la relación HH Preventivas+Predictivas vs. HH Correctivas buscando desplazar el esfuerzo hacia prevención temprana.',
-      'Cerrar toda No Conformidad (NCR) mediante análisis de causa raíz (5 Porqués) verificando que la solución implementada evitó recurrencia en los 3 tanques.',
+      'Cerrar toda No Conformidad (NCR) mediante análisis de causa raíz (5 Porqués) verificando que la solución implementada evitó recurrencia en los 8 tanques.',
       'Actualizar anualmente el presupuesto de mantenimiento con base en históricos reales de consumo de materiales y rendimiento de cuadrillas.',
     ],
     impactMetrics: 'Extensión de vida útil segura > 20 años y optimización de CAPEX/OPEX',

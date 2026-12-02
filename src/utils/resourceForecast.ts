@@ -349,7 +349,8 @@ export function build30DayResourceForecast(params: {
         m.especialidad === row.especialidad &&
         m.aptitude !== 'Reposo / No Disponible' &&
         (tankFilter === 'Todos' ||
-          m.assignedTank === 'Multitanque (3 Activos)' ||
+          m.assignedTank === 'Multitanque (8 Activos)' ||
+          (m.assignedTank as string) === 'Multitanque (3 Activos)' ||
           m.assignedTank === tankFilter)
     ).length;
 

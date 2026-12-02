@@ -324,7 +324,7 @@ export function HighPriorityKanbanBoard({
           <div className="flex items-center gap-2">
             <Kanban className="h-4 w-4 shrink-0 text-sky-700" />
             <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-              Kanban de Alta Prioridad — Consolidado T-2303 · T-2208 · T-2209
+              Kanban de Alta Prioridad — Consolidado T-23-01 a T-23-08 (Guatire)
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-600 tabular-nums">

@@ -1,4 +1,4 @@
-import { TankId } from '../data/activitiesData';
+import { INSTITUTIONAL_META, TankId } from '../data/activitiesData';
 import { ScadaPhaseId, ScadaTankSimState } from './scadaPlcEngine';
 
 export type ScadaHeatmapZoneId =
@@ -116,11 +116,11 @@ export const SCADA_HEATMAP_ZONES: ScadaHeatmapZoneDef[] = [
 ];
 
 export function createEmptyScadaAlarmHistory(): Record<TankId, ScadaAlarmHistoryRecord[]> {
-  return {
-    'T-2303': [],
-    'T-2208': [],
-    'T-2209': [],
-  };
+  const empty = {} as Record<TankId, ScadaAlarmHistoryRecord[]>;
+  INSTITUTIONAL_META.tanques.forEach((tankId) => {
+    empty[tankId] = [];
+  });
+  return empty;
 }
 
 export function resetScadaAlarmHistoryToZero(): Record<TankId, ScadaAlarmHistoryRecord[]> {
@@ -140,16 +140,16 @@ export function loadScadaAlarmHistory(): Record<TankId, ScadaAlarmHistoryRecord[
       window.localStorage.setItem(SCADA_ALARM_HEATMAP_STORAGE_KEY, JSON.stringify(empty));
       return empty;
     }
-    const parsed = JSON.parse(raw) as Partial<Record<TankId, ScadaAlarmHistoryRecord[]>>;
+    const parsed = JSON.parse(raw) as Record<string, ScadaAlarmHistoryRecord[]>;
     const stripLegacySeeds = (list?: ScadaAlarmHistoryRecord[]) =>
       Array.isArray(list)
         ? list.filter((r) => r && typeof r.id === 'string' && !r.id.startsWith('seed-'))
         : [];
-    const cleaned: Record<TankId, ScadaAlarmHistoryRecord[]> = {
-      'T-2303': stripLegacySeeds(parsed['T-2303']),
-      'T-2208': stripLegacySeeds(parsed['T-2208']),
-      'T-2209': stripLegacySeeds(parsed['T-2209']),
-    };
+    const cleaned = createEmptyScadaAlarmHistory();
+    INSTITUTIONAL_META.tanques.forEach((tankId) => {
+      const fallback = tankId === 'T-23-03' ? parsed['T-2303'] : undefined;
+      cleaned[tankId] = stripLegacySeeds(parsed[tankId] ?? fallback);
+    });
     return cleaned;
   } catch {
     return createEmptyScadaAlarmHistory();

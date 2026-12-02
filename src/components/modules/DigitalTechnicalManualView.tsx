@@ -620,7 +620,7 @@ export function DigitalTechnicalManualView({
           </div>
           <div>
             <div className="text-[11px] font-medium text-slate-500">
-              Órdenes Asignadas (T-2303/2208/2209)
+              Órdenes Asignadas (T-23-01 a T-23-08)
             </div>
             <div className="mt-0.5 font-mono text-sm font-bold text-sky-700 tabular-nums">
               {liveStats.totalOt} OT · {liveStats.totalHh.toLocaleString('es-VE')} HH

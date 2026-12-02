@@ -211,10 +211,10 @@ export function OperationalFormatsSuite({
   const [packages, setPackages] = useState<OperationalFormatPackage[]>(() =>
     loadOperationalPackages()
   );
-  const [activeTank, setActiveTank] = useState<TankId>('T-2303');
+  const [activeTank, setActiveTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
   const [activePackageId, setActivePackageId] = useState<string>(() => {
     const initial = loadOperationalPackages();
-    return initial.find((p) => p.tank === 'T-2303')?.id || initial[0]?.id || '';
+    return initial.find((p) => p.tank === INSTITUTIONAL_META.tanques[0])?.id || initial[0]?.id || '';
   });
   const [activeCategory, setActiveCategory] = useState<FormatCategoryId>('seguridad');
   const [activeFormatId, setActiveFormatId] = useState<OperationalFormatId>('IR-S-04');

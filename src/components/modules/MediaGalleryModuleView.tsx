@@ -65,8 +65,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'image',
     modality: 'Preventivo',
     phaseLabel: 'Fase I · Preparación y Saneamiento',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2303-P01',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-01-P01',
     title: 'Aislamiento LOTO, Bridas Ciegas y Monitoreo Atmosférico LEL/O₂',
     description:
       'Ejecución de bloqueo mecánico LOTO en válvulas de succión/descarga, apertura de manholes de fondo y ventilación forzada continua previo al ingreso a espacio confinado.',
@@ -78,8 +78,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'video',
     modality: 'Preventivo',
     phaseLabel: 'Fase I · Secuencia de Saneamiento',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2303-P03',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-01-P03',
     title: 'Vídeo Técnico: Desgasificación, Ventilación Forzada y Control Atmosférico',
     description:
       'Recorrido operativo de la secuencia preventiva inicial: aislamiento positivo, extracción mecánica de vapores, medición continua O₂ (19.5–23.5%) / LEL (0%) y lavado hidrodinámico.',
@@ -98,8 +98,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'image',
     modality: 'Preventivo',
     phaseLabel: 'Fase IV · Sellos y Recubrimiento Epóxico',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2208-P15',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-03-P15',
     title: 'Sustitución de Sellos de Techo Flotante y Granallado Interior SSPC-SP10',
     description:
       'Montaje certificado de sellos primarios/secundarios en perímetro de techo flotante y preparación abrasiva a metal casi blanco para esquema epóxico interior.',
@@ -111,8 +111,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'video',
     modality: 'Preventivo',
     phaseLabel: 'Fase IV · Secuencia de Protección Anticorrosiva',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2208-P19',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-03-P19',
     title: 'Vídeo Técnico: Instalación de Sellos Perimetrales y Pintura Epóxica',
     description:
       'Secuencia preventiva de rehabilitación superficial: verificación de perfil de anclaje (50–75 µm), aplicación airless de recubrimiento epóxico y control de espesor seco (DFT) + Holiday Test.',
@@ -133,8 +133,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'image',
     modality: 'Predictivo',
     phaseLabel: 'Fase II · Inspección NDT API 653',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2303-P06',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-02-P06',
     title: 'Barrido Magnético MFL y Ultrasonido Phased Array (UT) en Fondo',
     description:
       'Inspección predictiva integral al 100% de las planchas del fondo mediante carro MFL con trazado de cuadrícula y verificación puntual con ultrasonido UT Nivel II.',
@@ -146,8 +146,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'video',
     modality: 'Predictivo',
     phaseLabel: 'Fase II · Secuencia NDT MFL + UT',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2303-P05',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-02-P05',
     title: 'Vídeo Técnico: Mapeo de Corrosión MFL y Medición de Espesores UT',
     description:
       'Demostración técnica del escaneo predictivo de integridad mecánica: calibración sobre patrón ASME, barrido de carriles en fondo y cálculo de vida remanente según API 653.',
@@ -166,8 +166,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'image',
     modality: 'Predictivo',
     phaseLabel: 'Rutinas CBM · Inspección Termográfica y Vacío',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2209-P26',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-04-P26',
     title: 'Termografía Infrarroja de Nivel/Sedimentos y Caja de Vacío en Costuras',
     description:
       'Monitoreo predictivo por termografía infrarroja en cuerpo/boquillas y ensayo de estanqueidad con cámara de vacío (-3 a -5 psi) en soldaduras fondo-cuerpo.',
@@ -179,8 +179,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'video',
     modality: 'Predictivo',
     phaseLabel: 'Rutinas CBM · Secuencia Termográfica y Vacío',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2209-P27',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-04-P27',
     title: 'Vídeo Técnico: Diagnóstico Térmico en Servicio y Prueba de Burbuja',
     description:
       'Captura secuencial de gradientes térmicos para detección de lodos/puntos calientes junto con prueba de hermeticidad por vacío en filetes internos y boquillas.',
@@ -201,8 +201,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'image',
     modality: 'Correctivo',
     phaseLabel: 'Fase III · Reparaciones Estructurales',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2208-P11',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-05-P11',
     title: 'Soldadura Estructural SMAW de Parches Rasantes y Virola Inferior',
     description:
       'Ejecución de reparaciones correctivas mayores con soldadores calificados bajo ASME Sec. IX: ajuste de biseles, pase de raíz/relleno con electrodos E7018 y control de distorsión.',
@@ -214,8 +214,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'video',
     modality: 'Correctivo',
     phaseLabel: 'Fase III · Secuencia de Soldadura Mayor',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2208-P10',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-05-P10',
     title: 'Vídeo Técnico: Reparación de Cuerpo, Anillo Anular y Boquillas API 653',
     description:
       'Secuencia técnica correctiva: permiso en caliente SIAHO, precalentamiento controlado, soldadura SMAW multipase y calificación final con Líquidos Penetrantes (PT) y Radiografía (RT).',
@@ -234,8 +234,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'image',
     modality: 'Correctivo',
     phaseLabel: 'Fase V · Prueba Hidrostática y Asentamiento',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2209-P21',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-06-P21',
     title: 'Prueba Hidrostática Final y Levantamiento Topográfico de Asentamiento',
     description:
       'Control dimensional con nivel óptico en puntos perimetrales durante el llenado hidrostático a altura máxima de diseño, verificando verticalidad y estabilidad de fundación.',
@@ -247,8 +247,8 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     kind: 'video',
     modality: 'Correctivo',
     phaseLabel: 'Fase V · Secuencia Hidrostática y Cierre',
-    tanks: ['T-2303', 'T-2208', 'T-2209'],
-    relatedOtCode: 'OT-2209-P23',
+    tanks: [...INSTITUTIONAL_META.tanques],
+    relatedOtCode: 'OT-23-07-P23',
     title: 'Vídeo Técnico: Llenado Hidrostático por Etapas y Entrega QA/QC',
     description:
       'Monitoreo continuo de presiones, estanqueidad de reparaciones y lecturas topográficas a 25%, 50%, 75% y 100% de nivel previo al cierre del dossier API 653.',
@@ -683,9 +683,11 @@ export function MediaGalleryModuleView({
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [captureSuccess, setCaptureSuccess] = useState<string | null>(null);
 
-  const [selectedTankForCapture, setSelectedTankForCapture] = useState<TankId>('T-2303');
+  const [selectedTankForCapture, setSelectedTankForCapture] = useState<TankId>(
+    INSTITUTIONAL_META.tanques[0]
+  );
   const [selectedOtCode, setSelectedOtCode] = useState<string>(
-    () => workOrders[0]?.otCode ?? 'OT-2303-P01'
+    () => workOrders[0]?.otCode ?? 'OT-23-01-P01'
   );
   const [captureTitle, setCaptureTitle] = useState<string>('');
   const [captureNotes, setCaptureNotes] = useState<string>('');
@@ -1089,7 +1091,7 @@ export function MediaGalleryModuleView({
             <p className="mt-0.5 text-xs text-slate-600">
               {sectionTab === 'testigos'
                 ? 'Evidencias capturadas desde móvil o escritorio vinculadas a cada Orden de Trabajo.'
-                : `Registro fotográfico y secuencias de vídeo técnico para el sistema T-2303, T-2208 y T-2209 (${counts.images} imágenes y ${counts.videos} vídeos).`}
+                : `Registro fotográfico y secuencias de vídeo técnico para Planta Guatire (T-23-01 a T-23-08 · ${counts.images} imágenes y ${counts.videos} vídeos).`}
             </p>
           </div>
 
@@ -1170,10 +1172,12 @@ export function MediaGalleryModuleView({
             aria-label="Filtrar galería por tanque"
             className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 sm:w-auto"
           >
-            <option value="Todos">Todo el Sistema (T-2303, T-2208, T-2209)</option>
-            <option value="T-2303">Tanque T-2303</option>
-            <option value="T-2208">Tanque T-2208</option>
-            <option value="T-2209">Tanque T-2209</option>
+            <option value="Todos">Todo el Sistema (8 Tanques · Planta Guatire)</option>
+            {INSTITUTIONAL_META.tanques.map((t) => (
+              <option key={t} value={t}>
+                Tanque {t}
+              </option>
+            ))}
           </select>
 
           {sectionTab === 'testigos' && witnessOtCodes.length > 0 && (

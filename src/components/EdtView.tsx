@@ -163,7 +163,7 @@ export function EdtView({
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     onOpenApi653Calculator({
-                                      tankId: 'T-2303',
+                                      tankId: INSTITUTIONAL_META.tanques[0],
                                       initialStep: apiLink.primaryStep,
                                       archetypeCode: arch.code,
                                       formatCode: arch.formatoNormativo,
@@ -206,8 +206,8 @@ export function EdtView({
               2. Consolidado de Horas-Hombre por Especialidad y Estrategia Multi-Tanque
             </h2>
             <p className="mt-0.5 text-xs text-slate-600">
-              Cálculo base por tanque (55 días ruta crítica) y proyección de campaña Fast-Tracking para
-              T-2303, T-2208 y T-2209
+              Cálculo base por tanque (45 días ruta crítica base) y proyección de campaña Fast-Tracking para
+              {INSTITUTIONAL_META.tanques.join(', ')} (Planta Guatire)
             </p>
           </div>
         </div>
@@ -240,10 +240,10 @@ export function EdtView({
           </div>
           <div className="min-w-0 p-4">
             <div className="sgm-kpi-label">
-              Proyección EDT 3 Tanques
+              Proyección EDT {INSTITUTIONAL_META.tanques.length} Tanques
             </div>
             <div className="mt-1 font-mono text-lg font-bold text-slate-900 tabular-nums">
-              ~{INSTITUTIONAL_META.hhProyeccion3TanquesEdt.toLocaleString('es-VE')} HH
+              ~{INSTITUTIONAL_META.hhProyeccionCampanaEdt.toLocaleString('es-VE')} HH
             </div>
           </div>
         </div>
@@ -289,7 +289,7 @@ export function EdtView({
                   {totalHhBase.toLocaleString('es-VE')} HH
                 </td>
                 <td className="px-4 py-3 font-medium text-slate-700">
-                  Campaña {WORK_ORDERS.length} OT programadas ({archetypes.length} activ. × 3 tanques):{' '}
+                  Campaña {WORK_ORDERS.length} OT programadas ({archetypes.length} activ. × {INSTITUTIONAL_META.tanques.length} tanques):{' '}
                   {INSTITUTIONAL_META.totalHhCampana.toLocaleString('es-VE')} HH directas
                 </td>
               </tr>

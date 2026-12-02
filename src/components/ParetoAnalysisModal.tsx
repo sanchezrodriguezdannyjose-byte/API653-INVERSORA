@@ -208,7 +208,7 @@ const PHASE_SOLUTIONS: Record<
     solutionTitle: 'Secuenciación Fast-Tracking de Soldadura Calificada y Pre-fabricación',
     solutionActions: [
       'Pre-habilitar y biselar láminas ASTM A36 / A516 Gr.70 en taller externo antes del Día 1 de apertura del tanque.',
-      'Balancear cuadrillas de soldadores homologados ASME IX (SMAW/FCAW) entre T-2303, T-2208 y T-2209 evitando picos simultáneos de soldadura de fondo.',
+      'Balancear cuadrillas de soldadores homologados ASME IX (SMAW/FCAW) entre los 8 frentes de Planta Guatire (T-23-01 a T-23-08) evitando picos simultáneos de soldadura de fondo.',
       'Aplicar control estricto de distorsión térmica (soldadura en paso peregrino) y relevo de tensiones para evitar retrabajos por rechazo NDT.',
     ],
     ownerRole: 'Nivel I (Ing. Residente) + Nivel IV (Supervisor Mecánico/Soldadura)',
@@ -251,10 +251,10 @@ const PHASE_SOLUTIONS: Record<
   },
   rutinas: {
     rootCause:
-      'Las rutinas CBM (termografía, ultrasonido, monitoreo catódico y drenajes) en la ventana final (Días 86–93) requieren disponibilidad coordinada de operación en servicio.',
+      'Las rutinas CBM (termografía, ultrasonido, monitoreo catódico y drenajes) en la ventana final (Días 156–163) requieren disponibilidad coordinada de operación en servicio.',
     solutionTitle: 'Rutas Predictivas Estandarizadas Post-Arranque',
     solutionActions: [
-      'Agrupar rutas termográficas y ultrasónicas de T-2303, T-2208 y T-2209 en una sola jornada continua con equipo calibrado.',
+      'Agrupar rutas termográficas y ultrasónicas de los 8 tanques Guatire (T-23-01 a T-23-08) por cubeto de Diésel y Gasolina en una sola jornada continua con equipo calibrado.',
       'Integrar línea base de vibraciones y potencial catódico al expediente digital del tanque para tendencia anual API 653.',
     ],
     ownerRole: 'Nivel III (Predictivo CBM) + Operaciones',
@@ -396,7 +396,7 @@ export function ParetoAnalysisContent({
     }
 
     // lens === 'especialidades'
-    const scopeKey = tankScope === 'Todos' ? 'Campana3Tanques' : tankScope;
+    const scopeKey = tankScope === 'Todos' ? 'Campana8Tanques' : tankScope;
     const specRows = buildSpecialtyHhComparison(
       workOrders,
       archetypeByCode,
@@ -422,7 +422,7 @@ export function ParetoAnalysisContent({
         otCount: scopedOrders.length,
         detailNote: `${meta?.notas ?? 'Ejecución técnica'} · ${sr.eficienciaPct}% avance`,
         rootCause: isWeld
-          ? 'Alta demanda simultánea de soldadores calificados ASME IX en piso, boquillas y anillos durante el traslape Fast-Tracking de 3 tanques.'
+          ? `Alta demanda simultánea de soldadores calificados ASME IX en piso, boquillas y anillos durante el traslape Fast-Tracking de ${INSTITUTIONAL_META.tanques.length} tanques.`
           : isPaint
             ? 'Ciclos exigentes de granallado SSPC-SP10 y aplicación de epóxicos fenólicos restringidos por clima y polvo.'
             : isClean
@@ -442,7 +442,7 @@ export function ParetoAnalysisContent({
                 ? 'Inspección NDT Continua por Lotes y PAUT en Lugar de RT'
                 : 'Estandarización de Listas de Verificación y Logística Anticipada',
         solutionActions: [
-          `Asignar dotación pico balanceada entre T-2303, T-2208 y T-2209 sin superar disponibilidad de certificación (${sr.shortLabel}).`,
+          `Asignar dotación pico balanceada entre los ${INSTITUTIONAL_META.tanques.length} tanques de Planta Guatire (T-23-01 a T-23-08) sin superar disponibilidad de certificación (${sr.shortLabel}).`,
           'Aplicar seguimiento diario de rendimiento HH reales vs. planificadas en el módulo de Indicadores para anticipar desvíos >8%.',
         ],
         ownerRole: isSiaho
@@ -533,7 +533,7 @@ export function ParetoAnalysisContent({
             onChange={(e) => setTankScope(e.target.value as 'Todos' | TankId)}
             className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-sky-600 focus:outline-none"
           >
-            <option value="Todos">Campaña Consolidada (3 Tanques)</option>
+            <option value="Todos">Campaña Consolidada ({INSTITUTIONAL_META.tanques.length} Tanques)</option>
             {INSTITUTIONAL_META.tanques.map((t) => (
               <option key={t} value={t}>
                 Solo Tanque {t}
@@ -755,7 +755,7 @@ export function ParetoAnalysisContent({
                     {summary.vitalFew.map((v) => v.shortLabel).join(', ')}
                   </strong>
                   . Cualquier retraso o ineficiencia en este grupo impacta directamente la ruta
-                  crítica de 55 días por tanque y el cierre total de la campaña de 93 días.
+                  crítica de {INSTITUTIONAL_META.rutaCriticaBaseDias} días por tanque y el cierre total de la campaña de {INSTITUTIONAL_META.totalCampanaDias} días.
                 </p>
               </div>
 
@@ -764,8 +764,8 @@ export function ParetoAnalysisContent({
                   2. Lectura de Causa Raíz (Fast-Tracking +14d)
                 </div>
                 <p className="mt-2">
-                  El esquema escalonado (+14 días entre T-2303, T-2208 y T-2209) genera una ventana
-                  de máximo solapamiento entre los días 28 y 55, donde convergen trabajos mecánicos
+                  El esquema escalonado (+14 días entre T-23-01 a T-23-08 en Planta Guatire) genera una ventana
+                  de máximo solapamiento multi-frente, donde convergen trabajos mecánicos
                   en caliente, saneamiento de fondos y granallado SSPC-SP10.
                 </p>
                 <p className="mt-2">

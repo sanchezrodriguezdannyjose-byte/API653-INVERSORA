@@ -491,22 +491,22 @@ const DEFAULT_COMM_ROOMS: Array<{
   {
     id: 'general-campana',
     title: 'Sala General Campaña API 653',
-    subtitle: 'Coordinación integral T-2303 · T-2208 · T-2209',
+    subtitle: 'Coordinación integral Planta Guatire (T-23-01 a T-23-08)',
   },
   {
-    id: 'cuadrilla-t2303',
-    title: 'Cuadrilla Tanque T-2303',
-    subtitle: 'Frente de obra, permisos SIAHO y soldadura T-2303',
+    id: 'cuadrilla-diesel-01-02',
+    title: 'Cuadrilla Diésel (T-23-01 / T-23-02)',
+    subtitle: 'Frente techos cónicos Diésel, permisos SIAHO y soldadura',
   },
   {
-    id: 'cuadrilla-t2208',
-    title: 'Cuadrilla Tanque T-2208',
-    subtitle: 'Frente de obra, inspección END y recubrimientos T-2208',
+    id: 'cuadrilla-gasolina-03-05',
+    title: 'Cuadrilla Gasolina A (T-23-03 / T-23-04 / T-23-05)',
+    subtitle: 'Frente techos flotantes, sellos, inspección END y recubrimientos',
   },
   {
-    id: 'cuadrilla-t2209',
-    title: 'Cuadrilla Tanque T-2209',
-    subtitle: 'Frente de obra, fondo anular y pruebas T-2209',
+    id: 'cuadrilla-gasolina-06-07-08',
+    title: 'Cuadrilla Gasolina B & Recup. (T-23-06 a T-23-08)',
+    subtitle: 'Frente flotantes, tanque recuperación, fondo anular y pruebas',
   },
   {
     id: 'siaho-qaqc',
@@ -514,6 +514,8 @@ const DEFAULT_COMM_ROOMS: Array<{
     subtitle: 'Permisos IR-S, atmósferas, LOTO, MTR 3.1 y liberación FME',
   },
 ];
+
+const LEGACY_COMM_ROOM_IDS = new Set(['cuadrilla-t2303', 'cuadrilla-t2208', 'cuadrilla-t2209']);
 
 function sanitizeRoomId(raw: string): string {
   const cleaned = String(raw || '')
@@ -562,9 +564,13 @@ function loadCommRoomsMap(): Map<string, CommRoomRecord> {
       const parsed = JSON.parse(raw) as Record<string, CommRoomRecord>;
       if (parsed && typeof parsed === 'object') {
         Object.entries(parsed).forEach(([id, rec]) => {
+          if (LEGACY_COMM_ROOM_IDS.has(id)) return;
           if (rec && typeof rec.id === 'string' && Array.isArray(rec.messages)) {
+            const defaultDef = DEFAULT_COMM_ROOMS.find((d) => d.id === id);
             map.set(id, {
               ...rec,
+              title: defaultDef ? defaultDef.title : rec.title,
+              subtitle: defaultDef ? defaultDef.subtitle : rec.subtitle,
               jitsiRoomName: rec.jitsiRoomName || buildJitsiRoomSlug(id),
               messages: rec.messages.slice(-MAX_COMM_MESSAGES_PER_ROOM),
             });

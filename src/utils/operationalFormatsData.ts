@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { INSTITUTIONAL_META, TankId } from '../data/activitiesData';
+import { INSTITUTIONAL_META, TANK_INFO, TankId } from '../data/activitiesData';
 import { loadOtPhotoEvidencesForPdf } from './evidenceStorage';
 import { drawOfficialLogoInPdf } from './officialLogoAsset';
 
@@ -383,11 +383,20 @@ export interface OperationalFormatPackage {
 
 const STORAGE_KEY = 'sgm_api653_operational_formats_v1';
 
-const TANK_BASE_DIMS: Record<TankId, { diamFt: string; altFt: string; altMm: string }> = {
-  'T-2303': { diamFt: '120', altFt: '40', altMm: '12192' },
-  'T-2208': { diamFt: '100', altFt: '40', altMm: '12192' },
-  'T-2209': { diamFt: '100', altFt: '40', altMm: '12192' },
-};
+const TANK_BASE_DIMS: Record<TankId, { diamFt: string; altFt: string; altMm: string; grav: string }> =
+  (() => {
+    const map = {} as Record<TankId, { diamFt: string; altFt: string; altMm: string; grav: string }>;
+    INSTITUTIONAL_META.tanques.forEach((tankId) => {
+      const info = TANK_INFO[tankId];
+      map[tankId] = {
+        diamFt: (info.diameterM / 0.3048).toFixed(2),
+        altFt: (info.heightM / 0.3048).toFixed(2),
+        altMm: String(Math.round(info.heightM * 1000)),
+        grav: info.fuelType === 'Gasolina' ? '0.74' : info.fuelType === 'Diésel' ? '0.85' : '0.88',
+      };
+    });
+    return map;
+  })();
 
 export function createDefaultPackage(
   tank: TankId,
@@ -397,6 +406,7 @@ export function createDefaultPackage(
   const now = new Date().toISOString();
   const ymd = now.slice(0, 10);
   const dims = TANK_BASE_DIMS[tank];
+  const info = TANK_INFO[tank];
   const tpl = ART_PREDEFINED_TEMPLATES[0];
   const otFallback = linkedOtCode || `OT-${tank.replace('T-', '')}-P01`;
 
@@ -471,13 +481,13 @@ export function createDefaultPackage(
       equipoUltrasonido: 'Olympus 38DL Plus · Palpador D790 5 MHz',
       diametroFt: dims.diamFt,
       alturaLiquidoFt: dims.altFt,
-      gravedadEspecifica: '0.88',
+      gravedadEspecifica: dims.grav,
       esfuerzoAdmisiblePsi: '23200',
       eficienciaJunta: '0.85',
       espesorNominalMm: '12.70',
       espesorMedidoMinMm: '11.85',
       tasaCorrosionMmAno: '0.08',
-      puntosMedidos: 'Anillo 1 a Anillo 5 + Fondo + Techo (120 puntos grilla)',
+      puntosMedidos: `Anillos + Fondo + Techo ${info.roofType} (${info.fuelType}) · 120 puntos grilla`,
       inspectorEndNombre: 'Inspector END Nivel II UT',
     },
     pi020201: {
@@ -551,37 +561,40 @@ export function createDefaultPackage(
   };
 }
 
+function buildSeedOperationalPackages(): OperationalFormatPackage[] {
+  return INSTITUTIONAL_META.tanques.map((tank) => {
+    const code = tank.replace('T-', '');
+    return createDefaultPackage(tank, `PKG-${code}-001`, `OT-${code}-P01`);
+  });
+}
+
 export function loadOperationalPackages(): OperationalFormatPackage[] {
   if (typeof window === 'undefined') {
-    return [
-      createDefaultPackage('T-2303', 'PKG-2303-001', 'OT-2303-P01'),
-      createDefaultPackage('T-2208', 'PKG-2208-001', 'OT-2208-P01'),
-      createDefaultPackage('T-2209', 'PKG-2209-001', 'OT-2209-P01'),
-    ];
+    return buildSeedOperationalPackages();
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const seed = [
-        createDefaultPackage('T-2303', 'PKG-2303-001', 'OT-2303-P01'),
-        createDefaultPackage('T-2208', 'PKG-2208-001', 'OT-2208-P01'),
-        createDefaultPackage('T-2209', 'PKG-2209-001', 'OT-2209-P01'),
-      ];
+      const seed = buildSeedOperationalPackages();
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
       return seed;
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      const validSet = new Set<string>(INSTITUTIONAL_META.tanques);
+      const validExisting = (parsed as OperationalFormatPackage[]).filter((p) =>
+        validSet.has(p.tank)
+      );
+      if (validExisting.length > 0) {
+        const covered = new Set(validExisting.map((p) => p.tank));
+        const missing = buildSeedOperationalPackages().filter((p) => !covered.has(p.tank));
+        return [...validExisting, ...missing];
+      }
     }
   } catch {
     // fallback below
   }
-  return [
-    createDefaultPackage('T-2303', 'PKG-2303-001', 'OT-2303-P01'),
-    createDefaultPackage('T-2208', 'PKG-2208-001', 'OT-2208-P01'),
-    createDefaultPackage('T-2209', 'PKG-2209-001', 'OT-2209-P01'),
-  ];
+  return buildSeedOperationalPackages();
 }
 
 export function saveOperationalPackages(packages: OperationalFormatPackage[]): void {

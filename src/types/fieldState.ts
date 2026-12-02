@@ -1,5 +1,6 @@
 import {
   ActivityArchetype,
+  INSTITUTIONAL_META,
   TANK_INFO,
   TankId,
   WorkOrder,
@@ -592,10 +593,10 @@ function formatUtcIso(utcMs: number): string {
 
 export function buildCustomWorkOrders(
   customList: CustomActivityRecord[],
-  programStartDate: string = '2026-11-10'
+  programStartDate: string = INSTITUTIONAL_META.inicioCampana
 ): WorkOrder[] {
   const list: WorkOrder[] = [];
-  const tanksOrder: TankId[] = ['T-2303', 'T-2208', 'T-2209'];
+  const tanksOrder: TankId[] = INSTITUTIONAL_META.tanques;
   const campaignOriginUtc = parseIsoUtc(programStartDate);
 
   customList.forEach((arch) => {

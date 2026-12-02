@@ -388,7 +388,7 @@ export function HorizonProgressTelemetryPanel({
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              {t === 'Todos' ? '3 Tanques' : t}
+              {t === 'Todos' ? `${INSTITUTIONAL_META.tanques.length} Tanques` : t}
             </button>
           ))}
         </div>

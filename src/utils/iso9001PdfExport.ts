@@ -228,7 +228,7 @@ export function generateIso9001MasterPdfBlob(input: Iso9001ExportInput): Blob {
     ],
     body: [
       [
-        `${input.archetypes.length} Actividades Maestras\n${stats.totalOt} Órdenes de Trabajo (3 tanques)`,
+        `${input.archetypes.length} Actividades Maestras\n${stats.totalOt} Órdenes de Trabajo (${INSTITUTIONAL_META.tanques.length} tanques Guatire)`,
         `Preventivo: ${stats.prevCount} OT\nPredictivo: ${stats.predCount} OT\nCorrectivo: ${stats.corrCount} OT`,
         `Total: ${stats.totalHh.toLocaleString('es-VE')} HH\nGanadas: ${stats.earnedHh.toLocaleString('es-VE')} HH (${stats.pctGlobal}%)\nCompletadas: ${stats.completedOt}/${stats.totalOt} OT`,
         `${SYSTEM_COMPONENTS.length} Subsistemas / Componentes\n${COMPLEMENTARY_MAINTENANCE_TASKS.length} Programas Complementarios\nCapítulos 4–10 ISO 9001:2026 + API 653`,
@@ -816,7 +816,7 @@ export function generateIso9001MasterPrintHtml(input: Iso9001ExportInput): strin
     <div>
       <small>${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(INSTITUTIONAL_META.rif)} · ${escapeHtml(ISO_9001_DOC_META.code)} · ${escapeHtml(ISO_9001_DOC_META.masterManualCode)}</small>
       <h1>DOCUMENTO MAESTRO DE MANTENIMIENTO INTEGRAL — ISO 9001:2026 Y MP/MPd</h1>
-      <div>${escapeHtml(ISO_9001_DOC_META.standard)} · Sistemas 100/200/300 (Tanques T-2303, T-2208, T-2209, STAA y SCI)</div>
+      <div>${escapeHtml(ISO_9001_DOC_META.standard)} · Sistemas 100/200/300 (Tanques T-23-01 a T-23-08 · Planta Guatire, STAA y SCI)</div>
     </div>
     <img src="${OFFICIAL_LOGO_DATA_URL}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" class="logo" />
   </div>

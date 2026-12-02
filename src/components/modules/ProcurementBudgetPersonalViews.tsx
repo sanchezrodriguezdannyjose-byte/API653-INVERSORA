@@ -126,7 +126,7 @@ export function TanksModuleView({
   onSelectWorkOrder,
   onOpenApi653Calculator,
 }: TanksModuleViewProps) {
-  const [activeTank, setActiveTank] = useState<TankId>('T-2303');
+  const [activeTank, setActiveTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
 
   const tankOrders = useMemo(
     () => workOrders.filter((w) => w.tank === activeTank),
@@ -224,6 +224,48 @@ export function TanksModuleView({
           <span className="text-[11px] font-medium text-slate-500">
             Seleccione un tanque arriba para cambiar de vista
           </span>
+        </div>
+
+        {/* Planta Guatire Physical & Volumetric Spec Strip */}
+        <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 border-b border-slate-200 bg-slate-50/70 text-xs sm:grid-cols-4 lg:grid-cols-8 lg:divide-y-0 tabular-nums">
+          <div className="px-3.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Combustible</div>
+            <div className="mt-0.5 font-bold text-slate-900">{info.fuelType}</div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Tipo de Techo</div>
+            <div className="mt-0.5 font-bold text-slate-900">{info.roofType}</div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Diámetro</div>
+            <div className="mt-0.5 font-mono font-bold text-slate-900">{info.diameterM} m</div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Radio</div>
+            <div className="mt-0.5 font-mono font-bold text-slate-900">{info.radiusM} m</div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Altura</div>
+            <div className="mt-0.5 font-mono font-bold text-slate-900">{info.heightM} m</div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Volumen (m³)</div>
+            <div className="mt-0.5 font-mono font-bold text-sky-800">
+              {info.volumeM3.toLocaleString('es-VE', { maximumFractionDigits: 2 })} m³
+            </div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Capacidad (L)</div>
+            <div className="mt-0.5 font-mono font-bold text-slate-900">
+              {info.volumeLiters.toLocaleString('es-VE', { maximumFractionDigits: 0 })} L
+            </div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Barriles (Bbl)</div>
+            <div className="mt-0.5 font-mono font-bold text-emerald-800">
+              {info.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
+            </div>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -605,7 +647,7 @@ export function MaintenanceProgramModuleView({
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onOpenApi653Calculator({
-                                  tankId: preferredTank ?? 'T-2303',
+                                  tankId: preferredTank ?? INSTITUTIONAL_META.tanques[0],
                                   initialStep: apiLink.primaryStep,
                                   archetypeCode: arch.code,
                                   formatCode: arch.formatoNormativo,
@@ -762,9 +804,11 @@ export function ProcurementModuleView({
   const [newReqTitle, setNewReqTitle] = useState<string>('');
   const [newReqPackageId, setNewReqPackageId] =
     useState<ProcurementDisciplinePackageId>('aceros_mtr');
-  const [newReqTank, setNewReqTank] = useState<TankId | 'Todos'>('T-2303');
+  const [newReqTank, setNewReqTank] = useState<TankId | 'Todos'>(INSTITUTIONAL_META.tanques[0]);
   const [newReqPhase, setNewReqPhase] = useState<PhaseId>('FASE_III');
-  const [newReqLinkedOts, setNewReqLinkedOts] = useState<string>('OT-2303-P11');
+  const [newReqLinkedOts, setNewReqLinkedOts] = useState<string>(
+    `OT-${INSTITUTIONAL_META.tanques[0].replace('T-', '')}-P11`
+  );
   const [newReqPriority, setNewReqPriority] = useState<ProcurementPriority>('Alta');
   const [newReqQty, setNewReqQty] = useState<string>('1');
   const [newReqUnit, setNewReqUnit] = useState<string>('Lote');
@@ -1340,8 +1384,10 @@ export function ProcurementModuleView({
   }, []);
 
   const [logDateYmd, setLogDateYmd] = useState<string>(todayLocalYmd);
-  const [logTank, setLogTank] = useState<TankId>('T-2303');
-  const [logOtCode, setLogOtCode] = useState<string>('OT-2303-P11');
+  const [logTank, setLogTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
+  const [logOtCode, setLogOtCode] = useState<string>(
+    `OT-${INSTITUTIONAL_META.tanques[0].replace('T-', '')}-P11`
+  );
   const [logConsumableId, setLogConsumableId] = useState<string>(CRITICAL_CONSUMABLES[0].id);
   const [logQuantity, setLogQuantity] = useState<string>('18');
   const [logOperator, setLogOperator] = useState<string>('Supervisor de Frente / Bitácora');
@@ -2621,7 +2667,9 @@ export function ProcurementModuleView({
                       {t}
                     </option>
                   ))}
-                  <option value="Todos">Transversales (3 Tanques)</option>
+                  <option value="Todos">
+                    Transversales ({INSTITUTIONAL_META.tanques.length} Tanques)
+                  </option>
                 </select>
                 <select
                   value={normativePriorityFilter}
@@ -3435,7 +3483,9 @@ export function ProcurementModuleView({
                             {t}
                           </option>
                         ))}
-                        <option value="Todos">Todos (3 Tanques)</option>
+                        <option value="Todos">
+                          Todos ({INSTITUTIONAL_META.tanques.length} Tanques)
+                        </option>
                       </select>
                     </label>
 
@@ -4870,7 +4920,8 @@ export function BudgetModuleView({
   const nonLaborTotal1Tank =
     rates.materialesPorTanque + rates.equiposPorTanque + rates.ndtExternosPorTanque;
   const total1Tank = laborTotal1Tank + nonLaborTotal1Tank;
-  const total3Tanks = total1Tank * 3;
+  const tankCount = INSTITUTIONAL_META.tanques.length;
+  const totalCampana = total1Tank * tankCount;
 
   const campaignExecStats = useMemo(() => {
     let totalPlannedHh = 0;
@@ -4894,9 +4945,9 @@ export function BudgetModuleView({
       completedOt,
       totalOt: workOrders.length,
       execPct: Math.round(execRatio * 100),
-      earnedBudgetUsd: total3Tanks * execRatio,
+      earnedBudgetUsd: totalCampana * execRatio,
     };
-  }, [workOrders, fieldStateMap, total3Tanks]);
+  }, [workOrders, fieldStateMap, totalCampana]);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -4916,8 +4967,8 @@ export function BudgetModuleView({
             <span className="font-mono font-bold tabular-nums">
               {INSTITUTIONAL_META.totalHhCampana.toLocaleString('es-VE')} HH
             </span>{' '}
-            en las {INSTITUTIONAL_META.totalOrdenes} OT programadas (72 OT Parada Mayor EDT + 24 OT
-            Rutinas/CBM MM-MANT-API-001). Ingrese las tarifas contractuales de su empresa (USD/HH y
+            en las {INSTITUTIONAL_META.totalOrdenes} OT programadas ({24 * tankCount} OT Parada Mayor EDT +{' '}
+            {8 * tankCount} OT Rutinas/CBM MM-MANT-API-001). Ingrese las tarifas contractuales de su empresa (USD/HH y
             partidas) para calcular el presupuesto total sin datos supuestos.
           </div>
         </div>
@@ -4944,12 +4995,12 @@ export function BudgetModuleView({
         </div>
 
         <div className="sgm-kpi-card">
-          <div className="sgm-kpi-label">Proyección Campaña 3 Tanques</div>
+          <div className="sgm-kpi-label">Proyección Campaña {tankCount} Tanques</div>
           <div className="mt-1 break-words font-mono text-xl font-bold text-emerald-700 tabular-nums sm:text-2xl">
-            $ {total3Tanks.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            $ {totalCampana.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="mt-0.5 text-xs text-slate-600">
-            T-2303 · T-2208 · T-2209 (~10,608 HH EDT)
+            T-23-01 a T-23-08 (~{INSTITUTIONAL_META.hhProyeccionCampanaEdt.toLocaleString('es-VE')} HH EDT)
           </div>
         </div>
 
@@ -4979,17 +5030,17 @@ export function BudgetModuleView({
               <tr className="sgm-table-head">
                 <th className="px-4 py-2.5">Especialidad / Cargo</th>
                 <th className="px-4 py-2.5 text-right">HH / Tanque</th>
-                <th className="px-4 py-2.5 text-right">HH 3 Tanques</th>
+                <th className="px-4 py-2.5 text-right">HH {tankCount} Tanques</th>
                 <th className="px-4 py-2.5 text-right">Tarifa USD / HH</th>
                 <th className="px-4 py-2.5 text-right">Subtotal 1 Tanque</th>
-                <th className="px-4 py-2.5 text-right">Subtotal 3 Tanques</th>
+                <th className="px-4 py-2.5 text-right">Subtotal {tankCount} Tanques</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {CONSOLIDATED_HH_ROWS.map((row) => {
                 const rate = rates.hhRates[row.especialidad] ?? 0;
                 const sub1 = row.totalHh * rate;
-                const sub3 = sub1 * 3;
+                const subCamp = sub1 * tankCount;
                 return (
                   <tr key={row.especialidad} className="hover:bg-slate-50">
                     <td className="px-4 py-2.5 font-semibold text-slate-900">
@@ -4999,7 +5050,7 @@ export function BudgetModuleView({
                       {row.totalHh.toLocaleString('es-VE')}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono text-slate-600 tabular-nums">
-                      {(row.totalHh * 3).toLocaleString('es-VE')}
+                      {(row.totalHh * tankCount).toLocaleString('es-VE')}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2 text-right">
                       <input
@@ -5017,7 +5068,7 @@ export function BudgetModuleView({
                       $ {sub1.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-bold text-sky-700 tabular-nums">
-                      $ {sub3.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      $ {subCamp.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
                 );
@@ -5180,7 +5231,9 @@ export function PersonnelModuleView() {
                 <th className="px-4 py-2.5 text-right">HH Directas</th>
                 <th className="px-4 py-2.5 text-right">HH Permanencia</th>
                 <th className="px-4 py-2.5 text-right">Total / Tanque</th>
-                <th className="px-4 py-2.5 text-right">Proyección 3 Tanques</th>
+                <th className="px-4 py-2.5 text-right">
+                  Proyección {INSTITUTIONAL_META.tanques.length} Tanques
+                </th>
                 <th className="px-4 py-2.5">Responsabilidad Principal</th>
               </tr>
             </thead>
@@ -5200,7 +5253,7 @@ export function PersonnelModuleView() {
                     {row.totalHh.toLocaleString('es-VE')}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold text-sky-700 tabular-nums">
-                    {(row.totalHh * 3).toLocaleString('es-VE')}
+                    {(row.totalHh * INSTITUTIONAL_META.tanques.length).toLocaleString('es-VE')}
                   </td>
                   <td className="px-4 py-2.5 text-slate-600">{row.notas}</td>
                 </tr>

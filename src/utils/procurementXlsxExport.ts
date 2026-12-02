@@ -558,7 +558,7 @@ export async function buildProcurementConsolidatedXlsxBlob(
   wsProv.columns = [
     { width: 32 }, // 1 Proveedor
     { width: 13 }, // 2 Partidas
-    { width: 18 }, // 3 Tanques
+    { width: 24 }, // 3 Tanques (T-23-01 a T-23-08)
     { width: 28 }, // 4 Paquetes Normativos
     { width: 28 }, // 5 Normativa Exigida
     { width: 12 }, // 6 OCs Emitidas
