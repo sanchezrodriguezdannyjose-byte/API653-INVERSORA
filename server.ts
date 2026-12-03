@@ -24,6 +24,7 @@ const MAX_SESSIONS = 60;
 const SESSION_ID_REGEX = /^[a-f0-9]{16,32}$/;
 const SESSIONS_DIR = path.resolve(os.tmpdir(), 'sgm_api653_qr_sessions');
 const DEPLOY_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_deploy_auth.json');
+const TESTIGOS_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_testigos_auth.json');
 const DEPLOY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const DEPLOY_SESSION_SECRET = process.env.DEPLOY_SESSION_SECRET
   ? crypto.createHash('sha256').update(process.env.DEPLOY_SESSION_SECRET).digest()
@@ -56,10 +57,14 @@ function getEnvDeployPasscode(): string {
   return (process.env.DEPLOY_ADMIN_PASSCODE || '').trim();
 }
 
-function loadClaimedDeployAuth(): StoredDeployAuth | null {
+function getEnvTestigosPasscode(): string {
+  return (process.env.TESTIGOS_ACCESS_PASSCODE || '').trim();
+}
+
+function loadClaimedAuthFile(filePath: string): StoredDeployAuth | null {
   try {
-    if (!fs.existsSync(DEPLOY_AUTH_FILE)) return null;
-    const raw = fs.readFileSync(DEPLOY_AUTH_FILE, 'utf8');
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StoredDeployAuth>;
     if (
       parsed &&
@@ -76,6 +81,14 @@ function loadClaimedDeployAuth(): StoredDeployAuth | null {
   }
 }
 
+function loadClaimedDeployAuth(): StoredDeployAuth | null {
+  return loadClaimedAuthFile(DEPLOY_AUTH_FILE);
+}
+
+function loadClaimedTestigosAuth(): StoredDeployAuth | null {
+  return loadClaimedAuthFile(TESTIGOS_AUTH_FILE);
+}
+
 function verifyPasscodeAgainstEnv(candidate: string, envPasscode: string): boolean {
   const a = crypto.createHash('sha256').update(candidate, 'utf8').digest();
   const b = crypto.createHash('sha256').update(envPasscode, 'utf8').digest();
@@ -89,10 +102,10 @@ function verifyPasscodeAgainstClaimed(candidate: string, claimed: StoredDeployAu
   return crypto.timingSafeEqual(derived, stored);
 }
 
-function signDeploySessionToken(): string {
+function signScopedSessionToken(scope: 'github_deploy_export' | 'testigos_valuacion'): string {
   const payload = Buffer.from(
     JSON.stringify({
-      scope: 'github_deploy_export',
+      scope,
       iat: Date.now(),
       exp: Date.now() + DEPLOY_TOKEN_TTL_MS,
       jti: crypto.randomBytes(8).toString('hex'),
@@ -106,7 +119,10 @@ function signDeploySessionToken(): string {
   return `${payload}.${sig}`;
 }
 
-function verifyDeploySessionToken(token: string): boolean {
+function verifyScopedSessionToken(
+  token: string,
+  expectedScope: 'github_deploy_export' | 'testigos_valuacion'
+): boolean {
   if (!token || typeof token !== 'string') return false;
   const parts = token.split('.');
   if (parts.length !== 2) return false;
@@ -128,12 +144,28 @@ function verifyDeploySessionToken(token: string): boolean {
       scope?: string;
       exp?: number;
     };
-    if (decoded.scope !== 'github_deploy_export') return false;
+    if (decoded.scope !== expectedScope) return false;
     if (typeof decoded.exp !== 'number' || decoded.exp <= Date.now()) return false;
     return true;
   } catch {
     return false;
   }
+}
+
+function signDeploySessionToken(): string {
+  return signScopedSessionToken('github_deploy_export');
+}
+
+function verifyDeploySessionToken(token: string): boolean {
+  return verifyScopedSessionToken(token, 'github_deploy_export');
+}
+
+function signTestigosSessionToken(): string {
+  return signScopedSessionToken('testigos_valuacion');
+}
+
+function verifyTestigosSessionToken(token: string): boolean {
+  return verifyScopedSessionToken(token, 'testigos_valuacion');
 }
 
 function extractBearerToken(req: Request): string {
@@ -1666,6 +1698,145 @@ async function startServer(): Promise<void> {
       ok: true,
       token: signDeploySessionToken(),
     });
+  });
+
+  // Testigos Fotográficos PDVSA Module Access Control Routes
+  app.get('/api/testigos-auth/status', (_req: Request, res: Response) => {
+    const envPass = getEnvTestigosPasscode();
+    const claimed = loadClaimedTestigosAuth();
+    const mode = envPass
+      ? 'configured_env'
+      : claimed
+        ? 'configured_claimed'
+        : 'needs_claim';
+    res.status(200).json({
+      ok: true,
+      mode,
+    });
+  });
+
+  app.post('/api/testigos-auth/claim', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos. Espera unos minutos antes de reintentar.',
+      });
+      return;
+    }
+
+    if (getEnvTestigosPasscode() || loadClaimedTestigosAuth()) {
+      res.status(409).json({
+        ok: false,
+        error: 'La clave de acceso del módulo ya fue configurada.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (rawPasscode.length < 4 || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'La clave debe tener entre 4 y 64 caracteres.',
+      });
+      return;
+    }
+
+    try {
+      const saltHex = crypto.randomBytes(16).toString('hex');
+      const hashHex = crypto.scryptSync(rawPasscode, saltHex, 64).toString('hex');
+      const record: StoredDeployAuth = {
+        saltHex,
+        hashHex,
+        createdAt: new Date().toISOString(),
+      };
+      fs.writeFileSync(TESTIGOS_AUTH_FILE, JSON.stringify(record), {
+        mode: 0o600,
+        flag: 'wx',
+      });
+      const token = signTestigosSessionToken();
+      res.status(201).json({
+        ok: true,
+        token,
+      });
+    } catch {
+      res.status(409).json({
+        ok: false,
+        error: 'No se pudo registrar la clave inicial (ya existe o no hay permisos).',
+      });
+    }
+  });
+
+  app.post('/api/testigos-auth/verify', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos fallidos. Espera unos minutos.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (!rawPasscode || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'Ingresa una clave de acceso válida.',
+      });
+      return;
+    }
+
+    const envPass = getEnvTestigosPasscode();
+    if (envPass) {
+      if (!verifyPasscodeAgainstEnv(rawPasscode, envPass)) {
+        res.status(401).json({
+          ok: false,
+          error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+        });
+        return;
+      }
+      res.status(200).json({
+        ok: true,
+        token: signTestigosSessionToken(),
+      });
+      return;
+    }
+
+    const claimed = loadClaimedTestigosAuth();
+    if (!claimed) {
+      res.status(409).json({
+        ok: false,
+        error: 'Aún no se ha configurado la clave inicial.',
+      });
+      return;
+    }
+
+    if (!verifyPasscodeAgainstClaimed(rawPasscode, claimed)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      token: signTestigosSessionToken(),
+    });
+  });
+
+  app.get('/api/testigos-auth/session', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!verifyTestigosSessionToken(token)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Sesión bloqueada o expirada.',
+      });
+      return;
+    }
+    res.status(200).json({ ok: true });
   });
 
   app.get('/api/export-project-manifest', (req: Request, res: Response) => {

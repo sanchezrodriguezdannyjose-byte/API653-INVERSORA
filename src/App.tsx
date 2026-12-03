@@ -211,6 +211,7 @@ import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverMod
 import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
 import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
+import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
 import { AreaPortalModuleView } from './components/modules/AreaPortalModuleView';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
@@ -2116,6 +2117,17 @@ function AppWorkspace() {
         'Captura de fotos/vídeos con cámara móvil para anexar testigos por OT y guía visual de fases',
     },
     {
+      id: 'testigos_valuacion',
+      group: 'ingenieria',
+      title: 'Testigos Fotográficos',
+      subtitle: 'Word (.docx) · Valuación PDVSA',
+      meta: '49 Partidas · Hoja 6.2.4',
+      icon: <Camera className="h-7 w-7" />,
+      windowIcon: <Camera className="h-5 w-5" />,
+      windowSubtitle:
+        'Generador automático de Testigos Fotográficos en formato Microsoft Word (.docx) — Normativa PDVSA / ISO 9001:2015',
+    },
+    {
       id: 'manual_integral',
       group: 'ingenieria',
       title: 'Manual Técnico Digital',
@@ -2607,6 +2619,17 @@ function AppWorkspace() {
                   {correctiveReportsCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModule('testigos_valuacion')}
+              title="Generador Automático de Testigos Fotográficos en Word (.docx) — Valuación PDVSA"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-blue-700 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-950 transition-colors hover:bg-blue-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <Camera className="h-3.5 w-3.5 text-blue-800" />
+              <span className="hidden sm:inline">Testigos Word</span>
+              <span className="sm:hidden">Testigos</span>
             </button>
 
             <button
@@ -3408,6 +3431,10 @@ function AppWorkspace() {
             onSelectWorkOrder={handleOpenWorkOrder}
             onPhotoWitnessChanged={handlePhotoWitnessChanged}
           />
+        )}
+
+        {activeModule === 'testigos_valuacion' && (
+          <TestigosValuacionModuleView />
         )}
 
         {activeModule === 'manual_integral' && (

@@ -223,6 +223,19 @@ const MODULE_PALETTES: Record<string, ModuleThemePalette> = {
     metaTextClass: 'text-sky-300',
     tagLabel: 'REGISTRO · NUBE',
   },
+  testigos_valuacion: {
+    surfaceGradient: 'from-slate-900 via-blue-950 to-slate-950',
+    slabBg: 'bg-blue-800',
+    slabBorder: 'border-blue-400/70',
+    borderIdle: 'border-blue-400/50',
+    borderHover: 'group-hover:border-blue-200',
+    prismGradient: 'from-blue-400 to-sky-700',
+    prismShadow: 'shadow-[0_10px_22px_-4px_rgba(37,99,235,0.65)]',
+    accentHex: '#60a5fa',
+    glowRgba: 'rgba(96, 165, 250, 0.32)',
+    metaTextClass: 'text-blue-300',
+    tagLabel: 'DOCX · PDVSA',
+  },
 };
 
 const DEFAULT_PALETTE = MODULE_PALETTES.tanques;

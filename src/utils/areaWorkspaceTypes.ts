@@ -27,6 +27,7 @@ export type AreaModuleLinkId =
   | 'gestion_procura'
   | 'centro_comunicaciones'
   | 'historial_correctivo'
+  | 'testigos_valuacion'
   | 'area_portal';
 
 export interface AreaDefinition {
@@ -68,6 +69,7 @@ export const AREA_DEFINITIONS: AreaDefinition[] = [
       { id: 'ordenes_trabajo', label: 'Órdenes de Trabajo' },
       { id: 'seguimiento', label: 'Seguimiento' },
       { id: 'programa', label: 'Programa MP/MPd/MC' },
+      { id: 'testigos_valuacion', label: 'Testigos Word PDVSA' },
     ],
     defaultActivityTypes: [
       'Parte Diario de Planificación',
@@ -120,6 +122,7 @@ export const AREA_DEFINITIONS: AreaDefinition[] = [
       { id: 'indicadores', label: 'Reportes KPI' },
       { id: 'archivador_registro', label: 'Archivador Global' },
       { id: 'galeria_multimedia', label: 'Galería Testigos' },
+      { id: 'testigos_valuacion', label: 'Testigos Word PDVSA' },
     ],
     defaultActivityTypes: [
       'Reporte Diario de Saneamiento / Lodos',

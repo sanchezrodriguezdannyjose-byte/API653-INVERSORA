@@ -1,0 +1,1593 @@
+import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Camera,
+  Check,
+  ChevronDown,
+  Eraser,
+  Eye,
+  EyeOff,
+  FileDown,
+  ImagePlus,
+  KeyRound,
+  Loader2,
+  Lock,
+  Printer,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { OfficialLogo } from '../OfficialLogo';
+import {
+  DEFAULT_CONTRATISTA_LOGO_DATA_URL,
+  LUGAR_PRESETS,
+  PARTIDAS_CATALOGO_PDVSA,
+  PARTIDA_BY_CODE,
+  TESTIGO_LOGO_CONTRATISTA_KEY,
+  TESTIGO_LOGO_PDVSA_KEY,
+  TestigoValuacionFormState,
+  UploadedPhotoSlot,
+  buildDefaultPdvsaLogoSvgString,
+  buildTestigoDocxFilename,
+  createInitialTestigoFormState,
+  formatDateDdMmYyyy,
+  normalizeImageFileToSlot,
+  suggestTechnicalSummaryForPartida,
+} from '../../utils/testigosValuacionData';
+import { buildTestigoValuacionDocxBlob } from '../../utils/testigosValuacionDocx';
+
+type PhotoSlotKey = 'antes' | 'durante' | 'despues';
+type ServerAuthMode =
+  | 'loading'
+  | 'needs_claim'
+  | 'configured_env'
+  | 'configured_claimed'
+  | 'server_unavailable';
+
+const PHOTO_SLOT_LABELS: Record<PhotoSlotKey, string> = {
+  antes: 'Foto 1: ANTES',
+  durante: 'Foto 2: DURANTE',
+  despues: 'Foto 3: DESPUÉS',
+};
+
+function loadStoredLogo(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredLogo(key: string, value: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (value) {
+      window.localStorage.setItem(key, value);
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage quota restrictions
+  }
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export function TestigosValuacionModuleView() {
+  const [form, setForm] = useState<TestigoValuacionFormState>(() =>
+    createInitialTestigoFormState()
+  );
+
+  const [photos, setPhotos] = useState<Record<PhotoSlotKey, UploadedPhotoSlot | null>>({
+    antes: null,
+    durante: null,
+    despues: null,
+  });
+
+  const [customContratistaLogo, setCustomContratistaLogo] = useState<string | null>(() =>
+    loadStoredLogo(TESTIGO_LOGO_CONTRATISTA_KEY)
+  );
+  const [customPdvsaLogo, setCustomPdvsaLogo] = useState<string | null>(() =>
+    loadStoredLogo(TESTIGO_LOGO_PDVSA_KEY)
+  );
+
+  // Searchable Partida Combobox state
+  const [partidaDropdownOpen, setPartidaDropdownOpen] = useState(false);
+  const [partidaSearch, setPartidaSearch] = useState('');
+  const partidaBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Access Gate State (session token kept strictly in React memory)
+  const [authMode, setAuthMode] = useState<ServerAuthMode>('loading');
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirmInput, setPinConfirmInput] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Drag & drop highlight state
+  const [dragOverSlot, setDragOverSlot] = useState<PhotoSlotKey | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [feedbackMessage, setFeedbackMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const loadAuthStatus = useCallback(async () => {
+    setAuthMode('loading');
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/testigos-auth/status', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        setAuthMode('server_unavailable');
+        return;
+      }
+      const data = (await res.json()) as { ok?: boolean; mode?: ServerAuthMode };
+      if (data.ok && data.mode) {
+        setAuthMode(data.mode);
+      } else {
+        setAuthMode('server_unavailable');
+      }
+    } catch {
+      setAuthMode('server_unavailable');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAuthStatus();
+  }, [loadAuthStatus]);
+
+  const handleAuthSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = pinInput.trim();
+    if (!trimmed) {
+      setAuthError('Ingresa la clave de acceso.');
+      return;
+    }
+
+    if (authMode === 'needs_claim') {
+      if (trimmed.length < 4) {
+        setAuthError('La clave debe tener al menos 4 caracteres.');
+        return;
+      }
+      if (pinConfirmInput.trim() && pinConfirmInput.trim() !== trimmed) {
+        setAuthError('Las claves ingresadas no coinciden.');
+        return;
+      }
+    }
+
+    setAuthSubmitting(true);
+    setAuthError(null);
+
+    try {
+      const endpoint =
+        authMode === 'needs_claim'
+          ? '/api/testigos-auth/claim'
+          : '/api/testigos-auth/verify';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: trimmed }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        token?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !data.ok || !data.token) {
+        if (res.status === 409 && authMode === 'needs_claim') {
+          setAuthMode('configured_claimed');
+          setAuthError('La clave ya fue registrada previamente. Ingrésala para desbloquear.');
+        } else {
+          setAuthError(data.error || 'Clave incorrecta. Verifica e intenta nuevamente.');
+        }
+        return;
+      }
+
+      setAccessToken(data.token);
+      setPinInput('');
+      setPinConfirmInput('');
+      setShowPin(false);
+      setAuthError(null);
+    } catch {
+      setAuthError('No se pudo verificar la clave con el servidor.');
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleLockModule = () => {
+    setAccessToken(null);
+    setPinInput('');
+    setPinConfirmInput('');
+    setAuthError(null);
+    setShowPin(false);
+    void loadAuthStatus();
+  };
+
+  const defaultPdvsaLogoUrl = useMemo(
+    () =>
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildDefaultPdvsaLogoSvgString())}`,
+    []
+  );
+
+  const activeContratistaLogoUrl =
+    customContratistaLogo ?? DEFAULT_CONTRATISTA_LOGO_DATA_URL;
+  const activePdvsaLogoUrl = customPdvsaLogo ?? defaultPdvsaLogoUrl;
+
+  const generatedFilename = useMemo(
+    () =>
+      buildTestigoDocxFilename(
+        form.partidaCodigo,
+        form.lugarActividad,
+        form.valuacionNumero
+      ),
+    [form.partidaCodigo, form.lugarActividad, form.valuacionNumero]
+  );
+
+  const filteredPartidas = useMemo(() => {
+    const q = partidaSearch.trim().toLowerCase();
+    if (!q) return PARTIDAS_CATALOGO_PDVSA;
+    return PARTIDAS_CATALOGO_PDVSA.filter(
+      (item) =>
+        item.codigo.toLowerCase().includes(q) ||
+        item.descripcion.toLowerCase().includes(q)
+    );
+  }, [partidaSearch]);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (
+        partidaBoxRef.current &&
+        !partidaBoxRef.current.contains(e.target as Node)
+      ) {
+        setPartidaDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  const showToast = (type: 'success' | 'error', text: string) => {
+    setFeedbackMessage({ type, text });
+    window.setTimeout(() => {
+      setFeedbackMessage((curr) => (curr?.text === text ? null : curr));
+    }, 4000);
+  };
+
+  const handleSelectPartida = (codigo: string) => {
+    const desc = PARTIDA_BY_CODE[codigo] ?? '';
+    setForm((prev) => ({
+      ...prev,
+      partidaCodigo: codigo,
+      partidaDescripcion: desc,
+    }));
+    setPartidaDropdownOpen(false);
+    setPartidaSearch('');
+  };
+
+  const handleSuggestSummary = () => {
+    const suggested = suggestTechnicalSummaryForPartida(
+      form.partidaCodigo,
+      form.partidaDescripcion,
+      form.lugarActividad
+    );
+    setForm((prev) => ({
+      ...prev,
+      resumenActividad: suggested,
+    }));
+  };
+
+  const handlePhotoFile = async (slot: PhotoSlotKey, file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('error', 'Seleccione únicamente archivos de imagen (JPG, PNG, WebP).');
+      return;
+    }
+    try {
+      const normalized = await normalizeImageFileToSlot(file, 1280);
+      setPhotos((prev) => ({ ...prev, [slot]: normalized }));
+    } catch {
+      showToast('error', `No se pudo procesar la imagen para ${PHOTO_SLOT_LABELS[slot]}.`);
+    }
+  };
+
+  const handleDropPhoto = (slot: PhotoSlotKey, e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragOverSlot(null);
+    const file = e.dataTransfer.files?.[0];
+    void handlePhotoFile(slot, file);
+  };
+
+  const handleUploadCustomLogo = async (
+    target: 'contratista' | 'pdvsa',
+    file: File | undefined
+  ) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('error', 'El logo debe ser una imagen válida (PNG o JPG).');
+      return;
+    }
+    try {
+      const normalized = await normalizeImageFileToSlot(file, 640);
+      if (target === 'contratista') {
+        setCustomContratistaLogo(normalized.dataUrl);
+        saveStoredLogo(TESTIGO_LOGO_CONTRATISTA_KEY, normalized.dataUrl);
+      } else {
+        setCustomPdvsaLogo(normalized.dataUrl);
+        saveStoredLogo(TESTIGO_LOGO_PDVSA_KEY, normalized.dataUrl);
+      }
+      showToast('success', 'Logo guardado en el navegador para próximas sesiones.');
+    } catch {
+      showToast('error', 'No se pudo cargar el archivo de logo.');
+    }
+  };
+
+  const handleClearForNewPartida = () => {
+    setForm((prev) => ({
+      ...prev,
+      partidaCodigo: '',
+      partidaDescripcion: '',
+      resumenActividad: '',
+      editarDescripcionManual: false,
+    }));
+    setPhotos({
+      antes: null,
+      durante: null,
+      despues: null,
+    });
+    setPartidaSearch('');
+    showToast(
+      'success',
+      'Partida, resumen y fotos limpiados. Datos fijos y logos conservados.'
+    );
+  };
+
+  const handleGenerateDocx = async () => {
+    setIsGenerating(true);
+    try {
+      const blob = await buildTestigoValuacionDocxBlob({
+        form,
+        photos,
+        logos: {
+          contratistaDataUrl: activeContratistaLogoUrl,
+          pdvsaDataUrl: customPdvsaLogo,
+        },
+      });
+      triggerBlobDownload(blob, generatedFilename);
+      showToast('success', `Word generado y descargado: ${generatedFilename}`);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Error al generar el documento Word (.docx).'
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const uploadedPhotoCount = [photos.antes, photos.durante, photos.despues].filter(
+    Boolean
+  ).length;
+
+  if (!accessToken) {
+    return (
+      <div className="mx-auto flex min-h-[520px] max-w-md items-center justify-center py-6">
+        <div className="w-full rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="mb-5 flex flex-col items-center text-center">
+            <OfficialLogo className="mb-3 h-10 w-auto" heightPx={38} />
+            <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-blue-900">
+              <Lock className="h-5 w-5" />
+            </div>
+            <h2 className="text-base font-bold text-slate-900">
+              Acceso Protegido · Testigos Fotográficos
+            </h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Generador Automático Word (.docx) — Valuación PDVSA / Hoja 6.2.4
+            </p>
+          </div>
+
+          {authMode === 'loading' ? (
+            <div className="flex flex-col items-center gap-2 py-6 text-xs text-slate-600">
+              <Loader2 className="h-5 w-5 animate-spin text-blue-800" />
+              <span>Verificando estado de seguridad del servidor...</span>
+            </div>
+          ) : authMode === 'server_unavailable' ? (
+            <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
+              <p className="font-semibold">
+                Verificación de servidor requerida
+              </p>
+              <p className="leading-relaxed text-amber-900">
+                Este módulo requiere comunicación con el servidor local para validar la clave de acceso de forma segura.
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadAuthStatus()}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reintentar conexión</span>
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-4">
+              {authMode === 'needs_claim' && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-[11px] leading-relaxed text-sky-950">
+                  <p className="font-bold">Configuración inicial de clave (1 sola vez)</p>
+                  <p className="mt-0.5 text-sky-900">
+                    Registra la clave de acceso del módulo (también puedes definir{' '}
+                    <code className="font-mono font-semibold">TESTIGOS_ACCESS_PASSCODE</code>{' '}
+                    en Secrets). Se almacenará cifrada en el servidor.
+                  </p>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="testigos-access-pin"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  {authMode === 'needs_claim'
+                    ? 'Definir clave de acceso del módulo'
+                    : 'Ingresa la clave de acceso'}
+                </label>
+                <div className="relative">
+                  <KeyRound className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="testigos-access-pin"
+                    type={showPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    autoFocus
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinInput(e.target.value);
+                      if (authError) setAuthError(null);
+                    }}
+                    placeholder="Ingresa la clave numérica..."
+                    className="w-full rounded-md border border-slate-300 bg-white py-2 pr-10 pl-9 font-mono text-sm font-semibold tracking-wider text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPin((s) => !s)}
+                    aria-label={showPin ? 'Ocultar clave' : 'Mostrar clave'}
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+                  >
+                    {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {authMode === 'needs_claim' && (
+                <div>
+                  <label
+                    htmlFor="testigos-access-pin-confirm"
+                    className="mb-1.5 block text-xs font-semibold text-slate-700"
+                  >
+                    Confirmar clave de acceso
+                  </label>
+                  <input
+                    id="testigos-access-pin-confirm"
+                    type={showPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={pinConfirmInput}
+                    onChange={(e) => {
+                      setPinConfirmInput(e.target.value);
+                      if (authError) setAuthError(null);
+                    }}
+                    placeholder="Repite la clave..."
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-semibold tracking-wider text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {authError && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+                >
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-blue-900 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+              >
+                {authSubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Verificando...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>
+                      {authMode === 'needs_claim'
+                        ? 'Guardar clave y abrir módulo'
+                        : 'Desbloquear módulo'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Top Action Header */}
+      <div className="no-print flex flex-col justify-between gap-3 rounded-lg border border-slate-200 bg-white p-4 lg:flex-row lg:items-center">
+        <div className="flex min-w-0 items-center gap-3">
+          <OfficialLogo className="h-9 w-auto" heightPx={34} />
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
+              Generador Automático de Testigos Fotográficos - Valuación PDVSA
+            </h2>
+            <p className="truncate text-xs text-slate-500">
+              Normativa PDVSA / ISO 9001:2015 · Formato Estándar Hoja 6.2.4 ·{' '}
+              <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                {uploadedPhotoCount}/3 fotos · {generatedFilename}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleLockModule}
+            title="Bloquear módulo y requerir clave nuevamente"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-800"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>Bloquear</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClearForNewPartida}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            <Eraser className="h-3.5 w-3.5 text-slate-600" />
+            <span>Limpiar para nueva partida</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            <Printer className="h-3.5 w-3.5 text-slate-700" />
+            <span>Imprimir / PDF</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isGenerating}
+            onClick={() => void handleGenerateDocx()}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-blue-900 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+          >
+            <FileDown className="h-4 w-4" />
+            <span>
+              {isGenerating
+                ? 'Generando Word (.docx)...'
+                : 'Generar y Descargar Word (.docx)'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {feedbackMessage && (
+        <div
+          role="status"
+          className={`no-print flex items-center justify-between gap-2 rounded-md border px-3.5 py-2 text-xs font-medium ${
+            feedbackMessage.type === 'success'
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+              : 'border-rose-300 bg-rose-50 text-rose-900'
+          }`}
+        >
+          <span>{feedbackMessage.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedbackMessage(null)}
+            className="text-xs font-bold underline"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {/* Split Workspace: Left Form (5 cols) + Right Real-Time Sheet Preview (7 cols) */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12 print:block">
+        {/* LEFT COLUMN: Input Form */}
+        <div className="no-print space-y-4 xl:col-span-5">
+          {/* 1. Datos de Control y Valuación */}
+          <section className="rounded-lg border border-slate-200 bg-white p-4">
+            <h3 className="mb-3 border-b border-slate-200 pb-2 text-xs font-bold tracking-wide text-slate-900 uppercase">
+              01. Datos de Control y Valuación
+            </h3>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Valuación N°
+                </label>
+                <input
+                  type="text"
+                  value={form.valuacionNumero}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, valuacionNumero: e.target.value }))
+                  }
+                  placeholder="17"
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Contrato N°
+                </label>
+                <input
+                  type="text"
+                  value={form.contratoNumero}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, contratoNumero: e.target.value }))
+                  }
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Período de Valuación — Desde
+                </label>
+                <input
+                  type="date"
+                  value={form.periodoDesde}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, periodoDesde: e.target.value }))
+                  }
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Período de Valuación — Hasta
+                </label>
+                <input
+                  type="date"
+                  value={form.periodoHasta}
+                  onChange={(e) => {
+                    const nextHasta = e.target.value;
+                    setForm((prev) => ({
+                      ...prev,
+                      periodoHasta: nextHasta,
+                      fechaDocumento: prev.syncFechaConHasta
+                        ? nextHasta
+                        : prev.fechaDocumento,
+                    }));
+                  }}
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Fecha del Documento
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-medium text-blue-900">
+                    <input
+                      type="checkbox"
+                      checked={form.syncFechaConHasta}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setForm((prev) => ({
+                          ...prev,
+                          syncFechaConHasta: checked,
+                          fechaDocumento: checked
+                            ? prev.periodoHasta
+                            : prev.fechaDocumento,
+                        }));
+                      }}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Sync &quot;Hasta&quot;</span>
+                  </label>
+                </div>
+                <input
+                  type="date"
+                  value={form.fechaDocumento}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      fechaDocumento: e.target.value,
+                      syncFechaConHasta: false,
+                    }))
+                  }
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Orientación de Hoja Word (.docx)
+                </label>
+                <div className="grid grid-cols-2 overflow-hidden rounded-md border border-slate-300 bg-slate-50">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, orientacionDocx: 'landscape' }))
+                    }
+                    className={`px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                      form.orientacionDocx === 'landscape'
+                        ? 'bg-blue-900 text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Horizontal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, orientacionDocx: 'portrait' }))
+                    }
+                    className={`border-l border-slate-300 px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                      form.orientacionDocx === 'portrait'
+                        ? 'bg-blue-900 text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Vertical Carta
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Datos del Contratista y Cliente */}
+          <section className="rounded-lg border border-slate-200 bg-white p-4">
+            <h3 className="mb-3 border-b border-slate-200 pb-2 text-xs font-bold tracking-wide text-slate-900 uppercase">
+              02. Datos del Contratista y Cliente
+            </h3>
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Contratista
+                  </label>
+                  <input
+                    type="text"
+                    value={form.contratista}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, contratista: e.target.value }))
+                    }
+                    className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    RIF Contratista
+                  </label>
+                  <input
+                    type="text"
+                    value={form.rifContratista}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, rifContratista: e.target.value }))
+                    }
+                    className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Cliente
+                  </label>
+                  <input
+                    type="text"
+                    value={form.cliente}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, cliente: e.target.value }))
+                    }
+                    className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    RIF Cliente
+                  </label>
+                  <input
+                    type="text"
+                    value={form.rifCliente}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, rifCliente: e.target.value }))
+                    }
+                    className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Representante Contratista (Firma)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.representanteContratista}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        representanteContratista: e.target.value,
+                      }))
+                    }
+                    className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                    Solicitado por (PDVSA)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.solicitadoPor}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, solicitadoPor: e.target.value }))
+                    }
+                    className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Servicio
+                </label>
+                <textarea
+                  rows={2}
+                  value={form.servicio}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, servicio: e.target.value }))
+                  }
+                  className="w-full rounded-md border border-slate-300 p-2 text-xs uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Lugar donde se ejecutó la actividad
+                </label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <select
+                    aria-label="Selector rápido de tanque"
+                    value={
+                      LUGAR_PRESETS.includes(form.lugarActividad.toUpperCase())
+                        ? form.lugarActividad.toUpperCase()
+                        : '__CUSTOM__'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value !== '__CUSTOM__') {
+                        setForm((prev) => ({
+                          ...prev,
+                          lugarActividad: e.target.value,
+                        }));
+                      }
+                    }}
+                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-800 focus:outline-none"
+                  >
+                    {LUGAR_PRESETS.map((loc) => (
+                      <option key={loc} value={loc}>
+                        {loc}
+                      </option>
+                    ))}
+                    <option value="__CUSTOM__">Otro texto libre...</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={form.lugarActividad}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, lugarActividad: e.target.value }))
+                    }
+                    placeholder="Ej. TANQUE 23-07"
+                    className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Selección de Partida (Autocompletado BUSCARV) */}
+          <section className="rounded-lg border border-slate-200 bg-white p-4">
+            <h3 className="mb-3 border-b border-slate-200 pb-2 text-xs font-bold tracking-wide text-slate-900 uppercase">
+              03. Selección de Partida (Autocompletado)
+            </h3>
+
+            <div className="space-y-3">
+              {/* Searchable Partida Dropdown */}
+              <div ref={partidaBoxRef} className="relative">
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  N° de Partida ({PARTIDAS_CATALOGO_PDVSA.length} disponibles)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setPartidaDropdownOpen((o) => !o)}
+                  className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs text-slate-900 hover:bg-slate-50 focus:border-blue-800 focus:outline-none"
+                >
+                  <span className="truncate">
+                    {form.partidaCodigo ? (
+                      <>
+                        <strong className="font-mono text-blue-900">
+                          {form.partidaCodigo}
+                        </strong>
+                        {' — '}
+                        <span>{PARTIDA_BY_CODE[form.partidaCodigo] ?? 'Personalizada'}</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-400">
+                        Seleccione o busque N° de Partida...
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+                </button>
+
+                {partidaDropdownOpen && (
+                  <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-md border border-slate-300 bg-white shadow-lg">
+                    <div className="border-b border-slate-200 bg-slate-50 p-2">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          autoFocus
+                          value={partidaSearch}
+                          onChange={(e) => setPartidaSearch(e.target.value)}
+                          placeholder="Buscar código (ej. 6.2.4) o palabra clave..."
+                          className="w-full rounded border border-slate-300 bg-white py-1.5 pr-2.5 pl-8 text-xs text-slate-900 focus:border-blue-800 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto">
+                      {filteredPartidas.length === 0 ? (
+                        <div className="p-3 text-center text-xs text-slate-500">
+                          Sin coincidencias para &quot;{partidaSearch}&quot;.
+                        </div>
+                      ) : (
+                        filteredPartidas.map((item) => {
+                          const selected = form.partidaCodigo === item.codigo;
+                          return (
+                            <button
+                              key={item.codigo}
+                              type="button"
+                              onClick={() => handleSelectPartida(item.codigo)}
+                              className={`flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
+                                selected
+                                  ? 'bg-blue-50 text-blue-950'
+                                  : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <span className="font-mono font-bold text-blue-900">
+                                  {item.codigo}
+                                </span>
+                                <span className="mx-1.5 text-slate-300">·</span>
+                                <span className="text-slate-800">{item.descripcion}</span>
+                              </div>
+                              {selected && (
+                                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-900" />
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Descripción de Partida (Auto-filled read-only + optional edit toggle) */}
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Descripción de Partida (Autocompletado)
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-medium text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={form.editarDescripcionManual}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          editarDescripcionManual: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    <span>Editar manualmente</span>
+                  </label>
+                </div>
+                <textarea
+                  rows={2}
+                  readOnly={!form.editarDescripcionManual}
+                  value={form.partidaDescripcion}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      partidaDescripcion: e.target.value,
+                    }))
+                  }
+                  placeholder="Se rellena automáticamente al elegir N° de Partida..."
+                  className={`w-full rounded-md border p-2 text-xs uppercase focus:outline-none ${
+                    form.editarDescripcionManual
+                      ? 'border-blue-400 bg-white text-slate-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                  }`}
+                />
+              </div>
+
+              {/* Resumen de la Actividad Ejecutada + Auto Suggest Button */}
+              <div>
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Resumen de la Actividad Ejecutada
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleSuggestSummary}
+                    className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-900 hover:bg-blue-100"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>Sugerir redacción técnica automática</span>
+                  </button>
+                </div>
+                <textarea
+                  rows={3}
+                  value={form.resumenActividad}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, resumenActividad: e.target.value }))
+                  }
+                  placeholder="Describa las actividades ejecutadas..."
+                  className="w-full rounded-md border border-slate-300 p-2 text-xs uppercase text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* 4. Carga de Imágenes (Memoria Fotográfica) & Logos */}
+          <section className="rounded-lg border border-slate-200 bg-white p-4">
+            <h3 className="mb-3 border-b border-slate-200 pb-2 text-xs font-bold tracking-wide text-slate-900 uppercase">
+              04. Memoria Fotográfica y Logos
+            </h3>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {(['antes', 'durante', 'despues'] as PhotoSlotKey[]).map((slot) => {
+                const current = photos[slot];
+                const isOver = dragOverSlot === slot;
+                return (
+                  <div
+                    key={slot}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverSlot(slot);
+                    }}
+                    onDragLeave={() => setDragOverSlot(null)}
+                    onDrop={(e) => handleDropPhoto(slot, e)}
+                    className={`flex flex-col justify-between rounded-md border p-2.5 transition-colors ${
+                      isOver
+                        ? 'border-blue-700 bg-blue-50'
+                        : 'border-dashed border-slate-300 bg-slate-50/70'
+                    }`}
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-bold text-slate-800">
+                        {PHOTO_SLOT_LABELS[slot]}
+                      </span>
+                      {current && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPhotos((prev) => ({ ...prev, [slot]: null }))
+                          }
+                          title="Quitar fotografía"
+                          className="text-rose-600 hover:text-rose-800"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {current ? (
+                      <div className="mb-2 flex h-28 items-center justify-center overflow-hidden rounded border border-slate-200 bg-white p-1">
+                        <img
+                          src={current.dataUrl}
+                          alt={PHOTO_SLOT_LABELS[slot]}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div className="mb-2 flex h-28 flex-col items-center justify-center rounded border border-slate-200 bg-white px-2 text-center text-[11px] text-slate-400">
+                        <ImagePlus className="mb-1 h-5 w-5 text-slate-300" />
+                        <span>Arrastra o selecciona</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5">
+                      <label className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
+                        <Upload className="h-3 w-3" />
+                        <span>Galería</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          onChange={(e) => {
+                            void handlePhotoFile(slot, e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
+                        <Camera className="h-3 w-3" />
+                        <span className="sr-only sm:not-sr-only">Cámara</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="sr-only"
+                          onChange={(e) => {
+                            void handlePhotoFile(slot, e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Optional Custom Logos saved in localStorage */}
+            <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-700">
+                    Logo Contratista (Izq.)
+                  </span>
+                  {customContratistaLogo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomContratistaLogo(null);
+                        saveStoredLogo(TESTIGO_LOGO_CONTRATISTA_KEY, null);
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 hover:text-slate-900"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Restaurar oficial
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <img
+                    src={activeContratistaLogoUrl}
+                    alt="Logo Contratista"
+                    className="h-9 w-auto max-w-[110px] rounded border border-slate-200 bg-white object-contain p-0.5"
+                  />
+                  <label className="cursor-pointer rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
+                    Cambiar logo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => {
+                        void handleUploadCustomLogo('contratista', e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-700">
+                    Logo PDVSA (Der.)
+                  </span>
+                  {customPdvsaLogo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomPdvsaLogo(null);
+                        saveStoredLogo(TESTIGO_LOGO_PDVSA_KEY, null);
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 hover:text-slate-900"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Restaurar
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <img
+                    src={activePdvsaLogoUrl}
+                    alt="Logo PDVSA"
+                    className="h-9 w-auto max-w-[110px] rounded border border-slate-200 bg-white object-contain p-0.5"
+                  />
+                  <label className="cursor-pointer rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
+                    Cambiar logo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => {
+                        void handleUploadCustomLogo('pdvsa', e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 5. Fechas de Pie de Página */}
+          <section className="rounded-lg border border-slate-200 bg-white p-4">
+            <h3 className="mb-3 border-b border-slate-200 pb-2 text-xs font-bold tracking-wide text-slate-900 uppercase">
+              05. Fechas de Pie de Página
+            </h3>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Fecha Entrega
+                  </label>
+                  {form.fechaEntrega && (
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, fechaEntrega: '' }))}
+                      className="text-[10px] font-semibold text-slate-500 hover:text-slate-800"
+                    >
+                      Dejar en blanco
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  value={form.fechaEntrega}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, fechaEntrega: e.target.value }))
+                  }
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Fecha de Inspección
+                  </label>
+                  {form.fechaInspeccion && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, fechaInspeccion: '' }))
+                      }
+                      className="text-[10px] font-semibold text-slate-500 hover:text-slate-800"
+                    >
+                      Dejar en blanco
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  value={form.fechaInspeccion}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, fechaInspeccion: e.target.value }))
+                  }
+                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-blue-800 focus:outline-none"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* RIGHT COLUMN: Real-Time Exact Sheet Preview */}
+        <div className="xl:sticky xl:top-4 xl:col-span-7 print:static print:w-full">
+          <div className="no-print mb-2 flex items-center justify-between text-xs text-slate-600">
+            <span className="font-bold text-slate-800">
+              Vista Previa en Tiempo Real (Hoja Exacta 1 Página)
+            </span>
+            <span className="font-mono text-[11px] tabular-nums">
+              {form.orientacionDocx === 'landscape'
+                ? 'Carta Horizontal · Arial 8/9pt'
+                : 'Carta Vertical · Arial 8/9pt'}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto rounded-lg border border-slate-300 bg-slate-200/70 p-3 sm:p-4 print:overflow-visible print:border-0 print:bg-white print:p-0">
+            <article
+              style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+              className={`mx-auto bg-white p-4 text-black uppercase shadow-sm print:min-w-0 print:max-w-none print:p-0 print:shadow-none ${
+                form.orientacionDocx === 'landscape'
+                  ? 'min-w-[740px] max-w-[980px]'
+                  : 'min-w-[600px] max-w-[760px]'
+              }`}
+            >
+              {/* 1. Top Header & Control Block */}
+              <div className="mb-2 grid grid-cols-12 items-center gap-3">
+                <div className="col-span-4 flex items-center justify-start">
+                  <img
+                    src={activeContratistaLogoUrl}
+                    alt={form.contratista}
+                    className="h-14 w-auto max-w-[170px] object-contain"
+                  />
+                </div>
+                <div className="col-span-3 flex items-center justify-center">
+                  <img
+                    src={activePdvsaLogoUrl}
+                    alt="PDVSA"
+                    className="h-12 w-auto max-w-[140px] object-contain"
+                  />
+                </div>
+                <div className="col-span-5">
+                  <table className="w-full border-collapse text-[10px] leading-tight font-bold">
+                    <tbody>
+                      <tr>
+                        <td className="w-1/2 border border-black px-2 py-0.5">
+                          FECHA:
+                        </td>
+                        <td className="w-1/2 border border-black px-2 py-0.5 text-center font-mono tabular-nums">
+                          {formatDateDdMmYyyy(form.fechaDocumento) || '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="border border-black px-2 py-0.5">
+                          VALUACIÓN N°:
+                        </td>
+                        <td className="border border-black px-2 py-0.5 text-center font-mono tabular-nums">
+                          {form.valuacionNumero || '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="border border-black px-2 py-0.5">
+                          CONTRATO N°:
+                        </td>
+                        <td className="border border-black px-2 py-0.5 text-center font-mono tabular-nums">
+                          {form.contratoNumero || '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td
+                          colSpan={2}
+                          className="border border-black bg-[#D9D9D9] px-2 py-0.5 text-center text-[9.5px]"
+                        >
+                          PERIODO DE VALUACIÓN
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="border border-black px-1.5 py-0.5 text-center text-[9.5px] font-mono tabular-nums">
+                          DESDE: {formatDateDdMmYyyy(form.periodoDesde) || '—'}
+                        </td>
+                        <td className="border border-black px-1.5 py-0.5 text-center text-[9.5px] font-mono tabular-nums">
+                          HASTA: {formatDateDdMmYyyy(form.periodoHasta) || '—'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* 2. Tabla Principal de Datos Generales */}
+              <table className="mb-2 w-full table-fixed border-collapse text-[10px] leading-snug">
+                <colgroup>
+                  <col style={{ width: '17%' }} />
+                  <col style={{ width: '29%' }} />
+                  <col style={{ width: '6%' }} />
+                  <col style={{ width: '13%' }} />
+                  <col style={{ width: '18%' }} />
+                  <col style={{ width: '17%' }} />
+                </colgroup>
+                <tbody>
+                  <tr>
+                    <td className="border border-black bg-slate-100 px-2 py-1 font-bold">
+                      CONTRATISTA:
+                    </td>
+                    <td className="border border-black px-2 py-1 font-bold">
+                      {form.contratista}
+                    </td>
+                    <td className="border border-black bg-slate-100 px-1.5 py-1 font-bold">
+                      RIF:
+                    </td>
+                    <td colSpan={3} className="border border-black px-2 py-1 font-bold">
+                      {form.rifContratista}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="border border-black bg-slate-100 px-2 py-1 font-bold">
+                      CLIENTE:
+                    </td>
+                    <td className="border border-black px-2 py-1 font-bold">
+                      {form.cliente}
+                    </td>
+                    <td className="border border-black bg-slate-100 px-1.5 py-1 font-bold">
+                      RIF.:
+                    </td>
+                    <td className="border border-black px-2 py-1 font-bold">
+                      {form.rifCliente}
+                    </td>
+                    <td className="border border-black bg-slate-100 px-2 py-1 font-bold">
+                      SOLICITADO POR:
+                    </td>
+                    <td className="border border-black px-2 py-1 font-bold">
+                      {form.solicitadoPor}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="border border-black bg-slate-100 px-2 py-1 font-bold">
+                      SERVICIO:
+                    </td>
+                    <td colSpan={3} className="border border-black px-2 py-1 text-[9.5px]">
+                      {form.servicio}
+                    </td>
+                    <td className="border border-black bg-slate-100 px-2 py-1 text-[9.5px] font-bold">
+                      LUGAR DONDE SE EJECUTÓ LA ACTIVIDAD:
+                    </td>
+                    <td className="border border-black px-2 py-1 text-center font-bold">
+                      {form.lugarActividad}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="border border-black bg-slate-100 px-2 py-1 text-[9.5px] font-bold">
+                      RESUMEN DE LA ACTIVIDAD EJECUTADA:
+                    </td>
+                    <td colSpan={5} className="border border-black px-2 py-1.5">
+                      {form.resumenActividad || '—'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td
+                      rowSpan={2}
+                      className="border border-black bg-slate-100 px-2 py-1 font-bold"
+                    >
+                      DESCRIPCION DE PARTIDA:
+                    </td>
+                    <td
+                      colSpan={4}
+                      rowSpan={2}
+                      className="border border-black px-2 py-1 font-bold"
+                    >
+                      {form.partidaDescripcion || '—'}
+                    </td>
+                    <td className="border border-black bg-[#D9D9D9] px-2 py-0.5 text-center font-bold">
+                      N° PARTIDA:
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="border border-black px-2 py-1 text-center text-[11px] font-bold">
+                      {form.partidaCodigo || '—'}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              {/* 3. Sección de Memoria Fotográfica */}
+              <table className="mb-3 w-full table-fixed border-collapse text-[10px]">
+                <tbody>
+                  <tr>
+                    <td
+                      colSpan={3}
+                      className="border border-black bg-[#D9D9D9] px-2 py-1 text-center text-[11px] font-bold tracking-wide"
+                    >
+                      MEMORIA FOTOGRAFICA
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="w-1/3 border border-black bg-[#E5E7EB] px-2 py-0.5 text-center font-bold">
+                      ANTES
+                    </td>
+                    <td className="w-1/3 border border-black bg-[#E5E7EB] px-2 py-0.5 text-center font-bold">
+                      DURANTE
+                    </td>
+                    <td className="w-1/3 border border-black bg-[#E5E7EB] px-2 py-0.5 text-center font-bold">
+                      DESPUES
+                    </td>
+                  </tr>
+                  <tr>
+                    {(['antes', 'durante', 'despues'] as PhotoSlotKey[]).map((slot) => {
+                      const img = photos[slot];
+                      return (
+                        <td
+                          key={slot}
+                          className="h-[205px] border border-black p-1.5 text-center align-middle"
+                        >
+                          {img ? (
+                            <img
+                              src={img.dataUrl}
+                              alt={slot}
+                              className="mx-auto max-h-[192px] max-w-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[10px] text-slate-400">
+                              SIN REGISTRO FOTOGRÁFICO
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                </tbody>
+              </table>
+
+              {/* 4. Bloque de Firmas y Fechas */}
+              <div className="mx-auto w-[72%]">
+                <table className="w-full table-fixed border-collapse text-[10px]">
+                  <tbody>
+                    <tr>
+                      <td className="w-1/2 border border-black bg-slate-100 px-2 py-1 text-center font-bold">
+                        Por: {form.contratista}
+                      </td>
+                      <td className="w-1/2 border border-black bg-slate-100 px-2 py-1 text-center font-bold">
+                        Por: PDVSA
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="h-[52px] border border-black" />
+                      <td className="h-[52px] border border-black" />
+                    </tr>
+                    <tr>
+                      <td className="border border-black px-2 py-1 text-center font-bold">
+                        {form.representanteContratista}
+                      </td>
+                      <td className="border border-black px-2 py-1 text-center font-bold">
+                        {form.solicitadoPor}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-2 flex items-center justify-between text-[10px] font-bold">
+                <span>
+                  FECHA ENTREGA:{' '}
+                  {formatDateDdMmYyyy(form.fechaEntrega) || '____/____/________'}
+                </span>
+                <span>
+                  FECHA DE INSPECCION:{' '}
+                  {formatDateDdMmYyyy(form.fechaInspeccion) || '____/____/________'}
+                </span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -53,6 +53,7 @@ export type ExecutiveModuleId =
   | 'gestion_procura'
   | 'centro_comunicaciones'
   | 'historial_correctivo'
+  | 'testigos_valuacion'
   | 'area_portal';
 
 export interface QuickNavModuleItem {
