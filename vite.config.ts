@@ -32,7 +32,7 @@ export default defineConfig(() => {
           name: 'SGM API 653 — Inversora La Experta B.G., C.A.',
           short_name: 'SGM API 653',
           description:
-            'Panel macro interactivo API 653 de órdenes programadas, EDT, procedimientos Niveles I–V y documentos PDF para tanques T-2303, T-2208 y T-2209.',
+            'Panel macro interactivo API 653 de órdenes programadas, EDT, procedimientos Niveles I–V y documentos PDF para los 8 tanques de Planta Guatire (T-23-01 a T-23-08).',
           theme_color: '#0f172a',
           background_color: '#f8fafc',
           display: 'standalone',
@@ -132,7 +132,11 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // Disabled in dev mode: Vite 8 throws SendBeforeConnectError when
+          // pwa-entry-point-loaded calls import.meta.hot.send before WS connect
+          // (and HMR is disabled via DISABLE_HMR=true in AI Studio).
+          // Production builds (`npm run build`) still generate the full SW & manifest.
+          enabled: false,
           type: 'module',
           navigateFallback: 'index.html',
         },
