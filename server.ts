@@ -541,6 +541,8 @@ interface ConnectedCommClient {
   statusText: string;
   deviceType: 'Móvil' | 'Escritorio';
   inVideoCall: boolean;
+  micMuted: boolean;
+  camOff: boolean;
   joinedAtIso: string;
   ws: WebSocket;
 }
@@ -553,6 +555,8 @@ interface HttpCommParticipant {
   statusText: string;
   deviceType: 'Móvil' | 'Escritorio';
   inVideoCall: boolean;
+  micMuted: boolean;
+  camOff: boolean;
   joinedAtIso: string;
   lastSeenMs: number;
 }
@@ -745,6 +749,8 @@ interface CommParticipantPublic {
   statusText: string;
   deviceType: 'Móvil' | 'Escritorio';
   inVideoCall: boolean;
+  micMuted: boolean;
+  camOff: boolean;
   joinedAtIso: string;
 }
 
@@ -763,6 +769,8 @@ function getAllCommParticipants(): CommParticipantPublic[] {
       statusText: p.statusText,
       deviceType: p.deviceType,
       inVideoCall: p.inVideoCall,
+      micMuted: p.micMuted,
+      camOff: p.camOff,
       joinedAtIso: p.joinedAtIso,
     });
   });
@@ -779,6 +787,8 @@ function getAllCommParticipants(): CommParticipantPublic[] {
         statusText: client.statusText,
         deviceType: client.deviceType,
         inVideoCall: client.inVideoCall,
+        micMuted: client.micMuted,
+        camOff: client.camOff,
         joinedAtIso: client.joinedAtIso,
       });
     }
@@ -1431,6 +1441,8 @@ async function startServer(): Promise<void> {
               : 'Disponible';
           const deviceType = data.deviceType === 'Móvil' ? 'Móvil' : 'Escritorio';
           const inVideoCall = Boolean(data.inVideoCall);
+          const micMuted = Boolean(data.micMuted);
+          const camOff = Boolean(data.camOff);
 
           // Remove from previous room / HTTP fallback registry if switching
           const prev = activeClientId ? commClients.get(activeClientId) : undefined;
@@ -1446,6 +1458,8 @@ async function startServer(): Promise<void> {
             statusText,
             deviceType,
             inVideoCall,
+            micMuted,
+            camOff,
             joinedAtIso: prev?.joinedAtIso || new Date().toISOString(),
             ws,
           });
@@ -1618,6 +1632,8 @@ async function startServer(): Promise<void> {
 
         if (type === 'call:status') {
           client.inVideoCall = Boolean(data.inVideoCall);
+          if (typeof data.micMuted === 'boolean') client.micMuted = data.micMuted;
+          if (typeof data.camOff === 'boolean') client.camOff = data.camOff;
           broadcastToCommRoom(client.roomId, {
             type: 'presence:update',
             roomId: client.roomId,
@@ -1781,6 +1797,8 @@ async function startServer(): Promise<void> {
           : prev?.statusText || 'Disponible';
       const deviceType = req.body?.deviceType === 'Móvil' ? 'Móvil' : 'Escritorio';
       const inVideoCall = Boolean(req.body?.inVideoCall);
+      const micMuted = Boolean(req.body?.micMuted);
+      const camOff = Boolean(req.body?.camOff);
 
       httpCommParticipants.set(clientId, {
         clientId,
@@ -1790,6 +1808,8 @@ async function startServer(): Promise<void> {
         statusText,
         deviceType,
         inVideoCall,
+        micMuted,
+        camOff,
         joinedAtIso: prev?.joinedAtIso || new Date().toISOString(),
         lastSeenMs: Date.now(),
       });

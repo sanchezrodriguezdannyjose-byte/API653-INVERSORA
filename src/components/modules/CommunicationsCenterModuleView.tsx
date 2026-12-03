@@ -9,20 +9,26 @@ import {
   CornerUpLeft,
   ExternalLink,
   Hash,
+  LayoutGrid,
   Lock,
+  Maximize2,
   MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
   MonitorUp,
+  PhoneCall,
   PhoneOff,
   Plus,
   QrCode,
   Radio,
+  RectangleHorizontal,
   Send,
   UserCheck,
   UserPlus,
   Users,
   Video,
+  Volume2,
   X,
 } from 'lucide-react';
 import { INSTITUTIONAL_META, TankId, WorkOrder, WORK_ORDERS } from '../../data/activitiesData';
@@ -60,6 +66,8 @@ interface CommParticipant {
   statusText?: string;
   deviceType: 'Móvil' | 'Escritorio';
   inVideoCall: boolean;
+  micMuted?: boolean;
+  camOff?: boolean;
   joinedAtIso: string;
 }
 
@@ -87,7 +95,10 @@ interface CommunicationsCenterModuleViewProps {
   onSelectWorkOrder?: (wo: WorkOrder) => void;
 }
 
-type VideoMode = 'jitsi' | 'webrtc_p2p';
+type VideoMode = 'webrtc_p2p' | 'jitsi';
+type StageLayout = 'grid' | 'spotlight';
+type ForumTab = 'forum' | 'rooms' | 'people';
+type MobilePane = 'split' | 'forum' | 'directory';
 
 interface SavedCommProfile {
   userName: string;
@@ -188,7 +199,7 @@ function getAvatarTone(name: string): string {
     'bg-amber-600 text-white',
     'bg-indigo-700 text-white',
     'bg-teal-700 text-white',
-    'bg-rose-700 text-white',
+    'bg-slate-700 text-white',
   ];
   let hash = 0;
   for (let i = 0; i < name.length; i += 1) {
@@ -207,6 +218,14 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function formatDuration(totalSeconds: number): string {
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
 function renderMessageText(text: string, mentions: string[] | undefined, isMineLightText: boolean) {
   if (!mentions || mentions.length === 0) {
     return text;
@@ -218,14 +237,15 @@ function renderMessageText(text: string, mentions: string[] | undefined, isMineL
   const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
   const segments = text.split(regex);
   return segments.map((part, idx) => {
-    const isMention = part.startsWith('@') && mentions.some((m) => part.toLowerCase() === `@${m}`.toLowerCase());
+    const isMention =
+      part.startsWith('@') && mentions.some((m) => part.toLowerCase() === `@${m}`.toLowerCase());
     if (!isMention) return <span key={idx}>{part}</span>;
     return (
       <span
         key={idx}
-        className={`rounded px-1 py-0.5 font-bold ${
+        className={`rounded px-1 py-0.5 font-semibold ${
           isMineLightText
-            ? 'bg-sky-900/50 text-amber-200'
+            ? 'bg-sky-900/60 text-amber-200'
             : 'bg-sky-100 text-sky-900'
         }`}
       >
@@ -233,6 +253,64 @@ function renderMessageText(text: string, mentions: string[] | undefined, isMineL
       </span>
     );
   });
+}
+
+function useSpeakingDetector(stream: MediaStream | null, muted: boolean): boolean {
+  const [speaking, setSpeaking] = useState(false);
+
+  useEffect(() => {
+    if (!stream || muted || stream.getAudioTracks().length === 0) {
+      setSpeaking(false);
+      return;
+    }
+
+    const AudioCtx =
+      typeof window !== 'undefined'
+        ? window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        : undefined;
+    if (!AudioCtx) return;
+
+    let ctx: AudioContext | null = null;
+    let timer: number | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
+
+    try {
+      ctx = new AudioCtx();
+      source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      timer = window.setInterval(() => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 1) {
+          sum += data[i];
+        }
+        const avg = sum / data.length;
+        setSpeaking(avg > 14);
+      }, 160);
+    } catch {
+      // Ignore AudioContext restrictions if not yet resumed
+    }
+
+    return () => {
+      if (timer) window.clearInterval(timer);
+      try {
+        source?.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+      if (ctx && ctx.state !== 'closed') {
+        void ctx.close().catch(() => {});
+      }
+      setSpeaking(false);
+    };
+  }, [stream, muted]);
+
+  return speaking;
 }
 
 export function CommunicationsCenterModuleView({
@@ -337,6 +415,13 @@ export function CommunicationsCenterModuleView({
     isMentionOrDm: boolean;
   } | null>(null);
 
+  // Integrated Forum & Video Studio UI states
+  const [forumTab, setForumTab] = useState<ForumTab>('forum');
+  const [mobilePane, setMobilePane] = useState<MobilePane>('split');
+  const [stageLayout, setStageLayout] = useState<StageLayout>('grid');
+  const [spotlightPeerId, setSpotlightPeerId] = useState<string | null>(null);
+  const [theaterExpanded, setTheaterExpanded] = useState(false);
+
   // Composer state
   const [draftText, setDraftText] = useState('');
   const [draftOtRef, setDraftOtRef] = useState('');
@@ -350,24 +435,23 @@ export function CommunicationsCenterModuleView({
   const [newRoomSubtitle, setNewRoomSubtitle] = useState('');
   const [showNewRoomBox, setShowNewRoomBox] = useState(false);
 
-  // Mobile/Desktop panel focus
-  const [mobileView, setMobileView] = useState<'rooms_people' | 'chat' | 'video'>('chat');
-
-  // Video call state (Jitsi iframe + Native P2P WebRTC)
+  // Video call state (WebRTC P2P direct live stage default + Jitsi Meet option)
   const [videoActive, setVideoActive] = useState(false);
-  const [videoMode, setVideoMode] = useState<VideoMode>('jitsi');
+  const [videoMode, setVideoMode] = useState<VideoMode>('webrtc_p2p');
+  const [callSeconds, setCallSeconds] = useState(0);
   const [jitsiStartAudioMuted, setJitsiStartAudioMuted] = useState(false);
   const [jitsiStartVideoMuted, setJitsiStartVideoMuted] = useState(false);
 
   // Native P2P WebRTC refs & state
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const [localStreamState, setLocalStreamState] = useState<MediaStream | null>(null);
   const peerConnsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const [remoteStreams, setRemoteStreams] = useState<
     Array<{ peerId: string; userName: string; stream: MediaStream }>
   >([]);
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
+  const [screenSharing, setScreenSharing] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [p2pError, setP2pError] = useState<string | null>(null);
 
@@ -383,14 +467,15 @@ export function CommunicationsCenterModuleView({
   const typingLastSentRef = useRef<number>(0);
   const typingStopTimerRef = useRef<number | null>(null);
 
-  // Refs for stable WS lifecycle (avoids reconnecting WS on keystrokes or video toggle)
   const profileRef = useRef({
     displayName,
     roleLabel,
     statusText,
     videoActive,
+    micMuted,
+    camOff,
   });
-  profileRef.current = { displayName, roleLabel, statusText, videoActive };
+  profileRef.current = { displayName, roleLabel, statusText, videoActive, micMuted, camOff };
 
   const commRoomIdRef = useRef(commRoomId);
   commRoomIdRef.current = commRoomId;
@@ -405,6 +490,18 @@ export function CommunicationsCenterModuleView({
     scrollToBottom();
   }, [messages.length, scrollToBottom]);
 
+  // Call duration timer
+  useEffect(() => {
+    if (!videoActive) {
+      setCallSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setCallSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [videoActive]);
+
   // Clear unread badge when entering a room
   useEffect(() => {
     setUnreadByRoom((prev) => {
@@ -415,6 +512,7 @@ export function CommunicationsCenterModuleView({
     });
     setTypingPeers({});
     setReplyTarget(null);
+    setSpotlightPeerId(null);
   }, [commRoomId]);
 
   // Prune stale typing indicators older than 4.5s
@@ -439,18 +537,14 @@ export function CommunicationsCenterModuleView({
     return () => window.clearInterval(timer);
   }, []);
 
-  const persistProfile = useCallback(
-    (next: SavedCommProfile) => {
-      try {
-        window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-    },
-    []
-  );
+  const persistProfile = useCallback((next: SavedCommProfile) => {
+    try {
+      window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
-  // Helper to fetch/heartbeat room state via HTTP (initial hydration + HTTP fallback)
   const syncRoomHttp = useCallback(
     async (roomId: string, withHeartbeat: boolean) => {
       try {
@@ -468,6 +562,8 @@ export function CommunicationsCenterModuleView({
                 statusText: snap.statusText,
                 deviceType,
                 inVideoCall: snap.videoActive,
+                micMuted: snap.micMuted,
+                camOff: snap.camOff,
               }),
             }
           );
@@ -609,8 +705,7 @@ export function CommunicationsCenterModuleView({
       };
 
       pc.ontrack = (ev) => {
-        const stream = ev.streams[0];
-        if (!stream) return;
+        const stream = ev.streams[0] || new MediaStream([ev.track]);
         setRemoteStreams((prev) => {
           const filtered = prev.filter((p) => p.peerId !== peerId);
           return [...filtered, { peerId, userName: peerName, stream }];
@@ -645,6 +740,35 @@ export function CommunicationsCenterModuleView({
     [sendWsPayload]
   );
 
+  // Reconcile WebRTC peers deterministically whenever participants join/leave call
+  useEffect(() => {
+    if (!videoActive || videoMode !== 'webrtc_p2p' || !localStreamRef.current) return;
+
+    const activeCallPeerIds = new Set(
+      participants
+        .filter((p) => p.clientId !== stableClientId && p.inVideoCall)
+        .map((p) => p.clientId)
+    );
+
+    // Close peer connections for peers who left or stopped media
+    peerConnsRef.current.forEach((pc, peerId) => {
+      if (!activeCallPeerIds.has(peerId)) {
+        pc.close();
+        peerConnsRef.current.delete(peerId);
+        setRemoteStreams((prev) => prev.filter((rs) => rs.peerId !== peerId));
+      }
+    });
+
+    // Deterministic lexicographical initiator avoids simultaneous offer glare
+    participants
+      .filter((p) => p.clientId !== stableClientId && p.inVideoCall)
+      .forEach((peer) => {
+        if (!peerConnsRef.current.has(peer.clientId) && stableClientId < peer.clientId) {
+          createPeerConnection(peer.clientId, peer.userName, true);
+        }
+      });
+  }, [createPeerConnection, participants, stableClientId, videoActive, videoMode]);
+
   // Connect WebSocket with auto-reconnect (stable lifecycle across name/video edits)
   useEffect(() => {
     let closedByUnmount = false;
@@ -676,6 +800,8 @@ export function CommunicationsCenterModuleView({
               statusText: snap.statusText,
               deviceType,
               inVideoCall: snap.videoActive,
+              micMuted: snap.micMuted,
+              camOff: snap.camOff,
             })
           );
         };
@@ -730,7 +856,6 @@ export function CommunicationsCenterModuleView({
                 }
                 return [...prev, msg];
               });
-              // Clear typing indicator from sender immediately when message arrives
               setTypingPeers((prev) => {
                 if (!prev[msg.senderId]) return prev;
                 const next = { ...prev };
@@ -845,7 +970,6 @@ export function CommunicationsCenterModuleView({
 
     connect();
 
-    // HTTP fallback poll & heartbeat when WS is unavailable or connecting
     pollTimer = window.setInterval(() => {
       if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
         void syncRoomHttp(commRoomId, true);
@@ -868,11 +992,13 @@ export function CommunicationsCenterModuleView({
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
     }
+    setLocalStreamState(null);
     peerConnsRef.current.forEach((pc) => pc.close());
     peerConnsRef.current.clear();
     setRemoteStreams([]);
     setMicMuted(false);
     setCamOff(false);
+    setScreenSharing(false);
   }, []);
 
   useEffect(() => {
@@ -884,56 +1010,154 @@ export function CommunicationsCenterModuleView({
       setP2pError(null);
       if (!navigator.mediaDevices?.getUserMedia) {
         setP2pError(
-          'Este navegador no expone getUserMedia en este contexto. Utilice la pestaña Jitsi Meet Iframe.'
+          'Este navegador no permite acceso directo a cámara/micrófono. Puedes cambiar al modo Jitsi Meet arriba.'
         );
         return;
       }
       try {
         stopP2pMedia();
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           video: audioOnly
             ? false
             : { facingMode: { ideal: modeFacing }, width: { ideal: 960 }, height: { ideal: 540 } },
         });
         localStreamRef.current = stream;
-        if (localVideoRef.current) {
-          localVideoRef.current.srcObject = stream;
-        }
+        setLocalStreamState(stream);
         setVideoMode('webrtc_p2p');
         setVideoActive(true);
         setCamOff(audioOnly);
-        sendWsPayload({ type: 'call:status', inVideoCall: true });
+        setMicMuted(false);
+        setMobilePane('split');
+        sendWsPayload({
+          type: 'call:status',
+          inVideoCall: true,
+          micMuted: false,
+          camOff: audioOnly,
+        });
 
+        // Deterministic initiator offers (peers with smaller clientId initiate)
         participants
-          .filter((p) => p.clientId !== stableClientId)
+          .filter((p) => p.clientId !== stableClientId && p.inVideoCall)
           .forEach((peer) => {
-            createPeerConnection(peer.clientId, peer.userName, true);
+            if (stableClientId < peer.clientId) {
+              createPeerConnection(peer.clientId, peer.userName, true);
+            }
           });
       } catch {
         setP2pError(
-          'No se pudo acceder a cámara/micrófono. Verifique permisos o use Jitsi Meet.'
+          'No se pudo acceder a cámara o micrófono. Verifica los permisos del navegador o usa el modo Jitsi Meet.'
         );
       }
     },
     [createPeerConnection, facingMode, participants, sendWsPayload, stableClientId, stopP2pMedia]
   );
 
-  const handleToggleCall = (mode: VideoMode) => {
+  const handleToggleCall = (mode: VideoMode, audioOnly = false) => {
     if (videoActive && videoMode === mode) {
       stopP2pMedia();
       setVideoActive(false);
-      sendWsPayload({ type: 'call:status', inVideoCall: false });
+      sendWsPayload({
+        type: 'call:status',
+        inVideoCall: false,
+        micMuted: false,
+        camOff: false,
+      });
       return;
     }
     setVideoMode(mode);
-    setMobileView('video');
+    setMobilePane('split');
     if (mode === 'jitsi') {
       stopP2pMedia();
       setVideoActive(true);
-      sendWsPayload({ type: 'call:status', inVideoCall: true });
+      sendWsPayload({
+        type: 'call:status',
+        inVideoCall: true,
+        micMuted: jitsiStartAudioMuted,
+        camOff: jitsiStartVideoMuted,
+      });
     } else {
-      void startP2pCall(facingMode, false);
+      void startP2pCall(facingMode, audioOnly);
+    }
+  };
+
+  const handleToggleMic = () => {
+    const next = !micMuted;
+    localStreamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = !next;
+    });
+    setMicMuted(next);
+    sendWsPayload({
+      type: 'call:status',
+      inVideoCall: videoActive,
+      micMuted: next,
+      camOff,
+    });
+  };
+
+  const handleToggleCam = async () => {
+    if (!localStreamRef.current) return;
+    const videoTracks = localStreamRef.current.getVideoTracks();
+    if (videoTracks.length === 0 && camOff) {
+      // Upgrade audio-only session to include camera track
+      try {
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode }, width: { ideal: 960 }, height: { ideal: 540 } },
+        });
+        const newTrack = camStream.getVideoTracks()[0];
+        if (newTrack) {
+          localStreamRef.current.addTrack(newTrack);
+          setLocalStreamState(new MediaStream(localStreamRef.current.getTracks()));
+          peerConnsRef.current.forEach((pc) => {
+            pc.addTrack(newTrack, localStreamRef.current!);
+          });
+          setCamOff(false);
+          sendWsPayload({ type: 'call:status', inVideoCall: true, micMuted, camOff: false });
+        }
+      } catch {
+        setP2pError('No se pudo activar la cámara en este dispositivo.');
+      }
+      return;
+    }
+
+    const next = !camOff;
+    videoTracks.forEach((t) => {
+      t.enabled = !next;
+    });
+    setCamOff(next);
+    sendWsPayload({
+      type: 'call:status',
+      inVideoCall: videoActive,
+      micMuted,
+      camOff: next,
+    });
+  };
+
+  const handleShareScreen = async () => {
+    if (!navigator.mediaDevices || !('getDisplayMedia' in navigator.mediaDevices)) return;
+    try {
+      const disp = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const track = disp.getVideoTracks()[0];
+      if (!track) return;
+      peerConnsRef.current.forEach((pc) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender) void sender.replaceTrack(track);
+      });
+      if (localStreamRef.current) {
+        const audioTracks = localStreamRef.current.getAudioTracks();
+        const combined = new MediaStream([...audioTracks, track]);
+        localStreamRef.current.getVideoTracks().forEach((t) => t.stop());
+        localStreamRef.current = combined;
+        setLocalStreamState(combined);
+      }
+      setScreenSharing(true);
+      setCamOff(false);
+      track.onended = () => {
+        setScreenSharing(false);
+        void startP2pCall(facingMode, false);
+      };
+    } catch {
+      // Ignore cancelled screen share
     }
   };
 
@@ -962,11 +1186,9 @@ export function CommunicationsCenterModuleView({
 
   const handleDraftChange = (val: string) => {
     setDraftText(val);
-    // Show mention picker if trailing '@'
     if (val.endsWith('@') || /\s@$/.test(val)) {
       setShowMentionPicker(true);
     }
-    // Emit throttled typing indicator
     const now = Date.now();
     if (val.trim().length > 0 && now - typingLastSentRef.current > 2200) {
       typingLastSentRef.current = now;
@@ -982,6 +1204,7 @@ export function CommunicationsCenterModuleView({
 
   const handleInsertMention = (userName: string) => {
     setShowMentionPicker(false);
+    setForumTab('forum');
     setDraftText((prev) => {
       const base = prev.endsWith('@') ? prev.slice(0, -1) : prev;
       const sep = base.length > 0 && !base.endsWith(' ') ? ' ' : '';
@@ -1117,7 +1340,8 @@ export function CommunicationsCenterModuleView({
         };
         if (json.ok && json.room?.id) {
           setCommRoomId(json.room.id);
-          setMobileView('chat');
+          setForumTab('forum');
+          setMobilePane('split');
         }
       }
     } catch {
@@ -1155,7 +1379,8 @@ export function CommunicationsCenterModuleView({
     setNewRoomTitle('');
     setNewRoomSubtitle('');
     setShowNewRoomBox(false);
-    setMobileView('chat');
+    setForumTab('forum');
+    setMobilePane('split');
   };
 
   const handleSaveEntryProfile = (e: FormEvent) => {
@@ -1220,10 +1445,7 @@ export function CommunicationsCenterModuleView({
     const q = entrySearch.trim().toLowerCase();
     if (!q) return personnelDirectory.slice(0, 12);
     return personnelDirectory
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)
-      )
+      .filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q))
       .slice(0, 12);
   }, [entrySearch, personnelDirectory]);
 
@@ -1265,46 +1487,112 @@ export function CommunicationsCenterModuleView({
     }, 1800);
   };
 
+  // Unified participant tiles for the WebRTC Conference Stage
+  const stageParticipants = useMemo(() => {
+    const remoteByPeer = new Map(remoteStreams.map((rs) => [rs.peerId, rs.stream]));
+    const selfEntry: CommParticipant = {
+      clientId: stableClientId,
+      roomId: commRoomId,
+      userName: displayName,
+      role: roleLabel,
+      statusText,
+      deviceType,
+      inVideoCall: videoActive,
+      micMuted,
+      camOff,
+      joinedAtIso: new Date().toISOString(),
+    };
+    const peers = participants.filter((p) => p.clientId !== stableClientId);
+    const all = [selfEntry, ...peers];
+
+    return all.map((p) => {
+      const isSelf = p.clientId === stableClientId;
+      const stream = isSelf ? localStreamState : remoteByPeer.get(p.clientId) || null;
+      return {
+        participant: p,
+        isSelf,
+        stream,
+      };
+    });
+  }, [
+    camOff,
+    commRoomId,
+    deviceType,
+    displayName,
+    localStreamState,
+    micMuted,
+    participants,
+    remoteStreams,
+    roleLabel,
+    stableClientId,
+    statusText,
+    videoActive,
+  ]);
+
+  const activeMediaCount = useMemo(
+    () => stageParticipants.filter((sp) => sp.participant.inVideoCall || sp.stream).length,
+    [stageParticipants]
+  );
+
+  const effectiveSpotlightId = useMemo(() => {
+    if (stageLayout !== 'spotlight') return null;
+    if (
+      spotlightPeerId &&
+      stageParticipants.some((sp) => sp.participant.clientId === spotlightPeerId)
+    ) {
+      return spotlightPeerId;
+    }
+    const firstRemoteWithStream = stageParticipants.find((sp) => !sp.isSelf && sp.stream);
+    return (
+      firstRemoteWithStream?.participant.clientId ||
+      stageParticipants[0]?.participant.clientId ||
+      null
+    );
+  }, [spotlightPeerId, stageLayout, stageParticipants]);
+
+  const stageGridColsClass = useMemo(() => {
+    const count = stageParticipants.length;
+    if (count <= 1) return 'grid-cols-1';
+    if (count === 2) return 'grid-cols-1 sm:grid-cols-2';
+    if (count <= 4) return 'grid-cols-1 sm:grid-cols-2';
+    return 'grid-cols-2 xl:grid-cols-3';
+  }, [stageParticipants.length]);
+
   return (
     <div className="sgm-page-stack">
-      {/* Top Toolbar: Identity Card, Connection Indicator & Invite Actions */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      {/* Top Studio Header Bar */}
+      <section className="rounded-xl border border-slate-200 bg-white px-5 py-4">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-900 sm:text-base">
-                Centro de Comunicaciones — {activeRoomTitle}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h3 className="text-base font-bold tracking-tight text-slate-900">
+                {activeRoomTitle}
               </h3>
               {activeRoomIsDirect && (
-                <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-800 border border-indigo-200">
-                  <Lock className="h-3 w-3" />
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700">
+                  <Lock className="h-3.5 w-3.5" />
                   Chat Directo
                 </span>
               )}
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    wsStatus === 'connected'
-                      ? 'bg-emerald-500'
-                      : wsStatus === 'connecting'
-                        ? 'bg-amber-500'
-                        : 'bg-sky-500'
-                  }`}
-                />
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
+              <span>{activeRoomSubtitle || 'Sala interactiva de videoconferencia y foro en vivo'}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-slate-700">
                 {wsStatus === 'connected'
                   ? 'En línea (Tiempo real)'
                   : wsStatus === 'connecting'
-                    ? 'Conectando...'
+                    ? 'Conectando sala...'
                     : 'En línea (Sincronización HTTP)'}
               </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums text-slate-700">
+                {participants.length} en sala / {globalParticipants.length} en red
+              </span>
             </div>
-            <p className="mt-0.5 text-xs text-slate-600">
-              {activeRoomSubtitle ||
-                'Salas grupales, chats directos entre personas, @menciones, reacciones y videollamada integrada.'}
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1313,7 +1601,7 @@ export function CommunicationsCenterModuleView({
                 setEntryStatusInput(statusText);
                 setEntryModalOpen(true);
               }}
-              className="sgm-btn-secondary border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
+              className="sgm-btn-secondary whitespace-nowrap shrink-0"
             >
               <UserPlus className="h-3.5 w-3.5" />
               <span>Cambiar / Ingresar Persona</span>
@@ -1322,7 +1610,7 @@ export function CommunicationsCenterModuleView({
             <button
               type="button"
               onClick={() => void handleCopyHeaderLink()}
-              className="sgm-btn-secondary"
+              className="sgm-btn-secondary whitespace-nowrap shrink-0"
             >
               {copiedHeaderLink ? (
                 <Check className="h-3.5 w-3.5 text-emerald-700" />
@@ -1335,7 +1623,7 @@ export function CommunicationsCenterModuleView({
             <button
               type="button"
               onClick={handleOpenQrModal}
-              className="sgm-btn-secondary border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+              className="sgm-btn-secondary border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 whitespace-nowrap shrink-0"
             >
               <QrCode className="h-3.5 w-3.5" />
               <span>Invitar QR</span>
@@ -1343,46 +1631,490 @@ export function CommunicationsCenterModuleView({
 
             <button
               type="button"
-              onClick={() => handleToggleCall('jitsi')}
-              className={`sgm-btn-primary ${
-                videoActive && videoMode === 'jitsi' ? 'bg-rose-700 hover:bg-rose-800' : ''
-              }`}
+              onClick={() => setTheaterExpanded((v) => !v)}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              title="Alternar proporción entre Escenario de Video y Foro"
             >
-              <Video className="h-3.5 w-3.5" />
-              <span>
-                {videoActive && videoMode === 'jitsi'
-                  ? 'Finalizar Video'
-                  : 'Videollamada'}
-              </span>
+              {theaterExpanded ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+              <span>{theaterExpanded ? 'Vista Balanceada' : 'Ampliar Video'}</span>
             </button>
           </div>
         </div>
 
-        {/* Active Participant Profile Bar */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <span
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${getAvatarTone(
-                displayName
-              )}`}
-            >
-              {getInitials(displayName)}
+        {/* Cross-Room Mention / DM Notification */}
+        {activityNotice && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-950">
+            <div className="min-w-0">
+              <span className="font-bold">{activityNotice.senderName}</span> en{' '}
+              <span className="font-semibold">{activityNotice.roomTitle}</span>: “
+              {activityNotice.textSnippet}”
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setCommRoomId(activityNotice.roomId);
+                  setActivityNotice(null);
+                  setForumTab('forum');
+                }}
+                className="rounded-md bg-amber-700 px-3 py-1 font-semibold text-white hover:bg-amber-800 whitespace-nowrap"
+              >
+                Abrir Sala
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivityNotice(null)}
+                aria-label="Descartar aviso"
+                className="rounded p-1 text-amber-800 hover:bg-amber-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Segmented View Switcher: Video + Foro keeps both simultaneously visible */}
+        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-lg bg-slate-100 p-1 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobilePane('split')}
+            className={`inline-flex items-center justify-center gap-1 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              mobilePane === 'split'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Video className="h-3.5 w-3.5" />
+            <span>Video + Foro</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobilePane('forum');
+              setForumTab('forum');
+            }}
+            className={`inline-flex items-center justify-center gap-1 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              mobilePane === 'forum'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>Solo Foro ({messages.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobilePane('directory');
+              setForumTab('rooms');
+            }}
+            className={`inline-flex items-center justify-center gap-1 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              mobilePane === 'directory'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>
+              Salas ({globalParticipants.length})
+              {totalUnreadOtherRooms > 0 ? ` +${totalUnreadOtherRooms}` : ''}
             </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-bold text-slate-900">{displayName}</span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                  {roleLabel}
-                </span>
-                {identityConfirmed && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                    <UserCheck className="h-3 w-3" />
-                    Identificado
-                  </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Main Co-Present Workspace: Cinematic Video Conference Studio + Complete Live Forum */}
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
+        {/* LEFT / PRIMARY STAGE: Video & Voice Conference Studio */}
+        <section
+          className={`${
+            mobilePane === 'split' ? 'flex' : 'hidden lg:flex'
+          } flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-slate-100 ${
+            theaterExpanded ? 'lg:col-span-8' : 'lg:col-span-7'
+          } ${mobilePane === 'split' ? 'min-h-[340px] lg:h-[680px]' : 'lg:h-[680px]'}`}
+        >
+          {/* Studio Top Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-4 py-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <Video className="h-4 w-4 text-sky-400 shrink-0" />
+                <span className="truncate">Sala de Videoconferencia</span>
+              </div>
+              <span className="hidden sm:inline text-slate-600" aria-hidden="true">
+                |
+              </span>
+              <span className="font-mono text-xs tabular-nums text-slate-300">
+                {videoActive
+                  ? `En vivo · ${formatDuration(callSeconds)}`
+                  : `${activeMediaCount}/${stageParticipants.length} con audio o video`}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {videoMode === 'webrtc_p2p' && (
+                <div className="flex items-center gap-1 rounded-lg bg-slate-800 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setStageLayout('grid')}
+                    title="Vista en cuadrícula"
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      stageLayout === 'grid'
+                        ? 'bg-slate-700 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Cuadrícula</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStageLayout('spotlight')}
+                    title="Vista de enfoque principal"
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      stageLayout === 'spotlight'
+                        ? 'bg-slate-700 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <RectangleHorizontal className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Enfoque</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1 rounded-lg bg-slate-800 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoMode('webrtc_p2p');
+                    if (videoActive && videoMode === 'jitsi') {
+                      void startP2pCall(facingMode, false);
+                    }
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    videoMode === 'webrtc_p2p'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Directo P2P
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopP2pMedia();
+                    setVideoMode('jitsi');
+                    if (videoActive) {
+                      sendWsPayload({
+                        type: 'call:status',
+                        inVideoCall: true,
+                        micMuted: jitsiStartAudioMuted,
+                        camOff: jitsiStartVideoMuted,
+                      });
+                    }
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    videoMode === 'jitsi'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Jitsi Meet
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Conference Error Banner */}
+          {p2pError && videoMode === 'webrtc_p2p' && (
+            <div className="flex items-center justify-between gap-2 border-b border-rose-800 bg-rose-950/90 px-4 py-2 text-xs text-rose-100">
+              <span>{p2pError}</span>
+              <button
+                type="button"
+                onClick={() => setP2pError(null)}
+                className="rounded p-1 hover:bg-rose-900"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Conference Viewport */}
+          {videoMode === 'jitsi' ? (
+            !videoActive ? (
+              <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-800 bg-slate-900 text-sky-400">
+                  <Video className="h-7 w-7" />
+                </div>
+                <h4 className="mt-4 text-sm font-bold text-white sm:text-base">
+                  Videoconferencia Grupal Jitsi Meet
+                </h4>
+                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-300">
+                  Se abrirá la sala integrada aquí mismo mientras mantienes a la vista todo el foro, las personas conectadas y el chat en vivo.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-4 text-xs text-slate-300">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={jitsiStartAudioMuted}
+                      onChange={(e) => setJitsiStartAudioMuted(e.target.checked)}
+                    />
+                    Entrar con micrófono silenciado
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={jitsiStartVideoMuted}
+                      onChange={(e) => setJitsiStartVideoMuted(e.target.checked)}
+                    />
+                    Entrar sin cámara
+                  </label>
+                </div>
+                <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleCall('jitsi')}
+                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap"
+                  >
+                    <Video className="h-4 w-4" />
+                    <span>Entrar a Videoconferencia</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleCall('webrtc_p2p', false)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    <Radio className="h-4 w-4 text-sky-400" />
+                    <span>Usar WebRTC Directo</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-1 flex-col min-h-[380px]">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-4 py-2 text-[11px] text-slate-300">
+                  <span className="truncate font-mono">Sala Jitsi: {jitsiRoomSlug}</span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <a
+                      href={`https://meet.jit.si/${encodeURIComponent(jitsiRoomSlug)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-sky-400 hover:underline whitespace-nowrap"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Abrir aparte</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCall('jitsi')}
+                      className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 font-bold text-white hover:bg-rose-800 whitespace-nowrap"
+                    >
+                      <PhoneOff className="h-3.5 w-3.5" />
+                      <span>Salir</span>
+                    </button>
+                  </div>
+                </div>
+                <iframe
+                  title={`Videollamada Jitsi ${activeRoomTitle}`}
+                  src={jitsiEmbedUrl}
+                  allow="camera; microphone; fullscreen; display-capture; autoplay"
+                  className="h-full w-full flex-1 border-0 bg-slate-950"
+                />
+              </div>
+            )
+          ) : (
+            /* Native WebRTC Architectural Stage (Shows everyone in room + live streams + audio speaking ring) */
+            <div className="flex flex-1 flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+                {stageLayout === 'spotlight' && effectiveSpotlightId ? (
+                  <div className="flex h-full flex-col gap-3">
+                    {stageParticipants
+                      .filter((sp) => sp.participant.clientId === effectiveSpotlightId)
+                      .map((sp) => (
+                        <div key={sp.participant.clientId} className="flex-1 min-h-[240px]">
+                          <ConferenceParticipantTile
+                            participant={sp.participant}
+                            isSelf={sp.isSelf}
+                            stream={sp.stream}
+                            isSpotlight
+                            onToggleSpotlight={() => setStageLayout('grid')}
+                            onMention={() => handleInsertMention(sp.participant.userName)}
+                          />
+                        </div>
+                      ))}
+
+                    {stageParticipants.length > 1 && (
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                        {stageParticipants
+                          .filter((sp) => sp.participant.clientId !== effectiveSpotlightId)
+                          .map((sp) => (
+                            <div key={sp.participant.clientId} className="h-28 sm:h-32">
+                              <ConferenceParticipantTile
+                                participant={sp.participant}
+                                isSelf={sp.isSelf}
+                                stream={sp.stream}
+                                compact
+                                onToggleSpotlight={() =>
+                                  setSpotlightPeerId(sp.participant.clientId)
+                                }
+                                onMention={() => handleInsertMention(sp.participant.userName)}
+                              />
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className={`grid h-full auto-rows-fr gap-3 ${stageGridColsClass}`}>
+                    {stageParticipants.map((sp) => (
+                      <ConferenceParticipantTile
+                        key={sp.participant.clientId}
+                        participant={sp.participant}
+                        isSelf={sp.isSelf}
+                        stream={sp.stream}
+                        onToggleSpotlight={() => {
+                          setSpotlightPeerId(sp.participant.clientId);
+                          setStageLayout('spotlight');
+                        }}
+                        onMention={() => handleInsertMention(sp.participant.userName)}
+                      />
+                    ))}
+                  </div>
                 )}
               </div>
-              <div className="text-[11px] text-slate-500">
-                Dispositivo: {deviceType} · Estado actual:
+
+              {/* Studio Media Control Dock */}
+              <div className="border-t border-slate-800 bg-slate-900/95 px-4 py-3">
+                {!videoActive ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <p className="text-xs text-slate-300">
+                      Activa tu cámara o solo tu micrófono para que todos puedan verte y escucharte en vivo.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCall('webrtc_p2p', false)}
+                        className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap"
+                      >
+                        <Video className="h-4 w-4" />
+                        <span>Entrar con Video y Audio</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCall('webrtc_p2p', true)}
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 whitespace-nowrap"
+                      >
+                        <PhoneCall className="h-4 w-4 text-sky-400" />
+                        <span>Solo Audio</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleMic}
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        micMuted
+                          ? 'bg-rose-700 text-white hover:bg-rose-800'
+                          : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
+                      }`}
+                    >
+                      {micMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                      <span>{micMuted ? 'Activar Mic' : 'Silenciar'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleCam()}
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        camOff
+                          ? 'bg-rose-700 text-white hover:bg-rose-800'
+                          : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
+                      }`}
+                    >
+                      {camOff ? (
+                        <CameraOff className="h-4 w-4" />
+                      ) : (
+                        <Camera className="h-4 w-4" />
+                      )}
+                      <span>{camOff ? 'Encender Cám' : 'Apagar Cám'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+                        setFacingMode(nextFacing);
+                        void startP2pCall(nextFacing, false);
+                      }}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 whitespace-nowrap"
+                    >
+                      <Camera className="h-4 w-4" />
+                      <span>Rotar</span>
+                    </button>
+
+                    {typeof navigator !== 'undefined' &&
+                      navigator.mediaDevices &&
+                      'getDisplayMedia' in navigator.mediaDevices && (
+                        <button
+                          type="button"
+                          onClick={() => void handleShareScreen()}
+                          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                            screenSharing
+                              ? 'bg-sky-700 text-white'
+                              : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
+                          }`}
+                        >
+                          <MonitorUp className="h-4 w-4" />
+                          <span>{screenSharing ? 'Compartiendo' : 'Pantalla'}</span>
+                        </button>
+                      )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCall('webrtc_p2p')}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-rose-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-rose-800 whitespace-nowrap"
+                    >
+                      <PhoneOff className="h-4 w-4" />
+                      <span>Salir</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* RIGHT ZONE: Complete Live Forum (Foro en Vivo | Salas | Participantes) */}
+        <section
+          className={`flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white ${
+            theaterExpanded ? 'lg:col-span-4' : 'lg:col-span-5'
+          } ${mobilePane === 'split' ? 'h-[540px] lg:h-[680px]' : 'h-[620px] lg:h-[680px]'}`}
+        >
+          {/* Compact User Identity Header inside Forum */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5 text-xs">
+              <span
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${getAvatarTone(
+                  displayName
+                )}`}
+              >
+                {getInitials(displayName)}
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 truncate font-bold text-slate-900">
+                  <span className="truncate">{displayName}</span>
+                  {identityConfirmed && (
+                    <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                  )}
+                </div>
+                <div className="truncate text-[11px] text-slate-500">
+                  {roleLabel} · {deviceType}
+                </div>
               </div>
             </div>
 
@@ -1399,7 +2131,7 @@ export function CommunicationsCenterModuleView({
                 });
               }}
               aria-label="Cambiar mi estado operativo"
-              className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800"
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
             >
               {STATUS_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
@@ -1409,278 +2141,576 @@ export function CommunicationsCenterModuleView({
             </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-semibold text-emerald-900">
-              <Users className="h-3.5 w-3.5 text-emerald-700" />
-              <span>{globalParticipants.length} conectados en red</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => handleToggleCall('webrtc_p2p')}
-              className={`sgm-btn-secondary py-1 ${
-                videoActive && videoMode === 'webrtc_p2p'
-                  ? 'border-rose-300 bg-rose-50 text-rose-800'
-                  : ''
-              }`}
-            >
-              <Radio className="h-3.5 w-3.5" />
-              <span>{videoActive && videoMode === 'webrtc_p2p' ? 'Colgar P2P' : 'WebRTC P2P'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Incoming Cross-Room Mention / DM Notification */}
-        {activityNotice && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-            <div className="min-w-0">
-              <span className="font-bold">{activityNotice.senderName}</span> en{' '}
-              <span className="font-semibold">{activityNotice.roomTitle}</span>: “
-              {activityNotice.textSnippet}”
-            </div>
-            <div className="flex items-center gap-2">
+          {/* Segmented Forum Navigation: Foro en Vivo | Salas | Participantes */}
+          <div className="border-b border-slate-200 bg-white px-3 py-2">
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
               <button
                 type="button"
                 onClick={() => {
-                  setCommRoomId(activityNotice.roomId);
-                  setActivityNotice(null);
-                  setMobileView('chat');
+                  setForumTab('forum');
+                  if (mobilePane === 'directory') setMobilePane('forum');
                 }}
-                className="rounded bg-amber-700 px-2.5 py-1 font-bold text-white hover:bg-amber-800"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  forumTab === 'forum'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                Abrir Chat
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span>Foro ({messages.length})</span>
               </button>
               <button
                 type="button"
-                onClick={() => setActivityNotice(null)}
-                aria-label="Descartar aviso"
-                className="rounded p-1 text-amber-800 hover:bg-amber-100"
+                onClick={() => setForumTab('rooms')}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  forumTab === 'rooms'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                <X className="h-3.5 w-3.5" />
+                <Hash className="h-3.5 w-3.5" />
+                <span>
+                  Salas ({rooms.length})
+                  {totalUnreadOtherRooms > 0 ? ` · +${totalUnreadOtherRooms}` : ''}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setForumTab('people')}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  forumTab === 'people'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Personas ({globalParticipants.length})</span>
               </button>
             </div>
           </div>
-        )}
 
-        {/* Mobile View Switcher */}
-        <div className="mt-3 grid grid-cols-3 gap-2 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileView('rooms_people')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-bold ${
-              mobileView === 'rooms_people'
-                ? 'border-sky-700 bg-sky-700 text-white'
-                : 'border-slate-200 bg-slate-50 text-slate-700'
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            <span>
-              Salas / Gente ({globalParticipants.length})
-              {totalUnreadOtherRooms > 0 ? ` · +${totalUnreadOtherRooms}` : ''}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileView('chat')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-bold ${
-              mobileView === 'chat'
-                ? 'border-sky-700 bg-sky-700 text-white'
-                : 'border-slate-200 bg-slate-50 text-slate-700'
-            }`}
-          >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>Chat ({messages.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileView('video')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-bold ${
-              mobileView === 'video'
-                ? 'border-sky-700 bg-sky-700 text-white'
-                : 'border-slate-200 bg-slate-50 text-slate-700'
-            }`}
-          >
-            <Video className="h-3.5 w-3.5" />
-            <span>Video {videoActive ? '(On)' : ''}</span>
-          </button>
-        </div>
-      </section>
-
-      {/* Main Split Workspace: Rooms & People Directory | Interactive Chat | Video */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left Sidebar: Salas y Personas Conectadas */}
-        <aside
-          className={`${
-            mobileView === 'rooms_people' ? 'flex' : 'hidden lg:flex'
-          } h-[580px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-3`}
-        >
-          {/* Channels Header + New Room */}
-          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3.5 py-2.5">
-            <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
-              Canales y Chats ({rooms.length})
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowNewRoomBox((v) => !v)}
-              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-600 hover:text-sky-700"
-            >
-              <Plus className="h-3 w-3" />
-              <span>Nueva Sala</span>
-            </button>
-          </div>
-
-          {showNewRoomBox && (
-            <form
-              onSubmit={handleCreateCustomRoom}
-              className="space-y-2 border-b border-slate-200 bg-sky-50/70 p-3 text-xs"
-            >
-              <input
-                type="text"
-                value={newRoomTitle}
-                onChange={(e) => setNewRoomTitle(e.target.value)}
-                placeholder="Nombre visible (ej. Cuadrilla Nocturna)"
-                className="sgm-input py-1.5 text-xs"
-                required
-              />
-              <input
-                type="text"
-                value={newRoomSubtitle}
-                onChange={(e) => setNewRoomSubtitle(e.target.value)}
-                placeholder="Tema o frente de trabajo (opcional)"
-                className="sgm-input py-1.5 text-xs"
-              />
-              <div className="flex items-center justify-end gap-1.5">
+          {/* TAB 1: LIVE INTERACTIVE FORUM */}
+          {forumTab === 'forum' && (
+            <>
+              {/* Quick Room Selector Bar */}
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="font-semibold text-slate-500 shrink-0">Canal:</span>
+                  <select
+                    value={commRoomId}
+                    onChange={(e) => setCommRoomId(e.target.value)}
+                    aria-label="Cambiar sala activa del foro"
+                    className="min-w-0 flex-1 truncate rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                  >
+                    {rooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.title} ({r.onlineCount} en línea)
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <button
-                  type="button"
-                  onClick={() => setShowNewRoomBox(false)}
-                  className="rounded px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200"
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="sgm-btn-primary py-1 px-2.5 text-[11px]">
-                  Crear y Entrar
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Room List */}
-          <div className="max-h-[245px] space-y-1 overflow-y-auto border-b border-slate-200 p-2">
-            {rooms.map((r) => {
-              const unread = unreadByRoom[r.id] || 0;
-              const isSelected = commRoomId === r.id;
-              return (
-                <button
-                  key={r.id}
                   type="button"
                   onClick={() => {
-                    setCommRoomId(r.id);
-                    setMobileView('chat');
+                    setForumTab('rooms');
+                    setShowNewRoomBox(true);
                   }}
-                  className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
-                    isSelected
-                      ? 'bg-sky-700 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
+                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 font-semibold">
-                      {r.isDirect ? (
-                        <Lock className="h-3 w-3 shrink-0 opacity-80" />
-                      ) : (
-                        <Hash className="h-3 w-3 shrink-0 opacity-80" />
-                      )}
-                      <span className="truncate">{r.title}</span>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {unread > 0 && (
-                      <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        +{unread}
-                      </span>
-                    )}
-                    {r.onlineCount > 0 && (
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                          isSelected
-                            ? 'bg-sky-900/60 text-sky-100'
-                            : 'bg-emerald-100 text-emerald-800'
+                  <Plus className="h-3 w-3" />
+                  <span>Sala</span>
+                </button>
+              </div>
+
+              {/* Message Feed */}
+              <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/40 p-4">
+                {messages.map((msg) => {
+                  const isMine = msg.senderId === stableClientId;
+                  const isSystem = msg.kind === 'system';
+                  const linkedWo = msg.otRef
+                    ? workOrders.find((w) => w.otCode === msg.otRef)
+                    : undefined;
+                  const mentionsMe = Boolean(
+                    msg.mentions?.some(
+                      (m) => m.toLowerCase() === displayName.toLowerCase()
+                    )
+                  );
+                  const isHighlighted = highlightedMsgId === msg.id;
+
+                  if (isSystem) {
+                    return (
+                      <div
+                        key={msg.id}
+                        id={`comm-msg-${msg.id}`}
+                        className="rounded-lg border border-slate-200 bg-slate-100/80 px-3 py-2 text-center text-[11px] text-slate-600"
+                      >
+                        {msg.text}
+                      </div>
+                    );
+                  }
+
+                  const reactionEntries = msg.reactions
+                    ? Object.entries(msg.reactions).filter(([, users]) => users.length > 0)
+                    : [];
+
+                  return (
+                    <div
+                      key={msg.id}
+                      id={`comm-msg-${msg.id}`}
+                      className={`flex flex-col transition-colors ${
+                        isMine ? 'items-end' : 'items-start'
+                      } ${isHighlighted ? 'rounded-lg ring-2 ring-amber-400 bg-amber-50/50 p-1' : ''}`}
+                    >
+                      <div
+                        className={`max-w-[92%] rounded-xl px-3.5 py-2.5 text-xs ${
+                          msg.kind === 'call_invite'
+                            ? 'border border-emerald-300 bg-emerald-50 text-emerald-950'
+                            : isMine
+                              ? 'bg-sky-700 text-white'
+                              : mentionsMe
+                                ? 'border border-amber-400 bg-amber-50/80 text-slate-900'
+                                : 'border border-slate-200 bg-white text-slate-900'
                         }`}
                       >
-                        {r.onlineCount}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                        <div
+                          className={`mb-1 flex flex-wrap items-center gap-1.5 text-[11px] ${
+                            isMine && msg.kind !== 'call_invite'
+                              ? 'text-sky-100'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          <span className="font-bold">{msg.senderName}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{msg.senderRole}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">
+                            {new Date(msg.createdAtIso).toLocaleTimeString('es-VE', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
 
-          {/* Connected People Directory (In-room + Across All Rooms) */}
-          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3.5 py-2">
-            <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
-              Personas Conectadas ({globalParticipants.length})
-            </span>
-          </div>
+                        {msg.replyTo && (
+                          <button
+                            type="button"
+                            onClick={() => jumpToMessage(msg.replyTo!.id)}
+                            className={`mb-2 block w-full rounded-lg border px-2.5 py-1.5 text-left text-[11px] ${
+                              isMine && msg.kind !== 'call_invite'
+                                ? 'border-sky-500/60 bg-sky-800/70 text-sky-100'
+                                : 'border-slate-200 bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            <div className="font-semibold">
+                              Respuesta a {msg.replyTo.senderName}
+                            </div>
+                            <div className="truncate opacity-85">{msg.replyTo.textSnippet}</div>
+                          </button>
+                        )}
 
-          <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
-            {participants.length > 0 && (
-              <div>
-                <div className="mb-1 px-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                  En esta sala ({participants.length})
+                        <p className="whitespace-pre-wrap leading-relaxed">
+                          {renderMessageText(
+                            msg.text,
+                            msg.mentions,
+                            isMine && msg.kind !== 'call_invite'
+                          )}
+                        </p>
+
+                        {(msg.tankRef || msg.otRef) && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
+                            {msg.tankRef && <span>Tanque: {msg.tankRef}</span>}
+                            {msg.otRef &&
+                              (linkedWo && onSelectWorkOrder ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectWorkOrder(linkedWo)}
+                                  className="underline font-bold"
+                                >
+                                  Abrir {msg.otRef}
+                                </button>
+                              ) : (
+                                <span>{msg.otRef}</span>
+                              ))}
+                          </div>
+                        )}
+
+                        {msg.kind === 'call_invite' && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCall('webrtc_p2p')}
+                            className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 whitespace-nowrap"
+                          >
+                            <Video className="h-3.5 w-3.5" />
+                            <span>Unirse Ahora</span>
+                          </button>
+                        )}
+
+                        {reactionEntries.length > 0 && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1">
+                            {reactionEntries.map(([emoji, users]) => {
+                              const reactedByMe = users.includes(displayName);
+                              return (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  onClick={() => void handleToggleReaction(msg.id, emoji)}
+                                  title={users.join(', ')}
+                                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                                    reactedByMe
+                                      ? 'border-amber-400 bg-amber-100 text-amber-950'
+                                      : isMine && msg.kind !== 'call_invite'
+                                        ? 'border-sky-500 bg-sky-800 text-white'
+                                        : 'border-slate-200 bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  <span>{emoji}</span>
+                                  <span>{users.length}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Quick Reply & Reactions Row */}
+                      <div className="mt-1 flex flex-wrap items-center gap-1 px-1 text-[11px] text-slate-500">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyTarget({
+                              id: msg.id,
+                              senderName: msg.senderName,
+                              textSnippet: msg.text.slice(0, 120),
+                            });
+                            composerInputRef.current?.focus();
+                          }}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                        >
+                          <CornerUpLeft className="h-3 w-3" />
+                          <span>Responder</span>
+                        </button>
+                        <span className="text-slate-300" aria-hidden="true">
+                          |
+                        </span>
+                        {REACTION_OPTIONS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => void handleToggleReaction(msg.id, emoji)}
+                            title={`Reaccionar ${emoji}`}
+                            className="rounded px-1 py-0.5 hover:bg-slate-200"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Live Typing Indicator */}
+              {typingListText && (
+                <div className="border-t border-slate-100 bg-slate-50 px-4 py-1.5 text-[11px] italic text-slate-600">
+                  {typingListText}
                 </div>
-                <div className="space-y-1.5">
+              )}
+
+              {/* Forum Composer */}
+              <form
+                onSubmit={(e) => void handleSendMessage(e)}
+                className="border-t border-slate-200 bg-white p-3"
+              >
+                {replyTarget && (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sky-900">
+                        Respondiendo a {replyTarget.senderName}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-600">
+                        {replyTarget.textSnippet}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyTarget(null)}
+                      aria-label="Cancelar respuesta"
+                      className="rounded p-1 text-slate-500 hover:bg-sky-100 hover:text-slate-900"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {showMentionPicker && mentionCandidates.length > 0 && (
+                  <div className="mb-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                    <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                      <span>Mencionar participante:</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowMentionPicker(false)}
+                        className="text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {mentionCandidates.map((cand) => (
+                        <button
+                          key={cand.clientId}
+                          type="button"
+                          onClick={() => handleInsertMention(cand.userName)}
+                          className="rounded border border-sky-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                        >
+                          @{cand.userName}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowMentionPicker((v) => !v)}
+                    disabled={mentionCandidates.length === 0}
+                    title="Mencionar a alguien conectado"
+                    className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <AtSign className="h-3 w-3" />
+                    <span>Mencionar</span>
+                  </button>
+
+                  <select
+                    value={draftTankRef}
+                    onChange={(e) => setDraftTankRef(e.target.value as TankId | '')}
+                    aria-label="Referenciar tanque"
+                    className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700"
+                  >
+                    <option value="">Tanque</option>
+                    {INSTITUTIONAL_META.tanques.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={draftOtRef}
+                    onChange={(e) => setDraftOtRef(e.target.value)}
+                    aria-label="Referenciar OT"
+                    className="max-w-[130px] rounded border border-slate-300 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-700"
+                  >
+                    <option value="">OT</option>
+                    {workOrders.slice(0, 30).map((wo) => (
+                      <option key={wo.otCode} value={wo.otCode}>
+                        {wo.otCode} ({wo.tank})
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSendMessage(
+                        undefined,
+                        'call_invite',
+                        `Invitación a videoconferencia en "${activeRoomTitle}". Activa tu cámara o micrófono para vernos y escucharnos en vivo.`
+                      )
+                    }
+                    className="ml-auto inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap"
+                  >
+                    <Video className="h-3 w-3" />
+                    <span>Convocar Video</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={composerInputRef}
+                    type="text"
+                    value={draftText}
+                    onChange={(e) => handleDraftChange(e.target.value)}
+                    placeholder={`Escribe al foro como ${displayName}...`}
+                    className="sgm-input flex-1 py-2"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!draftText.trim()}
+                    className="sgm-btn-primary py-2 whitespace-nowrap shrink-0"
+                  >
+                    <Send className="h-4 w-4" />
+                    <span>Enviar</span>
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+
+          {/* TAB 2: ROOMS & CUSTOM CHANNELS */}
+          {forumTab === 'rooms' && (
+            <div className="flex flex-1 flex-col overflow-hidden">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 text-xs">
+                <span className="font-semibold text-slate-700">
+                  Elige una sala o crea un canal nuevo
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowNewRoomBox((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Nueva Sala</span>
+                </button>
+              </div>
+
+              {showNewRoomBox && (
+                <form
+                  onSubmit={handleCreateCustomRoom}
+                  className="space-y-2 border-b border-slate-200 bg-sky-50/60 p-4 text-xs"
+                >
+                  <input
+                    type="text"
+                    value={newRoomTitle}
+                    onChange={(e) => setNewRoomTitle(e.target.value)}
+                    placeholder="Nombre de la sala (ej. Inspección Tanque 23-03)"
+                    className="sgm-input py-1.5 text-xs"
+                    required
+                  />
+                  <input
+                    type="text"
+                    value={newRoomSubtitle}
+                    onChange={(e) => setNewRoomSubtitle(e.target.value)}
+                    placeholder="Descripción corta (opcional)"
+                    className="sgm-input py-1.5 text-xs"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowNewRoomBox(false)}
+                      className="rounded px-2.5 py-1 font-semibold text-slate-600 hover:bg-slate-200"
+                    >
+                      Cancelar
+                    </button>
+                    <button type="submit" className="sgm-btn-primary py-1 px-3 text-xs">
+                      Crear y Entrar
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="flex-1 space-y-2 overflow-y-auto p-4">
+                {rooms.map((r) => {
+                  const unread = unreadByRoom[r.id] || 0;
+                  const isSelected = commRoomId === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        setCommRoomId(r.id);
+                        setForumTab('forum');
+                        setMobilePane('split');
+                      }}
+                      className={`flex w-full items-start justify-between gap-3 rounded-xl border p-3 text-left text-xs transition-colors ${
+                        isSelected
+                          ? 'border-sky-700 bg-sky-700 text-white'
+                          : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 font-bold">
+                          {r.isDirect ? (
+                            <Lock className="h-3.5 w-3.5 shrink-0 opacity-85" />
+                          ) : (
+                            <Hash className="h-3.5 w-3.5 shrink-0 opacity-85" />
+                          )}
+                          <span className="truncate">{r.title}</span>
+                        </div>
+                        <p
+                          className={`mt-1 truncate text-[11px] ${
+                            isSelected ? 'text-sky-100' : 'text-slate-500'
+                          }`}
+                        >
+                          {r.subtitle}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1 font-mono text-[11px] tabular-nums">
+                        <span>{r.onlineCount} en línea</span>
+                        {unread > 0 && (
+                          <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            +{unread} nuevos
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: CONNECTED PARTICIPANTS DIRECTORY */}
+          {forumTab === 'people' && (
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              <div>
+                <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-800">
+                  <span>En esta sala ({participants.length})</span>
+                  <span className="text-[11px] font-normal text-slate-500">
+                    Pueden verse, oírse y chatear
+                  </span>
+                </div>
+                <div className="space-y-2">
                   {participants.map((p) => {
                     const isSelf = p.clientId === stableClientId;
                     return (
                       <div
                         key={p.clientId}
-                        className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-xs"
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex min-w-0 items-center gap-2.5">
                             <span
-                              className={`relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${getAvatarTone(
+                              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${getAvatarTone(
                                 p.userName
                               )}`}
                             >
                               {getInitials(p.userName)}
-                              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
                             </span>
                             <div className="min-w-0">
                               <div className="truncate font-bold text-slate-900">
                                 {p.userName} {isSelf ? '(Tú)' : ''}
                               </div>
-                              <div className="truncate text-[10px] text-slate-600">
+                              <div className="truncate text-[11px] text-slate-600">
                                 {p.role} · {p.statusText || 'Disponible'}
                               </div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="mt-0.5 text-[11px] text-slate-500">
                                 {p.deviceType}
-                                {p.inVideoCall ? ' · En videollamada' : ''}
+                                {p.inVideoCall ? ' · En videoconferencia' : ' · Solo foro'}
+                                {p.inVideoCall && p.micMuted ? ' · Mic silenciado' : ''}
                               </div>
                             </div>
                           </div>
                         </div>
 
                         {!isSelf && (
-                          <div className="mt-2 flex items-center gap-1.5">
+                          <div className="mt-2.5 flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => {
-                                handleInsertMention(p.userName);
-                                setMobileView('chat');
-                              }}
-                              className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 hover:border-sky-600 hover:text-sky-800"
+                              onClick={() => handleInsertMention(p.userName)}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
                             >
-                              <AtSign className="h-3 w-3" />
+                              <AtSign className="h-3.5 w-3.5" />
                               <span>Mencionar</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleOpenDirectChat(p)}
-                              className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 whitespace-nowrap"
                             >
-                              <MessageSquare className="h-3 w-3" />
-                              <span>Directo</span>
+                              <MessageSquare className="h-3.5 w-3.5" />
+                              <span>Chat Directo</span>
                             </button>
                           </div>
                         )}
@@ -1689,698 +2719,77 @@ export function CommunicationsCenterModuleView({
                   })}
                 </div>
               </div>
-            )}
 
-            {otherRoomParticipants.length > 0 && (
-              <div className="pt-1">
-                <div className="mb-1 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  En otras salas ({otherRoomParticipants.length})
-                </div>
-                <div className="space-y-1.5">
-                  {otherRoomParticipants.map((p) => (
-                    <div
-                      key={p.clientId}
-                      className="rounded-lg border border-slate-200 bg-white p-2 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${getAvatarTone(
-                            p.userName
-                          )}`}
-                        >
-                          {getInitials(p.userName)}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-semibold text-slate-900">{p.userName}</div>
-                          <div className="truncate text-[10px] text-slate-500">
-                            {p.roomTitle || p.roomId} · {p.statusText || 'Disponible'}
+              {otherRoomParticipants.length > 0 && (
+                <div>
+                  <div className="mb-2 text-xs font-bold text-slate-700">
+                    En otras salas ({otherRoomParticipants.length})
+                  </div>
+                  <div className="space-y-2">
+                    {otherRoomParticipants.map((p) => (
+                      <div
+                        key={p.clientId}
+                        className="rounded-xl border border-slate-200 bg-white p-3 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${getAvatarTone(
+                              p.userName
+                            )}`}
+                          >
+                            {getInitials(p.userName)}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-semibold text-slate-900">{p.userName}</div>
+                            <div className="truncate text-[11px] text-slate-500">
+                              {p.roomTitle || p.roomId} · {p.statusText || 'Disponible'}
+                            </div>
                           </div>
                         </div>
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCommRoomId(p.roomId);
+                              setForumTab('forum');
+                              setMobilePane('split');
+                            }}
+                            className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                          >
+                            Ir a su sala
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenDirectChat(p)}
+                            className="flex-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 whitespace-nowrap"
+                          >
+                            Chat Directo
+                          </button>
+                        </div>
                       </div>
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCommRoomId(p.roomId);
-                            setMobileView('chat');
-                          }}
-                          className="flex-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
-                        >
-                          Ir a su sala
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleOpenDirectChat(p)}
-                          className="flex-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-semibold text-indigo-800 hover:bg-indigo-100"
-                        >
-                          Chat Directo
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {globalParticipants.length <= 1 && (
-              <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-center text-[11px] text-slate-600">
-                <p className="font-semibold text-slate-700">
-                  Invita a tu equipo para conversar en tiempo real
-                </p>
-                <p className="mt-1">
-                  Comparte el enlace directo o el código QR para que otras personas entren desde su celular o computadora.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleOpenQrModal}
-                  className="mt-2 inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-800"
-                >
-                  <QrCode className="h-3 w-3" />
-                  <span>Mostrar QR de Acceso</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </aside>
-
-        {/* Center Chat Column */}
-        <section
-          className={`${
-            mobileView === 'chat' ? 'flex' : 'hidden lg:flex'
-          } h-[580px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white ${
-            videoActive ? 'lg:col-span-5' : 'lg:col-span-6'
-          }`}
-        >
-          {/* Room Subheader & Quick Participants Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
-            <div className="flex items-center gap-2 font-semibold text-slate-800">
-              <Users className="h-4 w-4 text-sky-700" />
-              <span>En esta sala: {participants.length}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-              {participants.slice(0, 4).map((p) => (
-                <button
-                  key={p.clientId}
-                  type="button"
-                  onClick={() => {
-                    if (p.clientId !== stableClientId) {
-                      handleInsertMention(p.userName);
-                    }
-                  }}
-                  title={
-                    p.clientId === stableClientId
-                      ? 'Tú'
-                      : `Clic para mencionar a ${p.userName}`
-                  }
-                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-medium text-slate-700 hover:border-sky-400"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  <span>{p.userName}</span>
-                </button>
-              ))}
-              {participants.length > 4 && (
-                <span className="text-[11px] font-semibold text-slate-500">
-                  +{participants.length - 4} más
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Message Feed */}
-          <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/40 p-4">
-            {messages.map((msg) => {
-              const isMine = msg.senderId === stableClientId;
-              const isSystem = msg.kind === 'system';
-              const linkedWo = msg.otRef
-                ? workOrders.find((w) => w.otCode === msg.otRef)
-                : undefined;
-              const mentionsMe = Boolean(
-                msg.mentions?.some(
-                  (m) => m.toLowerCase() === displayName.toLowerCase()
-                )
-              );
-              const isHighlighted = highlightedMsgId === msg.id;
-
-              if (isSystem) {
-                return (
-                  <div
-                    key={msg.id}
-                    id={`comm-msg-${msg.id}`}
-                    className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-center text-[11px] text-slate-600"
-                  >
-                    {msg.text}
-                  </div>
-                );
-              }
-
-              const reactionEntries = msg.reactions
-                ? Object.entries(msg.reactions).filter(([, users]) => users.length > 0)
-                : [];
-
-              return (
-                <div
-                  key={msg.id}
-                  id={`comm-msg-${msg.id}`}
-                  className={`flex flex-col transition-colors ${
-                    isMine ? 'items-end' : 'items-start'
-                  } ${isHighlighted ? 'rounded-lg ring-2 ring-amber-400 bg-amber-50/40 p-1' : ''}`}
-                >
-                  <div
-                    className={`max-w-[90%] rounded-xl px-3.5 py-2.5 text-xs ${
-                      msg.kind === 'call_invite'
-                        ? 'border border-emerald-300 bg-emerald-50 text-emerald-950'
-                        : isMine
-                          ? 'bg-sky-700 text-white'
-                          : mentionsMe
-                            ? 'border-2 border-amber-400 bg-amber-50/70 text-slate-900'
-                            : 'border border-slate-200 bg-white text-slate-900'
-                    }`}
-                  >
-                    <div
-                      className={`mb-1 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold ${
-                        isMine && msg.kind !== 'call_invite'
-                          ? 'text-sky-100'
-                          : 'text-slate-500'
-                      }`}
-                    >
-                      <span>{msg.senderName}</span>
-                      <span>·</span>
-                      <span>{msg.senderRole}</span>
-                      <span>·</span>
-                      <span className="font-mono">
-                        {new Date(msg.createdAtIso).toLocaleTimeString('es-VE', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    </div>
-
-                    {msg.replyTo && (
-                      <button
-                        type="button"
-                        onClick={() => jumpToMessage(msg.replyTo!.id)}
-                        className={`mb-2 block w-full rounded border-l-2 px-2 py-1 text-left text-[11px] ${
-                          isMine && msg.kind !== 'call_invite'
-                            ? 'border-sky-200 bg-sky-800/60 text-sky-100'
-                            : 'border-sky-600 bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        <div className="font-bold">Respondiendo a {msg.replyTo.senderName}</div>
-                        <div className="truncate opacity-90">{msg.replyTo.textSnippet}</div>
-                      </button>
-                    )}
-
-                    <p className="whitespace-pre-wrap leading-relaxed">
-                      {renderMessageText(
-                        msg.text,
-                        msg.mentions,
-                        isMine && msg.kind !== 'call_invite'
-                      )}
-                    </p>
-
-                    {(msg.tankRef || msg.otRef) && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                        {msg.tankRef && <span>Tanque: {msg.tankRef}</span>}
-                        {msg.otRef &&
-                          (linkedWo && onSelectWorkOrder ? (
-                            <button
-                              type="button"
-                              onClick={() => onSelectWorkOrder(linkedWo)}
-                              className="underline font-bold"
-                            >
-                              Abrir {msg.otRef}
-                            </button>
-                          ) : (
-                            <span>{msg.otRef}</span>
-                          ))}
-                      </div>
-                    )}
-
-                    {msg.kind === 'call_invite' && (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleCall('jitsi')}
-                        className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-800"
-                      >
-                        <Video className="h-3 w-3" />
-                        <span>Unirse a Videollamada</span>
-                      </button>
-                    )}
-
-                    {/* Active Reactions Bar */}
-                    {reactionEntries.length > 0 && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1">
-                        {reactionEntries.map(([emoji, users]) => {
-                          const reactedByMe = users.includes(displayName);
-                          return (
-                            <button
-                              key={emoji}
-                              type="button"
-                              onClick={() => void handleToggleReaction(msg.id, emoji)}
-                              title={users.join(', ')}
-                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-bold ${
-                                reactedByMe
-                                  ? 'border-amber-400 bg-amber-100 text-amber-950'
-                                  : isMine && msg.kind !== 'call_invite'
-                                    ? 'border-sky-500 bg-sky-800 text-white'
-                                    : 'border-slate-200 bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              <span>{emoji}</span>
-                              <span>{users.length}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick Reply & Reactions Row */}
-                  <div className="mt-1 flex flex-wrap items-center gap-1 px-1 text-[10px] text-slate-500">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReplyTarget({
-                          id: msg.id,
-                          senderName: msg.senderName,
-                          textSnippet: msg.text.slice(0, 120),
-                        });
-                        composerInputRef.current?.focus();
-                      }}
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold text-slate-600 hover:bg-slate-200 hover:text-slate-900"
-                    >
-                      <CornerUpLeft className="h-3 w-3" />
-                      <span>Responder</span>
-                    </button>
-                    <span className="text-slate-300">|</span>
-                    {REACTION_OPTIONS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => void handleToggleReaction(msg.id, emoji)}
-                        title={`Reaccionar ${emoji}`}
-                        className="rounded px-1 py-0.5 hover:bg-slate-200"
-                      >
-                        {emoji}
-                      </button>
                     ))}
                   </div>
                 </div>
-              );
-            })}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Live Typing Indicator */}
-          {typingListText && (
-            <div className="border-t border-slate-100 bg-slate-50 px-4 py-1 text-[11px] italic text-slate-600">
-              {typingListText}
-            </div>
-          )}
-
-          {/* Message Composer */}
-          <form
-            onSubmit={(e) => void handleSendMessage(e)}
-            className="border-t border-slate-200 bg-white p-3"
-          >
-            {replyTarget && (
-              <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border-l-2 border-sky-700 bg-sky-50 px-3 py-1.5 text-xs">
-                <div className="min-w-0">
-                  <div className="font-bold text-sky-900">
-                    Respondiendo a {replyTarget.senderName}
-                  </div>
-                  <div className="truncate text-[11px] text-slate-600">
-                    {replyTarget.textSnippet}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setReplyTarget(null)}
-                  aria-label="Cancelar respuesta"
-                  className="rounded p-1 text-slate-500 hover:bg-sky-100 hover:text-slate-900"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-
-            {showMentionPicker && mentionCandidates.length > 0 && (
-              <div className="mb-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
-                <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase text-slate-600">
-                  <span>Mencionar participante conectado:</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowMentionPicker(false)}
-                    className="text-slate-400 hover:text-slate-700"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {mentionCandidates.map((cand) => (
-                    <button
-                      key={cand.clientId}
-                      type="button"
-                      onClick={() => handleInsertMention(cand.userName)}
-                      className="rounded border border-sky-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
-                    >
-                      @{cand.userName}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="mb-2 flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowMentionPicker((v) => !v)}
-                disabled={mentionCandidates.length === 0}
-                title="Mencionar a alguien conectado"
-                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-              >
-                <AtSign className="h-3 w-3" />
-                <span>Mencionar</span>
-              </button>
-
-              <select
-                value={draftTankRef}
-                onChange={(e) => setDraftTankRef(e.target.value as TankId | '')}
-                aria-label="Referenciar tanque"
-                className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700"
-              >
-                <option value="">Tanque (opc.)</option>
-                {INSTITUTIONAL_META.tanques.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={draftOtRef}
-                onChange={(e) => setDraftOtRef(e.target.value)}
-                aria-label="Referenciar OT"
-                className="max-w-[165px] rounded border border-slate-300 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-700"
-              >
-                <option value="">OT (opc.)</option>
-                {workOrders.slice(0, 30).map((wo) => (
-                  <option key={wo.otCode} value={wo.otCode}>
-                    {wo.otCode} ({wo.tank})
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                onClick={() =>
-                  void handleSendMessage(
-                    undefined,
-                    'call_invite',
-                    `Invitación a videollamada en sala "${activeRoomTitle}". Conéctese desde su móvil o PC.`
-                  )
-                }
-                className="ml-auto inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100"
-              >
-                <Video className="h-3 w-3" />
-                <span>Convocar Video</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <input
-                ref={composerInputRef}
-                type="text"
-                value={draftText}
-                onChange={(e) => handleDraftChange(e.target.value)}
-                placeholder={`Escribe como ${displayName}... (usa @ para mencionar)`}
-                className="sgm-input flex-1 py-2"
-              />
-              <button
-                type="submit"
-                disabled={!draftText.trim()}
-                className="sgm-btn-primary py-2"
-              >
-                <Send className="h-4 w-4" />
-                <span className="hidden sm:inline">Enviar</span>
-              </button>
-            </div>
-          </form>
-        </section>
-
-        {/* Video Call Panel (Jitsi Meet Iframe + Native WebRTC P2P) */}
-        <section
-          className={`${
-            mobileView === 'video' ? 'flex' : 'hidden lg:flex'
-          } h-[580px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-900 text-white ${
-            videoActive ? 'lg:col-span-4' : 'lg:col-span-3'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2.5">
-            <div className="flex items-center gap-2 text-xs font-bold">
-              <Video className="h-4 w-4 text-sky-400" />
-              <span>{videoMode === 'jitsi' ? 'Video Grupal Jitsi' : 'WebRTC P2P'}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  stopP2pMedia();
-                  setVideoMode('jitsi');
-                }}
-                className={`rounded px-2 py-1 text-[11px] font-semibold ${
-                  videoMode === 'jitsi'
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:text-white'
-                }`}
-              >
-                Jitsi
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setVideoMode('webrtc_p2p');
-                  if (videoActive) void startP2pCall(facingMode, false);
-                }}
-                className={`rounded px-2 py-1 text-[11px] font-semibold ${
-                  videoMode === 'webrtc_p2p'
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:text-white'
-                }`}
-              >
-                WebRTC
-              </button>
-            </div>
-          </div>
-
-          {!videoActive ? (
-            <div className="flex flex-1 flex-col items-center justify-center p-5 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-800 text-sky-400">
-                <Video className="h-6 w-6" />
-              </div>
-              <h4 className="mt-3 text-xs font-bold text-white sm:text-sm">
-                Videollamada ({activeRoomTitle})
-              </h4>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                Conversa por audio/video en vivo con los participantes conectados en esta sala desde celular o PC.
-              </p>
-
-              <div className="mt-4 flex flex-wrap justify-center gap-3 text-[11px] text-slate-300">
-                <label className="inline-flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={jitsiStartAudioMuted}
-                    onChange={(e) => setJitsiStartAudioMuted(e.target.checked)}
-                  />
-                  Silenciado
-                </label>
-                <label className="inline-flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={jitsiStartVideoMuted}
-                    onChange={(e) => setJitsiStartVideoMuted(e.target.checked)}
-                  />
-                  Sin cámara
-                </label>
-              </div>
-
-              <div className="mt-5 flex w-full flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleToggleCall('jitsi')}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-emerald-500"
-                >
-                  <Video className="h-4 w-4" />
-                  <span>Iniciar Jitsi Meet</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleCall('webrtc_p2p')}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700"
-                >
-                  <Radio className="h-4 w-4 text-sky-400" />
-                  <span>Iniciar WebRTC P2P</span>
-                </button>
-              </div>
-            </div>
-          ) : videoMode === 'jitsi' ? (
-            <div className="flex flex-1 flex-col">
-              <div className="flex items-center justify-between gap-2 bg-slate-950 px-3 py-1.5 text-[11px] text-slate-300">
-                <span className="truncate font-mono">{jitsiRoomSlug}</span>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={`https://meet.jit.si/${encodeURIComponent(jitsiRoomSlug)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                    <span>App móvil</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleCall('jitsi')}
-                    className="inline-flex items-center gap-1 rounded bg-rose-700 px-2 py-0.5 font-bold text-white hover:bg-rose-800"
-                  >
-                    <PhoneOff className="h-3 w-3" />
-                    <span>Salir</span>
-                  </button>
-                </div>
-              </div>
-              <iframe
-                title={`Videollamada Jitsi ${activeRoomTitle}`}
-                src={jitsiEmbedUrl}
-                allow="camera; microphone; fullscreen; display-capture; autoplay"
-                className="h-full w-full flex-1 border-0 bg-slate-950"
-              />
-            </div>
-          ) : (
-            <div className="flex flex-1 flex-col">
-              {p2pError && (
-                <div className="bg-rose-900/80 px-4 py-2 text-xs text-rose-100">
-                  {p2pError}
-                </div>
               )}
 
-              <div className="grid flex-1 grid-cols-1 gap-2 overflow-y-auto p-3">
-                <div className="relative flex min-h-[160px] items-center justify-center overflow-hidden rounded-lg border border-slate-700 bg-slate-950">
-                  <video
-                    ref={localVideoRef}
-                    autoPlay
-                    muted
-                    playsInline
-                    className="h-full w-full object-cover"
-                  />
-                  <span className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[11px] font-semibold">
-                    Tú ({displayName})
-                  </span>
+              {globalParticipants.length <= 1 && (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-600">
+                  <p className="font-semibold text-slate-800">
+                    Invita a tu equipo para verse y conversar en vivo
+                  </p>
+                  <p className="mt-1">
+                    Comparte el enlace o código QR para que ingresen desde su teléfono o PC.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleOpenQrModal}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                  >
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>Mostrar QR de Acceso</span>
+                  </button>
                 </div>
-
-                {remoteStreams.map((rs) => (
-                  <RemoteVideoTile
-                    key={rs.peerId}
-                    userName={rs.userName}
-                    stream={rs.stream}
-                  />
-                ))}
-
-                {remoteStreams.length === 0 && (
-                  <div className="flex min-h-[140px] items-center justify-center rounded-lg border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
-                    Esperando a otros participantes en WebRTC P2P. Comparte el enlace o QR para conectar otro equipo.
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-1.5 border-t border-slate-800 bg-slate-950 p-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !micMuted;
-                    localStreamRef.current?.getAudioTracks().forEach((t) => {
-                      t.enabled = !next;
-                    });
-                    setMicMuted(next);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
-                    micMuted ? 'bg-rose-700 text-white' : 'bg-slate-800 text-slate-100'
-                  }`}
-                >
-                  {micMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                  <span>{micMuted ? 'Activar Mic' : 'Silenciar'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !camOff;
-                    localStreamRef.current?.getVideoTracks().forEach((t) => {
-                      t.enabled = !next;
-                    });
-                    setCamOff(next);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
-                    camOff ? 'bg-rose-700 text-white' : 'bg-slate-800 text-slate-100'
-                  }`}
-                >
-                  {camOff ? <CameraOff className="h-3.5 w-3.5" /> : <Camera className="h-3.5 w-3.5" />}
-                  <span>{camOff ? 'Cámara' : 'Apagar Cám'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextFacing = facingMode === 'user' ? 'environment' : 'user';
-                    setFacingMode(nextFacing);
-                    void startP2pCall(nextFacing, false);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-100"
-                >
-                  <Camera className="h-3.5 w-3.5" />
-                  <span>Rotar</span>
-                </button>
-
-                {typeof navigator !== 'undefined' &&
-                  navigator.mediaDevices &&
-                  'getDisplayMedia' in navigator.mediaDevices && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const disp = await navigator.mediaDevices.getDisplayMedia({
-                            video: true,
-                          });
-                          const track = disp.getVideoTracks()[0];
-                          if (!track) return;
-                          peerConnsRef.current.forEach((pc) => {
-                            const sender = pc
-                              .getSenders()
-                              .find((s) => s.track?.kind === 'video');
-                            if (sender) void sender.replaceTrack(track);
-                          });
-                          if (localVideoRef.current) {
-                            localVideoRef.current.srcObject = disp;
-                          }
-                        } catch {
-                          // Ignore cancelled screen share
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-100"
-                    >
-                      <MonitorUp className="h-3.5 w-3.5" />
-                      <span>Pantalla</span>
-                    </button>
-                  )}
-
-                <button
-                  type="button"
-                  onClick={() => handleToggleCall('webrtc_p2p')}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-700 px-2.5 py-1.5 text-xs font-bold text-white"
-                >
-                  <PhoneOff className="h-3.5 w-3.5" />
-                  <span>Colgar</span>
-                </button>
-              </div>
+              )}
             </div>
           )}
         </section>
@@ -2388,10 +2797,7 @@ export function CommunicationsCenterModuleView({
 
       {/* Participant Entry / Identity Modal */}
       {entryModalOpen && (
-        <div
-          className="sgm-modal-backdrop"
-          onClick={() => setEntryModalOpen(false)}
-        >
+        <div className="sgm-modal-backdrop" onClick={() => setEntryModalOpen(false)}>
           <div
             className="sgm-modal-panel max-w-lg"
             onClick={(e) => e.stopPropagation()}
@@ -2405,7 +2811,7 @@ export function CommunicationsCenterModuleView({
                   Ingresar / Identificarse en el Centro de Comunicaciones
                 </h4>
                 <p className="text-xs text-slate-600">
-                  Elige tu nombre del personal o regístrate como participante para interactuar con todos en tiempo real.
+                  Elige tu nombre del equipo o regístrate para participar con video, audio y chat en vivo.
                 </p>
               </div>
               <button
@@ -2548,7 +2954,7 @@ export function CommunicationsCenterModuleView({
             <div className="sgm-modal-header-light">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  Invitar Personas al Chat y Video
+                  Invitar Personas al Foro y Videoconferencia
                 </h4>
                 <p className="text-xs text-slate-600">{activeRoomTitle}</p>
               </div>
@@ -2565,12 +2971,12 @@ export function CommunicationsCenterModuleView({
               {qrDataUrl && (
                 <img
                   src={qrDataUrl}
-                  alt="Código QR sala de chat y videollamada"
+                  alt="Código QR sala de chat y videoconferencia"
                   className="mx-auto h-56 w-56 rounded-lg border border-slate-200 p-2"
                 />
               )}
               <p className="text-slate-600">
-                Cualquier integrante puede escanear este QR o abrir el enlace directo desde su teléfono o PC, ingresar su nombre y chatear en tiempo real.
+                Cualquier persona puede escanear este QR o abrir el enlace directo desde su teléfono o PC, ingresar su nombre y verse, escucharse y escribirse en vivo.
               </p>
               <div className="flex w-full flex-col gap-2">
                 <input
@@ -2603,20 +3009,136 @@ export function CommunicationsCenterModuleView({
   );
 }
 
-function RemoteVideoTile({ userName, stream }: { userName: string; stream: MediaStream }) {
-  const ref = useRef<HTMLVideoElement | null>(null);
+interface ConferenceParticipantTileProps {
+  participant: CommParticipant;
+  isSelf: boolean;
+  stream: MediaStream | null;
+  isSpotlight?: boolean;
+  compact?: boolean;
+  onToggleSpotlight: () => void;
+  onMention: () => void;
+}
+
+function ConferenceParticipantTile({
+  participant,
+  isSelf,
+  stream,
+  isSpotlight = false,
+  compact = false,
+  onToggleSpotlight,
+  onMention,
+}: ConferenceParticipantTileProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const hasLiveVideoTrack = Boolean(
+    stream && stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
+  );
+  const showVideoFeed = Boolean(stream && hasLiveVideoTrack && !participant.camOff);
+  const isSpeaking = useSpeakingDetector(stream, Boolean(participant.micMuted));
+
   useEffect(() => {
-    if (ref.current) {
-      ref.current.srcObject = stream;
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream || null;
     }
-  }, [stream]);
+    if (audioRef.current && !isSelf) {
+      audioRef.current.srcObject = stream || null;
+    }
+  }, [isSelf, stream, showVideoFeed]);
 
   return (
-    <div className="relative flex min-h-[160px] items-center justify-center overflow-hidden rounded-lg border border-slate-700 bg-slate-950">
-      <video ref={ref} autoPlay playsInline className="h-full w-full object-cover" />
-      <span className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
-        {userName}
-      </span>
+    <div
+      className={`group relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-xl border bg-slate-900 transition-colors ${
+        isSpeaking
+          ? 'border-emerald-400 ring-2 ring-emerald-400/50'
+          : 'border-slate-800 hover:border-slate-700'
+      }`}
+    >
+      {/* Dedicated audio element ensures remote participants are heard clearly even on audio-only */}
+      {!isSelf && stream && <audio ref={audioRef} autoPlay playsInline className="hidden" />}
+
+      {showVideoFeed ? (
+        <video
+          ref={videoRef}
+          autoPlay
+          muted={isSelf}
+          playsInline
+          className={`h-full w-full object-cover ${isSelf ? '-scale-x-100' : ''}`}
+        />
+      ) : (
+        <div className="flex flex-col items-center justify-center px-3 py-4 text-center">
+          <div
+            className={`flex items-center justify-center rounded-full font-bold transition-transform ${
+              compact ? 'h-11 w-11 text-sm' : isSpotlight ? 'h-24 w-24 text-2xl' : 'h-16 w-16 text-lg'
+            } ${getAvatarTone(participant.userName)} ${
+              isSpeaking ? 'scale-105 ring-4 ring-emerald-400/60' : ''
+            }`}
+          >
+            {getInitials(participant.userName)}
+          </div>
+          {!compact && (
+            <>
+              <div className="mt-3 text-xs font-bold text-white sm:text-sm">
+                {participant.userName} {isSelf ? '(Tú)' : ''}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-400">
+                {participant.role} · {participant.statusText || 'Disponible'}
+              </div>
+              {participant.inVideoCall && participant.camOff && (
+                <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-sky-300">
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>Conectado por voz</span>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Contrast Scrim & Nameplate */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3 py-2">
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex min-w-0 items-center gap-1.5 font-semibold text-white">
+            {participant.micMuted ? (
+              <MicOff className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+            ) : isSpeaking ? (
+              <Volume2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            ) : (
+              <Mic className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+            )}
+            <span className="truncate">
+              {participant.userName} {isSelf ? '(Tú)' : ''}
+            </span>
+          </div>
+          {!compact && (
+            <span className="hidden sm:inline shrink-0 text-[10px] text-slate-300">
+              {participant.deviceType}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Hover Action Controls (Spotlight / Mention) */}
+      <div className="absolute right-2 top-2 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+        {!isSelf && (
+          <button
+            type="button"
+            onClick={onMention}
+            title={`Mencionar a ${participant.userName} en el foro`}
+            className="rounded-md bg-black/65 px-2 py-1 text-[11px] font-semibold text-white hover:bg-black/85"
+          >
+            @
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onToggleSpotlight}
+          title={isSpotlight ? 'Volver a cuadrícula' : 'Fijar en vista principal'}
+          className="rounded-md bg-black/65 p-1.5 text-white hover:bg-black/85"
+        >
+          {isSpotlight ? <LayoutGrid className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
+      </div>
     </div>
   );
 }
