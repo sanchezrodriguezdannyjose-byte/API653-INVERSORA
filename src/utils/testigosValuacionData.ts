@@ -305,7 +305,7 @@ export function createInitialTestigoFormState(): TestigoValuacionFormState {
     partidaDescripcion: PARTIDA_BY_CODE['6.2.4'] ?? '',
     editarDescripcionManual: false,
     resumenActividad:
-      'EXTRACCIÓN Y TRANSPORTE DE LÍQUIDOS CONTAMINADOS CON HIDROCARBUROS EN CAMIONES DE VACÍO FUERA DE PLANTA DESDE EL TANQUE 23-07 HACIA CENTRO DE MANEJO AUTORIZADO, CUMPLIENDO CON PERMISOLOGÍA SIHO-A Y CONTROL VOLUMÉTRICO PDVSA.',
+      'Se realizó la extracción y transporte de líquidos contaminados con hidrocarburos en TANQUE 23-07 mediante camión de vacío, con disposición final certificada.',
     fechaEntrega: defaultHasta,
     fechaInspeccion: defaultHasta,
     orientacionDocx: 'landscape',
@@ -343,7 +343,7 @@ export function suggestTechnicalSummaryForPartida(
     return `CAPTACIÓN REPRESENTATIVA Y ENVASE SELLADO DE MUESTRA DE SEDIMENTOS EN ${loc} CON CADENA DE CUSTODIA PARA ANÁLISIS FISICOQUÍMICO EN LABORATORIO CERTIFICADO.`;
   }
   if (codigo === '6.2.4') {
-    return `EXTRACCIÓN Y TRANSPORTE DE LÍQUIDOS CONTAMINADOS CON HIDROCARBUROS EN CAMIONES DE VACÍO FUERA DE PLANTA DESDE EL ${loc} HACIA CENTRO DE MANEJO AUTORIZADO, CUMPLIENDO CON PERMISOLOGÍA SIHO-A Y CONTROL VOLUMÉTRICO PDVSA.`;
+    return `Se realizó la extracción y transporte de líquidos contaminados con hidrocarburos en ${loc} mediante camión de vacío, con disposición final certificada.`;
   }
   if (codigo === '6.2.5') {
     return `SUMINISTRO DE CUADRILLA ESPECIALIZADA CON EQUIPOS DE AIRE AUTOCONTENIDO (SCBA), BRAGAS DESECHABLES Y HERRAMIENTAS ANTICHISPA PARA RECOLECCIÓN MANUAL DE SEDIMENTOS EN ${loc}.`;

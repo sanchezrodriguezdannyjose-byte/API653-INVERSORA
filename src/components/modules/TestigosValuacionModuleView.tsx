@@ -284,6 +284,10 @@ export function TestigosValuacionModuleView() {
   };
 
   const handleSuggestSummary = () => {
+    if (!form.partidaCodigo) {
+      showToast('error', 'Seleccione primero un N° de Partida para sugerir la redacción técnica.');
+      return;
+    }
     const suggested = suggestTechnicalSummaryForPartida(
       form.partidaCodigo,
       form.partidaDescripcion,
@@ -1062,10 +1066,10 @@ export function TestigosValuacionModuleView() {
                   <button
                     type="button"
                     onClick={handleSuggestSummary}
-                    className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-900 hover:bg-blue-100"
+                    className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-900 transition-colors hover:bg-blue-100"
                   >
                     <Sparkles className="h-3 w-3" />
-                    <span>Sugerir redacción técnica automática</span>
+                    <span>Sugerir redacción técnica</span>
                   </button>
                 </div>
                 <textarea
