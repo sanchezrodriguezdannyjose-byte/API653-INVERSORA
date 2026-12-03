@@ -21,7 +21,7 @@ import { DesignerCredit } from './DesignerCredit';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-export type PdfDocTab = 'ordenes' | 'edt' | 'manual_maestro';
+export type PdfDocTab = 'ordenes' | 'edt' | 'manual_maestro' | 'computos_metricos';
 
 interface PdfDocsModalProps {
   isOpen: boolean;
@@ -89,6 +89,14 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
         pages: '12 páginas',
         path: INSTITUTIONAL_META.pdfManualMaestroPath,
         filename: 'Manual_Maestro_Mantenimiento_MP_MPd_MM_MANT_API_001.pdf',
+      },
+      computos_metricos: {
+        title: 'Cómputos Métricos y Especificaciones Técnicas (GTEC-IM-ET-2023-009 · Rev. 4)',
+        subtitle:
+          'Mantenimiento Correctivo TK 23-01 PD Guatire: 20 Capítulos (6.1–6.20), 109 Partidas, Alcance, Medición y Forma de Pago',
+        pages: '250 páginas',
+        path: INSTITUTIONAL_META.pdfComputosMetricosPath,
+        filename: 'Computos_Metricos_Especificaciones_GTEC_IM_ET_2023_009_Rev4.pdf',
       },
     }),
     []
@@ -390,6 +398,17 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
               }`}
             >
               3. Manual Maestro MP/MPd (12 págs.)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDoc('computos_metricos')}
+              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+                activeDoc === 'computos_metricos'
+                  ? 'border-sky-700 bg-sky-700 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              4. Cómputos Métricos (GTEC-IM-ET-2023-009)
             </button>
           </div>
 

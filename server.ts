@@ -25,6 +25,7 @@ const SESSION_ID_REGEX = /^[a-f0-9]{16,32}$/;
 const SESSIONS_DIR = path.resolve(os.tmpdir(), 'sgm_api653_qr_sessions');
 const DEPLOY_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_deploy_auth.json');
 const TESTIGOS_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_testigos_auth.json');
+const BUDGET_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_budget_auth.json');
 const DEPLOY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const DEPLOY_SESSION_SECRET = process.env.DEPLOY_SESSION_SECRET
   ? crypto.createHash('sha256').update(process.env.DEPLOY_SESSION_SECRET).digest()
@@ -61,6 +62,10 @@ function getEnvTestigosPasscode(): string {
   return (process.env.TESTIGOS_ACCESS_PASSCODE || '').trim();
 }
 
+function getEnvBudgetPasscode(): string {
+  return (process.env.BUDGET_ACCESS_PASSCODE || '').trim();
+}
+
 function loadClaimedAuthFile(filePath: string): StoredDeployAuth | null {
   try {
     if (!fs.existsSync(filePath)) return null;
@@ -89,6 +94,10 @@ function loadClaimedTestigosAuth(): StoredDeployAuth | null {
   return loadClaimedAuthFile(TESTIGOS_AUTH_FILE);
 }
 
+function loadClaimedBudgetAuth(): StoredDeployAuth | null {
+  return loadClaimedAuthFile(BUDGET_AUTH_FILE);
+}
+
 function verifyPasscodeAgainstEnv(candidate: string, envPasscode: string): boolean {
   const a = crypto.createHash('sha256').update(candidate, 'utf8').digest();
   const b = crypto.createHash('sha256').update(envPasscode, 'utf8').digest();
@@ -102,7 +111,12 @@ function verifyPasscodeAgainstClaimed(candidate: string, claimed: StoredDeployAu
   return crypto.timingSafeEqual(derived, stored);
 }
 
-function signScopedSessionToken(scope: 'github_deploy_export' | 'testigos_valuacion'): string {
+type ScopedAuthTokenKind =
+  | 'github_deploy_export'
+  | 'testigos_valuacion'
+  | 'presupuesto_computos';
+
+function signScopedSessionToken(scope: ScopedAuthTokenKind): string {
   const payload = Buffer.from(
     JSON.stringify({
       scope,
@@ -121,7 +135,7 @@ function signScopedSessionToken(scope: 'github_deploy_export' | 'testigos_valuac
 
 function verifyScopedSessionToken(
   token: string,
-  expectedScope: 'github_deploy_export' | 'testigos_valuacion'
+  expectedScope: ScopedAuthTokenKind
 ): boolean {
   if (!token || typeof token !== 'string') return false;
   const parts = token.split('.');
@@ -166,6 +180,14 @@ function signTestigosSessionToken(): string {
 
 function verifyTestigosSessionToken(token: string): boolean {
   return verifyScopedSessionToken(token, 'testigos_valuacion');
+}
+
+function signBudgetSessionToken(): string {
+  return signScopedSessionToken('presupuesto_computos');
+}
+
+function verifyBudgetSessionToken(token: string): boolean {
+  return verifyScopedSessionToken(token, 'presupuesto_computos');
 }
 
 function extractBearerToken(req: Request): string {
@@ -478,6 +500,12 @@ function loadSessionRecord(sessionId: string): StoredTransferSession | null {
   }
 }
 
+interface CommMessageReply {
+  id: string;
+  senderName: string;
+  textSnippet: string;
+}
+
 interface CommMessageRecord {
   id: string;
   clientMsgId?: string;
@@ -488,6 +516,9 @@ interface CommMessageRecord {
   text: string;
   otRef?: string;
   tankRef?: string;
+  replyTo?: CommMessageReply;
+  mentions?: string[];
+  reactions?: Record<string, string[]>;
   kind: 'text' | 'system' | 'call_invite';
   createdAtIso: string;
 }
@@ -497,6 +528,7 @@ interface CommRoomRecord {
   title: string;
   subtitle: string;
   jitsiRoomName: string;
+  isDirect?: boolean;
   messages: CommMessageRecord[];
   createdAtIso: string;
 }
@@ -506,14 +538,28 @@ interface ConnectedCommClient {
   roomId: string;
   userName: string;
   role: string;
+  statusText: string;
   deviceType: 'Móvil' | 'Escritorio';
   inVideoCall: boolean;
   joinedAtIso: string;
   ws: WebSocket;
 }
 
+interface HttpCommParticipant {
+  clientId: string;
+  roomId: string;
+  userName: string;
+  role: string;
+  statusText: string;
+  deviceType: 'Móvil' | 'Escritorio';
+  inVideoCall: boolean;
+  joinedAtIso: string;
+  lastSeenMs: number;
+}
+
 const COMM_ROOMS_FILE = path.resolve(os.tmpdir(), 'sgm_api653_comm_rooms.json');
 const MAX_COMM_MESSAGES_PER_ROOM = 250;
+const HTTP_PARTICIPANT_TTL_MS = 30000;
 
 const DEFAULT_COMM_ROOMS: Array<{
   id: string;
@@ -548,6 +594,7 @@ const DEFAULT_COMM_ROOMS: Array<{
 ];
 
 const LEGACY_COMM_ROOM_IDS = new Set(['cuadrilla-t2303', 'cuadrilla-t2208', 'cuadrilla-t2209']);
+const ALLOWED_REACTION_CODES = new Set(['👍', '✅', '⚠️', '👀', '👏']);
 
 function sanitizeRoomId(raw: string): string {
   const cleaned = String(raw || '')
@@ -555,6 +602,7 @@ function sanitizeRoomId(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9-_]/g, '-')
     .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
     .slice(0, 48);
   return cleaned || 'general-campana';
 }
@@ -581,7 +629,7 @@ function loadCommRoomsMap(): Map<string, CommRoomRecord> {
           senderId: 'system',
           senderName: 'Centro de Comunicaciones SGM',
           senderRole: 'Sistema',
-          text: `Canal activo (${def.title}). Puede conversar en tiempo real por chat o iniciar videollamada grupal desde móvil o escritorio.`,
+          text: `Canal activo (${def.title}). Todos los participantes pueden ingresar, escribir en tiempo real, mencionar compañeros o iniciar videollamada grupal.`,
           kind: 'system',
           createdAtIso: nowIso,
         },
@@ -618,6 +666,16 @@ function loadCommRoomsMap(): Map<string, CommRoomRecord> {
 
 const commRooms = loadCommRoomsMap();
 const commClients = new Map<string, ConnectedCommClient>();
+const httpCommParticipants = new Map<string, HttpCommParticipant>();
+
+function pruneExpiredHttpParticipants(): void {
+  const now = Date.now();
+  httpCommParticipants.forEach((entry, key) => {
+    if (now - entry.lastSeenMs > HTTP_PARTICIPANT_TTL_MS) {
+      httpCommParticipants.delete(key);
+    }
+  });
+}
 
 function persistCommRooms(): void {
   try {
@@ -631,18 +689,32 @@ function persistCommRooms(): void {
   }
 }
 
-function getOrCreateCommRoom(roomIdRaw: string, customTitle?: string): CommRoomRecord {
+function getOrCreateCommRoom(
+  roomIdRaw: string,
+  customTitle?: string,
+  customSubtitle?: string,
+  isDirect?: boolean
+): CommRoomRecord {
   const roomId = sanitizeRoomId(roomIdRaw);
   const existing = commRooms.get(roomId);
   if (existing) return existing;
 
   const nowIso = new Date().toISOString();
-  const title = (customTitle || `Sala ${roomId}`).trim().slice(0, 60);
+  const title = (customTitle || `Sala ${roomId}`).trim().slice(0, 72);
+  const subtitle = (
+    customSubtitle ||
+    (isDirect
+      ? 'Conversación directa entre participantes'
+      : 'Canal operativo de coordinación de cuadrilla')
+  )
+    .trim()
+    .slice(0, 120);
   const created: CommRoomRecord = {
     id: roomId,
     title,
-    subtitle: 'Canal operativo de coordinación de cuadrilla',
+    subtitle,
     jitsiRoomName: buildJitsiRoomSlug(roomId),
+    isDirect: Boolean(isDirect) || roomId.startsWith('dm-'),
     messages: [
       {
         id: `sys-init-${roomId}-${Date.now()}`,
@@ -650,7 +722,9 @@ function getOrCreateCommRoom(roomIdRaw: string, customTitle?: string): CommRoomR
         senderId: 'system',
         senderName: 'Centro de Comunicaciones SGM',
         senderRole: 'Sistema',
-        text: `Canal "${title}" creado y disponible para chat en línea y videollamadas.`,
+        text: isDirect
+          ? `Chat directo "${title}" listo para conversar en línea.`
+          : `Canal "${title}" creado y disponible para chat en línea y videollamadas.`,
         kind: 'system',
         createdAtIso: nowIso,
       },
@@ -662,28 +736,79 @@ function getOrCreateCommRoom(roomIdRaw: string, customTitle?: string): CommRoomR
   return created;
 }
 
-function getRoomParticipants(roomId: string) {
-  const list: Array<{
-    clientId: string;
-    userName: string;
-    role: string;
-    deviceType: 'Móvil' | 'Escritorio';
-    inVideoCall: boolean;
-    joinedAtIso: string;
-  }> = [];
+interface CommParticipantPublic {
+  clientId: string;
+  roomId: string;
+  roomTitle: string;
+  userName: string;
+  role: string;
+  statusText: string;
+  deviceType: 'Móvil' | 'Escritorio';
+  inVideoCall: boolean;
+  joinedAtIso: string;
+}
+
+function getAllCommParticipants(): CommParticipantPublic[] {
+  pruneExpiredHttpParticipants();
+  const byClientId = new Map<string, CommParticipantPublic>();
+
+  httpCommParticipants.forEach((p) => {
+    const roomTitle = commRooms.get(p.roomId)?.title || p.roomId;
+    byClientId.set(p.clientId, {
+      clientId: p.clientId,
+      roomId: p.roomId,
+      roomTitle,
+      userName: p.userName,
+      role: p.role,
+      statusText: p.statusText,
+      deviceType: p.deviceType,
+      inVideoCall: p.inVideoCall,
+      joinedAtIso: p.joinedAtIso,
+    });
+  });
+
   commClients.forEach((client) => {
-    if (client.roomId === roomId && client.ws.readyState === WebSocket.OPEN) {
-      list.push({
+    if (client.ws.readyState === WebSocket.OPEN) {
+      const roomTitle = commRooms.get(client.roomId)?.title || client.roomId;
+      byClientId.set(client.clientId, {
         clientId: client.clientId,
+        roomId: client.roomId,
+        roomTitle,
         userName: client.userName,
         role: client.role,
+        statusText: client.statusText,
         deviceType: client.deviceType,
         inVideoCall: client.inVideoCall,
         joinedAtIso: client.joinedAtIso,
       });
     }
   });
-  return list;
+
+  return Array.from(byClientId.values()).sort((a, b) =>
+    a.userName.localeCompare(b.userName, 'es')
+  );
+}
+
+function getRoomParticipants(roomId: string): CommParticipantPublic[] {
+  return getAllCommParticipants().filter((p) => p.roomId === roomId);
+}
+
+function getRoomsSummaryPayload() {
+  const allParticipants = getAllCommParticipants();
+  const countByRoom = new Map<string, number>();
+  allParticipants.forEach((p) => {
+    countByRoom.set(p.roomId, (countByRoom.get(p.roomId) || 0) + 1);
+  });
+
+  return Array.from(commRooms.values()).map((r) => ({
+    id: r.id,
+    title: r.title,
+    subtitle: r.subtitle,
+    jitsiRoomName: r.jitsiRoomName,
+    isDirect: Boolean(r.isDirect),
+    onlineCount: countByRoom.get(r.id) || 0,
+    messageCount: r.messages.length,
+  }));
 }
 
 function broadcastToCommRoom(roomId: string, payload: unknown, excludeClientId?: string): void {
@@ -697,6 +822,38 @@ function broadcastToCommRoom(roomId: string, payload: unknown, excludeClientId?:
       client.ws.send(serialized);
     }
   });
+}
+
+function broadcastGlobalCommUpdate(): void {
+  const payload = JSON.stringify({
+    type: 'rooms:update',
+    rooms: getRoomsSummaryPayload(),
+    globalParticipants: getAllCommParticipants(),
+  });
+  commClients.forEach((client) => {
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(payload);
+    }
+  });
+}
+
+function sanitizeReplyTo(raw: unknown): CommMessageReply | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 64) : '';
+  const senderName = typeof obj.senderName === 'string' ? obj.senderName.trim().slice(0, 64) : '';
+  const textSnippet = typeof obj.textSnippet === 'string' ? obj.textSnippet.trim().slice(0, 140) : '';
+  if (!id || !senderName || !textSnippet) return undefined;
+  return { id, senderName, textSnippet };
+}
+
+function sanitizeMentions(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = raw
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim().slice(0, 64))
+    .slice(0, 10);
+  return cleaned.length > 0 ? Array.from(new Set(cleaned)) : undefined;
 }
 
 function appendRoomMessage(
@@ -721,6 +878,36 @@ function appendRoomMessage(
   }
   persistCommRooms();
   return { message: msg, duplicate: false };
+}
+
+function toggleMessageReaction(
+  room: CommRoomRecord,
+  msgId: string,
+  emoji: string,
+  userName: string
+): CommMessageRecord | null {
+  if (!ALLOWED_REACTION_CODES.has(emoji)) return null;
+  const cleanUser = userName.trim().slice(0, 64);
+  if (!cleanUser) return null;
+  const msg = room.messages.find((m) => m.id === msgId);
+  if (!msg) return null;
+
+  const current = { ...(msg.reactions || {}) };
+  const users = Array.isArray(current[emoji]) ? [...current[emoji]] : [];
+  const idx = users.indexOf(cleanUser);
+  if (idx >= 0) {
+    users.splice(idx, 1);
+  } else {
+    users.push(cleanUser);
+  }
+  if (users.length === 0) {
+    delete current[emoji];
+  } else {
+    current[emoji] = users;
+  }
+  msg.reactions = Object.keys(current).length > 0 ? current : undefined;
+  persistCommRooms();
+  return msg;
 }
 
 /* ============================================================================
@@ -1222,7 +1409,10 @@ async function startServer(): Promise<void> {
           const roomId = sanitizeRoomId(String(data.roomId || 'general-campana'));
           const customTitle =
             typeof data.roomTitle === 'string' ? data.roomTitle : undefined;
-          const room = getOrCreateCommRoom(roomId, customTitle);
+          const customSubtitle =
+            typeof data.roomSubtitle === 'string' ? data.roomSubtitle : undefined;
+          const isDirect = Boolean(data.isDirect) || roomId.startsWith('dm-');
+          const room = getOrCreateCommRoom(roomId, customTitle, customSubtitle, isDirect);
           const clientId =
             typeof data.clientId === 'string' && data.clientId.trim()
               ? data.clientId.trim().slice(0, 64)
@@ -1230,17 +1420,22 @@ async function startServer(): Promise<void> {
           const userName =
             typeof data.userName === 'string' && data.userName.trim()
               ? data.userName.trim().slice(0, 64)
-              : 'Técnico de Campo';
+              : 'Participante Invitado';
           const role =
             typeof data.role === 'string' && data.role.trim()
               ? data.role.trim().slice(0, 48)
               : 'Cuadrilla';
+          const statusText =
+            typeof data.statusText === 'string' && data.statusText.trim()
+              ? data.statusText.trim().slice(0, 40)
+              : 'Disponible';
           const deviceType = data.deviceType === 'Móvil' ? 'Móvil' : 'Escritorio';
           const inVideoCall = Boolean(data.inVideoCall);
 
-          // Remove from previous room if switching
+          // Remove from previous room / HTTP fallback registry if switching
           const prev = activeClientId ? commClients.get(activeClientId) : undefined;
           const prevRoomId = prev?.roomId;
+          httpCommParticipants.delete(clientId);
 
           activeClientId = clientId;
           commClients.set(clientId, {
@@ -1248,9 +1443,10 @@ async function startServer(): Promise<void> {
             roomId: room.id,
             userName,
             role,
+            statusText,
             deviceType,
             inVideoCall,
-            joinedAtIso: new Date().toISOString(),
+            joinedAtIso: prev?.joinedAtIso || new Date().toISOString(),
             ws,
           });
 
@@ -1271,17 +1467,12 @@ async function startServer(): Promise<void> {
                 title: room.title,
                 subtitle: room.subtitle,
                 jitsiRoomName: room.jitsiRoomName,
+                isDirect: Boolean(room.isDirect),
                 messages: room.messages,
               },
               participants: getRoomParticipants(room.id),
-              rooms: Array.from(commRooms.values()).map((r) => ({
-                id: r.id,
-                title: r.title,
-                subtitle: r.subtitle,
-                jitsiRoomName: r.jitsiRoomName,
-                onlineCount: getRoomParticipants(r.id).length,
-                messageCount: r.messages.length,
-              })),
+              globalParticipants: getAllCommParticipants(),
+              rooms: getRoomsSummaryPayload(),
             })
           );
 
@@ -1290,11 +1481,54 @@ async function startServer(): Promise<void> {
             roomId: room.id,
             participants: getRoomParticipants(room.id),
           });
+          broadcastGlobalCommUpdate();
           return;
         }
 
         const client = activeClientId ? commClients.get(activeClientId) : undefined;
         if (!client) return;
+
+        if (type === 'profile:update') {
+          const nextName =
+            typeof data.userName === 'string' && data.userName.trim()
+              ? data.userName.trim().slice(0, 64)
+              : client.userName;
+          const nextRole =
+            typeof data.role === 'string' && data.role.trim()
+              ? data.role.trim().slice(0, 48)
+              : client.role;
+          const nextStatus =
+            typeof data.statusText === 'string' && data.statusText.trim()
+              ? data.statusText.trim().slice(0, 40)
+              : client.statusText;
+
+          client.userName = nextName;
+          client.role = nextRole;
+          client.statusText = nextStatus;
+
+          broadcastToCommRoom(client.roomId, {
+            type: 'presence:update',
+            roomId: client.roomId,
+            participants: getRoomParticipants(client.roomId),
+          });
+          broadcastGlobalCommUpdate();
+          return;
+        }
+
+        if (type === 'typing:status') {
+          broadcastToCommRoom(
+            client.roomId,
+            {
+              type: 'typing:update',
+              roomId: client.roomId,
+              clientId: client.clientId,
+              userName: client.userName,
+              isTyping: Boolean(data.isTyping),
+            },
+            client.clientId
+          );
+          return;
+        }
 
         if (type === 'chat:send') {
           const text = typeof data.text === 'string' ? data.text.trim().slice(0, 2000) : '';
@@ -1308,6 +1542,8 @@ async function startServer(): Promise<void> {
             typeof data.tankRef === 'string' && data.tankRef.trim()
               ? data.tankRef.trim().slice(0, 16)
               : undefined;
+          const replyTo = sanitizeReplyTo(data.replyTo);
+          const mentions = sanitizeMentions(data.mentions);
           const kind = data.kind === 'call_invite' ? 'call_invite' : 'text';
           const clientMsgId =
             typeof data.clientMsgId === 'string'
@@ -1323,6 +1559,8 @@ async function startServer(): Promise<void> {
             text,
             otRef,
             tankRef,
+            replyTo,
+            mentions,
             kind,
           });
 
@@ -1332,6 +1570,23 @@ async function startServer(): Promise<void> {
               roomId: room.id,
               message,
             });
+            // Notify clients in other rooms about activity / mentions / DMs
+            const activityPayload = JSON.stringify({
+              type: 'room:activity',
+              roomId: room.id,
+              roomTitle: room.title,
+              isDirect: Boolean(room.isDirect),
+              senderId: client.clientId,
+              senderName: client.userName,
+              textSnippet: text.slice(0, 100),
+              mentions: mentions || [],
+            });
+            commClients.forEach((other) => {
+              if (other.roomId !== room.id && other.ws.readyState === WebSocket.OPEN) {
+                other.ws.send(activityPayload);
+              }
+            });
+            broadcastGlobalCommUpdate();
           } else {
             ws.send(
               JSON.stringify({
@@ -1344,6 +1599,23 @@ async function startServer(): Promise<void> {
           return;
         }
 
+        if (type === 'chat:react') {
+          const msgId = typeof data.msgId === 'string' ? data.msgId.trim().slice(0, 80) : '';
+          const emoji = typeof data.emoji === 'string' ? data.emoji.trim().slice(0, 8) : '';
+          if (!msgId || !emoji) return;
+          const room = getOrCreateCommRoom(client.roomId);
+          const updated = toggleMessageReaction(room, msgId, emoji, client.userName);
+          if (updated) {
+            broadcastToCommRoom(room.id, {
+              type: 'chat:reaction',
+              roomId: room.id,
+              msgId: updated.id,
+              reactions: updated.reactions || {},
+            });
+          }
+          return;
+        }
+
         if (type === 'call:status') {
           client.inVideoCall = Boolean(data.inVideoCall);
           broadcastToCommRoom(client.roomId, {
@@ -1351,6 +1623,7 @@ async function startServer(): Promise<void> {
             roomId: client.roomId,
             participants: getRoomParticipants(client.roomId),
           });
+          broadcastGlobalCommUpdate();
           return;
         }
 
@@ -1384,6 +1657,7 @@ async function startServer(): Promise<void> {
           roomId: client.roomId,
           participants: getRoomParticipants(client.roomId),
         });
+        broadcastGlobalCommUpdate();
       }
     });
   });
@@ -1392,15 +1666,73 @@ async function startServer(): Promise<void> {
 
   // Communications Center HTTP endpoints (initial list + HTTP fallback when WS unavailable)
   app.get('/api/comm/rooms', (_req: Request, res: Response) => {
-    const rooms = Array.from(commRooms.values()).map((r) => ({
-      id: r.id,
-      title: r.title,
-      subtitle: r.subtitle,
-      jitsiRoomName: r.jitsiRoomName,
-      onlineCount: getRoomParticipants(r.id).length,
-      messageCount: r.messages.length,
-    }));
-    res.status(200).json({ ok: true, rooms });
+    res.status(200).json({
+      ok: true,
+      rooms: getRoomsSummaryPayload(),
+      globalParticipants: getAllCommParticipants(),
+    });
+  });
+
+  app.post('/api/comm/rooms', (req: Request, res: Response) => {
+    const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const rawId = typeof req.body?.roomId === 'string' ? req.body.roomId.trim() : rawTitle;
+    const rawSubtitle = typeof req.body?.subtitle === 'string' ? req.body.subtitle.trim() : '';
+    const isDirect = Boolean(req.body?.isDirect);
+    if (!rawId) {
+      res.status(400).json({ ok: false, error: 'Nombre de sala requerido.' });
+      return;
+    }
+    const room = getOrCreateCommRoom(rawId, rawTitle || undefined, rawSubtitle || undefined, isDirect);
+    broadcastGlobalCommUpdate();
+    res.status(201).json({
+      ok: true,
+      room: {
+        id: room.id,
+        title: room.title,
+        subtitle: room.subtitle,
+        jitsiRoomName: room.jitsiRoomName,
+        isDirect: Boolean(room.isDirect),
+        onlineCount: getRoomParticipants(room.id).length,
+        messageCount: room.messages.length,
+      },
+    });
+  });
+
+  app.post('/api/comm/rooms/dm', (req: Request, res: Response) => {
+    const aName = typeof req.body?.fromName === 'string' ? req.body.fromName.trim().slice(0, 64) : '';
+    const bName = typeof req.body?.toName === 'string' ? req.body.toName.trim().slice(0, 64) : '';
+    const aKey = sanitizeRoomId(typeof req.body?.fromId === 'string' && req.body.fromId.trim() ? req.body.fromId : aName);
+    const bKey = sanitizeRoomId(typeof req.body?.toId === 'string' && req.body.toId.trim() ? req.body.toId : bName);
+    if (!aName || !bName) {
+      res.status(400).json({ ok: false, error: 'Se requieren ambos participantes.' });
+      return;
+    }
+    const pair = [aKey, bKey].sort();
+    const digest = crypto
+      .createHash('sha1')
+      .update(pair.join('::'))
+      .digest('hex')
+      .slice(0, 12);
+    const roomId = `dm-${digest}`;
+    const title = `Directo: ${aName} ↔ ${bName}`;
+    const room = getOrCreateCommRoom(
+      roomId,
+      title,
+      `Conversación privada entre ${aName} y ${bName}`,
+      true
+    );
+    broadcastGlobalCommUpdate();
+    res.status(200).json({
+      ok: true,
+      room: {
+        id: room.id,
+        title: room.title,
+        subtitle: room.subtitle,
+        jitsiRoomName: room.jitsiRoomName,
+        isDirect: true,
+        messages: room.messages,
+      },
+    });
   });
 
   app.get('/api/comm/rooms/:roomId', (req: Request, res: Response) => {
@@ -1412,9 +1744,70 @@ async function startServer(): Promise<void> {
         title: room.title,
         subtitle: room.subtitle,
         jitsiRoomName: room.jitsiRoomName,
+        isDirect: Boolean(room.isDirect),
         messages: room.messages,
       },
       participants: getRoomParticipants(room.id),
+      globalParticipants: getAllCommParticipants(),
+    });
+  });
+
+  app.post('/api/comm/rooms/:roomId/heartbeat', (req: Request, res: Response) => {
+    const room = getOrCreateCommRoom(String(req.params.roomId || 'general-campana'));
+    const clientId =
+      typeof req.body?.clientId === 'string' && req.body.clientId.trim()
+        ? req.body.clientId.trim().slice(0, 64)
+        : '';
+    if (!clientId) {
+      res.status(400).json({ ok: false, error: 'clientId requerido.' });
+      return;
+    }
+
+    // Only register in HTTP fallback map if not currently held by an open WebSocket
+    const wsClient = commClients.get(clientId);
+    if (!wsClient || wsClient.ws.readyState !== WebSocket.OPEN) {
+      const prev = httpCommParticipants.get(clientId);
+      const userName =
+        typeof req.body?.userName === 'string' && req.body.userName.trim()
+          ? req.body.userName.trim().slice(0, 64)
+          : prev?.userName || 'Participante Invitado';
+      const role =
+        typeof req.body?.role === 'string' && req.body.role.trim()
+          ? req.body.role.trim().slice(0, 48)
+          : prev?.role || 'Cuadrilla';
+      const statusText =
+        typeof req.body?.statusText === 'string' && req.body.statusText.trim()
+          ? req.body.statusText.trim().slice(0, 40)
+          : prev?.statusText || 'Disponible';
+      const deviceType = req.body?.deviceType === 'Móvil' ? 'Móvil' : 'Escritorio';
+      const inVideoCall = Boolean(req.body?.inVideoCall);
+
+      httpCommParticipants.set(clientId, {
+        clientId,
+        roomId: room.id,
+        userName,
+        role,
+        statusText,
+        deviceType,
+        inVideoCall,
+        joinedAtIso: prev?.joinedAtIso || new Date().toISOString(),
+        lastSeenMs: Date.now(),
+      });
+    }
+
+    res.status(200).json({
+      ok: true,
+      room: {
+        id: room.id,
+        title: room.title,
+        subtitle: room.subtitle,
+        jitsiRoomName: room.jitsiRoomName,
+        isDirect: Boolean(room.isDirect),
+        messages: room.messages,
+      },
+      participants: getRoomParticipants(room.id),
+      globalParticipants: getAllCommParticipants(),
+      rooms: getRoomsSummaryPayload(),
     });
   });
 
@@ -1431,7 +1824,7 @@ async function startServer(): Promise<void> {
     const senderName =
       typeof req.body?.senderName === 'string' && req.body.senderName.trim()
         ? req.body.senderName.trim().slice(0, 64)
-        : 'Técnico de Campo';
+        : 'Participante Invitado';
     const senderRole =
       typeof req.body?.senderRole === 'string' && req.body.senderRole.trim()
         ? req.body.senderRole.trim().slice(0, 48)
@@ -1440,6 +1833,8 @@ async function startServer(): Promise<void> {
       typeof req.body?.senderId === 'string' && req.body.senderId.trim()
         ? req.body.senderId.trim().slice(0, 64)
         : `http-${crypto.randomBytes(4).toString('hex')}`;
+    const replyTo = sanitizeReplyTo(req.body?.replyTo);
+    const mentions = sanitizeMentions(req.body?.mentions);
 
     const { message, duplicate } = appendRoomMessage(room, {
       clientMsgId: typeof req.body?.clientMsgId === 'string' ? req.body.clientMsgId : undefined,
@@ -1450,6 +1845,8 @@ async function startServer(): Promise<void> {
       text,
       otRef: typeof req.body?.otRef === 'string' ? req.body.otRef.slice(0, 32) : undefined,
       tankRef: typeof req.body?.tankRef === 'string' ? req.body.tankRef.slice(0, 16) : undefined,
+      replyTo,
+      mentions,
       kind: req.body?.kind === 'call_invite' ? 'call_invite' : 'text',
     });
 
@@ -1459,9 +1856,36 @@ async function startServer(): Promise<void> {
         roomId: room.id,
         message,
       });
+      broadcastGlobalCommUpdate();
     }
 
     res.status(201).json({ ok: true, message });
+  });
+
+  app.post('/api/comm/rooms/:roomId/messages/:msgId/react', (req: Request, res: Response) => {
+    const room = getOrCreateCommRoom(String(req.params.roomId || 'general-campana'));
+    const msgId = String(req.params.msgId || '').trim().slice(0, 80);
+    const emoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim().slice(0, 8) : '';
+    const userName =
+      typeof req.body?.userName === 'string' && req.body.userName.trim()
+        ? req.body.userName.trim().slice(0, 64)
+        : '';
+    if (!msgId || !emoji || !userName) {
+      res.status(400).json({ ok: false, error: 'Datos de reacción inválidos.' });
+      return;
+    }
+    const updated = toggleMessageReaction(room, msgId, emoji, userName);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: 'Mensaje o reacción no válida.' });
+      return;
+    }
+    broadcastToCommRoom(room.id, {
+      type: 'chat:reaction',
+      roomId: room.id,
+      msgId: updated.id,
+      reactions: updated.reactions || {},
+    });
+    res.status(200).json({ ok: true, msgId: updated.id, reactions: updated.reactions || {} });
   });
 
   app.post('/api/qr-transfer', (req: Request, res: Response) => {
@@ -1830,6 +2254,145 @@ async function startServer(): Promise<void> {
   app.get('/api/testigos-auth/session', (req: Request, res: Response) => {
     const token = extractBearerToken(req);
     if (!verifyTestigosSessionToken(token)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Sesión bloqueada o expirada.',
+      });
+      return;
+    }
+    res.status(200).json({ ok: true });
+  });
+
+  // Presupuesto y Cómputos Métricos Module Access Control Routes
+  app.get('/api/budget-auth/status', (_req: Request, res: Response) => {
+    const envPass = getEnvBudgetPasscode();
+    const claimed = loadClaimedBudgetAuth();
+    const mode = envPass
+      ? 'configured_env'
+      : claimed
+        ? 'configured_claimed'
+        : 'needs_claim';
+    res.status(200).json({
+      ok: true,
+      mode,
+    });
+  });
+
+  app.post('/api/budget-auth/claim', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos. Espera unos minutos antes de reintentar.',
+      });
+      return;
+    }
+
+    if (getEnvBudgetPasscode() || loadClaimedBudgetAuth()) {
+      res.status(409).json({
+        ok: false,
+        error: 'La clave de acceso del módulo ya fue configurada.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (rawPasscode.length < 4 || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'La clave debe tener entre 4 y 64 caracteres.',
+      });
+      return;
+    }
+
+    try {
+      const saltHex = crypto.randomBytes(16).toString('hex');
+      const hashHex = crypto.scryptSync(rawPasscode, saltHex, 64).toString('hex');
+      const record: StoredDeployAuth = {
+        saltHex,
+        hashHex,
+        createdAt: new Date().toISOString(),
+      };
+      fs.writeFileSync(BUDGET_AUTH_FILE, JSON.stringify(record), {
+        mode: 0o600,
+        flag: 'wx',
+      });
+      const token = signBudgetSessionToken();
+      res.status(201).json({
+        ok: true,
+        token,
+      });
+    } catch {
+      res.status(409).json({
+        ok: false,
+        error: 'No se pudo registrar la clave inicial (ya existe o no hay permisos).',
+      });
+    }
+  });
+
+  app.post('/api/budget-auth/verify', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos fallidos. Espera unos minutos.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (!rawPasscode || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'Ingresa una clave de acceso válida.',
+      });
+      return;
+    }
+
+    const envPass = getEnvBudgetPasscode();
+    if (envPass) {
+      if (!verifyPasscodeAgainstEnv(rawPasscode, envPass)) {
+        res.status(401).json({
+          ok: false,
+          error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+        });
+        return;
+      }
+      res.status(200).json({
+        ok: true,
+        token: signBudgetSessionToken(),
+      });
+      return;
+    }
+
+    const claimed = loadClaimedBudgetAuth();
+    if (!claimed) {
+      res.status(409).json({
+        ok: false,
+        error: 'Aún no se ha configurado la clave inicial.',
+      });
+      return;
+    }
+
+    if (!verifyPasscodeAgainstClaimed(rawPasscode, claimed)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      token: signBudgetSessionToken(),
+    });
+  });
+
+  app.get('/api/budget-auth/session', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!verifyBudgetSessionToken(token)) {
       res.status(401).json({
         ok: false,
         error: 'Sesión bloqueada o expirada.',

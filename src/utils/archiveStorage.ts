@@ -584,11 +584,399 @@ export function inferFileCategory(fileName: string, mimeType: string): FileCateg
   return 'other';
 }
 
+export interface NativeAppOption {
+  id: string;
+  label: string;
+  platformHint: string;
+  description: string;
+  launchMode: 'share_or_download' | 'share_sheet' | 'new_tab_viewer';
+  recommended?: boolean;
+}
+
+export interface DetectedFileAppProfile {
+  extension: string;
+  category: FileCategory;
+  categoryLabel: string;
+  apps: NativeAppOption[];
+  defaultAppId: string;
+}
+
+const PREFERRED_NATIVE_APP_KEY = 'sgm_api653_preferred_native_app_v1';
+
+export function loadPreferredNativeAppsByExt(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(PREFERRED_NATIVE_APP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k.toUpperCase()] = v.trim();
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function savePreferredNativeAppForExt(
+  extension: string,
+  appId: string
+): Record<string, string> {
+  const cleanExt = extension.trim().toUpperCase();
+  const current = loadPreferredNativeAppsByExt();
+  if (!cleanExt || !appId.trim()) return current;
+  const next = { ...current, [cleanExt]: appId.trim() };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(PREFERRED_NATIVE_APP_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota restrictions
+    }
+  }
+  return next;
+}
+
+export function getNativeAppOptionsForExtension(
+  fileName: string,
+  rawMimeType = ''
+): DetectedFileAppProfile {
+  const ext = inferFileExtension(fileName, rawMimeType).toUpperCase();
+  const category = inferFileCategory(fileName, rawMimeType);
+  const prefs = loadPreferredNativeAppsByExt();
+
+  let categoryLabel = 'Archivo del dispositivo';
+  let apps: NativeAppOption[];
+
+  if (
+    category === 'spreadsheet' ||
+    ['XLS', 'XLSX', 'XLSM', 'XLSB', 'XLTX', 'CSV', 'ODS'].includes(ext)
+  ) {
+    categoryLabel = 'Hoja de cálculo';
+    apps = [
+      {
+        id: 'ms_excel',
+        label: 'Microsoft Excel',
+        platformHint: 'Windows / macOS / Android / iOS',
+        description: 'Abrir libro y fórmulas con Microsoft Excel instalado en el dispositivo.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'google_sheets',
+        label: 'Google Sheets (Hojas de cálculo)',
+        platformHint: 'Android / iOS / Web',
+        description: 'Enviar o abrir la hoja de cálculo en Google Sheets.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'libreoffice_wps',
+        label: 'LibreOffice Calc / WPS Office',
+        platformHint: 'Escritorio / Móvil',
+        description: 'Abrir con suite ofimática alternativa compatible (.xlsx/.csv/.ods).',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Mostrar el selector nativo del sistema operativo para elegir otra app.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else if (
+    category === 'word' ||
+    ['DOC', 'DOCX', 'DOCM', 'DOTX', 'DOTM', 'RTF', 'ODT'].includes(ext)
+  ) {
+    categoryLabel = 'Documento de texto / Word';
+    apps = [
+      {
+        id: 'ms_word',
+        label: 'Microsoft Word',
+        platformHint: 'Windows / macOS / Android / iOS',
+        description: 'Abrir documento con formato corporativo en Microsoft Word.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'google_docs',
+        label: 'Google Docs (Documentos)',
+        platformHint: 'Android / iOS / Web',
+        description: 'Abrir o compartir el documento con Google Docs.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'pages_libreoffice',
+        label: 'Apple Pages / LibreOffice Writer / WPS',
+        platformHint: 'iOS / macOS / Linux / Móvil',
+        description: 'Abrir con procesador de texto compatible instalado.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Mostrar el menú nativo del sistema para seleccionar aplicación.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else if (ext === 'PDF') {
+    categoryLabel = 'Documento PDF';
+    apps = [
+      {
+        id: 'adobe_acrobat',
+        label: 'Adobe Acrobat Reader',
+        platformHint: 'Windows / macOS / Android / iOS',
+        description: 'Abrir PDF con Adobe Acrobat Reader del dispositivo.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'browser_pdf_tab',
+        label: 'Visor PDF del navegador (Nueva pestaña)',
+        platformHint: 'Navegador actual',
+        description: 'Abrir el PDF directamente en el visor nativo del navegador.',
+        launchMode: 'new_tab_viewer',
+      },
+      {
+        id: 'google_drive_pdf',
+        label: 'Visor Drive PDF / Apple Archivos',
+        platformHint: 'Android / iOS',
+        description: 'Enviar el documento al visor PDF móvil de Drive o Archivos.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Mostrar el selector nativo del sistema para elegir visor PDF.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else if (['VSD', 'VSDX', 'VSDM'].includes(ext)) {
+    categoryLabel = 'Diagrama Microsoft Visio';
+    apps = [
+      {
+        id: 'ms_visio',
+        label: 'Microsoft Visio',
+        platformHint: 'Windows / Microsoft 365',
+        description: 'Abrir diagrama técnico con Microsoft Visio.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'drawio_viewer',
+        label: 'draw.io / Visor de diagramas compatible',
+        platformHint: 'Escritorio / Móvil',
+        description: 'Abrir archivo .vsdx con visor compatible.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Elegir aplicación desde el menú nativo del equipo.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else if (
+    category === 'office' ||
+    ['PPT', 'PPTX', 'PPTM', 'PPSX', 'POTX', 'ODP'].includes(ext)
+  ) {
+    categoryLabel = 'Presentación / Suite Office';
+    apps = [
+      {
+        id: 'ms_powerpoint',
+        label: 'Microsoft PowerPoint / Office',
+        platformHint: 'Windows / macOS / Android / iOS',
+        description: 'Abrir archivo con Microsoft PowerPoint o suite Office.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'google_slides',
+        label: 'Google Slides (Presentaciones)',
+        platformHint: 'Android / iOS / Web',
+        description: 'Abrir presentación con Google Slides.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'keynote_impress',
+        label: 'Apple Keynote / LibreOffice Impress',
+        platformHint: 'iOS / macOS / Escritorio',
+        description: 'Abrir con visor de presentaciones compatible.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Mostrar menú nativo de aplicaciones del dispositivo.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else if (category === 'project') {
+    categoryLabel = 'Cronograma de Proyecto';
+    apps = [
+      {
+        id: 'ms_project',
+        label: 'Microsoft Project',
+        platformHint: 'Windows / Microsoft 365',
+        description: 'Abrir cronograma (.mpp/.xml) con Microsoft Project.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'project_viewer',
+        label: 'Project Plan 365 / GanttProject / Visor MPP',
+        platformHint: 'Android / iOS / Escritorio',
+        description: 'Abrir archivo de planificación con visor compatible.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Elegir otra aplicación desde el menú del sistema.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else if (category === 'blueprint') {
+    categoryLabel = 'Plano CAD / Ingeniería';
+    apps = [
+      {
+        id: 'autocad',
+        label: 'AutoCAD / AutoCAD Mobile',
+        platformHint: 'Windows / macOS / Android / iOS',
+        description: 'Abrir plano técnico (.dwg/.dxf) con Autodesk AutoCAD.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'dwg_fastview',
+        label: 'DWG FastView / Autodesk Viewer',
+        platformHint: 'Android / iOS / Escritorio',
+        description: 'Visualizar y medir planos CAD con visor ligero móvil.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'librecad_bricscad',
+        label: 'BricsCAD / LibreCAD / QCAD',
+        platformHint: 'Escritorio',
+        description: 'Abrir archivo CAD con software compatible.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Mostrar selector nativo del sistema operativo.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else if (category === 'image') {
+    categoryLabel = 'Imagen / Testigo Fotográfico';
+    apps = [
+      {
+        id: 'device_gallery',
+        label: 'Galería / Fotos del dispositivo',
+        platformHint: 'Android / iOS / Windows / macOS',
+        description: 'Abrir imagen en la aplicación nativa de Galería o Fotos.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'browser_image_tab',
+        label: 'Visor de imagen en nueva pestaña',
+        platformHint: 'Navegador actual',
+        description: 'Abrir imagen en resolución completa en una nueva pestaña.',
+        launchMode: 'new_tab_viewer',
+      },
+      {
+        id: 'image_editor',
+        label: 'Editor / Anotación de imágenes',
+        platformHint: 'Dispositivo',
+        description: 'Enviar imagen a editor o aplicación de marcado del equipo.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else if (category === 'video') {
+    categoryLabel = 'Vídeo de Inspección';
+    apps = [
+      {
+        id: 'device_video_player',
+        label: 'Reproductor de Vídeo del dispositivo',
+        platformHint: 'Android / iOS / Windows / macOS',
+        description: 'Reproducir con el reproductor multimedia predeterminado.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'vlc_player',
+        label: 'VLC Media Player',
+        platformHint: 'Móvil / Escritorio',
+        description: 'Enviar o abrir vídeo para reproducción en VLC.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Elegir reproductor desde el menú nativo del equipo.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  } else {
+    categoryLabel = 'Texto / Datos Técnicos';
+    apps = [
+      {
+        id: 'system_editor',
+        label: 'Visor / Editor predeterminado del dispositivo',
+        platformHint: 'Sistema operativo',
+        description: 'Abrir archivo con la aplicación asociada a esta extensión.',
+        launchMode: 'share_or_download',
+        recommended: true,
+      },
+      {
+        id: 'code_text_editor',
+        label: 'Bloc de notas / VS Code / Editor de texto',
+        platformHint: 'Escritorio / Móvil',
+        description: 'Abrir archivo con editor de texto o datos estructurados.',
+        launchMode: 'share_or_download',
+      },
+      {
+        id: 'system_chooser',
+        label: 'Selector nativo del dispositivo ("Abrir con...")',
+        platformHint: 'Menú del sistema',
+        description: 'Mostrar selector nativo del sistema operativo.',
+        launchMode: 'share_sheet',
+      },
+    ];
+  }
+
+  const savedId = prefs[ext];
+  const defaultAppId =
+    savedId && apps.some((a) => a.id === savedId)
+      ? savedId
+      : apps.find((a) => a.recommended)?.id ?? apps[0].id;
+
+  return {
+    extension: ext,
+    category,
+    categoryLabel,
+    apps,
+    defaultAppId,
+  };
+}
+
 export function getNativeAppHint(fileName: string, category: FileCategory): string {
   const ext = inferFileExtension(fileName, '').toUpperCase();
   if (ext === 'PDF') return 'Visor PDF / Adobe Acrobat / Vista previa';
   if (category === 'word') return 'Microsoft Word / Google Docs / Pages';
-  if (category === 'spreadsheet') return 'Microsoft Excel / Hojas de cálculo';
+  if (category === 'spreadsheet') return 'Microsoft Excel / Google Sheets';
   if (category === 'office') return 'Microsoft Office (PowerPoint / Visio / Publisher)';
   if (category === 'project') return 'Microsoft Project / Visor MPP';
   if (category === 'blueprint') return 'AutoCAD / AutoCAD Mobile / DWG FastView';
@@ -600,12 +988,36 @@ export function getNativeAppHint(fileName: string, category: FileCategory): stri
 export async function openArchiveFileWithNativeApp(
   blob: Blob,
   fileName: string,
-  rawMimeType?: string
-): Promise<{ method: 'share_sheet' | 'download_launch' | 'cancelled' }> {
+  rawMimeType?: string,
+  options?: { selectedApp?: NativeAppOption }
+): Promise<{
+  method: 'share_sheet' | 'download_launch' | 'new_tab_viewer' | 'cancelled';
+  selectedAppLabel: string;
+}> {
   const mimeType = resolveStandardMimeType(fileName, rawMimeType || blob.type);
   const typedBlob = blob.type === mimeType ? blob : new Blob([blob], { type: mimeType });
+  const selectedAppLabel =
+    options?.selectedApp?.label ??
+    getNativeAppHint(fileName, inferFileCategory(fileName, mimeType));
 
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+  if (options?.selectedApp?.launchMode === 'new_tab_viewer') {
+    const url = URL.createObjectURL(typedBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return { method: 'new_tab_viewer', selectedAppLabel };
+  }
+
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof File !== 'undefined'
+  ) {
     try {
       const nativeFile = new File([typedBlob], fileName, {
         type: mimeType,
@@ -617,12 +1029,15 @@ export async function openArchiveFileWithNativeApp(
         await navigator.share({
           files: [nativeFile],
           title: fileName,
+          text: options?.selectedApp
+            ? `Abrir "${fileName}" con ${options.selectedApp.label}`
+            : undefined,
         });
-        return { method: 'share_sheet' };
+        return { method: 'share_sheet', selectedAppLabel };
       }
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
-        return { method: 'cancelled' };
+        return { method: 'cancelled', selectedAppLabel };
       }
       // Fall through to typed download launch
     }
@@ -637,7 +1052,7 @@ export async function openArchiveFileWithNativeApp(
   a.click();
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-  return { method: 'download_launch' };
+  return { method: 'download_launch', selectedAppLabel };
 }
 
 export function formatArchiveBytes(bytes: number): string {

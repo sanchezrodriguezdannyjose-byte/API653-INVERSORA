@@ -79,7 +79,7 @@ import {
 } from './types/personnel';
 import { OrderDetailModal } from './components/OrderDetailModal';
 import { ScheduleView } from './components/ScheduleView';
-import { PdfDocsModal } from './components/PdfDocsModal';
+import { PdfDocTab, PdfDocsModal } from './components/PdfDocsModal';
 import {
   ExportReportContent,
   PrintableStatusReportModal,
@@ -451,6 +451,7 @@ function AppWorkspace() {
   const [deployPreflightMeta, setDeployPreflightMeta] =
     useState<DeployPreflightResponse | null>(null);
   const [dismissedPreflightBanner, setDismissedPreflightBanner] = useState(false);
+  const [pdfDocsInitialTab, setPdfDocsInitialTab] = useState<PdfDocTab>('ordenes');
 
   useEffect(() => {
     let mounted = true;
@@ -2064,13 +2065,13 @@ function AppWorkspace() {
     {
       id: 'presupuesto',
       group: 'operativo',
-      title: 'Presupuesto',
-      subtitle: 'Control Financiero y Tarifas HH',
-      meta: '3,536 HH / Tanque Base',
+      title: 'Presupuesto y Cómputos',
+      subtitle: 'Cómputos Métricos · Tarifas HH',
+      meta: '109 Partidas · 3,536 HH',
       icon: <Calculator className="h-7 w-7" />,
       windowIcon: <Calculator className="h-5 w-5" />,
       windowSubtitle:
-        'Estimación presupuestaria por especialidad HH del EDT y partidas de suministros/NDT',
+        'Cómputos Métricos oficiales GTEC-IM-ET-2023-009 (20 capítulos, 109 partidas) y tarifas HH del EDT',
     },
     {
       id: 'personal',
@@ -3346,6 +3347,10 @@ function AppWorkspace() {
             programEpoch={programEpoch}
             workOrders={allWorkOrders}
             fieldStateMap={fieldStateMap}
+            onOpenComputosPdf={() => {
+              setPdfDocsInitialTab('computos_metricos');
+              openSimpleModal('pdf_docs');
+            }}
           />
         )}
 
@@ -3522,6 +3527,11 @@ function AppWorkspace() {
           <CommunicationsCenterModuleView
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             activeUserRole={activeUserProfile?.roleLabel ?? 'Equipo de Mantenimiento API 653'}
+            personnelDirectory={personnelRoster.map((p) => ({
+              id: p.id,
+              name: p.fullName,
+              role: p.cargoEspecifico || p.especialidad,
+            }))}
             workOrders={allWorkOrders}
             onSelectWorkOrder={handleOpenWorkOrder}
           />
@@ -3619,7 +3629,11 @@ function AppWorkspace() {
       {/* Source PDFs Viewer Modal */}
       <PdfDocsModal
         isOpen={modal.kind === 'pdf_docs'}
-        onClose={closeModal}
+        initialDoc={pdfDocsInitialTab}
+        onClose={() => {
+          setPdfDocsInitialTab('ordenes');
+          closeModal();
+        }}
       />
 
       {/* Simplified Print / PDF Export Modal */}

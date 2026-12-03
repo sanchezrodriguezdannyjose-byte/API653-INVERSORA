@@ -92,9 +92,11 @@ import {
   ArchiveFileRecord,
   ArchiveFolderRecord,
   ArchiveMovementRecord,
+  DetectedFileAppProfile,
   DeviceStorageStatus,
   FileCategory,
   MAX_ARCHIVE_FILE_BYTES,
+  NativeAppOption,
   SUPPORTED_ARCHIVE_FORMATS,
   buildArchiveZipBlob,
   buildPortableArchiveBackupBlob,
@@ -102,6 +104,7 @@ import {
   formatArchiveBytes,
   generateUniqueArchiveId,
   getNativeAppHint,
+  getNativeAppOptionsForExtension,
   hydrateArchiveStateFromDeviceDb,
   importPortableArchiveBackupFile,
   inferFileCategory,
@@ -123,6 +126,7 @@ import {
   saveLocalArchiveBlob,
   saveLocalArchiveFiles,
   saveLocalArchiveFolders,
+  savePreferredNativeAppForExt,
 } from '../../utils/archiveStorage';
 
 type FilterTab = 'registros' | 'normativa_api' | 'sistema_sgm' | 'todas';
@@ -1005,6 +1009,21 @@ export function GlobalArchiverModuleView({
     loading: boolean;
     error: string | null;
   } | null>(null);
+  const [previewSelectedAppId, setPreviewSelectedAppId] = useState<string>('');
+  const [previewRememberApp, setPreviewRememberApp] = useState<boolean>(true);
+
+  const [nativeAppPicker, setNativeAppPicker] = useState<{
+    fileName: string;
+    mimeType: string;
+    category: FileCategory;
+    sizeLabel?: string;
+    profile: DetectedFileAppProfile;
+    selectedAppId: string;
+    rememberChoice: boolean;
+    loadBlob: () => Promise<Blob | null>;
+    onOpenPreview?: () => void;
+  } | null>(null);
+  const [nativeLaunchLoading, setNativeLaunchLoading] = useState<boolean>(false);
 
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [backingUpEvidenceId, setBackingUpEvidenceId] = useState<string | null>(null);
@@ -1022,6 +1041,7 @@ export function GlobalArchiverModuleView({
     editFileModal !== null ||
     deleteConfirmModal !== null ||
     previewState !== null ||
+    nativeAppPicker !== null ||
     deviceModalOpen;
 
   useEffect(() => {
@@ -1242,6 +1262,25 @@ export function GlobalArchiverModuleView({
         assetUrl: INSTITUTIONAL_META.pdfManualMaestroPath,
         buildBlob: async () => {
           const { buffer } = await fetchPdfWithOfflineCache(INSTITUTIONAL_META.pdfManualMaestroPath);
+          return new Blob([buffer], { type: 'application/pdf' });
+        },
+      },
+      {
+        id: 'sys-pdf-computos-metricos',
+        folderId: 'normativa_api_653',
+        name: 'Computos_Metricos_GTEC_IM_ET_2023_009_Rev4.pdf',
+        extension: 'PDF',
+        fileCategory: 'document',
+        sizeLabel: '250 págs.',
+        sizeBytesApprox: 10562,
+        tankTag: 'T-23-01',
+        description:
+          'Cómputos Métricos y Especificaciones Técnicas TK 23-01 PD Guatire: 20 capítulos (6.1–6.20), 109 partidas',
+        sourceLabel: 'Documento Oficial',
+        previewKind: 'pdf_asset',
+        assetUrl: INSTITUTIONAL_META.pdfComputosMetricosPath,
+        buildBlob: async () => {
+          const { buffer } = await fetchPdfWithOfflineCache(INSTITUTIONAL_META.pdfComputosMetricosPath);
           return new Blob([buffer], { type: 'application/pdf' });
         },
       }
@@ -2065,18 +2104,34 @@ export function GlobalArchiverModuleView({
     }
   };
 
+  const previewAppProfile = useMemo(() => {
+    if (!previewState) return null;
+    return getNativeAppOptionsForExtension(previewState.title, previewState.mimeType);
+  }, [previewState?.title, previewState?.mimeType]);
+
+  useEffect(() => {
+    if (previewAppProfile) {
+      setPreviewSelectedAppId(previewAppProfile.defaultAppId);
+    } else {
+      setPreviewSelectedAppId('');
+    }
+  }, [previewAppProfile]);
+
   const notifyNativeOpenResult = (
     fileName: string,
     category: FileCategory,
-    method: 'share_sheet' | 'download_launch' | 'cancelled'
+    method: 'share_sheet' | 'download_launch' | 'new_tab_viewer' | 'cancelled',
+    selectedAppLabel?: string
   ) => {
     if (method === 'cancelled') return;
-    const appHint = getNativeAppHint(fileName, category);
-    if (method === 'share_sheet') {
-      showToast(`"${fileName}" enviado al menú nativo para abrir con ${appHint}.`);
+    const appLabel = selectedAppLabel || getNativeAppHint(fileName, category);
+    if (method === 'new_tab_viewer') {
+      showToast(`"${fileName}" abierto en ${appLabel}.`);
+    } else if (method === 'share_sheet') {
+      showToast(`"${fileName}" enviado al menú nativo para abrir con ${appLabel}.`);
     } else {
       showToast(
-        `"${fileName}" guardado en Descargas del dispositivo; tócalo para abrirlo con ${appHint}.`
+        `"${fileName}" preparado para ${appLabel} (descargado al dispositivo; tócalo para abrirlo en la app elegida).`
       );
     }
   };
@@ -2094,20 +2149,19 @@ export function GlobalArchiverModuleView({
     }
   };
 
-  const handleOpenStoredFileNative = async (file: ArchiveFileRecord) => {
-    try {
-      const blob = await resolveFileBlob(file);
-      if (!blob) {
-        showToast('No se pudo leer el archivo desde la memoria del dispositivo.');
-        return;
-      }
-      const { method } = await openArchiveFileWithNativeApp(blob, file.name, file.mimeType);
-      notifyNativeOpenResult(file.name, file.fileCategory, method);
-    } catch (err) {
-      setStorageErrorMsg(
-        err instanceof Error ? err.message : 'Error al abrir el archivo con programa nativo.'
-      );
-    }
+  const handleOpenStoredFileNative = (file: ArchiveFileRecord) => {
+    const profile = getNativeAppOptionsForExtension(file.name, file.mimeType);
+    setNativeAppPicker({
+      fileName: file.name,
+      mimeType: file.mimeType,
+      category: file.fileCategory,
+      sizeLabel: formatArchiveBytes(file.sizeBytes),
+      profile,
+      selectedAppId: profile.defaultAppId,
+      rememberChoice: true,
+      loadBlob: () => resolveFileBlob(file),
+      onOpenPreview: () => void handlePreviewStoredFile(file),
+    });
   };
 
   // Preview / Download System Virtual Item
@@ -2166,30 +2220,84 @@ export function GlobalArchiverModuleView({
     }
   };
 
-  const handleOpenSystemItemNative = async (item: SystemVirtualItem) => {
+  const handleOpenSystemItemNative = (item: SystemVirtualItem) => {
+    const guessedMime = resolveStandardMimeType(item.name);
+    const profile = getNativeAppOptionsForExtension(item.name, guessedMime);
+    setNativeAppPicker({
+      fileName: item.name,
+      mimeType: guessedMime,
+      category: item.fileCategory,
+      sizeLabel: item.sizeLabel,
+      profile,
+      selectedAppId: profile.defaultAppId,
+      rememberChoice: true,
+      loadBlob: () => item.buildBlob(),
+      onOpenPreview: () => void handlePreviewSystemItem(item),
+    });
+  };
+
+  const handleConfirmNativeAppLaunch = async () => {
+    if (!nativeAppPicker) return;
+    const selectedApp: NativeAppOption | undefined =
+      nativeAppPicker.profile.apps.find((a) => a.id === nativeAppPicker.selectedAppId) ??
+      nativeAppPicker.profile.apps[0];
+
+    setNativeLaunchLoading(true);
     try {
-      const blob = await item.buildBlob();
-      const { method } = await openArchiveFileWithNativeApp(blob, item.name, blob.type);
-      notifyNativeOpenResult(item.name, item.fileCategory, method);
+      const blob = await nativeAppPicker.loadBlob();
+      if (!blob) {
+        showToast('No se pudo leer el archivo desde la memoria del dispositivo.');
+        return;
+      }
+      if (nativeAppPicker.rememberChoice && selectedApp) {
+        savePreferredNativeAppForExt(nativeAppPicker.profile.extension, selectedApp.id);
+      }
+      const { method, selectedAppLabel } = await openArchiveFileWithNativeApp(
+        blob,
+        nativeAppPicker.fileName,
+        nativeAppPicker.mimeType || blob.type,
+        { selectedApp }
+      );
+      setNativeAppPicker(null);
+      notifyNativeOpenResult(
+        nativeAppPicker.fileName,
+        nativeAppPicker.category,
+        method,
+        selectedAppLabel
+      );
     } catch (err) {
       setStorageErrorMsg(
-        err instanceof Error ? err.message : 'Error al abrir documento con programa nativo.'
+        err instanceof Error ? err.message : 'Error al abrir el archivo con la aplicación seleccionada.'
       );
+    } finally {
+      setNativeLaunchLoading(false);
     }
   };
 
   const handleOpenPreviewBlobNative = async () => {
-    if (!previewState?.blob) return;
+    if (!previewState?.blob || !previewAppProfile) return;
+    const selectedApp =
+      previewAppProfile.apps.find((a) => a.id === previewSelectedAppId) ??
+      previewAppProfile.apps[0];
     try {
-      const { method } = await openArchiveFileWithNativeApp(
+      if (previewRememberApp && selectedApp) {
+        savePreferredNativeAppForExt(previewAppProfile.extension, selectedApp.id);
+      }
+      const { method, selectedAppLabel } = await openArchiveFileWithNativeApp(
         previewState.blob,
         previewState.title,
-        previewState.mimeType
+        previewState.mimeType,
+        { selectedApp }
       );
-      notifyNativeOpenResult(previewState.title, previewState.category, method);
+      notifyNativeOpenResult(
+        previewState.title,
+        previewState.category,
+        method,
+        selectedAppLabel
+      );
     } catch (err) {
       setStorageErrorMsg(
-        err instanceof Error ? err.message : 'No se pudo enviar el archivo al programa nativo.'
+        err instanceof Error ? err.message : 'No se pudo enviar el archivo a la aplicación seleccionada.'
       );
     }
   };
@@ -2894,9 +3002,9 @@ export function GlobalArchiverModuleView({
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => void handleOpenStoredFileNative(f)}
+                    onClick={() => handleOpenStoredFileNative(f)}
                     className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
-                    title={`Abrir con ${getNativeAppHint(f.name, f.fileCategory)}`}
+                    title={`Elegir app nativa (${getNativeAppHint(f.name, f.fileCategory)})`}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                   </button>
@@ -2932,9 +3040,9 @@ export function GlobalArchiverModuleView({
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => void handleOpenSystemItemNative(item)}
+                    onClick={() => handleOpenSystemItemNative(item)}
                     className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
-                    title={`Abrir con ${getNativeAppHint(item.name, item.fileCategory)}`}
+                    title={`Elegir app nativa (${getNativeAppHint(item.name, item.fileCategory)})`}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                   </button>
@@ -3099,12 +3207,12 @@ export function GlobalArchiverModuleView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleOpenStoredFileNative(file)}
-                        title={`Abrir con programa nativo (${getNativeAppHint(file.name, file.fileCategory)})`}
+                        onClick={() => handleOpenStoredFileNative(file)}
+                        title={`Elegir aplicación nativa para .${file.extension} (${getNativeAppHint(file.name, file.fileCategory)})`}
                         className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Abrir</span>
+                        <span className="hidden sm:inline">Abrir con...</span>
                       </button>
                       <button
                         type="button"
@@ -3195,12 +3303,12 @@ export function GlobalArchiverModuleView({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleOpenSystemItemNative(item)}
-                        title={`Abrir con ${getNativeAppHint(item.name, item.fileCategory)}`}
+                        onClick={() => handleOpenSystemItemNative(item)}
+                        title={`Elegir aplicación nativa para .${item.extension} (${getNativeAppHint(item.name, item.fileCategory)})`}
                         className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Abrir</span>
+                        <span className="hidden sm:inline">Abrir con...</span>
                       </button>
                       <button
                         type="button"
@@ -4004,18 +4112,34 @@ export function GlobalArchiverModuleView({
                 <p className="truncate text-[11px] text-slate-400">{previewState.subtitle}</p>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
-                {previewState.blob && (
+              <div className="flex flex-wrap shrink-0 items-center gap-2">
+                {previewState.blob && previewAppProfile && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => void handleOpenPreviewBlobNative()}
-                      title={`Abrir con ${getNativeAppHint(previewState.title, previewState.category)}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>Abrir en app nativa</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-slate-900/90 px-2 py-1">
+                      <span className="hidden font-mono text-[10px] font-bold text-emerald-300 sm:inline">
+                        .{previewAppProfile.extension}
+                      </span>
+                      <select
+                        aria-label="Seleccionar aplicación nativa del dispositivo"
+                        value={previewSelectedAppId}
+                        onChange={(e) => setPreviewSelectedAppId(e.target.value)}
+                        className="max-w-[180px] rounded bg-slate-900 text-xs font-semibold text-slate-100 focus:outline-none"
+                      >
+                        {previewAppProfile.apps.map((app) => (
+                          <option key={app.id} value={app.id}>
+                            {app.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenPreviewBlobNative()}
+                        className="inline-flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>Abrir</span>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
@@ -4105,38 +4229,268 @@ export function GlobalArchiverModuleView({
                   </div>
                   <div className="space-y-1">
                     <div className="text-sm font-bold text-white">{previewState.title}</div>
-                    <div className="text-xs font-semibold text-emerald-300">
-                      Programa recomendado: {getNativeAppHint(previewState.title, previewState.category)}
-                    </div>
+                    {previewAppProfile && (
+                      <div className="text-xs font-semibold text-emerald-300">
+                        Extensión detectada: .{previewAppProfile.extension} · {previewAppProfile.categoryLabel}
+                      </div>
+                    )}
                   </div>
                   <p className="max-w-md text-xs leading-relaxed text-slate-400">
-                    Este archivo ({previewState.extension}) está guardado íntegro en tu dispositivo. Ábrelo directamente con el programa nativo instalado en tu teléfono o PC (Word, Excel, PowerPoint/Visio, Microsoft Project, AutoCAD o visor compatible).
+                    Este archivo ({previewState.extension}) está guardado íntegro en tu dispositivo. Elige debajo con qué aplicación nativa deseas abrirlo:
                   </p>
-                  {previewState.blob && (
-                    <div className="flex flex-wrap items-center justify-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenPreviewBlobNative()}
-                        className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                        <span>Abrir con programa nativo del dispositivo</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!previewState.blob) return;
-                          triggerBlobDownload(previewState.blob, previewState.title);
-                        }}
-                        className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-sky-500/50 hover:text-sky-300"
-                      >
-                        <Download className="h-4 w-4" />
-                        <span>Descargar al dispositivo</span>
-                      </button>
+                  {previewState.blob && previewAppProfile && (
+                    <div className="w-full max-w-md space-y-3 rounded-xl border border-slate-800 bg-slate-900/75 p-4 text-left">
+                      <div>
+                        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                          Aplicación del dispositivo para archivos .{previewAppProfile.extension}
+                        </label>
+                        <select
+                          aria-label="Elegir aplicación nativa del dispositivo"
+                          value={previewSelectedAppId}
+                          onChange={(e) => setPreviewSelectedAppId(e.target.value)}
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none"
+                        >
+                          {previewAppProfile.apps.map((app) => (
+                            <option key={app.id} value={app.id}>
+                              {app.label} ({app.platformHint})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={previewRememberApp}
+                          onChange={(e) => setPreviewRememberApp(e.target.checked)}
+                          className="rounded border-slate-600 bg-slate-950"
+                        />
+                        <span>Recordar esta aplicación para archivos .{previewAppProfile.extension}</span>
+                      </label>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenPreviewBlobNative()}
+                          className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                          <span>
+                            Abrir con{' '}
+                            {previewAppProfile.apps.find((a) => a.id === previewSelectedAppId)
+                              ?.label ?? 'aplicación seleccionada'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!previewState.blob) return;
+                            triggerBlobDownload(previewState.blob, previewState.title);
+                          }}
+                          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-sky-500/50 hover:text-sky-300"
+                        >
+                          <Download className="h-4 w-4" />
+                          <span>Descargar</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Native Device Application Chooser Modal (Extension-Aware) */}
+      {nativeAppPicker && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-xs sm:p-5"
+          onClick={() => !nativeLaunchLoading && setNativeAppPicker(null)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0b1324] text-slate-100 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold ${getExtensionBadgeStyle(
+                      nativeAppPicker.profile.extension,
+                      nativeAppPicker.category
+                    )}`}
+                  >
+                    .{nativeAppPicker.profile.extension}
+                  </span>
+                  <span className="text-[11px] font-semibold text-emerald-300">
+                    {nativeAppPicker.profile.categoryLabel}
+                  </span>
+                </div>
+                <h3 className="mt-1 truncate text-sm font-bold text-white">
+                  {nativeAppPicker.fileName}
+                </h3>
+                {nativeAppPicker.sizeLabel && (
+                  <p className="text-[11px] text-slate-400">
+                    Tamaño: {nativeAppPicker.sizeLabel} · Elige la aplicación nativa del dispositivo
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={nativeLaunchLoading}
+                onClick={() => setNativeAppPicker(null)}
+                className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {/* Direct Select Dropdown */}
+              <div>
+                <label
+                  htmlFor="native-app-select"
+                  className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400"
+                >
+                  Selector rápido de aplicación (.{nativeAppPicker.profile.extension})
+                </label>
+                <select
+                  id="native-app-select"
+                  value={nativeAppPicker.selectedAppId}
+                  onChange={(e) =>
+                    setNativeAppPicker((prev) =>
+                      prev ? { ...prev, selectedAppId: e.target.value } : null
+                    )
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none"
+                >
+                  {nativeAppPicker.profile.apps.map((app) => (
+                    <option key={app.id} value={app.id}>
+                      {app.label} — {app.platformHint}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Detailed Compatible App Cards */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Aplicaciones compatibles detectadas ({nativeAppPicker.profile.apps.length})
+                </div>
+                <div className="space-y-2">
+                  {nativeAppPicker.profile.apps.map((app) => {
+                    const isSelected = nativeAppPicker.selectedAppId === app.id;
+                    return (
+                      <button
+                        key={app.id}
+                        type="button"
+                        onClick={() =>
+                          setNativeAppPicker((prev) =>
+                            prev ? { ...prev, selectedAppId: app.id } : null
+                          )
+                        }
+                        className={`flex w-full items-start justify-between gap-3 rounded-xl border p-3 text-left transition-colors ${
+                          isSelected
+                            ? 'border-emerald-500/70 bg-emerald-500/10'
+                            : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-white">{app.label}</span>
+                            {app.recommended && (
+                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                                Recomendada
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-400">
+                            {app.description}
+                          </div>
+                          <div className="mt-1 font-mono text-[10px] text-slate-500">
+                            {app.platformHint}
+                          </div>
+                        </div>
+                        <div
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                            isSelected
+                              ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+                              : 'border-slate-600 bg-slate-950'
+                          }`}
+                        >
+                          {isSelected && <Check className="h-3 w-3" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={nativeAppPicker.rememberChoice}
+                  onChange={(e) =>
+                    setNativeAppPicker((prev) =>
+                      prev ? { ...prev, rememberChoice: e.target.checked } : null
+                    )
+                  }
+                  className="rounded border-slate-600 bg-slate-950"
+                />
+                <span>
+                  Recordar mi elección por defecto para archivos{' '}
+                  <strong className="font-mono text-emerald-300">
+                    .{nativeAppPicker.profile.extension}
+                  </strong>
+                </span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/70 px-5 py-3.5">
+              {nativeAppPicker.onOpenPreview ? (
+                <button
+                  type="button"
+                  disabled={nativeLaunchLoading}
+                  onClick={() => {
+                    const openPreview = nativeAppPicker.onOpenPreview;
+                    setNativeAppPicker(null);
+                    openPreview?.();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-sky-500/50 hover:text-sky-300"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Vista previa interna</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={nativeLaunchLoading}
+                  onClick={() => setNativeAppPicker(null)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={nativeLaunchLoading}
+                  onClick={() => void handleConfirmNativeAppLaunch()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                >
+                  {nativeLaunchLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    Abrir con{' '}
+                    {nativeAppPicker.profile.apps.find(
+                      (a) => a.id === nativeAppPicker.selectedAppId
+                    )?.label ?? 'App'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

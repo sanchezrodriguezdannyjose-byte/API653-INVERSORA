@@ -37,6 +37,7 @@ import {
   suggestTechnicalSummaryForPartida,
 } from '../../utils/testigosValuacionData';
 import { buildTestigoValuacionDocxBlob } from '../../utils/testigosValuacionDocx';
+import { ALL_COMPUTOS_METRICOS_ITEMS } from '../../data/computosMetricosData';
 
 type PhotoSlotKey = 'antes' | 'durante' | 'despues';
 type ServerAuthMode =
@@ -104,6 +105,7 @@ export function TestigosValuacionModuleView() {
   );
 
   // Searchable Partida Combobox state
+  const [partidaCatalogSource, setPartidaCatalogSource] = useState<'valuacion17' | 'computos'>('valuacion17');
   const [partidaDropdownOpen, setPartidaDropdownOpen] = useState(false);
   const [partidaSearch, setPartidaSearch] = useState('');
   const partidaBoxRef = useRef<HTMLDivElement | null>(null);
@@ -242,15 +244,35 @@ export function TestigosValuacionModuleView() {
     [form.partidaCodigo, form.lugarActividad, form.valuacionNumero]
   );
 
+  const activePartidasCatalog = useMemo(() => {
+    if (partidaCatalogSource === 'computos') {
+      return ALL_COMPUTOS_METRICOS_ITEMS.map((item) => ({
+        codigo: item.codigo,
+        descripcion: `${item.descripcion.toUpperCase()} (${item.cantidad.toLocaleString('es-VE')} ${item.unidad})`,
+      }));
+    }
+    return PARTIDAS_CATALOGO_PDVSA;
+  }, [partidaCatalogSource]);
+
+  const activePartidaDescriptionMap = useMemo(() => {
+    const map: Record<string, string> = { ...PARTIDA_BY_CODE };
+    if (partidaCatalogSource === 'computos') {
+      ALL_COMPUTOS_METRICOS_ITEMS.forEach((item) => {
+        map[item.codigo] = item.descripcion.toUpperCase();
+      });
+    }
+    return map;
+  }, [partidaCatalogSource]);
+
   const filteredPartidas = useMemo(() => {
     const q = partidaSearch.trim().toLowerCase();
-    if (!q) return PARTIDAS_CATALOGO_PDVSA;
-    return PARTIDAS_CATALOGO_PDVSA.filter(
+    if (!q) return activePartidasCatalog;
+    return activePartidasCatalog.filter(
       (item) =>
         item.codigo.toLowerCase().includes(q) ||
         item.descripcion.toLowerCase().includes(q)
     );
-  }, [partidaSearch]);
+  }, [activePartidasCatalog, partidaSearch]);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -273,7 +295,7 @@ export function TestigosValuacionModuleView() {
   };
 
   const handleSelectPartida = (codigo: string) => {
-    const desc = PARTIDA_BY_CODE[codigo] ?? '';
+    const desc = activePartidaDescriptionMap[codigo] ?? '';
     setForm((prev) => ({
       ...prev,
       partidaCodigo: codigo,
@@ -938,9 +960,35 @@ export function TestigosValuacionModuleView() {
             <div className="space-y-3">
               {/* Searchable Partida Dropdown */}
               <div ref={partidaBoxRef} className="relative">
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  N° de Partida ({PARTIDAS_CATALOGO_PDVSA.length} disponibles)
-                </label>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    N° de Partida ({activePartidasCatalog.length} disponibles)
+                  </label>
+                  <div className="inline-flex overflow-hidden rounded border border-slate-300 bg-slate-50 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setPartidaCatalogSource('valuacion17')}
+                      className={`px-2 py-0.5 transition-colors ${
+                        partidaCatalogSource === 'valuacion17'
+                          ? 'bg-blue-900 text-white'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      Valuación 17 (49)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPartidaCatalogSource('computos')}
+                      className={`border-l border-slate-300 px-2 py-0.5 transition-colors ${
+                        partidaCatalogSource === 'computos'
+                          ? 'bg-blue-900 text-white'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      Cómputos TK 23-01 (109)
+                    </button>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => setPartidaDropdownOpen((o) => !o)}
@@ -953,7 +1001,10 @@ export function TestigosValuacionModuleView() {
                           {form.partidaCodigo}
                         </strong>
                         {' — '}
-                        <span>{PARTIDA_BY_CODE[form.partidaCodigo] ?? 'Personalizada'}</span>
+                        <span>
+                          {activePartidaDescriptionMap[form.partidaCodigo] ??
+                            (form.partidaDescripcion || 'Personalizada')}
+                        </span>
                       </>
                     ) : (
                       <span className="text-slate-400">
