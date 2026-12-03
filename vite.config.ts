@@ -71,8 +71,12 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /\/api\//, /\/ws\//],
           runtimeCaching: [
+            {
+              urlPattern: /\/api\//i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /\/assets\/.*\.pdf$/i,
               handler: 'CacheFirst',

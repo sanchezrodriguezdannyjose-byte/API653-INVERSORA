@@ -285,7 +285,9 @@ export function GitHubDeployAssistantModal({
       try {
         const res = await fetch('/api/deploy-auth/status', {
           method: 'GET',
-          headers: { Accept: 'application/json' },
+          credentials: 'include',
+          cache: 'no-store',
+          headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
         });
         const contentType = res.headers.get('content-type') || '';
         if (!res.ok || !contentType.includes('application/json')) {

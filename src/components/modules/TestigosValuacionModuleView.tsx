@@ -39,13 +39,15 @@ import {
 import { buildTestigoValuacionDocxBlob } from '../../utils/testigosValuacionDocx';
 import { ALL_COMPUTOS_METRICOS_ITEMS } from '../../data/computosMetricosData';
 
+import {
+  ModuleAuthMode,
+  createLocalSessionToken,
+  resolveModuleAuthStatus,
+  saveLocalPasscodeVerifier,
+  verifyLocalPasscode,
+} from '../../utils/moduleAccessGate';
+
 type PhotoSlotKey = 'antes' | 'durante' | 'despues';
-type ServerAuthMode =
-  | 'loading'
-  | 'needs_claim'
-  | 'configured_env'
-  | 'configured_claimed'
-  | 'server_unavailable';
 
 const PHOTO_SLOT_LABELS: Record<PhotoSlotKey, string> = {
   antes: 'Foto 1: ANTES',
@@ -111,7 +113,8 @@ export function TestigosValuacionModuleView() {
   const partidaBoxRef = useRef<HTMLDivElement | null>(null);
 
   // Access Gate State (session token kept strictly in React memory)
-  const [authMode, setAuthMode] = useState<ServerAuthMode>('loading');
+  const [authMode, setAuthMode] = useState<ModuleAuthMode>('loading');
+  const [resolvedApiBase, setResolvedApiBase] = useState<string>('/api/testigos-auth');
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [pinConfirmInput, setPinConfirmInput] = useState('');
@@ -130,25 +133,9 @@ export function TestigosValuacionModuleView() {
   const loadAuthStatus = useCallback(async () => {
     setAuthMode('loading');
     setAuthError(null);
-    try {
-      const res = await fetch('/api/testigos-auth/status', {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      });
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok || !contentType.includes('application/json')) {
-        setAuthMode('server_unavailable');
-        return;
-      }
-      const data = (await res.json()) as { ok?: boolean; mode?: ServerAuthMode };
-      if (data.ok && data.mode) {
-        setAuthMode(data.mode);
-      } else {
-        setAuthMode('server_unavailable');
-      }
-    } catch {
-      setAuthMode('server_unavailable');
-    }
+    const resolved = await resolveModuleAuthStatus('testigos', '/api/testigos-auth');
+    setResolvedApiBase(resolved.resolvedBasePath);
+    setAuthMode(resolved.mode);
   }, []);
 
   useEffect(() => {
@@ -163,12 +150,13 @@ export function TestigosValuacionModuleView() {
       return;
     }
 
-    if (authMode === 'needs_claim') {
+    const isClaimMode = authMode === 'needs_claim' || authMode === 'local_needs_claim';
+    if (isClaimMode) {
       if (trimmed.length < 4) {
         setAuthError('La clave debe tener al menos 4 caracteres.');
         return;
       }
-      if (pinConfirmInput.trim() && pinConfirmInput.trim() !== trimmed) {
+      if (!pinConfirmInput.trim() || pinConfirmInput.trim() !== trimmed) {
         setAuthError('Las claves ingresadas no coinciden.');
         return;
       }
@@ -178,15 +166,59 @@ export function TestigosValuacionModuleView() {
     setAuthError(null);
 
     try {
+      if (authMode === 'local_needs_claim') {
+        await saveLocalPasscodeVerifier('testigos', trimmed);
+        setAccessToken(createLocalSessionToken('testigos'));
+        setPinInput('');
+        setPinConfirmInput('');
+        setShowPin(false);
+        setAuthError(null);
+        return;
+      }
+
+      if (authMode === 'local_claimed') {
+        const validLocal = await verifyLocalPasscode('testigos', trimmed);
+        if (!validLocal) {
+          setAuthError('Clave incorrecta. Verifica e intenta nuevamente.');
+          return;
+        }
+        setAccessToken(createLocalSessionToken('testigos'));
+        setPinInput('');
+        setPinConfirmInput('');
+        setShowPin(false);
+        setAuthError(null);
+        return;
+      }
+
       const endpoint =
         authMode === 'needs_claim'
-          ? '/api/testigos-auth/claim'
-          : '/api/testigos-auth/verify';
+          ? `${resolvedApiBase}/claim`
+          : `${resolvedApiBase}/verify`;
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ passcode: trimmed }),
       });
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        const validLocal = await verifyLocalPasscode('testigos', trimmed);
+        if (validLocal) {
+          setAccessToken(createLocalSessionToken('testigos'));
+          setPinInput('');
+          setPinConfirmInput('');
+          setShowPin(false);
+          setAuthError(null);
+          return;
+        }
+        const resolved = await resolveModuleAuthStatus('testigos', '/api/testigos-auth');
+        setAuthMode(resolved.mode);
+        setAuthError('Conexión con servidor no disponible. Usa verificación local.');
+        return;
+      }
+
       const data = (await res.json()) as {
         ok?: boolean;
         token?: string;
@@ -203,13 +235,25 @@ export function TestigosValuacionModuleView() {
         return;
       }
 
+      void saveLocalPasscodeVerifier('testigos', trimmed);
       setAccessToken(data.token);
       setPinInput('');
       setPinConfirmInput('');
       setShowPin(false);
       setAuthError(null);
     } catch {
-      setAuthError('No se pudo verificar la clave con el servidor.');
+      const validLocal = await verifyLocalPasscode('testigos', trimmed);
+      if (validLocal) {
+        setAccessToken(createLocalSessionToken('testigos'));
+        setPinInput('');
+        setPinConfirmInput('');
+        setShowPin(false);
+        setAuthError(null);
+        return;
+      }
+      const resolved = await resolveModuleAuthStatus('testigos', '/api/testigos-auth');
+      setAuthMode(resolved.mode);
+      setAuthError('Sin conexión al servidor. Puedes continuar en modo local.');
     } finally {
       setAuthSubmitting(false);
     }
@@ -435,24 +479,7 @@ export function TestigosValuacionModuleView() {
           {authMode === 'loading' ? (
             <div className="flex flex-col items-center gap-2 py-6 text-xs text-slate-600">
               <Loader2 className="h-5 w-5 animate-spin text-blue-800" />
-              <span>Verificando estado de seguridad del servidor...</span>
-            </div>
-          ) : authMode === 'server_unavailable' ? (
-            <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
-              <p className="font-semibold">
-                Verificación de servidor requerida
-              </p>
-              <p className="leading-relaxed text-amber-900">
-                Este módulo requiere comunicación con el servidor local para validar la clave de acceso de forma segura.
-              </p>
-              <button
-                type="button"
-                onClick={() => void loadAuthStatus()}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reintentar conexión</span>
-              </button>
+              <span>Verificando estado de seguridad...</span>
             </div>
           ) : (
             <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-4">
@@ -462,8 +489,41 @@ export function TestigosValuacionModuleView() {
                   <p className="mt-0.5 text-sky-900">
                     Registra la clave de acceso del módulo (también puedes definir{' '}
                     <code className="font-mono font-semibold">TESTIGOS_ACCESS_PASSCODE</code>{' '}
-                    en Secrets). Se almacenará cifrada en el servidor.
+                    en Secrets). Se almacenará cifrada en el servidor y en este dispositivo.
                   </p>
+                </div>
+              )}
+
+              {authMode === 'local_needs_claim' && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-[11px] leading-relaxed text-sky-950">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-bold">Modo autónomo / PWA (sin servidor)</p>
+                    <button
+                      type="button"
+                      onClick={() => void loadAuthStatus()}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-sky-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-sky-900 hover:bg-sky-100"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Reintentar servidor</span>
+                    </button>
+                  </div>
+                  <p className="mt-1 text-sky-900">
+                    Define la clave de acceso para este dispositivo (se cifra con PBKDF2-SHA256 en tu navegador para operar offline o en app instalada).
+                  </p>
+                </div>
+              )}
+
+              {authMode === 'local_claimed' && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+                  <span>Verificación local segura activa (modo sin conexión).</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadAuthStatus()}
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-800 hover:bg-slate-100"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Servidor</span>
+                  </button>
                 </div>
               )}
 
@@ -472,7 +532,7 @@ export function TestigosValuacionModuleView() {
                   htmlFor="testigos-access-pin"
                   className="mb-1.5 block text-xs font-semibold text-slate-700"
                 >
-                  {authMode === 'needs_claim'
+                  {authMode === 'needs_claim' || authMode === 'local_needs_claim'
                     ? 'Definir clave de acceso del módulo'
                     : 'Ingresa la clave de acceso'}
                 </label>
@@ -503,7 +563,7 @@ export function TestigosValuacionModuleView() {
                 </div>
               </div>
 
-              {authMode === 'needs_claim' && (
+              {(authMode === 'needs_claim' || authMode === 'local_needs_claim') && (
                 <div>
                   <label
                     htmlFor="testigos-access-pin-confirm"
@@ -550,7 +610,7 @@ export function TestigosValuacionModuleView() {
                   <>
                     <ShieldCheck className="h-4 w-4" />
                     <span>
-                      {authMode === 'needs_claim'
+                      {authMode === 'needs_claim' || authMode === 'local_needs_claim'
                         ? 'Guardar clave y abrir módulo'
                         : 'Desbloquear módulo'}
                     </span>
