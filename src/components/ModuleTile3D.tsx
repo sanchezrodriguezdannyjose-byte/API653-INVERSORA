@@ -236,6 +236,19 @@ const MODULE_PALETTES: Record<string, ModuleThemePalette> = {
     metaTextClass: 'text-blue-300',
     tagLabel: 'DOCX · PDVSA',
   },
+  auditoria_tpm: {
+    surfaceGradient: 'from-slate-900 via-indigo-950 to-slate-950',
+    slabBg: 'bg-indigo-700',
+    slabBorder: 'border-amber-400/70',
+    borderIdle: 'border-amber-400/50',
+    borderHover: 'group-hover:border-amber-200',
+    prismGradient: 'from-amber-400 to-indigo-600',
+    prismShadow: 'shadow-[0_10px_22px_-4px_rgba(245,158,11,0.65)]',
+    accentHex: '#fbbf24',
+    glowRgba: 'rgba(251, 191, 36, 0.32)',
+    metaTextClass: 'text-amber-300',
+    tagLabel: 'IATF · 7 PRUEBAS',
+  },
 };
 
 const DEFAULT_PALETTE = MODULE_PALETTES.tanques;

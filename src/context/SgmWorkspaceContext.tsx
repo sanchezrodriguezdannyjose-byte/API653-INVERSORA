@@ -56,6 +56,7 @@ export type ModuleId =
   | 'centro_comunicaciones'
   | 'historial_correctivo'
   | 'testigos_valuacion'
+  | 'auditoria_tpm'
   | 'area_portal';
 
 export const VALID_MODULE_IDS = new Set<ModuleId>([
@@ -80,6 +81,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'centro_comunicaciones',
   'historial_correctivo',
   'testigos_valuacion',
+  'auditoria_tpm',
   'area_portal',
 ]);
 

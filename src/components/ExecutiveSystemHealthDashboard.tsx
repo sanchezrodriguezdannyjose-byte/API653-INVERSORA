@@ -54,6 +54,7 @@ export type ExecutiveModuleId =
   | 'centro_comunicaciones'
   | 'historial_correctivo'
   | 'testigos_valuacion'
+  | 'auditoria_tpm'
   | 'area_portal';
 
 export interface QuickNavModuleItem {

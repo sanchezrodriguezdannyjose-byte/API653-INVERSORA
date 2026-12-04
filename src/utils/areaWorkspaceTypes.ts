@@ -28,6 +28,7 @@ export type AreaModuleLinkId =
   | 'centro_comunicaciones'
   | 'historial_correctivo'
   | 'testigos_valuacion'
+  | 'auditoria_tpm'
   | 'area_portal';
 
 export interface AreaDefinition {
@@ -50,6 +51,7 @@ export const AREA_DEFINITIONS: AreaDefinition[] = [
       { id: 'tanques', label: 'Tanques' },
       { id: 'indicadores', label: 'Indicadores KPI' },
       { id: 'kanban_critico', label: 'Kanban Crítico' },
+      { id: 'auditoria_tpm', label: 'Auditoría TPM (7 Pruebas)' },
       { id: 'centro_comunicaciones', label: 'Chat / Video' },
     ],
     defaultActivityTypes: [
@@ -123,6 +125,7 @@ export const AREA_DEFINITIONS: AreaDefinition[] = [
       { id: 'archivador_registro', label: 'Archivador Global' },
       { id: 'galeria_multimedia', label: 'Galería Testigos' },
       { id: 'testigos_valuacion', label: 'Testigos Word PDVSA' },
+      { id: 'auditoria_tpm', label: 'Auditoría TPM (7 Pruebas)' },
     ],
     defaultActivityTypes: [
       'Reporte Diario de Saneamiento / Lodos',

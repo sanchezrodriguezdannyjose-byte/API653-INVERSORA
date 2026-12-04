@@ -1,6 +1,7 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   BarChart2,
   BarChart3,
   Bell,
@@ -212,6 +213,7 @@ import { ProcurementManagementModuleView } from './components/modules/Procuremen
 import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
+import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { AreaPortalModuleView } from './components/modules/AreaPortalModuleView';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
@@ -2129,6 +2131,17 @@ function AppWorkspace() {
         'Generador automático de Testigos Fotográficos en formato Microsoft Word (.docx) — Normativa PDVSA / ISO 9001:2015',
     },
     {
+      id: 'auditoria_tpm',
+      group: 'ingenieria',
+      title: 'Auditoría TPM · 7 Pruebas',
+      subtitle: 'IATF 16949 · ISO 9001 · Dossier',
+      meta: '7 Carpetas · 5 Reglas de Oro',
+      icon: <Award className="h-7 w-7" />,
+      windowIcon: <Award className="h-5 w-5" />,
+      windowSubtitle:
+        'Centro automatizado de las 7 Pruebas de Auditoría TPM (IATF 16949 / ISO 9001:2015), Pre-Auditoría interna y Dossier PDF/Word sin hojas sueltas',
+    },
+    {
       id: 'manual_integral',
       group: 'ingenieria',
       title: 'Manual Técnico Digital',
@@ -2631,6 +2644,17 @@ function AppWorkspace() {
               <Camera className="h-3.5 w-3.5 text-blue-800" />
               <span className="hidden sm:inline">Testigos Word</span>
               <span className="sm:hidden">Testigos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModule('auditoria_tpm')}
+              title="Auditoría Automática TPM: Las 7 Pruebas del Auditor (IATF 16949 / ISO 9001)"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-amber-600 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 transition-colors hover:bg-amber-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <Award className="h-3.5 w-3.5 text-amber-700" />
+              <span className="hidden sm:inline">Auditoría TPM</span>
+              <span className="sm:hidden">TPM</span>
             </button>
 
             <button
@@ -3440,6 +3464,20 @@ function AppWorkspace() {
 
         {activeModule === 'testigos_valuacion' && (
           <TestigosValuacionModuleView />
+        )}
+
+        {activeModule === 'auditoria_tpm' && (
+          <TpmAuditModuleView
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            personnelRoster={personnelRoster}
+            consumablesItems={consumablesEval.items}
+            correctiveReports={loadCorrectiveReportsHistory()}
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
+            onOpenProcurement={() => setActiveModule('gestion_procura', undefined, 'inventario')}
+          />
         )}
 
         {activeModule === 'manual_integral' && (
