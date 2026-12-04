@@ -106,6 +106,32 @@ export interface TpmPreAuditCheckItem {
   auditorInternal: string;
 }
 
+export interface TpmRecordedFlowStep {
+  stepKey: string;
+  levelTitle: string;
+  stepText: string;
+  timestampSec: number;
+  timestampLabel: string;
+}
+
+export interface TpmRecordedFlowRecord {
+  id: string;
+  flowCode: string;
+  otCode: string;
+  tank: string;
+  modality: string;
+  activityName: string;
+  evidenceId: string;
+  durationSec: number;
+  fileSizeBytes: number;
+  mimeType: string;
+  capturedSteps: TpmRecordedFlowStep[];
+  signedRole?: string;
+  recordedAtIso: string;
+  recordedBy: string;
+  previewFramesDataUrls: string[];
+}
+
 export interface TpmAuditState {
   plantName: string;
   standardRef: string;
@@ -119,6 +145,7 @@ export interface TpmAuditState {
   monthlyReviews: TpmMonthlyKpiReview[];
   actionMinutes: TpmActionMinute[];
   preAuditChecklist: TpmPreAuditCheckItem[];
+  recordedFlows: TpmRecordedFlowRecord[];
   preAuditLastSignedAt: string | null;
   preAuditSignedBy: string;
 }
@@ -474,6 +501,7 @@ export function createInitialTpmAuditState(roster: PersonnelMember[]): TpmAuditS
       },
     ],
     preAuditChecklist: buildSeedPreAuditChecklist(today),
+    recordedFlows: [],
     preAuditLastSignedAt: null,
     preAuditSignedBy: INSTITUTIONAL_META.residente,
   };
@@ -501,6 +529,7 @@ export function loadTpmAuditState(roster: PersonnelMember[]): TpmAuditState {
         Array.isArray(parsed.preAuditChecklist) && parsed.preAuditChecklist.length === 7
           ? parsed.preAuditChecklist
           : seed.preAuditChecklist,
+      recordedFlows: Array.isArray(parsed.recordedFlows) ? parsed.recordedFlows : [],
       preAuditLastSignedAt: typeof parsed.preAuditLastSignedAt === 'string' ? parsed.preAuditLastSignedAt : null,
       preAuditSignedBy:
         typeof parsed.preAuditSignedBy === 'string' && parsed.preAuditSignedBy.trim()

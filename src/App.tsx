@@ -214,6 +214,7 @@ import { CommunicationsCenterModuleView } from './components/modules/Communicati
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
+import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import { AreaPortalModuleView } from './components/modules/AreaPortalModuleView';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
@@ -1032,6 +1033,128 @@ function AppWorkspace() {
       ...curr,
       notes: curr.notes.trim() ? `${curr.notes.trim()}\n${clean}` : clean,
     }));
+  };
+
+  const handleVideoArchivedFromTpm = (otCode: string, addedImageCount: number) => {
+    if (addedImageCount <= 0) return;
+    const prevCount = photoWitnessCountByOtRef.current[otCode] ?? 0;
+    handlePhotoWitnessChanged(otCode, prevCount + addedImageCount);
+  };
+
+  const handleProcessVideoToOrder = (payload: ProcessVideoToOrderPayload) => {
+    const { otCode, checkedStepKeys, noteAppend, signRole } = payload;
+    const prevEntry = getLatestOrderState(otCode);
+    const curr = prevEntry ?? {
+      ...EMPTY_ORDER_STATE,
+      checkedSteps: {},
+      signatures: { ...EMPTY_ORDER_STATE.signatures },
+    };
+    const mergedChecked = { ...(curr.checkedSteps ?? {}) };
+    checkedStepKeys.forEach((k) => {
+      mergedChecked[k] = true;
+    });
+    const cleanNote = noteAppend.trim();
+    const mergedNotes = cleanNote
+      ? curr.notes.trim()
+        ? `${curr.notes.trim()}\n${cleanNote}`
+        : cleanNote
+      : curr.notes;
+
+    let nextSignatures = { ...curr.signatures };
+    let nextDetails = { ...(curr.signatureDetails ?? {}) };
+    let blockedNotice: string | null = null;
+    let closedByVideo = false;
+
+    if (signRole) {
+      const candidateSignatures = { ...curr.signatures, [signRole]: true };
+      const wasComplete =
+        curr.signatures.residente &&
+        curr.signatures.siaho &&
+        curr.signatures.qaqc &&
+        curr.signatures.frente;
+      const isNowComplete =
+        candidateSignatures.residente &&
+        candidateSignatures.siaho &&
+        candidateSignatures.qaqc &&
+        candidateSignatures.frente;
+      const photoCountForOt = photoWitnessCountByOtRef.current[otCode] ?? 0;
+
+      if ((signRole === 'frente' || (!wasComplete && isNowComplete)) && photoCountForOt === 0) {
+        blockedNotice = `Pasos archivados en ${otCode}; firma ${signRole.toUpperCase()} pendiente por evidencia fotográfica Nivel IV.`;
+      } else if (!wasComplete && isNowComplete) {
+        const targetWo = allWorkOrders.find((w) => w.otCode === otCode);
+        const targetArch = targetWo ? archetypeByCode.get(targetWo.archetypeCode) : undefined;
+        if (targetWo && targetArch) {
+          const gate = evaluateApi653OtClosureGate({
+            workOrder: targetWo,
+            archetype: targetArch,
+            tankRecord: tankApi653Evaluations[targetWo.tank],
+            orderState: { ...curr, checkedSteps: mergedChecked, notes: mergedNotes },
+            allWorkOrders,
+            fieldStateMap,
+          });
+          if (gate.isBlocked) {
+            blockedNotice = `Pasos archivados en ${otCode}; cierre bloqueado por API 653 (${gate.violations.length} hallazgo(s)).`;
+          } else {
+            closedByVideo = true;
+          }
+        }
+      }
+
+      if (!blockedNotice) {
+        nextSignatures = candidateSignatures;
+        const customSigner = signRole === 'residente' ? activeUserProfile?.name : undefined;
+        nextDetails[signRole] = createSignatureStampMetadata(otCode, signRole, customSigner);
+      }
+    }
+
+    const { nextOrderState } = updateOrderFieldStateWithStatusWatch(otCode, (latest) => ({
+      ...latest,
+      checkedSteps: { ...(latest.checkedSteps ?? {}), ...mergedChecked },
+      notes: cleanNote
+        ? latest.notes.trim()
+          ? `${latest.notes.trim()}\n${cleanNote}`
+          : cleanNote
+        : latest.notes,
+      signatures: nextSignatures,
+      signatureDetails: nextDetails,
+    }));
+
+    const wo = allWorkOrders.find((w) => w.otCode === otCode);
+    const arch = wo ? archetypeByCode.get(wo.archetypeCode) : undefined;
+    if (wo) {
+      const flowToast: InAppPushNotification = {
+        id: `video-flow-${otCode}-${Date.now()}`,
+        otCode,
+        tank: wo.tank,
+        title:
+          blockedNotice ??
+          `Flujo Video → OT procesado · ${checkedStepKeys.length} paso(s) actualizados en ${otCode}`,
+        previousStatus: getOrderStatus(prevEntry),
+        newStatus: getOrderStatus(nextOrderState),
+        assigneeId: activeUserId,
+        assigneeName: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+        updatedAt: new Date().toISOString(),
+      };
+      setPushToasts((prev) => [flowToast, ...prev].slice(0, 6));
+
+      if (closedByVideo && arch) {
+        const photoCountForOt = photoWitnessCountByOtRef.current[otCode] ?? 0;
+        setQaReports((prevReports) => {
+          const nextRecord = buildQaQualityReportRecord({
+            workOrder: wo,
+            archetype: arch,
+            orderState: nextOrderState,
+            triggerType: 'auto_completion',
+            existingSequence: prevReports.length + 1,
+            witnessCount: photoCountForOt,
+          });
+          const nextReports = upsertQaQualityReport(prevReports, nextRecord);
+          saveQaQualityReports(nextReports);
+          return nextReports;
+        });
+      }
+    }
   };
 
   const handleUpdateTankApi653Evaluation = useCallback(
@@ -3477,6 +3600,8 @@ function AppWorkspace() {
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
             onOpenProcurement={() => setActiveModule('gestion_procura', undefined, 'inventario')}
+            onProcessVideoToOrder={handleProcessVideoToOrder}
+            onVideoArchived={handleVideoArchivedFromTpm}
           />
         )}
 

@@ -23,7 +23,9 @@ import {
   QrCode,
   Radio,
   RectangleHorizontal,
+  RefreshCw,
   Send,
+  SlidersHorizontal,
   UserCheck,
   UserPlus,
   Users,
@@ -96,9 +98,19 @@ interface CommunicationsCenterModuleViewProps {
 }
 
 type VideoMode = 'webrtc_p2p' | 'jitsi';
+type VideoQualityPreset = 'mobile_480p' | 'hd_720p';
 type StageLayout = 'grid' | 'spotlight';
 type ForumTab = 'forum' | 'rooms' | 'people';
-type MobilePane = 'split' | 'forum' | 'directory';
+type MobilePane = 'split' | 'video' | 'forum' | 'directory';
+
+interface VideoEngineConfig {
+  engine: VideoMode;
+  qualityPreset: VideoQualityPreset;
+  defaultFacing: 'user' | 'environment';
+  joinAudioMuted: boolean;
+  joinVideoMuted: boolean;
+  customJitsiSlug: string;
+}
 
 interface SavedCommProfile {
   userName: string;
@@ -109,6 +121,7 @@ interface SavedCommProfile {
 
 const CLIENT_ID_STORAGE_KEY = 'sgm_comm_client_id_v1';
 const PROFILE_STORAGE_KEY = 'sgm_comm_profile_v1';
+const VIDEO_CONFIG_STORAGE_KEY = 'sgm_comm_video_config_v1';
 const REACTION_OPTIONS = ['👍', '✅', '⚠️', '👀'] as const;
 const STATUS_OPTIONS = [
   'Disponible',
@@ -190,6 +203,39 @@ function loadSavedCommProfile(
     statusText: 'Disponible',
     confirmed: false,
   };
+}
+
+function loadSavedVideoConfig(isMobile: boolean): VideoEngineConfig {
+  const defaults: VideoEngineConfig = {
+    engine: 'webrtc_p2p',
+    qualityPreset: isMobile ? 'mobile_480p' : 'hd_720p',
+    defaultFacing: 'user',
+    joinAudioMuted: false,
+    joinVideoMuted: false,
+    customJitsiSlug: '',
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(VIDEO_CONFIG_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<VideoEngineConfig>;
+    return {
+      engine: parsed.engine === 'jitsi' ? 'jitsi' : 'webrtc_p2p',
+      qualityPreset:
+        parsed.qualityPreset === 'hd_720p' || parsed.qualityPreset === 'mobile_480p'
+          ? parsed.qualityPreset
+          : defaults.qualityPreset,
+      defaultFacing: parsed.defaultFacing === 'environment' ? 'environment' : 'user',
+      joinAudioMuted: Boolean(parsed.joinAudioMuted),
+      joinVideoMuted: Boolean(parsed.joinVideoMuted),
+      customJitsiSlug:
+        typeof parsed.customJitsiSlug === 'string'
+          ? parsed.customJitsiSlug.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+          : '',
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 function getAvatarTone(name: string): string {
@@ -435,12 +481,25 @@ export function CommunicationsCenterModuleView({
   const [newRoomSubtitle, setNewRoomSubtitle] = useState('');
   const [showNewRoomBox, setShowNewRoomBox] = useState(false);
 
-  // Video call state (WebRTC P2P direct live stage default + Jitsi Meet option)
+  // Video call & persisted engine configuration state
+  const initialVideoConfig = useMemo(
+    () => loadSavedVideoConfig(deviceType === 'Móvil'),
+    [deviceType]
+  );
   const [videoActive, setVideoActive] = useState(false);
-  const [videoMode, setVideoMode] = useState<VideoMode>('webrtc_p2p');
+  const [videoMode, setVideoMode] = useState<VideoMode>(initialVideoConfig.engine);
+  const [videoQualityPreset, setVideoQualityPreset] = useState<VideoQualityPreset>(
+    initialVideoConfig.qualityPreset
+  );
+  const [videoConfigOpen, setVideoConfigOpen] = useState(false);
+  const [customJitsiSlug, setCustomJitsiSlug] = useState(initialVideoConfig.customJitsiSlug);
   const [callSeconds, setCallSeconds] = useState(0);
-  const [jitsiStartAudioMuted, setJitsiStartAudioMuted] = useState(false);
-  const [jitsiStartVideoMuted, setJitsiStartVideoMuted] = useState(false);
+  const [jitsiStartAudioMuted, setJitsiStartAudioMuted] = useState(
+    initialVideoConfig.joinAudioMuted
+  );
+  const [jitsiStartVideoMuted, setJitsiStartVideoMuted] = useState(
+    initialVideoConfig.joinVideoMuted
+  );
 
   // Native P2P WebRTC refs & state
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -452,7 +511,9 @@ export function CommunicationsCenterModuleView({
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
-  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>(
+    initialVideoConfig.defaultFacing
+  );
   const [p2pError, setP2pError] = useState<string | null>(null);
 
   // QR Invite modal state
@@ -544,6 +605,29 @@ export function CommunicationsCenterModuleView({
       // Ignore storage errors
     }
   }, []);
+
+  useEffect(() => {
+    try {
+      const cfg: VideoEngineConfig = {
+        engine: videoMode,
+        qualityPreset: videoQualityPreset,
+        defaultFacing: facingMode,
+        joinAudioMuted: jitsiStartAudioMuted,
+        joinVideoMuted: jitsiStartVideoMuted,
+        customJitsiSlug,
+      };
+      window.localStorage.setItem(VIDEO_CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [
+    customJitsiSlug,
+    facingMode,
+    jitsiStartAudioMuted,
+    jitsiStartVideoMuted,
+    videoMode,
+    videoQualityPreset,
+  ]);
 
   const syncRoomHttp = useCallback(
     async (roomId: string, withHeartbeat: boolean) => {
@@ -1006,7 +1090,11 @@ export function CommunicationsCenterModuleView({
   }, [stopP2pMedia]);
 
   const startP2pCall = useCallback(
-    async (modeFacing: 'user' | 'environment' = facingMode, audioOnly = false) => {
+    async (
+      modeFacing: 'user' | 'environment' = facingMode,
+      audioOnly = false,
+      presetOverride?: VideoQualityPreset
+    ) => {
       setP2pError(null);
       if (!navigator.mediaDevices?.getUserMedia) {
         setP2pError(
@@ -1014,26 +1102,45 @@ export function CommunicationsCenterModuleView({
         );
         return;
       }
+      const activePreset = presetOverride ?? videoQualityPreset;
+      const videoDims =
+        activePreset === 'mobile_480p'
+          ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+
       try {
         stopP2pMedia();
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           video: audioOnly
             ? false
-            : { facingMode: { ideal: modeFacing }, width: { ideal: 960 }, height: { ideal: 540 } },
+            : { facingMode: { ideal: modeFacing }, ...videoDims },
         });
+        if (jitsiStartAudioMuted) {
+          stream.getAudioTracks().forEach((t) => {
+            t.enabled = false;
+          });
+        }
+        const effectiveCamOff = audioOnly || jitsiStartVideoMuted;
+        if (effectiveCamOff) {
+          stream.getVideoTracks().forEach((t) => {
+            t.enabled = false;
+          });
+        }
         localStreamRef.current = stream;
         setLocalStreamState(stream);
         setVideoMode('webrtc_p2p');
         setVideoActive(true);
-        setCamOff(audioOnly);
-        setMicMuted(false);
-        setMobilePane('split');
+        setCamOff(effectiveCamOff);
+        setMicMuted(jitsiStartAudioMuted);
+        if (deviceType === 'Móvil' && mobilePane !== 'video') {
+          setMobilePane('split');
+        }
         sendWsPayload({
           type: 'call:status',
           inVideoCall: true,
-          micMuted: false,
-          camOff: audioOnly,
+          micMuted: jitsiStartAudioMuted,
+          camOff: effectiveCamOff,
         });
 
         // Deterministic initiator offers (peers with smaller clientId initiate)
@@ -1046,12 +1153,45 @@ export function CommunicationsCenterModuleView({
           });
       } catch {
         setP2pError(
-          'No se pudo acceder a cámara o micrófono. Verifica los permisos del navegador o usa el modo Jitsi Meet.'
+          'No se pudo acceder a cámara o micrófono. Verifica los permisos del navegador o cambia al motor Jitsi Meet en Configuración.'
         );
       }
     },
-    [createPeerConnection, facingMode, participants, sendWsPayload, stableClientId, stopP2pMedia]
+    [
+      createPeerConnection,
+      deviceType,
+      facingMode,
+      jitsiStartAudioMuted,
+      jitsiStartVideoMuted,
+      mobilePane,
+      participants,
+      sendWsPayload,
+      stableClientId,
+      stopP2pMedia,
+      videoQualityPreset,
+    ]
   );
+
+  const handleSwitchVideoEngine = (targetMode: VideoMode) => {
+    if (targetMode === videoMode) return;
+    if (targetMode === 'webrtc_p2p') {
+      setVideoMode('webrtc_p2p');
+      if (videoActive) {
+        void startP2pCall(facingMode, jitsiStartVideoMuted);
+      }
+    } else {
+      stopP2pMedia();
+      setVideoMode('jitsi');
+      if (videoActive) {
+        sendWsPayload({
+          type: 'call:status',
+          inVideoCall: true,
+          micMuted: jitsiStartAudioMuted,
+          camOff: jitsiStartVideoMuted,
+        });
+      }
+    }
+  };
 
   const handleToggleCall = (mode: VideoMode, audioOnly = false) => {
     if (videoActive && videoMode === mode) {
@@ -1066,7 +1206,9 @@ export function CommunicationsCenterModuleView({
       return;
     }
     setVideoMode(mode);
-    setMobilePane('split');
+    if (deviceType === 'Móvil' && mobilePane !== 'video') {
+      setMobilePane('split');
+    }
     if (mode === 'jitsi') {
       stopP2pMedia();
       setVideoActive(true);
@@ -1098,11 +1240,16 @@ export function CommunicationsCenterModuleView({
   const handleToggleCam = async () => {
     if (!localStreamRef.current) return;
     const videoTracks = localStreamRef.current.getVideoTracks();
+    const videoDims =
+      videoQualityPreset === 'mobile_480p'
+        ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } }
+        : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+
     if (videoTracks.length === 0 && camOff) {
       // Upgrade audio-only session to include camera track
       try {
         const camStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: facingMode }, width: { ideal: 960 }, height: { ideal: 540 } },
+          video: { facingMode: { ideal: facingMode }, ...videoDims },
         });
         const newTrack = camStream.getVideoTracks()[0];
         if (newTrack) {
@@ -1409,6 +1556,8 @@ export function CommunicationsCenterModuleView({
     return u.toString();
   }, [commRoomId]);
 
+  const effectiveJitsiSlug = customJitsiSlug.trim() || jitsiRoomSlug;
+
   const jitsiEmbedUrl = useMemo(() => {
     const cleanName = encodeURIComponent(displayName || 'Cuadrilla SGM');
     const cfg = [
@@ -1417,9 +1566,10 @@ export function CommunicationsCenterModuleView({
       `config.startWithVideoMuted=${jitsiStartVideoMuted}`,
       'config.prejoinPageEnabled=false',
       'config.disableDeepLinking=true',
+      'interfaceConfig.MOBILE_APP_PROMO=false',
     ].join('&');
-    return `https://meet.jit.si/${encodeURIComponent(jitsiRoomSlug)}#${cfg}`;
-  }, [displayName, jitsiRoomSlug, jitsiStartAudioMuted, jitsiStartVideoMuted]);
+    return `https://meet.jit.si/${encodeURIComponent(effectiveJitsiSlug)}#${cfg}`;
+  }, [displayName, effectiveJitsiSlug, jitsiStartAudioMuted, jitsiStartVideoMuted]);
 
   const handleOpenQrModal = async () => {
     setQrModalOpen(true);
@@ -1677,19 +1827,31 @@ export function CommunicationsCenterModuleView({
           </div>
         )}
 
-        {/* Mobile Segmented View Switcher: Video + Foro keeps both simultaneously visible */}
-        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-lg bg-slate-100 p-1 lg:hidden">
+        {/* Mobile Segmented View Switcher: Video + Foro | Solo Video | Solo Foro | Salas */}
+        <div className="mt-3 grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1 lg:hidden">
           <button
             type="button"
             onClick={() => setMobilePane('split')}
-            className={`inline-flex items-center justify-center gap-1 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-md px-1.5 py-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
               mobilePane === 'split'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Video className="h-3.5 w-3.5" />
-            <span>Video + Foro</span>
+            <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+            <span>Mixto</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane('video')}
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-md px-1.5 py-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+              mobilePane === 'video'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Video className="h-3.5 w-3.5 shrink-0" />
+            <span>Video</span>
           </button>
           <button
             type="button"
@@ -1697,14 +1859,14 @@ export function CommunicationsCenterModuleView({
               setMobilePane('forum');
               setForumTab('forum');
             }}
-            className={`inline-flex items-center justify-center gap-1 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-md px-1.5 py-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
               mobilePane === 'forum'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>Solo Foro ({messages.length})</span>
+            <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+            <span>Foro ({messages.length})</span>
           </button>
           <button
             type="button"
@@ -1712,16 +1874,15 @@ export function CommunicationsCenterModuleView({
               setMobilePane('directory');
               setForumTab('rooms');
             }}
-            className={`inline-flex items-center justify-center gap-1 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-md px-1.5 py-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
               mobilePane === 'directory'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Users className="h-3.5 w-3.5" />
+            <Users className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Salas ({globalParticipants.length})
-              {totalUnreadOtherRooms > 0 ? ` +${totalUnreadOtherRooms}` : ''}
+              Salas{totalUnreadOtherRooms > 0 ? ` +${totalUnreadOtherRooms}` : ''}
             </span>
           </button>
         </div>
@@ -1732,25 +1893,31 @@ export function CommunicationsCenterModuleView({
         {/* LEFT / PRIMARY STAGE: Video & Voice Conference Studio */}
         <section
           className={`${
-            mobilePane === 'split' ? 'flex' : 'hidden lg:flex'
+            mobilePane === 'split' || mobilePane === 'video' ? 'flex' : 'hidden lg:flex'
           } flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-slate-100 ${
             theaterExpanded ? 'lg:col-span-8' : 'lg:col-span-7'
-          } ${mobilePane === 'split' ? 'min-h-[340px] lg:h-[680px]' : 'lg:h-[680px]'}`}
+          } ${
+            mobilePane === 'video'
+              ? 'min-h-[540px] sm:min-h-[600px] lg:h-[680px]'
+              : mobilePane === 'split'
+                ? 'min-h-[380px] lg:h-[680px]'
+                : 'lg:h-[680px]'
+          }`}
         >
           {/* Studio Top Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-4 py-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-2.5 sm:px-4 sm:py-3">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <Video className="h-4 w-4 text-sky-400 shrink-0" />
-                <span className="truncate">Sala de Videoconferencia</span>
+                <span className="truncate">Sala en Vivo</span>
               </div>
               <span className="hidden sm:inline text-slate-600" aria-hidden="true">
                 |
               </span>
-              <span className="font-mono text-xs tabular-nums text-slate-300">
+              <span className="font-mono text-[11px] tabular-nums text-slate-300">
                 {videoActive
                   ? `En vivo · ${formatDuration(callSeconds)}`
-                  : `${activeMediaCount}/${stageParticipants.length} con audio o video`}
+                  : `${activeMediaCount}/${stageParticipants.length} activos`}
               </span>
             </div>
 
@@ -1761,7 +1928,7 @@ export function CommunicationsCenterModuleView({
                     type="button"
                     onClick={() => setStageLayout('grid')}
                     title="Vista en cuadrícula"
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                       stageLayout === 'grid'
                         ? 'bg-slate-700 text-white'
                         : 'text-slate-400 hover:text-white'
@@ -1774,7 +1941,7 @@ export function CommunicationsCenterModuleView({
                     type="button"
                     onClick={() => setStageLayout('spotlight')}
                     title="Vista de enfoque principal"
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                       stageLayout === 'spotlight'
                         ? 'bg-slate-700 text-white'
                         : 'text-slate-400 hover:text-white'
@@ -1786,48 +1953,199 @@ export function CommunicationsCenterModuleView({
                 </div>
               )}
 
-              <div className="flex items-center gap-1 rounded-lg bg-slate-800 p-0.5">
+              {/* Quick Engine Selector */}
+              <div
+                className="flex items-center gap-1 rounded-lg bg-slate-800 p-0.5"
+                role="group"
+                aria-label="Selector rápido de motor de videollamada"
+              >
                 <button
                   type="button"
-                  onClick={() => {
-                    setVideoMode('webrtc_p2p');
-                    if (videoActive && videoMode === 'jitsi') {
-                      void startP2pCall(facingMode, false);
-                    }
-                  }}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  onClick={() => handleSwitchVideoEngine('webrtc_p2p')}
+                  className={`min-h-[32px] rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     videoMode === 'webrtc_p2p'
                       ? 'bg-sky-600 text-white'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Directo P2P
+                  WebRTC P2P
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    stopP2pMedia();
-                    setVideoMode('jitsi');
-                    if (videoActive) {
-                      sendWsPayload({
-                        type: 'call:status',
-                        inVideoCall: true,
-                        micMuted: jitsiStartAudioMuted,
-                        camOff: jitsiStartVideoMuted,
-                      });
-                    }
-                  }}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  onClick={() => handleSwitchVideoEngine('jitsi')}
+                  className={`min-h-[32px] rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     videoMode === 'jitsi'
                       ? 'bg-sky-600 text-white'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  Jitsi Meet
+                  Jitsi Iframe
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setVideoConfigOpen((v) => !v)}
+                aria-expanded={videoConfigOpen}
+                title="Configurar motor de videollamada y ajustes móviles"
+                className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  videoConfigOpen
+                    ? 'border-sky-400 bg-sky-900/60 text-sky-100'
+                    : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Motor / Config</span>
+              </button>
             </div>
           </div>
+
+          {/* Dynamic Video Engine Configuration Drawer */}
+          {videoConfigOpen && (
+            <div className="border-b border-slate-800 bg-slate-900 px-3 py-3 sm:px-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-bold text-white">
+                    Configuración de Motor de Videollamada
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    Cambia dinámicamente entre cliente WebRTC P2P nativo o Jitsi Meet iframe y optimiza la calidad para móvil.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVideoConfigOpen(false)}
+                  aria-label="Cerrar configuración de video"
+                  className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Engine 2-card selector */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchVideoEngine('webrtc_p2p')}
+                  className={`flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors ${
+                    videoMode === 'webrtc_p2p'
+                      ? 'border-sky-500 bg-sky-950/60 text-white'
+                      : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="font-bold text-xs">Cliente WebRTC P2P Nativo</span>
+                    {videoMode === 'webrtc_p2p' && (
+                      <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        Activo
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    Cuadrícula en vivo integrada, rotación cámara frontal/trasera y audio directo optimizado para móviles.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSwitchVideoEngine('jitsi')}
+                  className={`flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors ${
+                    videoMode === 'jitsi'
+                      ? 'border-sky-500 bg-sky-950/60 text-white'
+                      : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="font-bold text-xs">Motor Jitsi Meet (Iframe)</span>
+                    {videoMode === 'jitsi' && (
+                      <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        Activo
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    Sala multipunto en servidor externo Jitsi con enlace compartible sin restricciones de red NAT.
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    Resolución / Móvil
+                  </span>
+                  <select
+                    value={videoQualityPreset}
+                    onChange={(e) => {
+                      const next = e.target.value as VideoQualityPreset;
+                      setVideoQualityPreset(next);
+                      if (videoActive && videoMode === 'webrtc_p2p') {
+                        void startP2pCall(facingMode, camOff, next);
+                      }
+                    }}
+                    className="min-h-[38px] rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  >
+                    <option value="mobile_480p">Móvil 480p (Fluido / Bajo consumo)</option>
+                    <option value="hd_720p">HD 720p (Alta definición)</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    Cámara predeterminada
+                  </span>
+                  <select
+                    value={facingMode}
+                    onChange={(e) => {
+                      const next = e.target.value as 'user' | 'environment';
+                      setFacingMode(next);
+                      if (videoActive && videoMode === 'webrtc_p2p') {
+                        void startP2pCall(next, false);
+                      }
+                    }}
+                    className="min-h-[38px] rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  >
+                    <option value="user">Frontal (Selfie / Rostro)</option>
+                    <option value="environment">Trasera (Inspección Campo)</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    Slug Sala Jitsi (Opcional)
+                  </span>
+                  <input
+                    type="text"
+                    value={customJitsiSlug}
+                    onChange={(e) =>
+                      setCustomJitsiSlug(e.target.value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64))
+                    }
+                    placeholder={jitsiRoomSlug}
+                    className="min-h-[38px] rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-slate-300">
+                <label className="inline-flex min-h-[32px] items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={jitsiStartAudioMuted}
+                    onChange={(e) => setJitsiStartAudioMuted(e.target.checked)}
+                  />
+                  <span>Unirse con micrófono silenciado</span>
+                </label>
+                <label className="inline-flex min-h-[32px] items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={jitsiStartVideoMuted}
+                    onChange={(e) => setJitsiStartVideoMuted(e.target.checked)}
+                  />
+                  <span>Unirse con cámara apagada</span>
+                </label>
+              </div>
+            </div>
+          )}
 
           {/* Conference Error Banner */}
           {p2pError && videoMode === 'webrtc_p2p' && (
@@ -1894,15 +2212,19 @@ export function CommunicationsCenterModuleView({
                 </div>
               </div>
             ) : (
-              <div className="flex flex-1 flex-col min-h-[380px]">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-4 py-2 text-[11px] text-slate-300">
-                  <span className="truncate font-mono">Sala Jitsi: {jitsiRoomSlug}</span>
-                  <div className="flex items-center gap-3 shrink-0">
+              <div
+                className={`flex flex-1 flex-col ${
+                  mobilePane === 'video' ? 'min-h-[480px] sm:min-h-[540px]' : 'min-h-[380px]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 text-[11px] text-slate-300 sm:px-4">
+                  <span className="truncate font-mono">Sala Jitsi: {effectiveJitsiSlug}</span>
+                  <div className="flex items-center gap-2.5 shrink-0">
                     <a
-                      href={`https://meet.jit.si/${encodeURIComponent(jitsiRoomSlug)}`}
+                      href={`https://meet.jit.si/${encodeURIComponent(effectiveJitsiSlug)}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-sky-400 hover:underline whitespace-nowrap"
+                      className="inline-flex min-h-[32px] items-center gap-1 font-semibold text-sky-400 hover:underline whitespace-nowrap"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                       <span>Abrir aparte</span>
@@ -1910,7 +2232,7 @@ export function CommunicationsCenterModuleView({
                     <button
                       type="button"
                       onClick={() => handleToggleCall('jitsi')}
-                      className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 font-bold text-white hover:bg-rose-800 whitespace-nowrap"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 font-bold text-white hover:bg-rose-800 whitespace-nowrap"
                     >
                       <PhoneOff className="h-3.5 w-3.5" />
                       <span>Salir</span>
@@ -1928,16 +2250,20 @@ export function CommunicationsCenterModuleView({
           ) : (
             /* Native WebRTC Architectural Stage (Shows everyone in room + live streams + audio speaking ring) */
             <div className="flex flex-1 flex-col overflow-hidden">
-              <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+              <div className="flex-1 overflow-y-auto p-2.5 sm:p-4">
                 {stageLayout === 'spotlight' && effectiveSpotlightId ? (
-                  <div className="flex h-full flex-col gap-3">
+                  <div className="flex h-full flex-col gap-2.5 sm:gap-3">
                     {stageParticipants
                       .filter((sp) => sp.participant.clientId === effectiveSpotlightId)
                       .map((sp) => (
-                        <div key={sp.participant.clientId} className="flex-1 min-h-[240px]">
+                        <div
+                          key={sp.participant.clientId}
+                          className="flex-1 min-h-[240px] sm:min-h-[290px]"
+                        >
                           <ConferenceParticipantTile
                             participant={sp.participant}
                             isSelf={sp.isSelf}
+                            mirrorSelf={facingMode === 'user' && !screenSharing}
                             stream={sp.stream}
                             isSpotlight
                             onToggleSpotlight={() => setStageLayout('grid')}
@@ -1947,7 +2273,7 @@ export function CommunicationsCenterModuleView({
                       ))}
 
                     {stageParticipants.length > 1 && (
-                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                         {stageParticipants
                           .filter((sp) => sp.participant.clientId !== effectiveSpotlightId)
                           .map((sp) => (
@@ -1955,6 +2281,7 @@ export function CommunicationsCenterModuleView({
                               <ConferenceParticipantTile
                                 participant={sp.participant}
                                 isSelf={sp.isSelf}
+                                mirrorSelf={facingMode === 'user' && !screenSharing}
                                 stream={sp.stream}
                                 compact
                                 onToggleSpotlight={() =>
@@ -1968,12 +2295,15 @@ export function CommunicationsCenterModuleView({
                     )}
                   </div>
                 ) : (
-                  <div className={`grid h-full auto-rows-fr gap-3 ${stageGridColsClass}`}>
+                  <div
+                    className={`grid h-full auto-rows-[minmax(156px,1fr)] gap-2.5 sm:gap-3 ${stageGridColsClass}`}
+                  >
                     {stageParticipants.map((sp) => (
                       <ConferenceParticipantTile
                         key={sp.participant.clientId}
                         participant={sp.participant}
                         isSelf={sp.isSelf}
+                        mirrorSelf={facingMode === 'user' && !screenSharing}
                         stream={sp.stream}
                         onToggleSpotlight={() => {
                           setSpotlightPeerId(sp.participant.clientId);
@@ -1987,50 +2317,50 @@ export function CommunicationsCenterModuleView({
               </div>
 
               {/* Studio Media Control Dock */}
-              <div className="border-t border-slate-800 bg-slate-900/95 px-4 py-3">
+              <div className="border-t border-slate-800 bg-slate-900/95 px-3 py-2.5 sm:px-4 sm:py-3">
                 {!videoActive ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-xs text-slate-300">
-                      Activa tu cámara o solo tu micrófono para que todos puedan verte y escucharte en vivo.
+                      Activa tu cámara o micrófono para que todos puedan verte y escucharte en vivo.
                     </p>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                       <button
                         type="button"
                         onClick={() => handleToggleCall('webrtc_p2p', false)}
-                        className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap"
                       >
-                        <Video className="h-4 w-4" />
-                        <span>Entrar con Video y Audio</span>
+                        <Video className="h-4 w-4 shrink-0" />
+                        <span>Video y Audio</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleToggleCall('webrtc_p2p', true)}
-                        className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 whitespace-nowrap"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 whitespace-nowrap"
                       >
-                        <PhoneCall className="h-4 w-4 text-sky-400" />
+                        <PhoneCall className="h-4 w-4 shrink-0 text-sky-400" />
                         <span>Solo Audio</span>
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap items-center justify-center gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
                     <button
                       type="button"
                       onClick={handleToggleMic}
-                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                         micMuted
                           ? 'bg-rose-700 text-white hover:bg-rose-800'
                           : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
                       }`}
                     >
                       {micMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                      <span>{micMuted ? 'Activar Mic' : 'Silenciar'}</span>
+                      <span>{micMuted ? 'Activar Mic' : 'Mic'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => void handleToggleCam()}
-                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                         camOff
                           ? 'bg-rose-700 text-white hover:bg-rose-800'
                           : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
@@ -2041,7 +2371,7 @@ export function CommunicationsCenterModuleView({
                       ) : (
                         <Camera className="h-4 w-4" />
                       )}
-                      <span>{camOff ? 'Encender Cám' : 'Apagar Cám'}</span>
+                      <span>{camOff ? 'Encender' : 'Cámara'}</span>
                     </button>
 
                     <button
@@ -2051,10 +2381,10 @@ export function CommunicationsCenterModuleView({
                         setFacingMode(nextFacing);
                         void startP2pCall(nextFacing, false);
                       }}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 whitespace-nowrap"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 whitespace-nowrap"
                     >
-                      <Camera className="h-4 w-4" />
-                      <span>Rotar</span>
+                      <RefreshCw className="h-4 w-4" />
+                      <span>{facingMode === 'user' ? 'Trasera' : 'Frontal'}</span>
                     </button>
 
                     {typeof navigator !== 'undefined' &&
@@ -2063,7 +2393,7 @@ export function CommunicationsCenterModuleView({
                         <button
                           type="button"
                           onClick={() => void handleShareScreen()}
-                          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          className={`hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                             screenSharing
                               ? 'bg-sky-700 text-white'
                               : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
@@ -2077,7 +2407,7 @@ export function CommunicationsCenterModuleView({
                     <button
                       type="button"
                       onClick={() => handleToggleCall('webrtc_p2p')}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-rose-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-rose-800 whitespace-nowrap"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-rose-700 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-rose-800 whitespace-nowrap"
                     >
                       <PhoneOff className="h-4 w-4" />
                       <span>Salir</span>
@@ -2091,9 +2421,11 @@ export function CommunicationsCenterModuleView({
 
         {/* RIGHT ZONE: Complete Live Forum (Foro en Vivo | Salas | Participantes) */}
         <section
-          className={`flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white ${
+          className={`${
+            mobilePane === 'video' ? 'hidden lg:flex' : 'flex'
+          } flex-col overflow-hidden rounded-xl border border-slate-200 bg-white ${
             theaterExpanded ? 'lg:col-span-4' : 'lg:col-span-5'
-          } ${mobilePane === 'split' ? 'h-[540px] lg:h-[680px]' : 'h-[620px] lg:h-[680px]'}`}
+          } ${mobilePane === 'split' ? 'h-[480px] lg:h-[680px]' : 'h-[620px] lg:h-[680px]'}`}
         >
           {/* Compact User Identity Header inside Forum */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
@@ -3012,6 +3344,7 @@ export function CommunicationsCenterModuleView({
 interface ConferenceParticipantTileProps {
   participant: CommParticipant;
   isSelf: boolean;
+  mirrorSelf?: boolean;
   stream: MediaStream | null;
   isSpotlight?: boolean;
   compact?: boolean;
@@ -3022,6 +3355,7 @@ interface ConferenceParticipantTileProps {
 function ConferenceParticipantTile({
   participant,
   isSelf,
+  mirrorSelf = true,
   stream,
   isSpotlight = false,
   compact = false,
@@ -3030,6 +3364,7 @@ function ConferenceParticipantTile({
 }: ConferenceParticipantTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [audioUnlockNeeded, setAudioUnlockNeeded] = useState(false);
 
   const hasLiveVideoTrack = Boolean(
     stream && stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
@@ -3038,17 +3373,37 @@ function ConferenceParticipantTile({
   const isSpeaking = useSpeakingDetector(stream, Boolean(participant.micMuted));
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream || null;
+    setAudioUnlockNeeded(false);
+    const vEl = videoRef.current;
+    if (vEl) {
+      vEl.srcObject = stream || null;
+      if (stream) {
+        void vEl.play().catch(() => {});
+      }
     }
-    if (audioRef.current && !isSelf) {
-      audioRef.current.srcObject = stream || null;
+    const aEl = audioRef.current;
+    if (aEl && !isSelf) {
+      aEl.srcObject = stream || null;
+      if (stream) {
+        void aEl.play().catch(() => {
+          setAudioUnlockNeeded(true);
+        });
+      }
     }
   }, [isSelf, stream, showVideoFeed]);
 
+  const handleUnlockMobileAudio = () => {
+    const promises: Promise<void>[] = [];
+    if (audioRef.current) promises.push(audioRef.current.play());
+    if (videoRef.current) promises.push(videoRef.current.play());
+    void Promise.allSettled(promises).then(() => {
+      setAudioUnlockNeeded(false);
+    });
+  };
+
   return (
     <div
-      className={`group relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-xl border bg-slate-900 transition-colors ${
+      className={`group relative flex h-full min-h-[140px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border bg-slate-900 transition-colors ${
         isSpeaking
           ? 'border-emerald-400 ring-2 ring-emerald-400/50'
           : 'border-slate-800 hover:border-slate-700'
@@ -3063,13 +3418,13 @@ function ConferenceParticipantTile({
           autoPlay
           muted={isSelf}
           playsInline
-          className={`h-full w-full object-cover ${isSelf ? '-scale-x-100' : ''}`}
+          className={`h-full w-full object-cover ${isSelf && mirrorSelf ? '-scale-x-100' : ''}`}
         />
       ) : (
         <div className="flex flex-col items-center justify-center px-3 py-4 text-center">
           <div
             className={`flex items-center justify-center rounded-full font-bold transition-transform ${
-              compact ? 'h-11 w-11 text-sm' : isSpotlight ? 'h-24 w-24 text-2xl' : 'h-16 w-16 text-lg'
+              compact ? 'h-11 w-11 text-sm' : isSpotlight ? 'h-24 w-24 text-2xl' : 'h-14 w-14 text-base sm:h-16 sm:w-16 sm:text-lg'
             } ${getAvatarTone(participant.userName)} ${
               isSpeaking ? 'scale-105 ring-4 ring-emerald-400/60' : ''
             }`}
@@ -3078,7 +3433,7 @@ function ConferenceParticipantTile({
           </div>
           {!compact && (
             <>
-              <div className="mt-3 text-xs font-bold text-white sm:text-sm">
+              <div className="mt-2.5 text-xs font-bold text-white sm:mt-3 sm:text-sm">
                 {participant.userName} {isSelf ? '(Tú)' : ''}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-400">
@@ -3095,8 +3450,20 @@ function ConferenceParticipantTile({
         </div>
       )}
 
+      {/* Mobile Autoplay Audio Unlock Prompt */}
+      {!isSelf && audioUnlockNeeded && (
+        <button
+          type="button"
+          onClick={handleUnlockMobileAudio}
+          className="absolute left-2 top-2 z-10 inline-flex min-h-[34px] items-center gap-1 rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 shadow-md hover:bg-amber-400"
+        >
+          <Volume2 className="h-3.5 w-3.5" />
+          <span>Activar Audio</span>
+        </button>
+      )}
+
       {/* Contrast Scrim & Nameplate */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3 py-2">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 py-2 sm:px-3">
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <div className="flex min-w-0 items-center gap-1.5 font-semibold text-white">
             {participant.micMuted ? (
@@ -3118,14 +3485,14 @@ function ConferenceParticipantTile({
         </div>
       </div>
 
-      {/* Hover Action Controls (Spotlight / Mention) */}
+      {/* Hover / Touch Action Controls (Spotlight / Mention) */}
       <div className="absolute right-2 top-2 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
         {!isSelf && (
           <button
             type="button"
             onClick={onMention}
             title={`Mencionar a ${participant.userName} en el foro`}
-            className="rounded-md bg-black/65 px-2 py-1 text-[11px] font-semibold text-white hover:bg-black/85"
+            className="min-h-[32px] min-w-[32px] rounded-md bg-black/70 px-2 py-1 text-[11px] font-semibold text-white hover:bg-black/90"
           >
             @
           </button>
@@ -3134,7 +3501,7 @@ function ConferenceParticipantTile({
           type="button"
           onClick={onToggleSpotlight}
           title={isSpotlight ? 'Volver a cuadrícula' : 'Fijar en vista principal'}
-          className="rounded-md bg-black/65 p-1.5 text-white hover:bg-black/85"
+          className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-md bg-black/70 p-1.5 text-white hover:bg-black/90"
         >
           {isSpotlight ? <LayoutGrid className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
         </button>

@@ -6,6 +6,7 @@ import {
   BookCheck,
   CalendarCheck2,
   CheckCircle2,
+  Clapperboard,
   ClipboardCheck,
   Download,
   ExternalLink,
@@ -23,6 +24,10 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
+import {
+  ProcessVideoToOrderPayload,
+  TpmVideoWorkflowRecorder,
+} from './TpmVideoWorkflowRecorder';
 import {
   Bar,
   BarChart,
@@ -72,6 +77,8 @@ interface TpmAuditModuleViewProps {
   activeUserName?: string;
   onSelectWorkOrder?: (wo: WorkOrder) => void;
   onOpenProcurement?: () => void;
+  onProcessVideoToOrder?: (payload: ProcessVideoToOrderPayload) => void;
+  onVideoArchived?: (otCode: string, addedImageCount: number) => void;
 }
 
 function triggerDownloadBlob(blob: Blob, filename: string): void {
@@ -95,11 +102,13 @@ export function TpmAuditModuleView({
   activeUserName = INSTITUTIONAL_META.residente,
   onSelectWorkOrder,
   onOpenProcurement,
+  onProcessVideoToOrder,
+  onVideoArchived,
 }: TpmAuditModuleViewProps) {
   const [auditState, setAuditState] = useState<TpmAuditState>(() =>
     loadTpmAuditState(personnelRoster)
   );
-  const [mainTab, setMainTab] = useState<'folders' | 'preaudit'>('folders');
+  const [mainTab, setMainTab] = useState<'folders' | 'video_flow' | 'preaudit'>('folders');
   const [activeFolder, setActiveFolder] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7>(1);
   const [auditorMode, setAuditorMode] = useState(false);
   const [isExporting, setIsExporting] = useState<'pdf' | 'docx' | null>(null);
@@ -747,6 +756,19 @@ export function TpmAuditModuleView({
 
         <button
           type="button"
+          onClick={() => setMainTab('video_flow')}
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors ${
+            mainTab === 'video_flow'
+              ? 'border-blue-900 bg-blue-900 text-white'
+              : 'border-blue-200 bg-blue-50 text-blue-950 hover:bg-blue-100'
+          }`}
+        >
+          <Clapperboard className="h-4 w-4" />
+          <span>Flujo Video → OT ({auditState.recordedFlows.length})</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setMainTab('preaudit')}
           className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors ${
             mainTab === 'preaudit'
@@ -759,7 +781,35 @@ export function TpmAuditModuleView({
         </button>
       </div>
 
-      {mainTab === 'preaudit' ? (
+      {mainTab === 'video_flow' ? (
+        <TpmVideoWorkflowRecorder
+          workOrders={workOrders}
+          archetypes={archetypes}
+          fieldStateMap={fieldStateMap}
+          recordedFlows={auditState.recordedFlows}
+          activeUserName={activeUserName}
+          onSaveRecordedFlow={(record) => {
+            setAuditState((prev) => ({
+              ...prev,
+              recordedFlows: [record, ...prev.recordedFlows],
+            }));
+            showNotice(
+              'ok',
+              `Flujo ${record.flowCode} archivado y sincronizado con ${record.otCode}.`
+            );
+          }}
+          onDeleteRecordedFlow={(id) => {
+            setAuditState((prev) => ({
+              ...prev,
+              recordedFlows: prev.recordedFlows.filter((f) => f.id !== id),
+            }));
+            showNotice('warn', 'Registro de flujo en video eliminado del expediente TPM.');
+          }}
+          onProcessVideoToOrder={onProcessVideoToOrder}
+          onVideoArchived={onVideoArchived}
+          onSelectWorkOrder={onSelectWorkOrder}
+        />
+      ) : mainTab === 'preaudit' ? (
         <div className="grid gap-4 lg:grid-cols-12">
           {/* 5 Golden Rules Panel */}
           <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-5">
@@ -1843,6 +1893,14 @@ export function TpmAuditModuleView({
                       </button>
                     ))}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setMainTab('video_flow')}
+                    className="inline-flex items-center gap-1.5 rounded border border-blue-300 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-900 hover:bg-blue-100"
+                  >
+                    <Clapperboard className="h-3.5 w-3.5" />
+                    <span>Grabar Flujo Video → OT ({auditState.recordedFlows.length})</span>
+                  </button>
                 </div>
 
                 <div className="max-h-[420px] overflow-auto rounded-lg border border-slate-200">
