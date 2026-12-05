@@ -874,7 +874,7 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
   const statusSub = doc.splitTextToSize(
-    `Documento: ${INSTITUTIONAL_META.documentoMaster} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${dateStamp}`,
+    `Documento: ${INSTITUTIONAL_META.documentoMaster} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${dateStamp}`,
     statusHeaderW
   ) as string[];
   doc.text(statusSub, marginX, headerY);
@@ -1056,9 +1056,10 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
     sigY = 22;
   }
 
-  const colW = contentWidth / 3;
+  const colW = contentWidth / 4;
   [
     `${INSTITUTIONAL_META.residente} — Ing. Residente`,
+    `${INSTITUTIONAL_META.planificador} — Planificadora Principal`,
     'Supervisor SIAHO',
     `Inspector QA/QC (${INSTITUTIONAL_META.selloCodigo})`,
   ].forEach((label, idx) => {
@@ -1066,9 +1067,9 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
     doc.setDrawColor(148, 163, 184);
     doc.line(x + 2, sigY + 8, x + colW - 4, sigY + 8);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.3);
+    doc.setFontSize(7.1);
     doc.setTextColor(15, 23, 42);
-    const sigLines = doc.splitTextToSize(label, colW - 6) as string[];
+    const sigLines = doc.splitTextToSize(label, colW - 5) as string[];
     doc.text(sigLines, x + 2, sigY + 12);
   });
 
@@ -1418,7 +1419,7 @@ export function generateWeeklyReportPdfBlob({
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
   const weekSub = doc.splitTextToSize(
-    `Semana en Curso: ${summary.week.label} · Tanques: ${INSTITUTIONAL_META.tanques.join(', ')} · Emisión: ${issuedStamp}`,
+    `Semana en Curso: ${summary.week.label} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${issuedStamp}`,
     weekHeaderW
   ) as string[];
   doc.text(weekSub, marginX, headerY);
@@ -1581,7 +1582,7 @@ export function generateWeeklyReportPdfBlob({
   const colW = contentWidth / 3;
   [
     `${INSTITUTIONAL_META.residente} — Ing. Residente`,
-    `${INSTITUTIONAL_META.planificador} — Planificación y Control`,
+    `${INSTITUTIONAL_META.planificador} — Planificadora Principal`,
     `QA/QC (${INSTITUTIONAL_META.selloCodigo})`,
   ].forEach((label, idx) => {
     const x = marginX + idx * colW;
@@ -1668,9 +1669,9 @@ export function generateWeeklyReportPrintHtml({
           )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
           <h1 style="margin:4px 0;font-size:16px;">INFORME SEMANAL DE ACTIVIDADES, HORAS-HOMBRE Y CUMPLIMIENTO</h1>
           <div style="font-size:11px;color:#475569;">
-            Semana en Curso: <strong>${escapeHtml(summary.week.label)}</strong> · Ing. Residente: ${escapeHtml(
+            Semana en Curso: <strong>${escapeHtml(summary.week.label)}</strong> · Planificadora Principal: <strong>${escapeHtml(INSTITUTIONAL_META.planificador)}</strong> · Ing. Residente: ${escapeHtml(
           INSTITUTIONAL_META.residente
-        )} · Planificador: ${escapeHtml(INSTITUTIONAL_META.planificador)}
+        )}
           </div>
         </div>
         <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />
@@ -1881,7 +1882,7 @@ export function generateConsolidatedHistoryPdfBlob({
   doc.setFontSize(7.8);
   doc.setTextColor(71, 85, 105);
   const histSub = doc.splitTextToSize(
-    `Inicio Programa: ${programStartDate} · Total OT: ${workOrders.length} (${completedCount} Comp. / ${inProgressCount} Ejec. / ${scheduledCount} Prog.) · HH Plan: ${totalPlannedHh.toLocaleString('es-VE')} · HH Ganadas: ${totalEarnedHh.toLocaleString('es-VE')} · Alertas <48h: ${alert48hCount} · Desv. HH: ${hhAlertCount} · Emisión: ${issuedStamp}`,
+    `Inicio Programa: ${programStartDate} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Total OT: ${workOrders.length} (${completedCount} Comp. / ${inProgressCount} Ejec. / ${scheduledCount} Prog.) · HH Plan: ${totalPlannedHh.toLocaleString('es-VE')} · HH Ganadas: ${totalEarnedHh.toLocaleString('es-VE')} · Emisión: ${issuedStamp}`,
     histHeaderW
   ) as string[];
   doc.text(histSub, marginX, histY);
@@ -2162,7 +2163,7 @@ export function generateConsolidatedHistoryPrintHtml({
           )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
           <h1 style="margin:4px 0;font-size:16px;">INFORME CONSOLIDADO HISTÓRICO DE ÓRDENES DE TRABAJO (${workOrders.length} OT)</h1>
           <div style="font-size:11px;color:#475569;">
-            Inicio Programa: <strong>${escapeHtml(programStartDate)}</strong> · Matriz completa compatible con análisis en hojas de cálculo · Ing. Residente: ${escapeHtml(
+            Inicio Programa: <strong>${escapeHtml(programStartDate)}</strong> · Planificadora Principal: <strong>${escapeHtml(INSTITUTIONAL_META.planificador)}</strong> · Ing. Residente: ${escapeHtml(
           INSTITUTIONAL_META.residente
         )}
           </div>
@@ -2384,7 +2385,7 @@ export function generateTrackingAuditPdfBlob({
   doc.setFontSize(7.8);
   doc.setTextColor(71, 85, 105);
   const trackSub = doc.splitTextToSize(
-    `Inicio Vigente: ${programStartDate} · Total OT Auditadas: ${workOrders.length} · 4/4 Firmas: ${countFullSigned} · Con Notas/Comentarios: ${countWithNotes} · En Revisión: ${countNeedsReview} · Emisión: ${issuedStamp}`,
+    `Inicio Vigente: ${programStartDate} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Total OT Auditadas: ${workOrders.length} · 4/4 Firmas: ${countFullSigned} · Con Notas: ${countWithNotes} · En Revisión: ${countNeedsReview} · Emisión: ${issuedStamp}`,
     trackHeaderW
   ) as string[];
   doc.text(trackSub, marginX, trackY);
@@ -2562,7 +2563,7 @@ export function generateTrackingAuditPrintHtml({
           )} · ${escapeHtml(INSTITUTIONAL_META.sistema)}</div>
           <h1 style="margin:4px 0;font-size:16px;">AUDITORÍA CONSOLIDADA DE COMENTARIOS, NOTAS Y FIRMAS (${workOrders.length} OT)</h1>
           <div style="font-size:11px;color:#475569;">
-            Inicio Vigente: <strong>${escapeHtml(programStartDate)}</strong> · Todas las Órdenes de Trabajo con desglose de Firmas Niveles I–IV y Bitácora · Ing. Residente: ${escapeHtml(
+            Inicio Vigente: <strong>${escapeHtml(programStartDate)}</strong> · Planificadora Principal: <strong>${escapeHtml(INSTITUTIONAL_META.planificador)}</strong> · Ing. Residente: ${escapeHtml(
           INSTITUTIONAL_META.residente
         )}
           </div>
@@ -2682,7 +2683,7 @@ export function generateReviewDailyClosePdfBlob({
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   const revSub = doc.splitTextToSize(
-    `Emisión Cierre Diario: ${issuedStamp} · Inicio Campaña: ${programStartDate} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Total OT En Revisión: ${reviewOrders.length}`,
+    `Emisión Cierre Diario: ${issuedStamp} · Inicio Campaña: ${programStartDate} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · OT En Revisión: ${reviewOrders.length}`,
     revHeaderW
   ) as string[];
 
@@ -2893,7 +2894,7 @@ export function generateReviewDailyClosePrintHtml({
           )} · REUNIÓN DE CIERRE DIARIO</div>
           <h1 style="margin:4px 0;font-size:16px;">OBSERVACIONES Y NOTAS DESTACADAS — OT 'EN REVISIÓN' (${reviewOrders.length})</h1>
           <div style="font-size:11px;color:#475569;">
-            Emisión: <strong>${escapeHtml(issuedStamp)}</strong> · Inicio Vigente: <strong>${escapeHtml(programStartDate)}</strong> · Ing. Residente: ${escapeHtml(
+            Emisión: <strong>${escapeHtml(issuedStamp)}</strong> · Inicio Vigente: <strong>${escapeHtml(programStartDate)}</strong> · Planificadora Principal: <strong>${escapeHtml(INSTITUTIONAL_META.planificador)}</strong> · Ing. Residente: ${escapeHtml(
           INSTITUTIONAL_META.residente
         )}
           </div>
@@ -3527,7 +3528,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   const kpiSub = doc.splitTextToSize(
     `Período: ${summary.monthLabel} (${summary.monthKey}) · Estado: ${
       summary.isProgramStarted ? `Activo desde ${summary.programStartDate}` : `Sin Iniciar (Base ${summary.programStartDate})`
-    } · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${issuedStamp}`,
+    } · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${issuedStamp}`,
     kpiHeaderW
   ) as string[];
   doc.text(kpiSub, marginX, kpiY);
@@ -4025,7 +4026,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   const colW = contentWidth / 3;
   [
     `${INSTITUTIONAL_META.residente} — Ing. Residente`,
-    `${INSTITUTIONAL_META.planificador} — Planificación y Control`,
+    `${INSTITUTIONAL_META.planificador} — Planificadora Principal`,
     `Aseguramiento QA/QC (${INSTITUTIONAL_META.selloCodigo})`,
   ].forEach((label, idx) => {
     const x = marginX + idx * colW;
@@ -4146,9 +4147,9 @@ export function generateMonthlyKpiPrintHtml(input: MonthlyKpiReportInput): strin
           summary.monthKey
         )})</strong> · Estado: <strong>${
           summary.isProgramStarted ? `Activo (${escapeHtml(summary.programStartDate)})` : `Sin iniciar (Base ${escapeHtml(summary.programStartDate)})`
-        }</strong> · Emisión: ${escapeHtml(issuedStamp)} · Ing. Residente: ${escapeHtml(
-          INSTITUTIONAL_META.residente
-        )} · Planificador: ${escapeHtml(INSTITUTIONAL_META.planificador)}
+        }</strong> · Emisión: ${escapeHtml(issuedStamp)} · Planificadora Principal: <strong>${escapeHtml(
+          INSTITUTIONAL_META.planificador
+        )}</strong> · Ing. Residente: ${escapeHtml(INSTITUTIONAL_META.residente)}
           </div>
         </div>
         <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />

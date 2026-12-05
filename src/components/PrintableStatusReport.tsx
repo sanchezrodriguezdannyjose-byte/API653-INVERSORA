@@ -186,6 +186,10 @@ export function ExportReportContent({
               <span className="font-bold text-slate-900">{INSTITUTIONAL_META.residente}</span>
             </div>
             <div>
+              <span className="text-slate-500">Planificadora Principal:</span>{' '}
+              <span className="font-bold text-slate-900">{INSTITUTIONAL_META.planificador}</span>
+            </div>
+            <div>
               <span className="text-slate-500">Emisión Reporte:</span>{' '}
               <span className="font-mono font-semibold text-slate-900">{generatedTimestamp}</span>
             </div>
@@ -513,11 +517,16 @@ export function ExportReportContent({
       )}
 
       {/* Institutional Print Footer & Signatures */}
-      <div className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-300 pt-4 text-[11px] text-slate-700 sm:grid-cols-3 sm:gap-6 print:grid-cols-3 print-avoid-break">
+      <div className="mt-6 grid grid-cols-1 gap-4 border-t border-slate-300 pt-4 text-[11px] text-slate-700 sm:grid-cols-4 sm:gap-5 print:grid-cols-4 print-avoid-break">
         <div className="min-w-0">
           <div className="h-8 border-b border-slate-400" />
           <div className="mt-1 font-bold text-slate-900">{INSTITUTIONAL_META.residente}</div>
           <div className="text-[10px] text-slate-500">Ingeniero Residente · Dirección Técnica</div>
+        </div>
+        <div className="min-w-0">
+          <div className="h-8 border-b border-slate-400" />
+          <div className="mt-1 font-bold text-slate-900">{INSTITUTIONAL_META.planificador}</div>
+          <div className="text-[10px] text-slate-500">Planificadora Principal · EDT y Gestión</div>
         </div>
         <div className="min-w-0">
           <div className="h-8 border-b border-slate-400" />
@@ -656,6 +665,7 @@ export function PrintableStatusReportModal({
   .grid-cols-1 { grid-template-columns: 1fr; gap: 16px; margin-top: 24px; padding-top: 12px; border-top: 1px solid #cbd5e1; }
   @media (min-width: 640px), print {
     .sm\\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sm\\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .sm\\:col-span-1 { grid-column: span 1 !important; }
   }
   @media (min-width: 768px), print {

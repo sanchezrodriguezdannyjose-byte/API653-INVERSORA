@@ -23,6 +23,52 @@ export type OrgChartLevelString =
 
 export type OrgChartTier = 'direccion' | 'staff' | 'supervision' | 'operativo';
 
+export type OperationalProfileKey = 'planificacion' | 'procura' | 'siaho' | 'reportes';
+
+export type AccessPrivilegeLevel = 'Lectura y Emisión' | 'Edición Operativa' | 'Control Total';
+
+export interface PersonnelAccessPermissions {
+  planificacion: boolean;
+  procura: boolean;
+  siaho: boolean;
+  reportes: boolean;
+  direccion?: boolean;
+  operaciones?: boolean;
+  nivelAcceso?: AccessPrivilegeLevel;
+}
+
+export const OPERATIONAL_PROFILE_META: Array<{
+  key: OperationalProfileKey;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    key: 'planificacion',
+    label: 'Planificación',
+    shortLabel: 'Planif.',
+    description: 'EDT, Cronograma Gantt, Planificador Diario, Mapa de Calor e Informes de Planificación.',
+  },
+  {
+    key: 'procura',
+    label: 'Procura',
+    shortLabel: 'Procura',
+    description: 'Gestión de Procura, Stock de Consumibles, Órdenes de Compra y Cómputos/Presupuesto.',
+  },
+  {
+    key: 'siaho',
+    label: 'SIAHO',
+    shortLabel: 'SIAHO',
+    description: 'Permisología, Control Atmosférico, Incidentes/Actos Inseguros, EPP y Personal.',
+  },
+  {
+    key: 'reportes',
+    label: 'Reportes',
+    shortLabel: 'Reportes',
+    description: 'Reportes Correctivos, Hidrostática PTS, Testigos Fotográficos PDF/Word, QA/QC y KPIs.',
+  },
+];
+
 export interface OrgChartNodeDefinition {
   id: OrgChartRoleId;
   code: string;
@@ -69,7 +115,7 @@ export const ORG_CHART_NODES: OrgChartNodeDefinition[] = [
     reportsTo: 'ORG-ING-RESIDENTE',
     defaultSpecialty: CONSOLIDATED_HH_ROWS[0].especialidad,
     defaultLevel: 'Nivel I · Dirección Técnica',
-    defaultCargo: 'Planificación y Gestión (EDT / Cronograma / Control)',
+    defaultCargo: 'Planificadora Principal — Planificación y Gestión (EDT / Cronograma / Reportes)',
     allowMultiple: false,
     areaId: 'planificacion',
     scope:
@@ -284,4 +330,131 @@ export function inferOrgRoleIdFromMember(member: {
     return 'ORG-SUPV-MANT';
   }
   return 'ORG-PERSONAL-TEC';
+}
+
+export function getDefaultAccessPermissionsForRole(
+  roleId: OrgChartRoleId
+): PersonnelAccessPermissions {
+  switch (roleId) {
+    case 'ORG-ING-RESIDENTE':
+      return {
+        planificacion: true,
+        procura: true,
+        siaho: true,
+        reportes: true,
+        direccion: true,
+        operaciones: true,
+        nivelAcceso: 'Control Total',
+      };
+    case 'ORG-PLANIFICACION':
+      return {
+        planificacion: true,
+        procura: false,
+        siaho: false,
+        reportes: true,
+        direccion: false,
+        operaciones: false,
+        nivelAcceso: 'Edición Operativa',
+      };
+    case 'ORG-SUPV-MANT':
+      return {
+        planificacion: true,
+        procura: false,
+        siaho: false,
+        reportes: true,
+        direccion: false,
+        operaciones: true,
+        nivelAcceso: 'Edición Operativa',
+      };
+    case 'ORG-COORD-CALIDAD':
+      return {
+        planificacion: false,
+        procura: false,
+        siaho: false,
+        reportes: true,
+        direccion: false,
+        operaciones: true,
+        nivelAcceso: 'Edición Operativa',
+      };
+    case 'ORG-SUPV-SIAHO':
+    case 'ORG-SUPV-AMBIENTAL':
+      return {
+        planificacion: false,
+        procura: false,
+        siaho: true,
+        reportes: true,
+        direccion: false,
+        operaciones: false,
+        nivelAcceso: 'Edición Operativa',
+      };
+    case 'ORG-CHOFER-AMB':
+    case 'ORG-PARAMEDICO':
+      return {
+        planificacion: false,
+        procura: false,
+        siaho: true,
+        reportes: false,
+        direccion: false,
+        operaciones: false,
+        nivelAcceso: 'Lectura y Emisión',
+      };
+    case 'ORG-SUPV-LOGISTICA':
+      return {
+        planificacion: false,
+        procura: true,
+        siaho: false,
+        reportes: true,
+        direccion: false,
+        operaciones: false,
+        nivelAcceso: 'Edición Operativa',
+      };
+    case 'ORG-APOYO-LOGISTICO':
+      return {
+        planificacion: false,
+        procura: true,
+        siaho: false,
+        reportes: false,
+        direccion: false,
+        operaciones: false,
+        nivelAcceso: 'Lectura y Emisión',
+      };
+    case 'ORG-OBREROS':
+    case 'ORG-PERSONAL-TEC':
+    default:
+      return {
+        planificacion: false,
+        procura: false,
+        siaho: false,
+        reportes: false,
+        direccion: false,
+        operaciones: true,
+        nivelAcceso: 'Lectura y Emisión',
+      };
+  }
+}
+
+export function resolveMemberAccessPermissions(
+  roleId: OrgChartRoleId,
+  existing?: Partial<PersonnelAccessPermissions> | null
+): PersonnelAccessPermissions {
+  const defaults = getDefaultAccessPermissionsForRole(roleId);
+  if (!existing || typeof existing !== 'object') {
+    return defaults;
+  }
+  return {
+    planificacion:
+      typeof existing.planificacion === 'boolean' ? existing.planificacion : defaults.planificacion,
+    procura: typeof existing.procura === 'boolean' ? existing.procura : defaults.procura,
+    siaho: typeof existing.siaho === 'boolean' ? existing.siaho : defaults.siaho,
+    reportes: typeof existing.reportes === 'boolean' ? existing.reportes : defaults.reportes,
+    direccion: typeof existing.direccion === 'boolean' ? existing.direccion : defaults.direccion,
+    operaciones:
+      typeof existing.operaciones === 'boolean' ? existing.operaciones : defaults.operaciones,
+    nivelAcceso: existing.nivelAcceso ?? defaults.nivelAcceso,
+  };
+}
+
+export function formatAccessPermissionsSummary(perms: PersonnelAccessPermissions): string {
+  const active = OPERATIONAL_PROFILE_META.filter((p) => Boolean(perms[p.key])).map((p) => p.label);
+  return active.length > 0 ? active.join(', ') : 'Solo Campo / Consulta';
 }

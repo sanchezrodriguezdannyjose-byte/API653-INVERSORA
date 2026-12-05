@@ -1711,34 +1711,43 @@ export function CommunicationsCenterModuleView({
   return (
     <div className="sgm-page-stack">
       {/* Top Studio Header Bar */}
-      <section className="rounded-xl border border-slate-200 bg-white px-5 py-4">
+      <section className="rounded-xl border border-slate-200/90 bg-gradient-to-r from-white via-white to-slate-50/90 px-4 py-3.5 shadow-xs sm:px-5 sm:py-4">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="text-base font-bold tracking-tight text-slate-900">
-                {activeRoomTitle}
-              </h3>
-              {activeRoomIsDirect && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700">
-                  <Lock className="h-3.5 w-3.5" />
-                  Chat Directo
-                </span>
-              )}
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
-              <span>{activeRoomSubtitle || 'Sala interactiva de videoconferencia y foro en vivo'}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-medium text-slate-700">
-                {wsStatus === 'connected'
-                  ? 'En línea (Tiempo real)'
-                  : wsStatus === 'connecting'
-                    ? 'Conectando sala...'
-                    : 'En línea (Sincronización HTTP)'}
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-sky-400">
+                <Video className="h-4 w-4" />
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums text-slate-700">
-                {participants.length} en sala / {globalParticipants.length} en red
-              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="truncate text-base font-bold tracking-tight text-slate-900">
+                    {activeRoomTitle}
+                  </h3>
+                  {activeRoomIsDirect && (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700">
+                      <Lock className="h-3.5 w-3.5" />
+                      Chat Directo
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                  <span className="truncate">
+                    {activeRoomSubtitle || 'Sala interactiva de videoconferencia y foro en vivo'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-emerald-700">
+                    {wsStatus === 'connected'
+                      ? 'En línea (Tiempo real)'
+                      : wsStatus === 'connecting'
+                        ? 'Conectando sala...'
+                        : 'En línea (Sincronización HTTP)'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-slate-700">
+                    {participants.length} en sala / {globalParticipants.length} en red
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1888,36 +1897,36 @@ export function CommunicationsCenterModuleView({
         </div>
       </section>
 
-      {/* Main Co-Present Workspace: Cinematic Video Conference Studio + Complete Live Forum */}
+      {/* Main Co-Present Workspace: Aesthetic Video Conference Studio + Complete Live Forum */}
       <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
         {/* LEFT / PRIMARY STAGE: Video & Voice Conference Studio */}
         <section
           className={`${
             mobilePane === 'split' || mobilePane === 'video' ? 'flex' : 'hidden lg:flex'
-          } flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-slate-100 ${
+          } flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-[#090F1D] bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.12),_transparent_62%)] text-slate-100 shadow-lg ${
             theaterExpanded ? 'lg:col-span-8' : 'lg:col-span-7'
           } ${
             mobilePane === 'video'
-              ? 'min-h-[540px] sm:min-h-[600px] lg:h-[680px]'
+              ? 'min-h-[500px] sm:min-h-[580px] lg:h-[700px]'
               : mobilePane === 'split'
-                ? 'min-h-[380px] lg:h-[680px]'
-                : 'lg:h-[680px]'
+                ? 'min-h-[300px] sm:min-h-[360px] lg:h-[700px]'
+                : 'lg:h-[700px]'
           }`}
         >
           {/* Studio Top Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-2.5 sm:px-4 sm:py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/90 px-3 py-2.5 backdrop-blur-md sm:px-4 sm:py-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <Video className="h-4 w-4 text-sky-400 shrink-0" />
-                <span className="truncate">Sala en Vivo</span>
+                <span className="truncate">Estudio en Vivo</span>
               </div>
               <span className="hidden sm:inline text-slate-600" aria-hidden="true">
-                |
+                ·
               </span>
               <span className="font-mono text-[11px] tabular-nums text-slate-300">
                 {videoActive
                   ? `En vivo · ${formatDuration(callSeconds)}`
-                  : `${activeMediaCount}/${stageParticipants.length} activos`}
+                  : `${activeMediaCount}/${stageParticipants.length} en transmisión`}
               </span>
             </div>
 
@@ -2164,51 +2173,53 @@ export function CommunicationsCenterModuleView({
           {/* Conference Viewport */}
           {videoMode === 'jitsi' ? (
             !videoActive ? (
-              <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-800 bg-slate-900 text-sky-400">
-                  <Video className="h-7 w-7" />
-                </div>
-                <h4 className="mt-4 text-sm font-bold text-white sm:text-base">
-                  Videoconferencia Grupal Jitsi Meet
-                </h4>
-                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-300">
-                  Se abrirá la sala integrada aquí mismo mientras mantienes a la vista todo el foro, las personas conectadas y el chat en vivo.
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-4 text-xs text-slate-300">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={jitsiStartAudioMuted}
-                      onChange={(e) => setJitsiStartAudioMuted(e.target.checked)}
-                    />
-                    Entrar con micrófono silenciado
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={jitsiStartVideoMuted}
-                      onChange={(e) => setJitsiStartVideoMuted(e.target.checked)}
-                    />
-                    Entrar sin cámara
-                  </label>
-                </div>
-                <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleCall('jitsi')}
-                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap"
-                  >
-                    <Video className="h-4 w-4" />
-                    <span>Entrar a Videoconferencia</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleCall('webrtc_p2p', false)}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800 whitespace-nowrap"
-                  >
-                    <Radio className="h-4 w-4 text-sky-400" />
-                    <span>Usar WebRTC Directo</span>
-                  </button>
+              <div className="flex flex-1 flex-col items-center justify-center p-5 text-center sm:p-8">
+                <div className="w-full max-w-md rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 backdrop-blur-md sm:p-6">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-950/60 text-sky-400">
+                    <Video className="h-6 w-6" />
+                  </div>
+                  <h4 className="mt-3.5 text-sm font-bold text-white sm:text-base">
+                    Videoconferencia Multipunto Jitsi Meet
+                  </h4>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                    Conéctate por el servidor Jitsi integrado manteniendo visible todo el foro de usuarios y chat en vivo.
+                  </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-4 text-xs text-slate-300">
+                    <label className="inline-flex min-h-[36px] items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={jitsiStartAudioMuted}
+                        onChange={(e) => setJitsiStartAudioMuted(e.target.checked)}
+                      />
+                      <span>Entrar silenciado</span>
+                    </label>
+                    <label className="inline-flex min-h-[36px] items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={jitsiStartVideoMuted}
+                        onChange={(e) => setJitsiStartVideoMuted(e.target.checked)}
+                      />
+                      <span>Entrar sin cámara</span>
+                    </label>
+                  </div>
+                  <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCall('jitsi')}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap"
+                    >
+                      <Video className="h-4 w-4" />
+                      <span>Entrar con Jitsi Meet</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCall('webrtc_p2p', false)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800 whitespace-nowrap"
+                    >
+                      <Radio className="h-4 w-4 text-sky-400" />
+                      <span>Usar WebRTC P2P</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -2317,17 +2328,17 @@ export function CommunicationsCenterModuleView({
               </div>
 
               {/* Studio Media Control Dock */}
-              <div className="border-t border-slate-800 bg-slate-900/95 px-3 py-2.5 sm:px-4 sm:py-3">
+              <div className="border-t border-slate-800/90 bg-slate-950/75 px-3 py-2.5 backdrop-blur-md sm:px-4 sm:py-3">
                 {!videoActive ? (
                   <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-xs text-slate-300">
-                      Activa tu cámara o micrófono para que todos puedan verte y escucharte en vivo.
+                      Activa tu cámara o micrófono para que el equipo pueda verte y escucharte en vivo.
                     </p>
                     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                       <button
                         type="button"
                         onClick={() => handleToggleCall('webrtc_p2p', false)}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500 whitespace-nowrap"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-500 whitespace-nowrap"
                       >
                         <Video className="h-4 w-4 shrink-0" />
                         <span>Video y Audio</span>
@@ -2335,7 +2346,7 @@ export function CommunicationsCenterModuleView({
                       <button
                         type="button"
                         onClick={() => handleToggleCall('webrtc_p2p', true)}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 whitespace-nowrap"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 whitespace-nowrap"
                       >
                         <PhoneCall className="h-4 w-4 shrink-0 text-sky-400" />
                         <span>Solo Audio</span>
@@ -2343,17 +2354,17 @@ export function CommunicationsCenterModuleView({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                  <div className="mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/90 p-1.5 shadow-lg sm:gap-2">
                     <button
                       type="button"
                       onClick={handleToggleMic}
                       className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                         micMuted
-                          ? 'bg-rose-700 text-white hover:bg-rose-800'
+                          ? 'bg-rose-600 text-white hover:bg-rose-700'
                           : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
                       }`}
                     >
-                      {micMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                      {micMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4 text-emerald-400" />}
                       <span>{micMuted ? 'Activar Mic' : 'Mic'}</span>
                     </button>
 
@@ -2362,14 +2373,14 @@ export function CommunicationsCenterModuleView({
                       onClick={() => void handleToggleCam()}
                       className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                         camOff
-                          ? 'bg-rose-700 text-white hover:bg-rose-800'
+                          ? 'bg-rose-600 text-white hover:bg-rose-700'
                           : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
                       }`}
                     >
                       {camOff ? (
                         <CameraOff className="h-4 w-4" />
                       ) : (
-                        <Camera className="h-4 w-4" />
+                        <Camera className="h-4 w-4 text-sky-400" />
                       )}
                       <span>{camOff ? 'Encender' : 'Cámara'}</span>
                     </button>
@@ -2395,7 +2406,7 @@ export function CommunicationsCenterModuleView({
                           onClick={() => void handleShareScreen()}
                           className={`hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                             screenSharing
-                              ? 'bg-sky-700 text-white'
+                              ? 'bg-sky-600 text-white'
                               : 'bg-slate-800 text-slate-100 hover:bg-slate-700'
                           }`}
                         >
@@ -2423,9 +2434,9 @@ export function CommunicationsCenterModuleView({
         <section
           className={`${
             mobilePane === 'video' ? 'hidden lg:flex' : 'flex'
-          } flex-col overflow-hidden rounded-xl border border-slate-200 bg-white ${
+          } flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${
             theaterExpanded ? 'lg:col-span-4' : 'lg:col-span-5'
-          } ${mobilePane === 'split' ? 'h-[480px] lg:h-[680px]' : 'h-[620px] lg:h-[680px]'}`}
+          } ${mobilePane === 'split' ? 'h-[450px] lg:h-[700px]' : 'h-[600px] lg:h-[700px]'}`}
         >
           {/* Compact User Identity Header inside Forum */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
@@ -2554,8 +2565,66 @@ export function CommunicationsCenterModuleView({
                 </button>
               </div>
 
+              {/* Visible Connected Users Strip inside Live Forum */}
+              <div className="border-b border-slate-200/80 bg-slate-50/70 px-3 py-2">
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-700">
+                    Foro en Vivo · {participants.length} conectado{participants.length === 1 ? '' : 's'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setForumTab('people')}
+                    className="font-semibold text-sky-700 hover:underline"
+                  >
+                    Ver directorio ({globalParticipants.length})
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {stageParticipants.map((sp) => {
+                    const p = sp.participant;
+                    return (
+                      <button
+                        key={p.clientId}
+                        type="button"
+                        onClick={() => {
+                          if (!sp.isSelf) handleInsertMention(p.userName);
+                        }}
+                        title={
+                          sp.isSelf
+                            ? `${p.userName} (Tú)`
+                            : `Mencionar a @${p.userName} en el foro`
+                        }
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition-colors ${
+                          p.inVideoCall
+                            ? 'border-emerald-300 bg-emerald-50/90 text-emerald-950'
+                            : 'border-slate-200 bg-white text-slate-800 hover:border-sky-400'
+                        }`}
+                      >
+                        <span
+                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold ${getAvatarTone(
+                            p.userName
+                          )}`}
+                        >
+                          {getInitials(p.userName)}
+                        </span>
+                        <span className="max-w-[104px] truncate font-semibold">
+                          {p.userName.split(' ').slice(0, 2).join(' ')}
+                        </span>
+                        {p.inVideoCall && !p.camOff ? (
+                          <Video className="h-3 w-3 shrink-0 text-emerald-700" />
+                        ) : p.inVideoCall && !p.micMuted ? (
+                          <Mic className="h-3 w-3 shrink-0 text-sky-700" />
+                        ) : p.micMuted ? (
+                          <MicOff className="h-3 w-3 shrink-0 text-rose-500" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Message Feed */}
-              <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/40 p-4">
+              <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50/40 p-3.5 sm:p-4">
                 {messages.map((msg) => {
                   const isMine = msg.senderId === stableClientId;
                   const isSystem = msg.kind === 'system';
@@ -2865,12 +2934,12 @@ export function CommunicationsCenterModuleView({
                     value={draftText}
                     onChange={(e) => handleDraftChange(e.target.value)}
                     placeholder={`Escribe al foro como ${displayName}...`}
-                    className="sgm-input flex-1 py-2"
+                    className="sgm-input min-h-[42px] flex-1 py-2 text-base sm:min-h-[38px] sm:text-xs"
                   />
                   <button
                     type="submit"
                     disabled={!draftText.trim()}
-                    className="sgm-btn-primary py-2 whitespace-nowrap shrink-0"
+                    className="sgm-btn-primary min-h-[42px] py-2 whitespace-nowrap shrink-0 sm:min-h-[38px]"
                   >
                     <Send className="h-4 w-4" />
                     <span>Enviar</span>
@@ -3403,10 +3472,10 @@ function ConferenceParticipantTile({
 
   return (
     <div
-      className={`group relative flex h-full min-h-[140px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border bg-slate-900 transition-colors ${
+      className={`group relative flex h-full min-h-[140px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border bg-gradient-to-b from-slate-800/80 to-slate-950 transition-all ${
         isSpeaking
-          ? 'border-emerald-400 ring-2 ring-emerald-400/50'
-          : 'border-slate-800 hover:border-slate-700'
+          ? 'border-emerald-400 ring-2 ring-emerald-400/60 shadow-lg shadow-emerald-950/30'
+          : 'border-slate-800/90 hover:border-slate-600'
       }`}
     >
       {/* Dedicated audio element ensures remote participants are heard clearly even on audio-only */}
@@ -3423,10 +3492,10 @@ function ConferenceParticipantTile({
       ) : (
         <div className="flex flex-col items-center justify-center px-3 py-4 text-center">
           <div
-            className={`flex items-center justify-center rounded-full font-bold transition-transform ${
+            className={`flex items-center justify-center rounded-full font-bold shadow-inner transition-transform ${
               compact ? 'h-11 w-11 text-sm' : isSpotlight ? 'h-24 w-24 text-2xl' : 'h-14 w-14 text-base sm:h-16 sm:w-16 sm:text-lg'
             } ${getAvatarTone(participant.userName)} ${
-              isSpeaking ? 'scale-105 ring-4 ring-emerald-400/60' : ''
+              isSpeaking ? 'scale-105 ring-4 ring-emerald-400/60' : 'ring-2 ring-white/10'
             }`}
           >
             {getInitials(participant.userName)}
@@ -3436,7 +3505,7 @@ function ConferenceParticipantTile({
               <div className="mt-2.5 text-xs font-bold text-white sm:mt-3 sm:text-sm">
                 {participant.userName} {isSelf ? '(Tú)' : ''}
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-400">
+              <div className="mt-0.5 text-[11px] text-slate-300/90">
                 {participant.role} · {participant.statusText || 'Disponible'}
               </div>
               {participant.inVideoCall && participant.camOff && (
@@ -3455,16 +3524,16 @@ function ConferenceParticipantTile({
         <button
           type="button"
           onClick={handleUnlockMobileAudio}
-          className="absolute left-2 top-2 z-10 inline-flex min-h-[34px] items-center gap-1 rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 shadow-md hover:bg-amber-400"
+          className="absolute left-2 top-2 z-10 inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 shadow-md hover:bg-amber-400"
         >
           <Volume2 className="h-3.5 w-3.5" />
           <span>Activar Audio</span>
         </button>
       )}
 
-      {/* Contrast Scrim & Nameplate */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 py-2 sm:px-3">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
+      {/* Contrast Scrim & Frosted Nameplate */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-2 sm:p-2.5">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1 text-[11px] backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-1.5 font-semibold text-white">
             {participant.micMuted ? (
               <MicOff className="h-3.5 w-3.5 shrink-0 text-rose-400" />
@@ -3492,7 +3561,7 @@ function ConferenceParticipantTile({
             type="button"
             onClick={onMention}
             title={`Mencionar a ${participant.userName} en el foro`}
-            className="min-h-[32px] min-w-[32px] rounded-md bg-black/70 px-2 py-1 text-[11px] font-semibold text-white hover:bg-black/90"
+            className="min-h-[36px] min-w-[36px] rounded-lg border border-white/10 bg-slate-950/75 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-md hover:bg-slate-900"
           >
             @
           </button>
@@ -3501,7 +3570,7 @@ function ConferenceParticipantTile({
           type="button"
           onClick={onToggleSpotlight}
           title={isSpotlight ? 'Volver a cuadrícula' : 'Fijar en vista principal'}
-          className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-md bg-black/70 p-1.5 text-white hover:bg-black/90"
+          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-white/10 bg-slate-950/75 p-1.5 text-white backdrop-blur-md hover:bg-slate-900"
         >
           {isSpotlight ? <LayoutGrid className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
         </button>

@@ -129,6 +129,9 @@ interface PlanningModuleViewProps {
   onSelectWorkOrder: (wo: WorkOrder) => void;
   onOpenAddActivity?: () => void;
   onOpenWorkOrders?: () => void;
+  onOpenWeeklyReport?: () => void;
+  onOpenStatusReport?: () => void;
+  onOpenConsolidatedHistoryReport?: () => void;
   onOpenApi653Calculator?: (target?: Api653CalculatorContextTarget) => void;
   onAssignToDailyPlan?: (otCode: string, dateYmd: string, targetIndex?: number) => void;
   onRemoveFromDailyPlan?: (otCode: string) => void;
@@ -154,6 +157,9 @@ export function PlanningModuleView({
   onSelectWorkOrder,
   onOpenAddActivity,
   onOpenWorkOrders,
+  onOpenWeeklyReport,
+  onOpenStatusReport,
+  onOpenConsolidatedHistoryReport,
   onOpenApi653Calculator,
   onAssignToDailyPlan,
   onRemoveFromDailyPlan,
@@ -205,7 +211,7 @@ export function PlanningModuleView({
             Planificación del Mantenimiento Mayor (Fast-Tracking +14 Días)
           </h3>
           <p className="text-xs text-slate-600 tabular-nums">
-            Planificador:{' '}
+            Planificadora Principal (Responsable):{' '}
             <strong className="font-semibold text-slate-900">
               {INSTITUTIONAL_META.planificador}
             </strong>{' '}
@@ -302,6 +308,50 @@ export function PlanningModuleView({
           </div>
         </div>
       </div>
+
+      {(onOpenWeeklyReport || onOpenStatusReport || onOpenConsolidatedHistoryReport) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-slate-700">
+            <FileText className="h-3.5 w-3.5 text-sky-700" />
+            <span className="font-bold text-slate-900">Informes de Gestión y Planificación</span>
+            <span className="text-[11px] text-slate-600">
+              · Responsable: <strong className="text-slate-900">{INSTITUTIONAL_META.planificador}</strong> (Planificadora Principal)
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenWeeklyReport && (
+              <button
+                type="button"
+                onClick={onOpenWeeklyReport}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-sky-600 hover:text-sky-700"
+              >
+                <Printer className="h-3 w-3 text-sky-700" />
+                <span>Informe Semanal (PDF)</span>
+              </button>
+            )}
+            {onOpenStatusReport && (
+              <button
+                type="button"
+                onClick={onOpenStatusReport}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:border-sky-600 hover:text-sky-700"
+              >
+                <FileText className="h-3 w-3 text-sky-700" />
+                <span>Reporte General de Estado</span>
+              </button>
+            )}
+            {onOpenConsolidatedHistoryReport && (
+              <button
+                type="button"
+                onClick={onOpenConsolidatedHistoryReport}
+                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+              >
+                <FileSpreadsheet className="h-3 w-3" />
+                <span>Consolidado Histórico (PDF / Excel)</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {api653TankSummaries.length > 0 && (
         <section className="rounded-lg border border-sky-200 bg-sky-50/50 px-4 py-3 text-xs">

@@ -1,28 +1,39 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   Edit3,
   Eye,
   HeartPulse,
   IdCard,
+  Lock,
   Network,
   Phone,
   QrCode,
+  Search,
   ShieldCheck,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { INSTITUTIONAL_META, TankId } from '../../data/activitiesData';
 import {
+  AccessPrivilegeLevel,
+  OPERATIONAL_PROFILE_META,
   ORG_CHART_IMAGE_PATH,
   ORG_CHART_NODES,
   ORG_CHART_NODE_BY_ID,
   ORG_CHART_TITLE,
+  OperationalProfileKey,
   OrgChartNodeDefinition,
   OrgChartRoleId,
+  PersonnelAccessPermissions,
+  getDefaultAccessPermissionsForRole,
   inferOrgRoleIdFromMember,
+  resolveMemberAccessPermissions,
 } from '../../data/orgChartData';
 import {
   BloodType,
@@ -38,6 +49,9 @@ import { MemberQrBadgeModal } from './QrAttendanceModals';
 
 interface OrgChartModuleViewProps {
   roster: PersonnelMember[];
+  isAdmin?: boolean;
+  activeOperatorName?: string;
+  activeOperatorRole?: string;
   onAddMember: (member: PersonnelMember) => void;
   onUpdateMember: (member: PersonnelMember) => void;
   onDeleteMember: (id: string) => void;
@@ -70,6 +84,9 @@ function isMemberPersonalDataComplete(m: PersonnelMember): boolean {
 
 export function OrgChartModuleView({
   roster,
+  isAdmin = true,
+  activeOperatorName,
+  activeOperatorRole,
   onAddMember,
   onUpdateMember,
   onDeleteMember,
@@ -78,6 +95,9 @@ export function OrgChartModuleView({
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [isCreatingNewInRole, setIsCreatingNewInRole] = useState<boolean>(false);
   const [showOriginalImage, setShowOriginalImage] = useState<boolean>(false);
+  const [expandedRoleBoxes, setExpandedRoleBoxes] = useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [diagramMode, setDiagramMode] = useState<'diagram' | 'cards'>('diagram');
   const [qrMember, setQrMember] = useState<PersonnelMember | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null
@@ -126,6 +146,7 @@ export function OrgChartModuleView({
   const [emergencyContactPhone, setEmergencyContactPhone] = useState<string>('');
   const [especialidad, setEspecialidad] = useState<string>(selectedNode.defaultSpecialty);
   const [level, setLevel] = useState<PersonnelLevel>(selectedNode.defaultLevel);
+  const [assignedOrgRoleId, setAssignedOrgRoleId] = useState<OrgChartRoleId>('ORG-ING-RESIDENTE');
   const [cargoEspecifico, setCargoEspecifico] = useState<string>(selectedNode.defaultCargo);
   const [certificationCode, setCertificationCode] = useState<string>('');
   const [assignedTank, setAssignedTank] = useState<'Multitanque (8 Activos)' | TankId>(
@@ -136,11 +157,15 @@ export function OrgChartModuleView({
   >('Diurno (07:00-15:00)');
   const [hireDate, setHireDate] = useState<string>(INSTITUTIONAL_META.inicioCampana);
   const [aptitude, setAptitude] = useState<MedicalAptitude>('Apto SIAHO Vigente');
+  const [accessPermissions, setAccessPermissions] = useState<PersonnelAccessPermissions>(() =>
+    getDefaultAccessPermissionsForRole('ORG-ING-RESIDENTE')
+  );
   const [notes, setNotes] = useState<string>('');
 
   // Sync form fields whenever selectedNode / activeMember changes
   useEffect(() => {
     const node = ORG_CHART_NODE_BY_ID[selectedRoleId];
+    setAssignedOrgRoleId(selectedRoleId);
     if (activeMember) {
       setFullName(activeMember.fullName);
       setNationalId(
@@ -169,6 +194,9 @@ export function OrgChartModuleView({
       setTurno(activeMember.turno);
       setHireDate(activeMember.hireDate || INSTITUTIONAL_META.inicioCampana);
       setAptitude(activeMember.aptitude);
+      setAccessPermissions(
+        resolveMemberAccessPermissions(selectedRoleId, activeMember.accessPermissions)
+      );
       setNotes(activeMember.notes);
     } else {
       setFullName('');
@@ -188,6 +216,7 @@ export function OrgChartModuleView({
       setTurno('Diurno (07:00-15:00)');
       setHireDate(new Date().toISOString().slice(0, 10));
       setAptitude('Apto SIAHO Vigente');
+      setAccessPermissions(getDefaultAccessPermissionsForRole(selectedRoleId));
       setNotes('');
     }
   }, [selectedRoleId, activeMember]);
@@ -230,6 +259,14 @@ export function OrgChartModuleView({
     e.preventDefault();
     setFeedback(null);
 
+    if (!isAdmin) {
+      setFeedback({
+        kind: 'error',
+        text: 'Solo el usuario Administrador puede editar datos personales, cargos o permisos de acceso.',
+      });
+      return;
+    }
+
     if (!fullName.trim()) {
       setFeedback({
         kind: 'error',
@@ -245,6 +282,7 @@ export function OrgChartModuleView({
       return;
     }
 
+    const targetNode = ORG_CHART_NODE_BY_ID[assignedOrgRoleId] ?? selectedNode;
     const record: PersonnelMember = {
       id: activeMember?.id ?? `PER-${String(Date.now()).slice(-5)}`,
       fullName: fullName.trim(),
@@ -258,30 +296,36 @@ export function OrgChartModuleView({
       emergencyContactPhone: emergencyContactPhone.trim() || 'Por Registrar',
       especialidad,
       level,
-      orgRoleId: selectedRoleId,
-      cargoEspecifico: cargoEspecifico.trim() || selectedNode.defaultCargo,
+      orgRoleId: assignedOrgRoleId,
+      cargoEspecifico: cargoEspecifico.trim() || targetNode.defaultCargo,
       certificationCode: certificationCode.trim(),
       assignedTank,
       turno,
       hireDate: hireDate || INSTITUTIONAL_META.inicioCampana,
       aptitude,
+      accessPermissions,
       notes: notes.trim(),
       createdAt: activeMember?.createdAt ?? new Date().toISOString(),
     };
 
     if (activeMember) {
       onUpdateMember(record);
+      if (assignedOrgRoleId !== selectedRoleId) {
+        setSelectedRoleId(assignedOrgRoleId);
+        setSelectedMemberId(record.id);
+      }
       setFeedback({
         kind: 'success',
-        text: `Datos personales actualizados para "${record.fullName}" en el cargo ${selectedNode.title}.`,
+        text: `Ficha, cargo y permisos actualizados para "${record.fullName}" en ${targetNode.title}.`,
       });
     } else {
       onAddMember(record);
       setIsCreatingNewInRole(false);
+      setSelectedRoleId(assignedOrgRoleId);
       setSelectedMemberId(record.id);
       setFeedback({
         kind: 'success',
-        text: `"${record.fullName}" registrado en el organigrama (${selectedNode.title}) y sincronizado con la nómina y carnets QR.`,
+        text: `"${record.fullName}" registrado en el organigrama (${targetNode.title}) y sincronizado con la nómina y carnets QR.`,
       });
     }
   };
@@ -298,6 +342,8 @@ export function OrgChartModuleView({
     window.setTimeout(() => URL.revokeObjectURL(url), 3000);
   };
 
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
   const renderOrgBox = (
     node: OrgChartNodeDefinition,
     variant: 'root' | 'staff' | 'branch' | 'sub'
@@ -306,6 +352,17 @@ export function OrgChartModuleView({
     const isSelected = selectedRoleId === node.id;
     const isCovered = members.length > 0;
     const completeCount = members.filter(isMemberPersonalDataComplete).length;
+    const isBoxExpanded = Boolean(expandedRoleBoxes[node.id]) || normalizedSearch.length > 0;
+    const visibleMembers = isBoxExpanded ? members : members.slice(0, 3);
+    const hasSearchMatch =
+      normalizedSearch.length > 0 &&
+      (node.title.toLowerCase().includes(normalizedSearch) ||
+        members.some(
+          (m) =>
+            m.fullName.toLowerCase().includes(normalizedSearch) ||
+            m.nationalId.toLowerCase().includes(normalizedSearch) ||
+            m.especialidad.toLowerCase().includes(normalizedSearch)
+        ));
 
     const variantBase =
       variant === 'root'
@@ -330,7 +387,9 @@ export function OrgChartModuleView({
         className={`group cursor-pointer rounded-md border px-2.5 py-2 text-left transition-all ${variantBase} ${
           isSelected
             ? 'ring-2 ring-sky-600 ring-offset-1 shadow-sm'
-            : 'hover:border-sky-600 hover:bg-sky-50/60'
+            : hasSearchMatch
+              ? 'ring-2 ring-amber-500 ring-offset-1'
+              : 'hover:border-sky-600 hover:bg-sky-50/60'
         }`}
       >
         <div className="flex items-start justify-between gap-1.5">
@@ -342,27 +401,89 @@ export function OrgChartModuleView({
           </span>
         </div>
 
-        <div className="mt-1.5 space-y-0.5 border-t border-slate-200/80 pt-1.5 text-[11px]">
+        <div className="mt-1.5 space-y-1 border-t border-slate-200/80 pt-1.5 text-[11px]">
           {!isCovered ? (
             <div className="font-medium text-amber-800">
               Vacante — Clic para ingresar datos
             </div>
           ) : (
-            members.slice(0, 2).map((m) => (
-              <div key={m.id} className="truncate font-semibold text-sky-900">
-                {m.fullName}
-                {m.nationalId && m.nationalId !== 'Por Registrar' ? (
-                  <span className="ml-1 font-mono text-[10px] font-normal text-slate-600">
-                    ({m.nationalId})
-                  </span>
-                ) : null}
-              </div>
-            ))
+            visibleMembers.map((m) => {
+              const perms = resolveMemberAccessPermissions(node.id, m.accessPermissions);
+              const activeBadges = OPERATIONAL_PROFILE_META.filter((p) => perms[p.key]);
+              const isThisActive = isSelected && !isCreatingNewInRole && activeMember?.id === m.id;
+              const isMatched =
+                normalizedSearch.length > 0 &&
+                (m.fullName.toLowerCase().includes(normalizedSearch) ||
+                  m.nationalId.toLowerCase().includes(normalizedSearch));
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSelectRole(node.id, { memberId: m.id, scrollToEditor: true });
+                  }}
+                  title={`Editar datos, cargo y permisos de ${m.fullName}`}
+                  className={`block w-full rounded px-1.5 py-1 text-left transition-colors ${
+                    isThisActive
+                      ? 'bg-sky-700 text-white'
+                      : isMatched
+                        ? 'bg-amber-100 text-amber-950 ring-1 ring-amber-400'
+                        : 'bg-white/80 text-sky-900 hover:bg-sky-100'
+                  }`}
+                >
+                  <div className="truncate font-semibold">
+                    {m.fullName}
+                    {m.nationalId && m.nationalId !== 'Por Registrar' ? (
+                      <span
+                        className={`ml-1 font-mono text-[10px] font-normal ${
+                          isThisActive ? 'text-sky-100' : 'text-slate-600'
+                        }`}
+                      >
+                        ({m.nationalId})
+                      </span>
+                    ) : null}
+                  </div>
+                  {activeBadges.length > 0 && (
+                    <div className="mt-0.5 flex flex-wrap gap-1">
+                      {activeBadges.map((b) => (
+                        <span
+                          key={b.key}
+                          className={`rounded px-1 py-0.2 text-[9px] font-bold ${
+                            isThisActive
+                              ? 'bg-sky-900/70 text-sky-50'
+                              : 'bg-slate-200/80 text-slate-700'
+                          }`}
+                        >
+                          {b.shortLabel}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </button>
+              );
+            })
           )}
-          {members.length > 2 && (
-            <div className="text-[10px] font-semibold text-slate-600">
-              +{members.length - 2} integrante(s) más
-            </div>
+          {members.length > 3 && normalizedSearch.length === 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpandedRoleBoxes((prev) => ({ ...prev, [node.id]: !prev[node.id] }));
+              }}
+              className="inline-flex w-full items-center justify-between rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 hover:bg-sky-100"
+            >
+              <span>
+                {isBoxExpanded
+                  ? 'Contraer lista'
+                  : `+${members.length - 3} integrante(s) más (Clic para ver)`}
+              </span>
+              {isBoxExpanded ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
           )}
         </div>
 
@@ -385,7 +506,7 @@ export function OrgChartModuleView({
 
           <span className="inline-flex items-center gap-0.5 font-semibold text-sky-700 group-hover:underline">
             <Edit3 className="h-2.5 w-2.5" />
-            {isCovered ? 'Datos' : 'Ingresar'}
+            {isAdmin ? (isCovered ? 'Editar' : 'Ingresar') : 'Ver'}
           </span>
         </div>
       </div>
@@ -432,6 +553,44 @@ export function OrgChartModuleView({
               Exportar Organigrama PDF
             </button>
           </div>
+        </div>
+
+        {/* Administrator Session Status Strip */}
+        <div
+          className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs ${
+            isAdmin
+              ? 'border-sky-200 bg-sky-50/80 text-sky-950'
+              : 'border-amber-300 bg-amber-50 text-amber-950'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {isAdmin ? (
+              <UserCheck className="h-4 w-4 shrink-0 text-sky-700" />
+            ) : (
+              <Lock className="h-4 w-4 shrink-0 text-amber-700" />
+            )}
+            <span className="truncate">
+              {isAdmin ? (
+                <>
+                  <strong className="font-bold">Modo Administrador Activo:</strong>{' '}
+                  {activeOperatorName || 'Ing. Sánchez Danny'} · Haz clic en cualquier integrante
+                  del organigrama para editar datos personales, especialidad, cargo y permisos
+                  (Planificación, Procura, SIAHO y Reportes).
+                </>
+              ) : (
+                <>
+                  <strong className="font-bold">Modo Consulta:</strong>{' '}
+                  {activeOperatorName || 'Usuario Operativo'}{' '}
+                  {activeOperatorRole ? `(${activeOperatorRole})` : ''} · Selecciona el perfil
+                  Administrador (Ing. Sánchez Danny) en la barra superior para modificar fichas o
+                  permisos.
+                </>
+              )}
+            </span>
+          </div>
+          <span className="font-mono text-[11px] font-bold shrink-0">
+            {isAdmin ? 'CONTROL TOTAL' : 'SOLO LECTURA'}
+          </span>
         </div>
 
         {/* Summary Metrics Strip */}
@@ -490,20 +649,76 @@ export function OrgChartModuleView({
       {/* Interactive Orthogonal Organizational Chart */}
       <section className="sgm-card overflow-hidden">
         <div className="sgm-section-header">
-          <div className="flex items-center gap-2">
-            <Network className="h-4 w-4 text-sky-700" />
-            <div>
+          <div className="flex items-center gap-2 min-w-0">
+            <Network className="h-4 w-4 shrink-0 text-sky-700" />
+            <div className="min-w-0">
               <h4 className="text-sm font-bold text-slate-900">
-                Diagrama Jerárquico Interactivo (Clic en cualquier cargo para editar datos personales)
+                Diagrama Jerárquico Interactivo (Clic en cualquier integrante o cargo)
               </h4>
               <p className="text-xs text-slate-600">
-                Deslice horizontalmente en pantallas pequeñas para recorrer las 5 líneas de
-                supervisión y sus equipos operativos.
+                Visualiza las 5 líneas oficiales de supervisión, busca integrantes y edita sus
+                fichas y perfiles al instante.
               </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar integrante o cargo..."
+                className="w-48 rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none sm:w-56"
+              />
+            </div>
+
+            <div className="flex rounded-md border border-slate-300 bg-slate-50 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setDiagramMode('diagram')}
+                className={`rounded px-2.5 py-1 transition-colors ${
+                  diagramMode === 'diagram'
+                    ? 'bg-sky-700 text-white'
+                    : 'text-slate-700 hover:text-slate-900'
+                }`}
+              >
+                Organigrama
+              </button>
+              <button
+                type="button"
+                onClick={() => setDiagramMode('cards')}
+                className={`rounded px-2.5 py-1 transition-colors ${
+                  diagramMode === 'cards'
+                    ? 'bg-sky-700 text-white'
+                    : 'text-slate-700 hover:text-slate-900'
+                }`}
+              >
+                Tarjetas Móvil
+              </button>
             </div>
           </div>
         </div>
 
+        {diagramMode === 'cards' ? (
+          <div className="grid grid-cols-1 gap-3 bg-slate-50/40 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            {ORG_CHART_NODES.map((node) => (
+              <div key={node.id}>
+                {renderOrgBox(
+                  node,
+                  node.tier === 'direccion'
+                    ? 'root'
+                    : node.tier === 'staff'
+                      ? 'staff'
+                      : node.tier === 'supervision'
+                        ? 'branch'
+                        : 'sub'
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
         <div className="overflow-x-auto bg-slate-50/40 p-4 sm:p-6">
           <div className="mx-auto min-w-[960px] max-w-[1160px]">
             {/* Tier 1: ING. RESIDENTE */}
@@ -593,6 +808,7 @@ export function OrgChartModuleView({
             </div>
           </div>
         </div>
+        )}
       </section>
 
       {/* Dedicated Personal Data Section for Selected Org Chart Role/Member */}
@@ -602,7 +818,7 @@ export function OrgChartModuleView({
             <div className="flex flex-wrap items-center gap-2">
               <IdCard className="h-4 w-4 text-sky-700" />
               <h4 className="text-sm font-bold text-slate-900">
-                Datos Personales del Integrante — {selectedNode.title}
+                Datos Personales, Cargo y Permisos — {selectedNode.title}
               </h4>
               <span className="font-mono text-xs font-bold text-sky-800">
                 ({selectedNode.code})
@@ -612,14 +828,16 @@ export function OrgChartModuleView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleSelectRole(selectedRoleId, { createNew: true })}
-              className="sgm-btn-secondary border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
-            >
-              <UserPlus className="h-3.5 w-3.5 text-sky-700" />
-              Agregar Integrante a este Cargo
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => handleSelectRole(selectedRoleId, { createNew: true })}
+                className="sgm-btn-secondary border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
+              >
+                <UserPlus className="h-3.5 w-3.5 text-sky-700" />
+                Agregar Integrante a este Cargo
+              </button>
+            )}
           </div>
         </div>
 
@@ -718,6 +936,7 @@ export function OrgChartModuleView({
 
           {/* Full Personal Data Entry Form */}
           <form onSubmit={handleSavePersonalData} className="space-y-4 text-xs">
+            <fieldset disabled={!isAdmin} className="space-y-4 disabled:opacity-80">
             <div>
               <h5 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-sky-800">
                 1. Identificación y Datos Personales
@@ -817,7 +1036,7 @@ export function OrgChartModuleView({
 
             <div className="border-t border-slate-200 pt-3">
               <h5 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-sky-800">
-                2. Contacto de Emergencia y Datos SIAHO / Operativos
+                2. Cargo en Organigrama, Especialidad y Datos SIAHO / Operativos
               </h5>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="block">
@@ -863,6 +1082,32 @@ export function OrgChartModuleView({
                     {APTITUDE_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
                         {opt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Posición en Organigrama (Asignación)
+                  </span>
+                  <select
+                    value={assignedOrgRoleId}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as OrgChartRoleId;
+                      setAssignedOrgRoleId(nextRole);
+                      const nextNode = ORG_CHART_NODE_BY_ID[nextRole];
+                      if (nextNode) {
+                        setCargoEspecifico(nextNode.defaultCargo);
+                        setEspecialidad(nextNode.defaultSpecialty);
+                        setLevel(nextNode.defaultLevel);
+                      }
+                    }}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
+                  >
+                    {ORG_CHART_NODES.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.code} · {n.title}
                       </option>
                     ))}
                   </select>
@@ -961,6 +1206,116 @@ export function OrgChartModuleView({
               </div>
             </div>
 
+            {/* Section 3: Permisos de Acceso por Perfil Operativo */}
+            <div className="border-t border-slate-200 pt-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h5 className="text-[11px] font-bold uppercase tracking-wider text-sky-800">
+                    3. Permisos de Acceso por Perfil (Planificación, Procura, SIAHO y Reportes)
+                  </h5>
+                  <p className="text-[11px] text-slate-600">
+                    Active los perfiles de módulo autorizados para este integrante y su nivel de
+                    privilegio operativo.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAccessPermissions(getDefaultAccessPermissionsForRole(assignedOrgRoleId))
+                    }
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-sky-600 hover:text-sky-800"
+                  >
+                    Perfil del Cargo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAccessPermissions((prev) => ({
+                        ...prev,
+                        planificacion: true,
+                        procura: true,
+                        siaho: true,
+                        reportes: true,
+                      }))
+                    }
+                    className="rounded border border-sky-300 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                  >
+                    Habilitar los 4 Perfiles
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {OPERATIONAL_PROFILE_META.map((profile) => {
+                  const enabled = Boolean(accessPermissions[profile.key]);
+                  return (
+                    <label
+                      key={profile.key}
+                      className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 transition-colors ${
+                        enabled
+                          ? 'border-sky-600 bg-sky-50/70'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setAccessPermissions((prev) => ({
+                            ...prev,
+                            [profile.key as OperationalProfileKey]: checked,
+                          }));
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-700 focus:ring-sky-600"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-slate-900">{profile.label}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              enabled
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {enabled ? 'Activo' : 'Restringido'}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[10.5px] leading-snug text-slate-600">
+                          {profile.description}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+                <span className="text-[11px] font-semibold text-slate-700">
+                  Nivel de Privilegio en Sistema:
+                </span>
+                <select
+                  value={accessPermissions.nivelAcceso ?? 'Edición Operativa'}
+                  onChange={(e) =>
+                    setAccessPermissions((prev) => ({
+                      ...prev,
+                      nivelAcceso: e.target.value as AccessPrivilegeLevel,
+                    }))
+                  }
+                  aria-label="Nivel de privilegio en sistema"
+                  className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
+                >
+                  <option value="Lectura y Emisión">Lectura y Emisión de Partes</option>
+                  <option value="Edición Operativa">Edición Operativa de Módulo</option>
+                  <option value="Control Total">Control Total / Aprobación Nivel I</option>
+                </select>
+              </div>
+            </div>
+            </fieldset>
+
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
               <div className="flex flex-wrap items-center gap-2">
                 {activeMember && (
@@ -974,7 +1329,8 @@ export function OrgChartModuleView({
                   </button>
                 )}
 
-                {activeMember &&
+                {isAdmin &&
+                  activeMember &&
                   activeMember.id !== 'PER-001' &&
                   activeMember.id !== 'PER-002' && (
                     <button
@@ -995,11 +1351,26 @@ export function OrgChartModuleView({
                   )}
               </div>
 
-              <button type="submit" className="sgm-btn-primary">
-                <UserPlus className="h-3.5 w-3.5" />
-                {activeMember
-                  ? 'Guardar Cambios Personales'
-                  : `Registrar en ${selectedNode.shortTitle}`}
+              <button
+                type="submit"
+                disabled={!isAdmin}
+                className="sgm-btn-primary"
+                title={
+                  isAdmin
+                    ? 'Guardar ficha personal, cargo y permisos de acceso'
+                    : 'Requiere sesión Administrador para guardar cambios'
+                }
+              >
+                {isAdmin ? (
+                  <UserPlus className="h-3.5 w-3.5" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" />
+                )}
+                {!isAdmin
+                  ? 'Edición Restringida al Administrador'
+                  : activeMember
+                    ? 'Guardar Cambios Personales y Permisos'
+                    : `Registrar en ${ORG_CHART_NODE_BY_ID[assignedOrgRoleId]?.shortTitle ?? selectedNode.shortTitle}`}
               </button>
             </div>
           </form>
@@ -1025,6 +1396,7 @@ export function OrgChartModuleView({
                 <th className="px-3 py-2.5">Cargo Oficial</th>
                 <th className="px-3 py-2.5">Integrante(s) Registrado(s)</th>
                 <th className="px-3 py-2.5">Cédula / Teléfono</th>
+                <th className="px-3 py-2.5">Permisos de Acceso</th>
                 <th className="px-3 py-2.5 text-center">Sangre / SIAHO</th>
                 <th className="px-4 py-2.5 text-right">Ficha Personal</th>
               </tr>
@@ -1056,11 +1428,18 @@ export function OrgChartModuleView({
                           Sin integrante asignado
                         </span>
                       ) : (
-                        <div className="space-y-0.5">
+                        <div className="space-y-1">
                           {list.map((m) => (
-                            <div key={m.id} className="font-semibold text-slate-900">
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() =>
+                                handleSelectRole(node.id, { memberId: m.id, scrollToEditor: true })
+                              }
+                              className="block text-left font-semibold text-sky-900 hover:underline"
+                            >
                               {m.fullName}
-                            </div>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -1080,6 +1459,37 @@ export function OrgChartModuleView({
                               </span>
                             </div>
                           ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {list.length === 0 ? (
+                        <span className="text-[11px] text-slate-400">—</span>
+                      ) : (
+                        <div className="space-y-1">
+                          {list.map((m) => {
+                            const perms = resolveMemberAccessPermissions(
+                              node.id,
+                              m.accessPermissions
+                            );
+                            const active = OPERATIONAL_PROFILE_META.filter((p) => perms[p.key]);
+                            return (
+                              <div key={m.id} className="flex flex-wrap items-center gap-1">
+                                {active.length > 0 ? (
+                                  active.map((p) => (
+                                    <span
+                                      key={p.key}
+                                      className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-900"
+                                    >
+                                      {p.shortLabel}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-[10.5px] text-slate-500">Solo Campo</span>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </td>

@@ -3436,6 +3436,9 @@ function AppWorkspace() {
           <CorrectiveReportsHistoryView
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             initialSection={correctiveReportsInitialTab}
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
             onReportsCountChange={setCorrectiveReportsCount}
             onPopupOpenChange={setInnerPopupOpen}
           />
@@ -3458,6 +3461,9 @@ function AppWorkspace() {
             onSelectWorkOrder={handleOpenWorkOrder}
             onOpenAddActivity={() => handleOpenAddActivity('Preventivo')}
             onOpenWorkOrders={() => setActiveModule('ordenes_trabajo')}
+            onOpenWeeklyReport={() => openDevicePrint('weekly')}
+            onOpenStatusReport={() => openSimpleModal('printable_status')}
+            onOpenConsolidatedHistoryReport={() => openDevicePrint('consolidated_history')}
             onAssignToDailyPlan={handleAssignToDailyPlan}
             onRemoveFromDailyPlan={handleRemoveFromDailyPlan}
             onReorderDailyPlan={handleReorderDailyPlan}
@@ -3529,6 +3535,13 @@ function AppWorkspace() {
             workOrders={allWorkOrders}
             attendanceRecords={attendanceRecords}
             todayYmd={todayYmd}
+            isAdmin={
+              areaAuthSession
+                ? areaAuthSession.user.isAdmin
+                : activeUserId === 'PER-001' || activeUserId === 'USR-ADMIN'
+            }
+            activeOperatorName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            activeOperatorRole={activeUserProfile?.roleLabel ?? 'Administrador del Sistema'}
             onAddMember={handleAddPersonnel}
             onUpdateMember={handleUpdatePersonnel}
             onDeleteMember={handleDeletePersonnel}

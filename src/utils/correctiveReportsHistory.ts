@@ -33,6 +33,18 @@ export interface CorrectiveFieldEvidence {
   caption: string;
 }
 
+export interface CorrectivePhotoWitness {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  capturedAt: string;
+  otCode?: string;
+  dataUrl: string;
+  width?: number;
+  height?: number;
+}
+
 export interface CorrectiveMaintenanceReportRecord {
   id: string;
   code: string;
@@ -45,10 +57,13 @@ export interface CorrectiveMaintenanceReportRecord {
   activityMain: string;
   technicalResidency: string;
   managementCoord: string;
+  plannerCoord?: string;
   objective: string;
   activities: CorrectiveActivityItem[];
   sludgeMovements: SludgeMovementRow[];
   fieldEvidence: CorrectiveFieldEvidence;
+  linkedOtCodes?: string[];
+  photoWitnesses?: CorrectivePhotoWitness[];
   pdfPath?: string;
   pdfFilename?: string;
   pdfDataUrl?: string;
@@ -70,6 +85,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     activityMain: 'Mantenimiento Correctivo / Saneamiento',
     technicalResidency: 'Ing. Danny José Sánchez Rodríguez',
     managementCoord: 'Ing. Samuel Gill',
+    plannerCoord: INSTITUTIONAL_META.planificador,
     objective:
       'Consolidar las actividades de seguridad industrial (SIHO-A), avance de saneamiento y balance volumétrico de movimiento de lodos del Tanque 23-01.',
     activities: [
@@ -314,6 +330,12 @@ export function generateCorrectiveReportPdfBlob(
         'Gerencia / Coordinación',
         report.managementCoord,
       ],
+      [
+        'Planificadora Principal',
+        report.plannerCoord || INSTITUTIONAL_META.planificador,
+        'Documento Control',
+        INSTITUTIONAL_META.documentoMaster,
+      ],
     ],
     theme: 'grid',
     headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8.5, fontStyle: 'bold' },
@@ -408,6 +430,66 @@ export function generateCorrectiveReportPdfBlob(
     },
   });
 
+  const witnesses = report.photoWitnesses ?? [];
+  if (witnesses.length > 0) {
+    let photoY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const usableW = pageWidth - marginX * 2;
+    const cardW = (usableW - 6) / 2;
+
+    if (photoY > pageHeight - 85) {
+      doc.addPage();
+      photoY = 18;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(3, 105, 161);
+    doc.text(`TESTIGOS FOTOGRÁFICOS ADJUNTOS (${witnesses.length})`, marginX, photoY);
+    photoY += 4;
+
+    for (let i = 0; i < witnesses.length; i += 2) {
+      if (photoY > pageHeight - 75) {
+        doc.addPage();
+        photoY = 18;
+      }
+      for (let c = 0; c < 2; c += 1) {
+        const w = witnesses[i + c];
+        if (!w) continue;
+        const cx = marginX + c * (cardW + 6);
+        doc.setDrawColor(203, 213, 225);
+        doc.setFillColor(248, 250, 252);
+        doc.rect(cx, photoY, cardW, 64, 'FD');
+
+        try {
+          const imgFormat = w.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+          doc.addImage(w.dataUrl, imgFormat, cx + 2, photoY + 2, cardW - 4, 42);
+        } catch {
+          // Ignore invalid image data URLs gracefully
+        }
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(doc.splitTextToSize(w.title, cardW - 4).slice(0, 1) as string[], cx + 2, photoY + 48.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.8);
+        doc.setTextColor(71, 85, 105);
+        doc.text(
+          doc.splitTextToSize(`${w.location} · ${w.capturedAt}`, cardW - 4).slice(0, 1) as string[],
+          cx + 2,
+          photoY + 52.5
+        );
+        doc.text(
+          doc.splitTextToSize(w.description || 'Registro de campo', cardW - 4).slice(0, 2) as string[],
+          cx + 2,
+          photoY + 56.5
+        );
+      }
+      photoY += 68;
+    }
+  }
+
   const pageCount = doc.getNumberOfPages();
   for (let p = 1; p <= pageCount; p += 1) {
     doc.setPage(p);
@@ -415,7 +497,7 @@ export function generateCorrectiveReportPdfBlob(
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      `${report.contractor} — ${report.code} (${report.asset}) · ${INSTITUTIONAL_META.sistema}`,
+      `${report.contractor} — ${report.code} (${report.asset}) · Planificadora: ${report.plannerCoord || INSTITUTIONAL_META.planificador}`,
       marginX,
       268
     );

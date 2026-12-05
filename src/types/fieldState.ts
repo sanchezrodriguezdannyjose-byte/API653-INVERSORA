@@ -61,8 +61,8 @@ export const DEFAULT_USER_PROFILES: UserProfile[] = [
   {
     id: 'USR-PLAN',
     name: INSTITUTIONAL_META.planificador,
-    roleLabel: 'Planificación y Gestión · EDT y Control',
-    specialtyNote: 'Planificación EDT, Cronograma Gantt, Planificador Diario y Reportes',
+    roleLabel: 'Planificadora Principal · EDT, Cronograma y Reportes',
+    specialtyNote: 'Planificación EDT, Cronograma Gantt, Planificador Diario e Informes de Gestión',
   },
   {
     id: 'USR-SIAHO',

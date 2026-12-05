@@ -3,12 +3,14 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   AlertCircle,
+  Camera,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Download,
   Droplets,
   ExternalLink,
+  FileCheck2,
   FilePlus2,
   FileText,
   History,
@@ -16,6 +18,7 @@ import {
   Maximize2,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   Wrench,
@@ -23,10 +26,19 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { INSTITUTIONAL_META } from '../../data/activitiesData';
+import {
+  ACTIVITY_ARCHETYPES,
+  ActivityArchetype,
+  INSTITUTIONAL_META,
+  TankId,
+  WORK_ORDERS,
+  WorkOrder,
+} from '../../data/activitiesData';
+import { FieldStateMap } from '../../types/fieldState';
 import {
   CorrectiveActivityItem,
   CorrectiveMaintenanceReportRecord,
+  CorrectivePhotoWitness,
   SludgeMovementRow,
   formatM3,
   formatPctVe,
@@ -36,6 +48,14 @@ import {
   loadCorrectiveReportsHistory,
   saveCorrectiveReportsHistory,
 } from '../../utils/correctiveReportsHistory';
+import {
+  ConsolidatedCorrectivePhoto,
+  fileToCorrectivePhotoWitness,
+  gatherCorrectivePhotoWitnesses,
+  generateConsolidatedCorrectiveDocxBlob,
+  generateConsolidatedCorrectivePdfBlob,
+  generateCorrectiveSingleDocxBlob,
+} from '../../utils/correctiveConsolidatedExport';
 import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
 import { OfficialLogo } from '../OfficialLogo';
 import { HydrostaticPtsReportsPanel } from './HydrostaticPtsReportsPanel';
@@ -45,6 +65,9 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 interface CorrectiveReportsHistoryViewProps {
   activeUserName?: string;
   initialSection?: 'correctivo' | 'hidrostatica';
+  workOrders?: WorkOrder[];
+  archetypes?: ActivityArchetype[];
+  fieldStateMap?: FieldStateMap;
   onReportsCountChange?: (count: number) => void;
   onPopupOpenChange?: (isOpen: boolean) => void;
 }
@@ -66,6 +89,9 @@ function dataUrlToUint8Array(dataUrl: string): Uint8Array {
 export function CorrectiveReportsHistoryView({
   activeUserName = INSTITUTIONAL_META.residente,
   initialSection = 'correctivo',
+  workOrders = WORK_ORDERS,
+  archetypes = ACTIVITY_ARCHETYPES,
+  fieldStateMap = {},
   onReportsCountChange,
   onPopupOpenChange,
 }: CorrectiveReportsHistoryViewProps) {
@@ -86,6 +112,13 @@ export function CorrectiveReportsHistoryView({
   const [detailTab, setDetailTab] = useState<DetailDisplayTab>('resumen');
   const [isNewModalOpen, setIsNewModalOpen] = useState<boolean>(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+
+  // Consolidated Corrective Export (PDF / Word + Photographic Witnesses)
+  const [consolidatedScope, setConsolidatedScope] = useState<'Todos' | TankId>('Todos');
+  const [consolidatedNotes, setConsolidatedNotes] = useState<string>('');
+  const [consolidatedPhotos, setConsolidatedPhotos] = useState<ConsolidatedCorrectivePhoto[]>([]);
+  const [loadingPhotos, setLoadingPhotos] = useState<boolean>(false);
+  const [exportingFormat, setExportingFormat] = useState<'pdf' | 'docx' | 'single_docx' | null>(null);
 
   // PDF viewer states
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
@@ -111,6 +144,7 @@ export function CorrectiveReportsHistoryView({
   );
   const [formResidency, setFormResidency] = useState<string>(activeUserName);
   const [formCoord, setFormCoord] = useState<string>('Ing. Samuel Gill');
+  const [formPlannerCoord, setFormPlannerCoord] = useState<string>(INSTITUTIONAL_META.planificador);
   const [formObjective, setFormObjective] = useState<string>(
     'Consolidar actividades SIHO-A, avance de saneamiento y balance de movimiento de lodos.'
   );
@@ -127,6 +161,7 @@ export function CorrectiveReportsHistoryView({
   const [formEvidenceSiho, setFormEvidenceSiho] = useState<string>(
     'Permiso de trabajo vigente, ventilación forzada activa y EPP completo.'
   );
+  const [formPhotoWitnesses, setFormPhotoWitnesses] = useState<CorrectivePhotoWitness[]>([]);
   const [formAttachedPdfName, setFormAttachedPdfName] = useState<string>('');
   const [formAttachedPdfDataUrl, setFormAttachedPdfDataUrl] = useState<string>('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -199,6 +234,47 @@ export function CorrectiveReportsHistoryView({
       disposedRatioPct,
     };
   }, [reports]);
+
+  // Automatic gathering of photographic witnesses for corrective maintenance (IndexedDB + report attachments)
+  useEffect(() => {
+    if (activeSection !== 'correctivo') return;
+    let cancelled = false;
+    setLoadingPhotos(true);
+    void gatherCorrectivePhotoWitnesses({
+      scopeAsset: consolidatedScope,
+      reports,
+      workOrders,
+    })
+      .then((list) => {
+        if (!cancelled) setConsolidatedPhotos(list);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPhotos(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSection, consolidatedScope, reports, workOrders]);
+
+  const scopedCorrectiveOrders = useMemo(
+    () =>
+      workOrders.filter(
+        (wo) => wo.modality === 'Correctivo' && (consolidatedScope === 'Todos' || wo.tank === consolidatedScope)
+      ),
+    [workOrders, consolidatedScope]
+  );
+
+  const scopedReportsCount = useMemo(() => {
+    if (consolidatedScope === 'Todos') return reports.length;
+    const normTarget = consolidatedScope.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    return reports.filter((r) => {
+      const aNorm = r.asset.toUpperCase().replace(/TANQUE\s+/g, 'T-').replace(/[^A-Z0-9-]/g, '');
+      return (
+        aNorm.includes(normTarget) ||
+        r.asset.toLowerCase().includes(consolidatedScope.replace('T-', '').toLowerCase())
+      );
+    }).length;
+  }, [reports, consolidatedScope]);
 
   // Measure PDF stage container width
   useEffect(() => {
@@ -480,7 +556,163 @@ export function CorrectiveReportsHistoryView({
     reader.readAsDataURL(file);
   };
 
-  const handleOpenNewModal = () => {
+    const triggerBlobDownload = (blob: Blob, filename: string) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1800);
+    };
+
+    const handleDownloadReportWord = useCallback(
+      async (report: CorrectiveMaintenanceReportRecord) => {
+        setExportingFormat('single_docx');
+        try {
+          const matchingOtPhotos = consolidatedPhotos.filter((p) => {
+            const normReport = report.asset
+              .toUpperCase()
+              .replace(/TANQUE\s+/g, 'T-')
+              .replace(/[^A-Z0-9-]/g, '');
+            const normPhoto = p.tank
+              .toUpperCase()
+              .replace(/TANQUE\s+/g, 'T-')
+              .replace(/[^A-Z0-9-]/g, '');
+            return normPhoto.includes(normReport) || normReport.includes(normPhoto);
+          });
+          const blob = await generateCorrectiveSingleDocxBlob(report, matchingOtPhotos);
+          triggerBlobDownload(
+            blob,
+            `${report.code}-${report.asset.replace(/\s+/g, '_')}.docx`
+          );
+          setFeedbackMsg(`Reporte ${report.code} exportado en formato Word (.docx).`);
+        } finally {
+          setExportingFormat(null);
+        }
+      },
+      [consolidatedPhotos]
+    );
+
+    const handleExportConsolidated = useCallback(
+      async (format: 'pdf' | 'docx') => {
+        setExportingFormat(format);
+        try {
+          const photos = await gatherCorrectivePhotoWitnesses({
+            scopeAsset: consolidatedScope,
+            reports,
+            workOrders,
+          });
+          setConsolidatedPhotos(photos);
+
+          const payload = {
+            scopeAsset: consolidatedScope,
+            reports,
+            workOrders,
+            archetypes,
+            fieldStateMap,
+            photos,
+            generatedByName: INSTITUTIONAL_META.planificador,
+            notesSummary: consolidatedNotes,
+          };
+
+          const dateTag = new Date().toISOString().slice(0, 10);
+          const scopeTag = consolidatedScope === 'Todos' ? 'Campana_T23' : consolidatedScope;
+          if (format === 'pdf') {
+            const blob = await generateConsolidatedCorrectivePdfBlob(payload);
+            triggerBlobDownload(blob, `Informe-Consolidado-Correctivo-${scopeTag}-${dateTag}.pdf`);
+            setFeedbackMsg(
+              `Informe consolidado correctivo PDF generado (${photos.length} testigos fotográficos incluidos).`
+            );
+          } else {
+            const blob = await generateConsolidatedCorrectiveDocxBlob(payload);
+            triggerBlobDownload(blob, `Informe-Consolidado-Correctivo-${scopeTag}-${dateTag}.docx`);
+            setFeedbackMsg(
+              `Informe consolidado correctivo Word (.docx) generado (${photos.length} testigos fotográficos incluidos).`
+            );
+          }
+        } finally {
+          setExportingFormat(null);
+        }
+      },
+      [consolidatedScope, reports, workOrders, archetypes, fieldStateMap, consolidatedNotes]
+    );
+
+    const handleAttachPhotoToSelectedReport = useCallback(
+      async (e: ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files ?? []);
+        e.target.value = '';
+        if (files.length === 0) return;
+        const target = selectedReport ?? reports[0];
+        if (!target) return;
+
+        const added: CorrectivePhotoWitness[] = [];
+        for (const file of files) {
+          const converted = await fileToCorrectivePhotoWitness(file, {
+            title: file.name.replace(/\.[^.]+$/, ''),
+            description: `Testigo fotográfico de mantenimiento correctivo en ${target.asset}.`,
+            location: target.fieldEvidence.front || target.asset,
+          });
+          if (converted) added.push(converted);
+        }
+
+        if (added.length === 0) return;
+
+        const next = reports.map((r) =>
+          r.id === target.id
+            ? {
+                ...r,
+                photoWitnesses: [...(r.photoWitnesses ?? []), ...added],
+                updatedAt: new Date().toISOString(),
+              }
+            : r
+        );
+        setReports(next);
+        saveCorrectiveReportsHistory(next);
+        setFeedbackMsg(
+          `Se anexaron ${added.length} testigo(s) fotográfico(s) al reporte ${target.code}.`
+        );
+      },
+      [reports, selectedReport]
+    );
+
+    const handleRemovePhotoFromReport = useCallback(
+      (reportId: string, witnessId: string) => {
+        const next = reports.map((r) =>
+          r.id === reportId
+            ? {
+                ...r,
+                photoWitnesses: (r.photoWitnesses ?? []).filter((w) => w.id !== witnessId),
+                updatedAt: new Date().toISOString(),
+              }
+            : r
+        );
+        setReports(next);
+        saveCorrectiveReportsHistory(next);
+      },
+      [reports]
+    );
+
+    const handleAttachFormPhotos = async (e: ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(e.target.files ?? []);
+      e.target.value = '';
+      if (files.length === 0) return;
+      const convertedList: CorrectivePhotoWitness[] = [];
+      for (const file of files) {
+        const w = await fileToCorrectivePhotoWitness(file, {
+          title: file.name.replace(/\.[^.]+$/, ''),
+          description: formEvidenceObserved.trim() || `Testigo de campo — ${formAsset.trim()}`,
+          location: formEvidenceFront.trim() || formAsset.trim(),
+        });
+        if (w) convertedList.push(w);
+      }
+      if (convertedList.length > 0) {
+        setFormPhotoWitnesses((prev) => [...prev, ...convertedList]);
+      }
+    };
+
+    const handleOpenNewModal = () => {
     const nextNum = reports.length + 30;
     setFormCode(`REP-TK2301-0${nextNum}`);
     setFormRevision('01');
@@ -489,6 +721,7 @@ export function CorrectiveReportsHistoryView({
     setFormActivityMain('Mantenimiento Correctivo / Saneamiento');
     setFormResidency(activeUserName);
     setFormCoord('Ing. Samuel Gill');
+    setFormPlannerCoord(INSTITUTIONAL_META.planificador);
     setFormObjective(
       'Consolidar actividades de seguridad industrial (SIHO-A), avance de saneamiento y balance volumétrico de movimiento de lodos.'
     );
@@ -507,6 +740,7 @@ export function CorrectiveReportsHistoryView({
     setFormEvidenceSiho(
       'Operación ejecutada bajo permiso de trabajo vigente, ventilación forzada activa y EPP completo.'
     );
+    setFormPhotoWitnesses([]);
     setFormAttachedPdfName('');
     setFormAttachedPdfDataUrl('');
     setFormError(null);
@@ -586,6 +820,7 @@ export function CorrectiveReportsHistoryView({
       activityMain: formActivityMain.trim() || 'Mantenimiento Correctivo',
       technicalResidency: formResidency.trim() || activeUserName,
       managementCoord: formCoord.trim() || 'Ing. Samuel Gill',
+      plannerCoord: formPlannerCoord.trim() || INSTITUTIONAL_META.planificador,
       objective: formObjective.trim(),
       activities,
       sludgeMovements,
@@ -596,6 +831,7 @@ export function CorrectiveReportsHistoryView({
         recordDateLabel: slashDate,
         caption: `Registro de campo — ${formAsset.trim()} (${slashDate})`,
       },
+      photoWitnesses: formPhotoWitnesses,
       pdfDataUrl: formAttachedPdfDataUrl || undefined,
       pdfFilename:
         formAttachedPdfName || `${formCode.trim()}-${formAsset.trim().replace(/\s+/g, '_')}.pdf`,
@@ -760,6 +996,147 @@ export function CorrectiveReportsHistoryView({
         </div>
       </section>
 
+      {/* Automatic Consolidated Corrective Maintenance Generator (PDF / Word + Photo Witnesses) */}
+      <section className="rounded-lg border border-sky-200 bg-gradient-to-br from-sky-50/80 via-white to-slate-50 p-4 sm:p-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded bg-sky-700 px-2 py-0.5 text-[11px] font-bold text-white">
+                <Sparkles className="h-3.5 w-3.5" />
+                Generador Automático Consolidado Correctivo
+              </span>
+              <span className="text-[11px] font-semibold text-slate-700">
+                Planificadora Principal: {INSTITUTIONAL_META.planificador}
+              </span>
+            </div>
+            <p className="text-xs text-slate-600">
+              Consolida automáticamente todas las OT Correctivas en campo, reportes diarios de movimiento de lodos y testigos fotográficos capturados, exportando en formato oficial PDF o Word (.docx).
+            </p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:text-sky-700">
+              <Camera className="h-3.5 w-3.5 text-sky-700" />
+              <span>Adjuntar Testigo Fotográfico</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => {
+                  void handleAttachPhotoToSelectedReport(e);
+                }}
+                className="hidden"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={exportingFormat !== null}
+              onClick={() => void handleExportConsolidated('pdf')}
+              className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60"
+            >
+              {exportingFormat === 'pdf' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileText className="h-3.5 w-3.5" />
+              )}
+              <span>Exportar PDF Consolidado</span>
+            </button>
+            <button
+              type="button"
+              disabled={exportingFormat !== null}
+              onClick={() => void handleExportConsolidated('docx')}
+              className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-800 disabled:opacity-60"
+            >
+              {exportingFormat === 'docx' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileCheck2 className="h-3.5 w-3.5" />
+              )}
+              <span>Exportar Word (.docx)</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            <label className="block text-[11px] font-semibold text-slate-700">
+              Alcance del Informe Consolidado
+              <select
+                value={consolidatedScope}
+                onChange={(e) => setConsolidatedScope(e.target.value as 'Todos' | TankId)}
+                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
+              >
+                <option value="Todos">Todos los Tanques (T-23-01 a T-23-08)</option>
+                {INSTITUTIONAL_META.tanques.map((tId) => (
+                  <option key={tId} value={tId}>
+                    Tanque {tId}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="lg:col-span-8">
+            <label className="block text-[11px] font-semibold text-slate-700">
+              Resumen Ejecutivo / Observaciones para el Informe (opcional)
+              <input
+                type="text"
+                value={consolidatedNotes}
+                onChange={(e) => setConsolidatedNotes(e.target.value)}
+                placeholder="Ej. Consolidación de saneamiento, extracción de lodos y hallazgos mecánicos según programación."
+                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-none"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700 tabular-nums">
+            <span>
+              <strong className="text-slate-900">{scopedCorrectiveOrders.length}</strong> OT Correctivas en alcance
+            </span>
+            <span>
+              <strong className="text-slate-900">{scopedReportsCount}</strong> Reportes diarios
+            </span>
+            <span>
+              <strong className="text-sky-800">{consolidatedPhotos.length}</strong> Testigos fotográficos detectados
+            </span>
+            {loadingPhotos && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Escaneando galería...
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] text-slate-500">
+            Estructura estandarizada: Identificación · OT Correctivas · Lodos · Matriz Fotográfica · 4 Firmas
+          </span>
+        </div>
+
+        {consolidatedPhotos.length > 0 && (
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
+            {consolidatedPhotos.slice(0, 6).map((p) => (
+              <div
+                key={p.id}
+                className="overflow-hidden rounded-md border border-slate-200 bg-white"
+              >
+                <img
+                  src={p.dataUrl}
+                  alt={p.title}
+                  className="h-20 w-full object-cover"
+                />
+                <div className="p-1.5">
+                  <div className="truncate text-[10px] font-bold text-slate-900">
+                    {p.otCode ? `[${p.otCode}] ` : ''}
+                    {p.title}
+                  </div>
+                  <div className="truncate text-[9px] text-slate-500">{p.tank}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Master-Detail History Explorer */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left List Column */}
@@ -898,6 +1275,19 @@ export function CorrectiveReportsHistoryView({
                       <Download className="h-3.5 w-3.5" />
                       Descargar PDF
                     </button>
+                    <button
+                      type="button"
+                      disabled={exportingFormat === 'single_docx'}
+                      onClick={() => void handleDownloadReportWord(selectedReport)}
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-800 disabled:opacity-60"
+                    >
+                      {exportingFormat === 'single_docx' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                      )}
+                      Descargar Word (.docx)
+                    </button>
                     {!selectedReport.isOfficialSeed && (
                       <button
                         type="button"
@@ -998,6 +1388,20 @@ export function CorrectiveReportsHistoryView({
                             </th>
                             <td className="px-3.5 py-2 text-slate-900">
                               {selectedReport.managementCoord}
+                            </td>
+                          </tr>
+                          <tr>
+                            <th className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
+                              Planificadora Principal
+                            </th>
+                            <td className="px-3.5 py-2 font-semibold text-slate-900">
+                              {selectedReport.plannerCoord || INSTITUTIONAL_META.planificador}
+                            </td>
+                            <th className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
+                              Documento Maestro
+                            </th>
+                            <td className="px-3.5 py-2 font-mono text-slate-800">
+                              {INSTITUTIONAL_META.documentoMaster}
                             </td>
                           </tr>
                         </tbody>
@@ -1171,17 +1575,32 @@ export function CorrectiveReportsHistoryView({
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                         4. Evidencia Fotográfica de Actividades en Campo
                       </h4>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPdfCurrentPage(pdfNumPages >= 2 ? 2 : 1);
-                          setDetailTab('visor_pdf');
-                        }}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Ver registro fotográfico en PDF (Pág. {pdfNumPages >= 2 ? 2 : 1})
-                      </button>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline">
+                          <Camera className="h-3.5 w-3.5" />
+                          <span>Adjuntar foto testigo</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            onChange={(e) => {
+                              void handleAttachPhotoToSelectedReport(e);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPdfCurrentPage(pdfNumPages >= 2 ? 2 : 1);
+                            setDetailTab('visor_pdf');
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          Ver registro fotográfico en PDF (Pág. {pdfNumPages >= 2 ? 2 : 1})
+                        </button>
+                      </div>
                     </div>
 
                     <div className="mt-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-4 text-xs">
@@ -1211,6 +1630,48 @@ export function CorrectiveReportsHistoryView({
                           </dd>
                         </div>
                       </dl>
+
+                      {(selectedReport.photoWitnesses?.length ?? 0) > 0 && (
+                        <div className="mt-4 border-t border-slate-200 pt-3">
+                          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                            Testigos Fotográficos Adjuntos ({selectedReport.photoWitnesses!.length})
+                          </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            {selectedReport.photoWitnesses!.map((w) => (
+                              <div
+                                key={w.id}
+                                className="overflow-hidden rounded-md border border-slate-200 bg-white"
+                              >
+                                <img
+                                  src={w.dataUrl}
+                                  alt={w.title}
+                                  className="h-40 w-full object-cover"
+                                />
+                                <div className="flex items-start justify-between gap-2 p-2.5">
+                                  <div className="min-w-0">
+                                    <div className="truncate text-xs font-bold text-slate-900">
+                                      {w.otCode ? `[${w.otCode}] ` : ''}
+                                      {w.title}
+                                    </div>
+                                    <div className="text-[10px] text-sky-700">
+                                      {w.location} · {w.capturedAt}
+                                    </div>
+                                    <p className="mt-0.5 text-[11px] text-slate-600">{w.description}</p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemovePhotoFromReport(selectedReport.id, w.id)}
+                                    title="Eliminar testigo fotográfico"
+                                    className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1436,6 +1897,15 @@ export function CorrectiveReportsHistoryView({
                     className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
                   />
                 </label>
+                <label className="block text-xs sm:col-span-2">
+                  <span className="font-semibold text-slate-700">Planificadora Principal</span>
+                  <input
+                    type="text"
+                    value={formPlannerCoord}
+                    onChange={(e) => setFormPlannerCoord(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                  />
+                </label>
               </div>
 
               <label className="block text-xs">
@@ -1550,6 +2020,51 @@ export function CorrectiveReportsHistoryView({
                 </label>
               </div>
 
+              <div className="rounded-lg border border-dashed border-sky-300 bg-sky-50/60 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-slate-800">
+                      Testigos Fotográficos del Mantenimiento Correctivo ({formPhotoWitnesses.length})
+                    </span>
+                    <p className="text-[11px] text-slate-500">
+                      Se incorporan automáticamente en los reportes PDF y Word (.docx).
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">
+                    <Camera className="h-3.5 w-3.5" />
+                    <span>Agregar Fotos</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) => {
+                        void handleAttachFormPhotos(e);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                {formPhotoWitnesses.length > 0 && (
+                  <div className="mt-2.5 grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {formPhotoWitnesses.map((w) => (
+                      <div key={w.id} className="relative overflow-hidden rounded border border-slate-200 bg-white">
+                        <img src={w.dataUrl} alt={w.title} className="h-16 w-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormPhotoWitnesses((prev) => prev.filter((item) => item.id !== w.id))
+                          }
+                          className="absolute right-1 top-1 rounded bg-white/90 p-0.5 text-rose-700 hover:bg-white"
+                          aria-label="Quitar foto"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1557,7 +2072,7 @@ export function CorrectiveReportsHistoryView({
                       Anexar PDF de Respaldo (opcional)
                     </span>
                     <p className="text-[11px] text-slate-500">
-                      Si no adjunta PDF, el sistema genera automáticamente un PDF oficial con los datos ingresados.
+                      Si no adjunta PDF, el sistema genera automáticamente un PDF oficial con los datos ingresados y testigos fotográficos.
                     </p>
                   </div>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:text-sky-700">

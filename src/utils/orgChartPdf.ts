@@ -5,7 +5,9 @@ import {
   ORG_CHART_NODES,
   ORG_CHART_TITLE,
   OrgChartRoleId,
+  formatAccessPermissionsSummary,
   inferOrgRoleIdFromMember,
+  resolveMemberAccessPermissions,
 } from '../data/orgChartData';
 import { PersonnelMember } from '../types/personnel';
 import { drawOfficialLogoInPdf } from './officialLogoAsset';
@@ -242,9 +244,11 @@ export function generateOrgChartPdfBlob(roster: PersonnelMember[]): Blob {
         '—',
         '—',
         'Por asignar',
+        formatAccessPermissionsSummary(resolveMemberAccessPermissions(node.id)),
       ]);
     } else {
       members.forEach((m) => {
+        const perms = resolveMemberAccessPermissions(node.id, m.accessPermissions);
         tableRows.push([
           node.code,
           node.title,
@@ -254,6 +258,7 @@ export function generateOrgChartPdfBlob(roster: PersonnelMember[]): Blob {
           m.bloodType,
           `${m.emergencyContactName || '—'} (${m.emergencyContactPhone || '—'})`,
           `${m.aptitude}${m.certificationCode ? `\n${m.certificationCode}` : ''}`,
+          `${formatAccessPermissionsSummary(perms)}${perms.nivelAcceso ? ` (${perms.nivelAcceso})` : ''}`,
         ]);
       });
     }
@@ -271,22 +276,24 @@ export function generateOrgChartPdfBlob(roster: PersonnelMember[]): Blob {
         'Teléfono',
         'Sangre',
         'Contacto Emergencia',
-        'Aptitud SIAHO / Certificación',
+        'Aptitud SIAHO / Cert.',
+        'Perfiles de Acceso',
       ],
     ],
     body: tableRows,
     theme: 'grid',
-    headStyles: { fillColor: [23, 55, 94], textColor: 255, fontSize: 7.4, fontStyle: 'bold' },
-    styles: { fontSize: 7.1, cellPadding: 2, textColor: [15, 23, 42], overflow: 'linebreak' },
+    headStyles: { fillColor: [23, 55, 94], textColor: 255, fontSize: 7.2, fontStyle: 'bold' },
+    styles: { fontSize: 6.9, cellPadding: 1.8, textColor: [15, 23, 42], overflow: 'linebreak' },
     columnStyles: {
-      0: { cellWidth: 14, fontStyle: 'bold', halign: 'center' },
-      1: { cellWidth: 42, fontStyle: 'bold' },
-      2: { cellWidth: 40 },
-      3: { cellWidth: 24 },
-      4: { cellWidth: 26 },
-      5: { cellWidth: 15, halign: 'center' },
-      6: { cellWidth: 44 },
-      7: { cellWidth: 'auto' },
+      0: { cellWidth: 13, fontStyle: 'bold', halign: 'center' },
+      1: { cellWidth: 38, fontStyle: 'bold' },
+      2: { cellWidth: 36 },
+      3: { cellWidth: 22 },
+      4: { cellWidth: 24 },
+      5: { cellWidth: 14, halign: 'center' },
+      6: { cellWidth: 38 },
+      7: { cellWidth: 36 },
+      8: { cellWidth: 'auto' },
     },
   });
 

@@ -8,7 +8,9 @@ import {
 } from '../data/activitiesData';
 import {
   OrgChartRoleId,
+  PersonnelAccessPermissions,
   inferOrgRoleIdFromMember,
+  resolveMemberAccessPermissions,
 } from '../data/orgChartData';
 import { FieldStateMap, getOrderProgress, getOrderStatus } from './fieldState';
 
@@ -46,6 +48,7 @@ export interface PersonnelMember {
   turno: 'Diurno (07:00-15:00)' | 'Mixto / Rotativo' | 'Permanencia Obra';
   hireDate: string;
   aptitude: MedicalAptitude;
+  accessPermissions?: PersonnelAccessPermissions;
   notes: string;
   createdAt: string;
 }
@@ -83,6 +86,15 @@ export const DEFAULT_PERSONNEL_ROSTER: PersonnelMember[] = [
     turno: 'Permanencia Obra',
     hireDate: INSTITUTIONAL_META.inicioCampana,
     aptitude: 'Apto SIAHO Vigente',
+    accessPermissions: {
+      planificacion: true,
+      procura: true,
+      siaho: true,
+      reportes: true,
+      direccion: true,
+      operaciones: true,
+      nivelAcceso: 'Control Total',
+    },
     notes: 'Responsable de autorización Fast-Tracking, aprobación técnica y cierre DOC-SGM-653-2026.',
     createdAt: '2026-11-10T07:00:00.000Z',
   },
@@ -100,13 +112,22 @@ export const DEFAULT_PERSONNEL_ROSTER: PersonnelMember[] = [
     especialidad: CONSOLIDATED_HH_ROWS[0].especialidad,
     level: 'Nivel I · Dirección Técnica',
     orgRoleId: 'ORG-PLANIFICACION',
-    cargoEspecifico: 'Planificación y Gestión (EDT / Cronograma / Control)',
-    certificationCode: 'CIV / Planificación & Control de Gestión API 653',
+    cargoEspecifico: 'Planificadora Principal — Planificación y Gestión (EDT / Cronograma / Reportes)',
+    certificationCode: 'CIV / Planificación Principal & Control de Gestión API 653',
     assignedTank: 'Multitanque (8 Activos)',
     turno: 'Diurno (07:00-15:00)',
     hireDate: INSTITUTIONAL_META.inicioCampana,
     aptitude: 'Apto SIAHO Vigente',
-    notes: 'Planificador responsable de EDT, cronograma Gantt, planificador diario, SAP PM y control de reportes.',
+    accessPermissions: {
+      planificacion: true,
+      procura: false,
+      siaho: false,
+      reportes: true,
+      direccion: false,
+      operaciones: false,
+      nivelAcceso: 'Edición Operativa',
+    },
+    notes: 'Planificadora principal responsable de EDT, cronograma Gantt, planificador diario, SAP PM e informes de gestión.',
     createdAt: '2026-11-10T07:05:00.000Z',
   },
 ];
@@ -117,15 +138,19 @@ export function loadPersonnelRoster(): PersonnelMember[] {
     if (!raw) return DEFAULT_PERSONNEL_ROSTER;
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed) && parsed.length > 0) {
-      const normalized: PersonnelMember[] = (parsed as PersonnelMember[]).map((m) => ({
-        ...m,
-        orgRoleId: inferOrgRoleIdFromMember(m),
-        assignedTank:
-          (m.assignedTank as string) === 'Multitanque (3 Activos)' ||
-          (m.assignedTank as string) === 'Multitanque (8 Activos)'
-            ? 'Multitanque (8 Activos)'
-            : normalizeTankId(m.assignedTank),
-      }));
+      const normalized: PersonnelMember[] = (parsed as PersonnelMember[]).map((m) => {
+        const resolvedRoleId = inferOrgRoleIdFromMember(m);
+        return {
+          ...m,
+          orgRoleId: resolvedRoleId,
+          accessPermissions: resolveMemberAccessPermissions(resolvedRoleId, m.accessPermissions),
+          assignedTank:
+            (m.assignedTank as string) === 'Multitanque (3 Activos)' ||
+            (m.assignedTank as string) === 'Multitanque (8 Activos)'
+              ? 'Multitanque (8 Activos)'
+              : normalizeTankId(m.assignedTank),
+        };
+      });
       const hasPlanner = normalized.some(
         (m) => m.id === 'PER-002' || m.fullName.toLowerCase().includes('yrania blanco')
       );

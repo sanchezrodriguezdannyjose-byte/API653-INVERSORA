@@ -23,10 +23,17 @@ import {
 } from 'lucide-react';
 import { INSTITUTIONAL_META, TankId, WorkOrder } from '../../data/activitiesData';
 import {
+  AccessPrivilegeLevel,
+  OPERATIONAL_PROFILE_META,
   ORG_CHART_NODES,
   ORG_CHART_NODE_BY_ID,
+  OperationalProfileKey,
   OrgChartRoleId,
+  PersonnelAccessPermissions,
+  formatAccessPermissionsSummary,
+  getDefaultAccessPermissionsForRole,
   inferOrgRoleIdFromMember,
+  resolveMemberAccessPermissions,
 } from '../../data/orgChartData';
 import {
   BloodType,
@@ -52,6 +59,9 @@ interface FullPersonnelModuleViewProps {
   workOrders?: WorkOrder[];
   attendanceRecords?: PersonnelAttendanceRecord[];
   todayYmd?: string;
+  isAdmin?: boolean;
+  activeOperatorName?: string;
+  activeOperatorRole?: string;
   onAddMember: (member: PersonnelMember) => void;
   onUpdateMember: (member: PersonnelMember) => void;
   onDeleteMember: (id: string) => void;
@@ -245,6 +255,9 @@ export function PersonnelHubModuleView(props: FullPersonnelModuleViewProps) {
       {subTab === 'organigrama' ? (
         <OrgChartModuleView
           roster={props.roster}
+          isAdmin={props.isAdmin ?? true}
+          activeOperatorName={props.activeOperatorName}
+          activeOperatorRole={props.activeOperatorRole}
           onAddMember={props.onAddMember}
           onUpdateMember={props.onUpdateMember}
           onDeleteMember={props.onDeleteMember}
@@ -366,14 +379,16 @@ export function FullPersonnelModuleView({
       'Direccion',
       'Fecha Ingreso',
       'Aptitud SIAHO',
+      'Permisos Acceso',
       'Observaciones',
     ];
 
     const escapeCsv = (val: string) => `"${(val || '').replace(/"/g, '""')}"`;
 
     const rows = filtered.map((m) => {
-      const orgTitle =
-        ORG_CHART_NODE_BY_ID[m.orgRoleId ?? inferOrgRoleIdFromMember(m)]?.title ?? '';
+      const roleId = m.orgRoleId ?? inferOrgRoleIdFromMember(m);
+      const orgTitle = ORG_CHART_NODE_BY_ID[roleId]?.title ?? '';
+      const perms = resolveMemberAccessPermissions(roleId, m.accessPermissions);
       return [
         m.id,
         m.fullName,
@@ -393,6 +408,7 @@ export function FullPersonnelModuleView({
         m.address,
         m.hireDate,
         m.aptitude,
+        `${formatAccessPermissionsSummary(perms)}${perms.nivelAcceso ? ` (${perms.nivelAcceso})` : ''}`,
         m.notes,
       ]
         .map(escapeCsv)
@@ -589,6 +605,19 @@ export function FullPersonnelModuleView({
                       <div className="font-medium text-slate-800">{m.cargoEspecifico}</div>
                       <div className="mt-0.5 text-[10.5px] font-semibold text-sky-800">
                         {ORG_CHART_NODE_BY_ID[m.orgRoleId ?? inferOrgRoleIdFromMember(m)]?.title}
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {OPERATIONAL_PROFILE_META.filter((p) => {
+                          const roleId = m.orgRoleId ?? inferOrgRoleIdFromMember(m);
+                          return resolveMemberAccessPermissions(roleId, m.accessPermissions)[p.key];
+                        }).map((p) => (
+                          <span
+                            key={p.key}
+                            className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-900"
+                          >
+                            {p.shortLabel}
+                          </span>
+                        ))}
                       </div>
                       <div className="mt-0.5 font-mono text-[11px] text-slate-500">
                         {m.certificationCode || 'Sin registro'}
@@ -860,6 +889,17 @@ export function FullPersonnelModuleView({
                     <span className="font-semibold text-slate-600">Fecha Ingreso:</span>{' '}
                     <span className="font-mono">{viewingMember.hireDate || 'N/A'}</span>
                   </div>
+                </div>
+                <div className="mt-2 border-t border-slate-100 pt-2">
+                  <span className="font-semibold text-slate-600">Permisos de Acceso Habilitados:</span>{' '}
+                  <span className="font-semibold text-sky-800">
+                    {formatAccessPermissionsSummary(
+                      resolveMemberAccessPermissions(
+                        viewingMember.orgRoleId ?? inferOrgRoleIdFromMember(viewingMember),
+                        viewingMember.accessPermissions
+                      )
+                    )}
+                  </span>
                 </div>
                 {viewingMember.notes && (
                   <div className="mt-2 border-t border-slate-100 pt-2 text-slate-700">
@@ -1204,6 +1244,12 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
   const [aptitude, setAptitude] = useState<MedicalAptitude>(
     initialMember?.aptitude ?? 'Apto SIAHO Vigente'
   );
+  const [accessPermissions, setAccessPermissions] = useState<PersonnelAccessPermissions>(() => {
+    const initRole = initialMember
+      ? (initialMember.orgRoleId ?? inferOrgRoleIdFromMember(initialMember))
+      : 'ORG-PERSONAL-TEC';
+    return resolveMemberAccessPermissions(initRole, initialMember?.accessPermissions);
+  });
   const [notes, setNotes] = useState<string>(initialMember?.notes ?? '');
   const [error, setError] = useState<string | null>(null);
 
@@ -1215,6 +1261,9 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
       setLevel(node.defaultLevel);
       if (!cargoEspecifico.trim() || !initialMember) {
         setCargoEspecifico(node.defaultCargo);
+      }
+      if (!initialMember) {
+        setAccessPermissions(getDefaultAccessPermissionsForRole(nextRoleId));
       }
     }
   };
@@ -1253,6 +1302,7 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
       turno,
       hireDate,
       aptitude,
+      accessPermissions,
       notes: notes.trim(),
       createdAt: initialMember?.createdAt ?? new Date().toISOString(),
     };
@@ -1581,6 +1631,72 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-slate-900 focus:border-sky-600 focus:outline-none"
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Section 4: Module Access Permissions */}
+          <div className="border-t border-slate-200 pt-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
+                4. Permisos de Acceso (Planificación, Procura, SIAHO y Reportes)
+              </h4>
+              <button
+                type="button"
+                onClick={() => setAccessPermissions(getDefaultAccessPermissionsForRole(orgRoleId))}
+                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-sky-600"
+              >
+                Restaurar según Cargo
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {OPERATIONAL_PROFILE_META.map((profile) => {
+                const enabled = Boolean(accessPermissions[profile.key]);
+                return (
+                  <label
+                    key={profile.key}
+                    className={`flex cursor-pointer items-start gap-2 rounded-md border p-2 transition-colors ${
+                      enabled ? 'border-sky-600 bg-sky-50/70' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setAccessPermissions((prev) => ({
+                          ...prev,
+                          [profile.key as OperationalProfileKey]: checked,
+                        }));
+                      }}
+                      className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-sky-700"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900">{profile.label}</div>
+                      <div className="text-[10.5px] leading-snug text-slate-600">
+                        {profile.description}
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-slate-700">Nivel de Privilegio:</span>
+              <select
+                value={accessPermissions.nivelAcceso ?? 'Edición Operativa'}
+                onChange={(e) =>
+                  setAccessPermissions((prev) => ({
+                    ...prev,
+                    nivelAcceso: e.target.value as AccessPrivilegeLevel,
+                  }))
+                }
+                aria-label="Nivel de privilegio"
+                className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
+              >
+                <option value="Lectura y Emisión">Lectura y Emisión</option>
+                <option value="Edición Operativa">Edición Operativa</option>
+                <option value="Control Total">Control Total</option>
+              </select>
             </div>
           </div>
         </div>

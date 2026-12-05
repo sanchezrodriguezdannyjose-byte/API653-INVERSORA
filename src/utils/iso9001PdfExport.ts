@@ -61,7 +61,7 @@ function addIsoPageFooters(doc: jsPDF) {
     doc.setFontSize(7.3);
     doc.setTextColor(100, 116, 139);
     const leftLines = doc.splitTextToSize(
-      `${INSTITUTIONAL_META.empresa} · ${ISO_9001_DOC_META.code} · Norma ISO 9001:2026 & API 653`,
+      `${INSTITUTIONAL_META.empresa} · ${ISO_9001_DOC_META.code} · Planificadora Principal: ${INSTITUTIONAL_META.planificador}`,
       maxLeftW
     ) as string[];
     doc.text(leftLines[0] ?? '', marginX, pageHeight - 8);
@@ -151,7 +151,7 @@ export function generateIso9001MasterPdfBlob(input: Iso9001ExportInput): Blob {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   const hdrSub = doc.splitTextToSize(
-    `Códigos: ${ISO_9001_DOC_META.code} · ${ISO_9001_DOC_META.masterManualCode} · Sistemas 100/200/300 · Inicio: ${input.programStartDate}`,
+    `Códigos: ${ISO_9001_DOC_META.code} · ${ISO_9001_DOC_META.masterManualCode} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Inicio: ${input.programStartDate}`,
     textMaxW
   ) as string[];
 
@@ -816,7 +816,7 @@ export function generateIso9001MasterPrintHtml(input: Iso9001ExportInput): strin
     <div>
       <small>${escapeHtml(INSTITUTIONAL_META.empresa)} · ${escapeHtml(INSTITUTIONAL_META.rif)} · ${escapeHtml(ISO_9001_DOC_META.code)} · ${escapeHtml(ISO_9001_DOC_META.masterManualCode)}</small>
       <h1>DOCUMENTO MAESTRO DE MANTENIMIENTO INTEGRAL — ISO 9001:2026 Y MP/MPd</h1>
-      <div>${escapeHtml(ISO_9001_DOC_META.standard)} · Sistemas 100/200/300 (Tanques T-23-01 a T-23-08 · Planta Guatire, STAA y SCI)</div>
+      <div>${escapeHtml(ISO_9001_DOC_META.standard)} · Planificadora Principal: <strong>${escapeHtml(INSTITUTIONAL_META.planificador)}</strong> · Ing. Residente: <strong>${escapeHtml(INSTITUTIONAL_META.residente)}</strong></div>
     </div>
     <img src="${OFFICIAL_LOGO_DATA_URL}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" class="logo" />
   </div>
