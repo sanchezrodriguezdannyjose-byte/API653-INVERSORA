@@ -2208,12 +2208,12 @@ function AppWorkspace() {
       id: 'personal',
       group: 'operativo',
       title: 'Personal y Cuadrillas',
-      subtitle: 'Nómina · Niveles I–V y HH',
-      meta: `${personnelRoster.length} Registrados · 9 Esp.`,
+      subtitle: 'Organigrama · Nómina · Datos Personales',
+      meta: `${personnelRoster.length} Reg. · 12 Cargos Org.`,
       icon: <Users className="h-7 w-7" />,
       windowIcon: <Users className="h-5 w-5" />,
       windowSubtitle:
-        'Directorio nominal completo, estructura jerárquica Niveles I–V y consolidado de Horas-Hombre por especialidad',
+        'Organigrama Oficial Mantenimiento Tanque, ficha de datos personales por integrante, nómina QR y consolidado de Horas-Hombre',
     },
     {
       id: 'indicadores',

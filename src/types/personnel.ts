@@ -6,6 +6,10 @@ import {
   TankId,
   WorkOrder,
 } from '../data/activitiesData';
+import {
+  OrgChartRoleId,
+  inferOrgRoleIdFromMember,
+} from '../data/orgChartData';
 import { FieldStateMap, getOrderProgress, getOrderStatus } from './fieldState';
 
 export type PersonnelLevel =
@@ -35,6 +39,7 @@ export interface PersonnelMember {
   emergencyContactPhone: string;
   especialidad: string;
   level: PersonnelLevel;
+  orgRoleId?: OrgChartRoleId;
   cargoEspecifico: string;
   certificationCode: string;
   assignedTank: 'Multitanque (8 Activos)' | TankId;
@@ -71,7 +76,8 @@ export const DEFAULT_PERSONNEL_ROSTER: PersonnelMember[] = [
     emergencyContactPhone: 'Por Registrar',
     especialidad: CONSOLIDATED_HH_ROWS[0].especialidad,
     level: 'Nivel I · Dirección Técnica',
-    cargoEspecifico: 'Ingeniero Residente y Director de Campaña API 653',
+    orgRoleId: 'ORG-ING-RESIDENTE',
+    cargoEspecifico: 'Ing. Residente y Director de Campaña API 653',
     certificationCode: 'CIV / Inspector & Dirección API 653',
     assignedTank: 'Multitanque (8 Activos)',
     turno: 'Permanencia Obra',
@@ -93,7 +99,8 @@ export const DEFAULT_PERSONNEL_ROSTER: PersonnelMember[] = [
     emergencyContactPhone: 'Por Registrar',
     especialidad: CONSOLIDATED_HH_ROWS[0].especialidad,
     level: 'Nivel I · Dirección Técnica',
-    cargoEspecifico: 'Planificador Principal de Mantenimiento Mayor (EDT / Cronograma / Control)',
+    orgRoleId: 'ORG-PLANIFICACION',
+    cargoEspecifico: 'Planificación y Gestión (EDT / Cronograma / Control)',
     certificationCode: 'CIV / Planificación & Control de Gestión API 653',
     assignedTank: 'Multitanque (8 Activos)',
     turno: 'Diurno (07:00-15:00)',
@@ -112,6 +119,7 @@ export function loadPersonnelRoster(): PersonnelMember[] {
     if (Array.isArray(parsed) && parsed.length > 0) {
       const normalized: PersonnelMember[] = (parsed as PersonnelMember[]).map((m) => ({
         ...m,
+        orgRoleId: inferOrgRoleIdFromMember(m),
         assignedTank:
           (m.assignedTank as string) === 'Multitanque (3 Activos)' ||
           (m.assignedTank as string) === 'Multitanque (8 Activos)'

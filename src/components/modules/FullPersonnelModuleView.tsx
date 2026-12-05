@@ -10,6 +10,7 @@ import {
   IdCard,
   Loader2,
   Mail,
+  Network,
   Phone,
   Printer,
   QrCode,
@@ -21,6 +22,12 @@ import {
   X,
 } from 'lucide-react';
 import { INSTITUTIONAL_META, TankId, WorkOrder } from '../../data/activitiesData';
+import {
+  ORG_CHART_NODES,
+  ORG_CHART_NODE_BY_ID,
+  OrgChartRoleId,
+  inferOrgRoleIdFromMember,
+} from '../../data/orgChartData';
 import {
   BloodType,
   MedicalAptitude,
@@ -36,6 +43,7 @@ import {
   getLocalYmdNow,
 } from '../../utils/qrAttendance';
 import { DesignerCredit } from '../DesignerCredit';
+import { OrgChartModuleView } from './OrgChartModuleView';
 import { PersonnelModuleView } from './ProcurementBudgetPersonalViews';
 import { MemberQrBadgeModal, QrCameraScannerModal } from './QrAttendanceModals';
 
@@ -74,7 +82,9 @@ const APTITUDE_OPTIONS: MedicalAptitude[] = [
 ];
 
 export function PersonnelHubModuleView(props: FullPersonnelModuleViewProps) {
-  const [subTab, setSubTab] = useState<'nomina' | 'jornadas_qr' | 'estructura'>('nomina');
+  const [subTab, setSubTab] = useState<'organigrama' | 'nomina' | 'jornadas_qr' | 'estructura'>(
+    'organigrama'
+  );
   const [isScannerOpen, setIsScannerOpen] = useState<boolean>(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
   const [pdfFeedback, setPdfFeedback] = useState<{
@@ -161,6 +171,18 @@ export function PersonnelHubModuleView(props: FullPersonnelModuleViewProps) {
           <div className="flex flex-wrap rounded-md border border-slate-300 bg-slate-50 p-0.5">
             <button
               type="button"
+              onClick={() => setSubTab('organigrama')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-3 py-1.5 text-xs font-semibold transition-colors ${
+                subTab === 'organigrama'
+                  ? 'bg-sky-700 text-white'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Network className="h-3.5 w-3.5" />
+              Organigrama ({ORG_CHART_NODES.length})
+            </button>
+            <button
+              type="button"
               onClick={() => setSubTab('nomina')}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-3 py-1.5 text-xs font-semibold transition-colors ${
                 subTab === 'nomina'
@@ -193,7 +215,7 @@ export function PersonnelHubModuleView(props: FullPersonnelModuleViewProps) {
               }`}
             >
               <Users className="h-3.5 w-3.5" />
-              Niveles I–V y HH
+              Estructura y HH
             </button>
           </div>
         </div>
@@ -220,7 +242,14 @@ export function PersonnelHubModuleView(props: FullPersonnelModuleViewProps) {
         </div>
       )}
 
-      {subTab === 'nomina' ? (
+      {subTab === 'organigrama' ? (
+        <OrgChartModuleView
+          roster={props.roster}
+          onAddMember={props.onAddMember}
+          onUpdateMember={props.onUpdateMember}
+          onDeleteMember={props.onDeleteMember}
+        />
+      ) : subTab === 'nomina' ? (
         <FullPersonnelModuleView
           {...props}
           onOpenQrScanner={props.onRegisterQrAttendance ? () => setIsScannerOpen(true) : undefined}
@@ -235,7 +264,7 @@ export function PersonnelHubModuleView(props: FullPersonnelModuleViewProps) {
           onDeleteRecord={props.onDeleteAttendanceRecord}
         />
       ) : (
-        <PersonnelModuleView />
+        <PersonnelModuleView roster={props.roster} />
       )}
 
       {isScannerOpen && props.onRegisterQrAttendance && (
@@ -324,6 +353,7 @@ export function FullPersonnelModuleView({
       'Cedula / Documento',
       'Especialidad',
       'Nivel',
+      'Cargo Organigrama',
       'Cargo Especifico',
       'Certificacion / Estampa',
       'Tanque Asignado',
@@ -341,13 +371,16 @@ export function FullPersonnelModuleView({
 
     const escapeCsv = (val: string) => `"${(val || '').replace(/"/g, '""')}"`;
 
-    const rows = filtered.map((m) =>
-      [
+    const rows = filtered.map((m) => {
+      const orgTitle =
+        ORG_CHART_NODE_BY_ID[m.orgRoleId ?? inferOrgRoleIdFromMember(m)]?.title ?? '';
+      return [
         m.id,
         m.fullName,
         m.nationalId,
         m.especialidad,
         m.level,
+        orgTitle,
         m.cargoEspecifico,
         m.certificationCode,
         m.assignedTank,
@@ -363,8 +396,8 @@ export function FullPersonnelModuleView({
         m.notes,
       ]
         .map(escapeCsv)
-        .join(',')
-    );
+        .join(',');
+    });
 
     const csvContent = '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -554,6 +587,9 @@ export function FullPersonnelModuleView({
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-800">{m.cargoEspecifico}</div>
+                      <div className="mt-0.5 text-[10.5px] font-semibold text-sky-800">
+                        {ORG_CHART_NODE_BY_ID[m.orgRoleId ?? inferOrgRoleIdFromMember(m)]?.title}
+                      </div>
                       <div className="mt-0.5 font-mono text-[11px] text-slate-500">
                         {m.certificationCode || 'Sin registro'}
                       </div>
@@ -714,7 +750,11 @@ export function FullPersonnelModuleView({
             <div className="sgm-modal-header items-start">
               <div>
                 <div className="font-mono text-xs font-semibold text-sky-400">
-                  {viewingMember.id} · {viewingMember.level}
+                  {viewingMember.id} ·{' '}
+                  {ORG_CHART_NODE_BY_ID[
+                    viewingMember.orgRoleId ?? inferOrgRoleIdFromMember(viewingMember)
+                  ]?.title}{' '}
+                  · {viewingMember.level}
                 </div>
                 <h3 className="mt-0.5 text-base font-bold">{viewingMember.fullName}</h3>
                 <p className="mt-0.5 text-xs text-slate-300">
@@ -1135,6 +1175,11 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
   const [emergencyContactPhone, setEmergencyContactPhone] = useState<string>(
     initialMember?.emergencyContactPhone ?? ''
   );
+  const [orgRoleId, setOrgRoleId] = useState<OrgChartRoleId>(
+    initialMember
+      ? (initialMember.orgRoleId ?? inferOrgRoleIdFromMember(initialMember))
+      : 'ORG-PERSONAL-TEC'
+  );
   const [especialidad, setEspecialidad] = useState<string>(
     initialMember?.especialidad ?? SPECIALTY_NAMES[4]
   );
@@ -1162,6 +1207,18 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
   const [notes, setNotes] = useState<string>(initialMember?.notes ?? '');
   const [error, setError] = useState<string | null>(null);
 
+  const handleOrgRoleChange = (nextRoleId: OrgChartRoleId) => {
+    setOrgRoleId(nextRoleId);
+    const node = ORG_CHART_NODE_BY_ID[nextRoleId];
+    if (node) {
+      setEspecialidad(node.defaultSpecialty);
+      setLevel(node.defaultLevel);
+      if (!cargoEspecifico.trim() || !initialMember) {
+        setCargoEspecifico(node.defaultCargo);
+      }
+    }
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!fullName.trim()) {
@@ -1186,7 +1243,11 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
       emergencyContactPhone: emergencyContactPhone.trim(),
       especialidad,
       level,
-      cargoEspecifico: cargoEspecifico.trim() || especialidad,
+      orgRoleId,
+      cargoEspecifico:
+        cargoEspecifico.trim() ||
+        ORG_CHART_NODE_BY_ID[orgRoleId]?.defaultCargo ||
+        especialidad,
       certificationCode: certificationCode.trim(),
       assignedTank,
       turno,
@@ -1372,6 +1433,23 @@ function PersonFormModal({ initialMember, onSave, onClose }: PersonFormModalProp
               3. Asignación Técnica, Especialidad EDT y Certificaciones
             </h4>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700">
+                  Posición en Organigrama Oficial *
+                </label>
+                <select
+                  value={orgRoleId}
+                  onChange={(e) => handleOrgRoleChange(e.target.value as OrgChartRoleId)}
+                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
+                >
+                  {ORG_CHART_NODES.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.code} · {n.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label className="block font-semibold text-slate-700">Especialidad EDT *</label>
                 <select

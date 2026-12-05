@@ -228,6 +228,7 @@ export const INSTITUTIONAL_META = {
   pdfPtsHidrostaticaT2307Path: withBaseUrl(
     'assets/aistudio/Copia_de_PTS_Prueba_Hidrostatica_Tanque_T23-07_7ed543b7.pdf'
   ),
+  imgOrganigramaPath: withBaseUrl('assets/aistudio/IMG_20261205_123110_765_21c3fcf9.jpg'),
 };
 
 export function normalizeTankId(raw?: string | null): TankId {

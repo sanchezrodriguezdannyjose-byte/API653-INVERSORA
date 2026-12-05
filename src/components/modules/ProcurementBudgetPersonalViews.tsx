@@ -58,6 +58,13 @@ import {
   WorkOrder,
   getTankWindowsForStart,
 } from '../../data/activitiesData';
+import {
+  ORG_CHART_NODES,
+  ORG_CHART_NODE_BY_ID,
+  OrgChartRoleId,
+  inferOrgRoleIdFromMember,
+} from '../../data/orgChartData';
+import { PersonnelMember } from '../../types/personnel';
 import { FieldStateMap, getOrderProgress, getOrderStatus } from '../../types/fieldState';
 import {
   ModuleAuthMode,
@@ -5545,39 +5552,18 @@ export function BudgetModuleView({
 /* ============================================================================
  * 5. PERSONNEL & CREWS MODULE VIEW (PERSONAL Y CUADRILLAS NIVELES I–V)
  * ============================================================================ */
-export function PersonnelModuleView() {
-  const levelsOverview = [
-    {
-      nivel: 'Nivel I · Dirección Técnica',
-      cargo: INSTITUTIONAL_META.residente,
-      alcance:
-        'Autorización de ruta crítica Fast-Tracking, aprobación técnica API 653 / ASME y firma de cierre DOC-SGM-653-2026.',
-    },
-    {
-      nivel: 'Nivel II · Seguridad SIAHO',
-      cargo: 'Supervisor SIAHO y Control Atmosférico',
-      alcance:
-        'Emisión diaria de Permisos de Trabajo (Frío / Caliente / Confinado / Altura), ART y monitoreo continuo LEL/O₂/H₂S/CO.',
-    },
-    {
-      nivel: 'Nivel III · Control de Calidad',
-      cargo: 'Inspectores QA/QC (API 653 / Nivel II–III NDT)',
-      alcance:
-        'Testificación de MFL, UT, MT, PT, DFT, Holiday Test, Vacuum Box y compilación de Dossier As-Built.',
-    },
-    {
-      nivel: 'Nivel IV · Supervisión y Especialistas',
-      cargo: 'Supervisores de Frente, Soldadores 6G, Tuberos, Arenadores y Pintores',
-      alcance:
-        'Ejecución directa en campo conforme a procedimientos calificados (WPS/PQR, SSPC-SP10, API 650/653).',
-    },
-    {
-      nivel: 'Nivel V · Apoyo y Logística',
-      cargo: 'Ayudantes Técnicos y Vigías Exteriores',
-      alcance:
-        'Bitácora de ingreso a espacios confinados, control de herramientas (FME), contención secundaria y orden en frente.',
-    },
-  ];
+export function PersonnelModuleView({ roster = [] }: { roster?: PersonnelMember[] }) {
+  const membersByRole = useMemo(() => {
+    const map = new Map<OrgChartRoleId, PersonnelMember[]>();
+    ORG_CHART_NODES.forEach((n) => map.set(n.id, []));
+    roster.forEach((m) => {
+      const rId = m.orgRoleId ?? inferOrgRoleIdFromMember(m);
+      const list = map.get(rId) ?? [];
+      list.push(m);
+      map.set(rId, list);
+    });
+    return map;
+  }, [roster]);
 
   const totalDirect = CONSOLIDATED_HH_ROWS.reduce((s, r) => s + r.hhDirectas, 0);
   const totalPerm = CONSOLIDATED_HH_ROWS.reduce((s, r) => s + r.hhPermObra, 0);
@@ -5590,21 +5576,34 @@ export function PersonnelModuleView() {
           <div className="flex items-center gap-2">
             <HardHat className="h-4 w-4 text-sky-700" />
             <h3 className="text-sm font-bold text-slate-900">
-              Estructura Jerárquica Operativa (Niveles I–V)
+              Estructura Organizacional Mantenimiento Tanque ({ORG_CHART_NODES.length} Cargos Oficiales)
             </h3>
           </div>
         </div>
         <div className="divide-y divide-slate-200">
-          {levelsOverview.map((lvl) => (
-            <div
-              key={lvl.nivel}
-              className="grid grid-cols-1 gap-2 px-4 py-3.5 sm:px-5 md:grid-cols-[240px_260px_1fr] md:items-baseline md:gap-4"
-            >
-              <div className="min-w-0 text-xs font-bold text-sky-700">{lvl.nivel}</div>
-              <div className="min-w-0 text-xs font-bold text-slate-900">{lvl.cargo}</div>
-              <div className="min-w-0 text-xs leading-relaxed text-slate-700">{lvl.alcance}</div>
-            </div>
-          ))}
+          {ORG_CHART_NODES.map((node) => {
+            const assigned = membersByRole.get(node.id) ?? [];
+            const parentTitle = node.reportsTo
+              ? `Reporta a: ${ORG_CHART_NODE_BY_ID[node.reportsTo].shortTitle}`
+              : 'Dirección General en Sitio';
+            return (
+              <div
+                key={node.id}
+                className="grid grid-cols-1 gap-2 px-4 py-3.5 sm:px-5 md:grid-cols-[240px_260px_1fr] md:items-baseline md:gap-4"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-sky-700">{node.title}</div>
+                  <div className="text-[11px] text-slate-500">{parentTitle}</div>
+                </div>
+                <div className="min-w-0 text-xs font-bold text-slate-900">
+                  {assigned.length > 0
+                    ? assigned.map((m) => m.fullName).join(', ')
+                    : 'Por asignar en Organigrama'}
+                </div>
+                <div className="min-w-0 text-xs leading-relaxed text-slate-700">{node.scope}</div>
+              </div>
+            );
+          })}
         </div>
       </section>
 

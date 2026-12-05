@@ -1797,7 +1797,7 @@ export function ExecutiveSystemHealthDashboard({
               onClick={() => onOpenModule('personal')}
               className="inline-flex items-center gap-1 text-slate-700 hover:text-sky-700 hover:underline"
             >
-              Personal QR <ArrowUpRight className="h-3 w-3" />
+              Organigrama y Personal <ArrowUpRight className="h-3 w-3" />
             </button>
           </div>
         </article>
