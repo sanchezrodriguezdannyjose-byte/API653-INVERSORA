@@ -221,6 +221,9 @@ export const INSTITUTIONAL_META = {
   pdfComputosMetricosPath: withBaseUrl(
     'assets/aistudio/COMPUTOS_M_TRICOS__8b6327ce.pdf'
   ),
+  pdfMedidasTanquesPath: withBaseUrl(
+    'assets/aistudio/MEDIDAS_TANQUES_ac42261e.pdf'
+  ),
 };
 
 export function normalizeTankId(raw?: string | null): TankId {

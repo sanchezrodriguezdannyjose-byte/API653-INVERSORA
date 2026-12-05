@@ -8,6 +8,7 @@ import {
   BellRing,
   BookOpen,
   BookOpenCheck,
+  Box,
   Calculator,
   CalendarCheck2,
   CalendarRange,
@@ -98,6 +99,7 @@ import {
 } from './components/ExecutiveSystemHealthDashboard';
 import { QrSystemSyncModal } from './components/QrSystemSyncModal';
 import { Api653CalculatorModal } from './components/Api653CalculatorModal';
+import { TankDimensionsStudioModal } from './components/TankDimensionsStudioModal';
 import {
   BudgetModuleView,
   MaintenanceProgramModuleView,
@@ -405,6 +407,7 @@ function AppWorkspace() {
     openGuidedExecution,
     openQrSync,
     openApi653Calculator,
+    openTankDimensionsStudio,
     openSimpleModal,
     openDevicePrint,
     closeModal,
@@ -2686,6 +2689,17 @@ function AppWorkspace() {
 
             <button
               type="button"
+              onClick={() => openTankDimensionsStudio(INSTITUTIONAL_META.tanques[0])}
+              title="Dimensiones, Capacidades y Planos 3D / 2D de los 8 Tanques (Planta Guatire)"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-700 bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-950 transition-colors hover:bg-sky-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <Box className="h-3.5 w-3.5 text-sky-700" />
+              <span className="hidden sm:inline">Planos 3D/2D Tanques</span>
+              <span className="sm:hidden">3D/2D</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => openDevicePrint('weekly')}
               title={`Exportar informe PDF de la semana en curso (${weeklySummary.week.label})`}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-800 sm:gap-1.5 sm:px-3 sm:text-xs"
@@ -3393,6 +3407,7 @@ function AppWorkspace() {
             programStartDate={programStartState.startDate}
             tankApi653Evaluations={tankApi653Evaluations}
             onOpenApi653Calculator={openApi653Calculator}
+            onOpenTankDimensionsStudio={(tankId) => openTankDimensionsStudio(tankId)}
             onSelectWorkOrder={handleOpenWorkOrder}
           />
         )}
@@ -3886,6 +3901,17 @@ function AppWorkspace() {
         onOpenWorkOrderByCode={(otCode) => {
           const found = allWorkOrders.find((w) => w.otCode === otCode);
           if (found) handleOpenWorkOrder(found);
+        }}
+        onClose={closeModal}
+      />
+
+      {/* Visor Interactivo de Dimensiones, Capacidades y Planos 3D / 2D de Tanques (Guatire) */}
+      <TankDimensionsStudioModal
+        isOpen={modal.kind === 'tank_dimensions_studio'}
+        initialTank={modal.kind === 'tank_dimensions_studio' ? modal.initialTank : undefined}
+        onOpenPdfDoc={() => {
+          setPdfDocsInitialTab('medidas_tanques');
+          openSimpleModal('pdf_docs');
         }}
         onClose={closeModal}
       />

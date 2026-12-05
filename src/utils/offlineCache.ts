@@ -10,6 +10,7 @@ export const OFFICIAL_PDF_PATHS = [
   INSTITUTIONAL_META.pdfEdtPath,
   INSTITUTIONAL_META.pdfManualMaestroPath,
   INSTITUTIONAL_META.pdfComputosMetricosPath,
+  INSTITUTIONAL_META.pdfMedidasTanquesPath,
   OFFICIAL_CORRECTIVE_REPORT_PDF_PATH,
 ] as const;
 

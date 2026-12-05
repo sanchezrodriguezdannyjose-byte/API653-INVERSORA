@@ -21,7 +21,12 @@ import { DesignerCredit } from './DesignerCredit';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-export type PdfDocTab = 'ordenes' | 'edt' | 'manual_maestro' | 'computos_metricos';
+export type PdfDocTab =
+  | 'ordenes'
+  | 'edt'
+  | 'manual_maestro'
+  | 'computos_metricos'
+  | 'medidas_tanques';
 
 interface PdfDocsModalProps {
   isOpen: boolean;
@@ -97,6 +102,14 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
         pages: '250 páginas',
         path: INSTITUTIONAL_META.pdfComputosMetricosPath,
         filename: 'Computos_Metricos_Especificaciones_GTEC_IM_ET_2023_009_Rev4.pdf',
+      },
+      medidas_tanques: {
+        title: 'Dimensiones y Capacidades Volumétricas — Tanques Planta Guatire',
+        subtitle:
+          'Tabla oficial de Diámetro, Radio, Altura, Techo, Combustible y Capacidad (m³, Litros, Barriles) de T 23-01 a T 23-08',
+        pages: '1 página',
+        path: INSTITUTIONAL_META.pdfMedidasTanquesPath,
+        filename: 'Medidas_y_Capacidades_Tanques_Planta_Guatire.pdf',
       },
     }),
     []
@@ -409,6 +422,17 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
               }`}
             >
               4. Cómputos Métricos (GTEC-IM-ET-2023-009)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDoc('medidas_tanques')}
+              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+                activeDoc === 'medidas_tanques'
+                  ? 'border-sky-700 bg-sky-700 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              5. Medidas Tanques Guatire (PDF)
             </button>
           </div>
 

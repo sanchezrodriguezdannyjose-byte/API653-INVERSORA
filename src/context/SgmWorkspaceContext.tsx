@@ -119,6 +119,7 @@ export type SecondaryModalState =
   | { kind: 'guided_execution'; initialOtCode?: string }
   | { kind: 'qr_sync'; initialTab?: 'generar' | 'escanear' }
   | { kind: 'api653_calculator'; target?: Api653CalculatorContextTarget }
+  | { kind: 'tank_dimensions_studio'; initialTank?: TankId }
   | { kind: Exclude<SimpleSecondaryModalKind, 'api653_calculator'> }
   | {
       kind: 'device_print';
@@ -252,6 +253,10 @@ export type SgmWorkspaceAction =
   | {
       type: 'OPEN_API653_CALCULATOR';
       target?: Api653CalculatorContextTarget;
+    }
+  | {
+      type: 'OPEN_TANK_DIMENSIONS_STUDIO';
+      initialTank?: TankId;
     }
   | {
       type: 'OPEN_SIMPLE_MODAL';
@@ -717,6 +722,16 @@ export function sgmWorkspaceReducer(
       };
     }
 
+    case 'OPEN_TANK_DIMENSIONS_STUDIO': {
+      return {
+        ...state,
+        modal: {
+          kind: 'tank_dimensions_studio',
+          initialTank: action.initialTank,
+        },
+      };
+    }
+
     case 'OPEN_SIMPLE_MODAL': {
       return {
         ...state,
@@ -915,6 +930,7 @@ export interface SgmWorkspaceContextValue {
   openGuidedExecution: (initialOtCode?: string) => void;
   openQrSync: (initialTab?: 'generar' | 'escanear') => void;
   openApi653Calculator: (target?: Api653CalculatorContextTarget) => void;
+  openTankDimensionsStudio: (initialTank?: TankId) => void;
   openSimpleModal: (kind: SimpleSecondaryModalKind) => void;
   openDevicePrint: (
     reportType: DevicePrintReportType,
@@ -1317,6 +1333,10 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const openTankDimensionsStudio = useCallback((initialTank?: TankId) => {
+    dispatch({ type: 'OPEN_TANK_DIMENSIONS_STUDIO', initialTank });
+  }, []);
+
   const openSimpleModal = useCallback((kind: SimpleSecondaryModalKind) => {
     dispatch({ type: 'OPEN_SIMPLE_MODAL', kind });
   }, []);
@@ -1388,6 +1408,7 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       openGuidedExecution,
       openQrSync,
       openApi653Calculator,
+      openTankDimensionsStudio,
       openSimpleModal,
       openDevicePrint,
       closeModal,
@@ -1433,6 +1454,7 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       openGuidedExecution,
       openQrSync,
       openApi653Calculator,
+      openTankDimensionsStudio,
       openSimpleModal,
       openDevicePrint,
       closeModal,
