@@ -17,6 +17,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Clock,
+  Droplets,
   FileCheck2,
   FileSpreadsheet,
   FileText,
@@ -204,7 +205,11 @@ export function PlanningModuleView({
             Planificación del Mantenimiento Mayor (Fast-Tracking +14 Días)
           </h3>
           <p className="text-xs text-slate-600 tabular-nums">
-            Inicio {isProgramStarted ? 'Activo' : 'Base'}:{' '}
+            Planificador:{' '}
+            <strong className="font-semibold text-slate-900">
+              {INSTITUTIONAL_META.planificador}
+            </strong>{' '}
+            · Inicio {isProgramStarted ? 'Activo' : 'Base'}:{' '}
             <strong className="font-mono text-slate-900">{programStartDate}</strong> · Ruta
             Crítica: {INSTITUTIONAL_META.rutaCriticaBaseDias} días/tanque · {archetypes.length}{' '}
             Actividades · {workOrders.length} OT Programadas
@@ -2361,6 +2366,7 @@ interface ProgressTrackingModuleViewProps {
   onOpenReviewDailyClosePdfExport?: () => void;
   qaReports?: QaQualityReportRecord[];
   onOpenQaReportPdf?: (otCode: string) => void;
+  onOpenHydrostaticReports?: () => void;
 }
 
 function formatRecentTime(iso?: string): string | null {
@@ -2388,6 +2394,7 @@ export function ProgressTrackingModuleView({
   onOpenReviewDailyClosePdfExport,
   qaReports = [],
   onOpenQaReportPdf,
+  onOpenHydrostaticReports,
 }: ProgressTrackingModuleViewProps) {
   const [tankFilter, setTankFilter] = useState<'Todos' | TankId>('Todos');
   const [statusFilter, setStatusFilter] = useState<'Todos' | OrderStatus>('Todos');
@@ -2584,6 +2591,18 @@ export function ProgressTrackingModuleView({
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
                 Exportar PDF Consolidado (Histórico OT)
+              </button>
+            )}
+
+            {onOpenHydrostaticReports && (
+              <button
+                type="button"
+                onClick={onOpenHydrostaticReports}
+                title="Generar reportes de Prueba Hidrostática PTS con testigos fotográficos en PDF o Word (.docx)"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+              >
+                <Droplets className="h-3.5 w-3.5" />
+                PTS Prueba Hidrostática (PDF/Word)
               </button>
             )}
 

@@ -183,6 +183,7 @@ export const INSTITUTIONAL_META = {
   documentoMaster: 'DOC-SGM-653-20261117',
   selloCodigo: 'DOC-SGM-653-2026 · REV-01',
   residente: 'Ing. Sánchez Danny',
+  planificador: 'Ing. Yrania Blanco',
   tanques: [
     'T-23-01',
     'T-23-02',
@@ -223,6 +224,9 @@ export const INSTITUTIONAL_META = {
   ),
   pdfMedidasTanquesPath: withBaseUrl(
     'assets/aistudio/MEDIDAS_TANQUES_ac42261e.pdf'
+  ),
+  pdfPtsHidrostaticaT2307Path: withBaseUrl(
+    'assets/aistudio/Copia_de_PTS_Prueba_Hidrostatica_Tanque_T23-07_7ed543b7.pdf'
   ),
 };
 

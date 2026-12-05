@@ -309,6 +309,8 @@ export function DailyPlannerView({
               </h3>
             </div>
             <p className="mt-1 text-xs text-slate-600">
+              Planificador:{' '}
+              <strong className="text-slate-900">{INSTITUTIONAL_META.planificador}</strong> ·{' '}
               Arrastre órdenes hacia la lista del día o use <strong className="text-slate-800">+ Asignar</strong>.
               El orden definido para hoy (<span className="font-mono font-semibold text-sky-800">{todayYmd}</span>)
               prioriza automáticamente la vista de <strong className="text-slate-800">Seguimiento y Progreso</strong>.

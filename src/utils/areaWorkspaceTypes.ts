@@ -241,12 +241,12 @@ export const INITIAL_AREA_USER_BLUEPRINTS: AreaSeedUserBlueprint[] = [
   {
     id: 'USR-PLAN',
     username: 'planificacion.sgm',
-    fullName: 'Coordinador de Planificación EDT',
-    roleTitle: 'Planificación, Cronograma y Seguimiento OT',
+    fullName: 'Ing. Yrania Blanco',
+    roleTitle: 'Planificador Principal · Cronograma, EDT y Seguimiento OT',
     primaryArea: 'planificacion',
     allowedAreas: ['planificacion'],
     isAdmin: false,
-    linkedProfileId: 'PER-001',
+    linkedProfileId: 'USR-PLAN',
   },
   {
     id: 'USR-PROC',

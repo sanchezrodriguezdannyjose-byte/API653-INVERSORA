@@ -80,6 +80,28 @@ export const DEFAULT_PERSONNEL_ROSTER: PersonnelMember[] = [
     notes: 'Responsable de autorización Fast-Tracking, aprobación técnica y cierre DOC-SGM-653-2026.',
     createdAt: '2026-11-10T07:00:00.000Z',
   },
+  {
+    id: 'PER-002',
+    fullName: INSTITUTIONAL_META.planificador,
+    nationalId: 'Por Registrar',
+    phone: 'Por Registrar',
+    email: 'Por Registrar',
+    address: 'Sede Operativa Inversora La Experta B.G., C.A.',
+    birthDate: '',
+    bloodType: 'Por Confirmar',
+    emergencyContactName: 'Por Registrar',
+    emergencyContactPhone: 'Por Registrar',
+    especialidad: CONSOLIDATED_HH_ROWS[0].especialidad,
+    level: 'Nivel I · Dirección Técnica',
+    cargoEspecifico: 'Planificador Principal de Mantenimiento Mayor (EDT / Cronograma / Control)',
+    certificationCode: 'CIV / Planificación & Control de Gestión API 653',
+    assignedTank: 'Multitanque (8 Activos)',
+    turno: 'Diurno (07:00-15:00)',
+    hireDate: INSTITUTIONAL_META.inicioCampana,
+    aptitude: 'Apto SIAHO Vigente',
+    notes: 'Planificador responsable de EDT, cronograma Gantt, planificador diario, SAP PM y control de reportes.',
+    createdAt: '2026-11-10T07:05:00.000Z',
+  },
 ];
 
 export function loadPersonnelRoster(): PersonnelMember[] {
@@ -88,7 +110,7 @@ export function loadPersonnelRoster(): PersonnelMember[] {
     if (!raw) return DEFAULT_PERSONNEL_ROSTER;
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return (parsed as PersonnelMember[]).map((m) => ({
+      const normalized: PersonnelMember[] = (parsed as PersonnelMember[]).map((m) => ({
         ...m,
         assignedTank:
           (m.assignedTank as string) === 'Multitanque (3 Activos)' ||
@@ -96,6 +118,16 @@ export function loadPersonnelRoster(): PersonnelMember[] {
             ? 'Multitanque (8 Activos)'
             : normalizeTankId(m.assignedTank),
       }));
+      const hasPlanner = normalized.some(
+        (m) => m.id === 'PER-002' || m.fullName.toLowerCase().includes('yrania blanco')
+      );
+      if (!hasPlanner) {
+        const plannerSeed = DEFAULT_PERSONNEL_ROSTER.find((m) => m.id === 'PER-002');
+        if (plannerSeed) {
+          return [...normalized, plannerSeed];
+        }
+      }
+      return normalized;
     }
     return DEFAULT_PERSONNEL_ROSTER;
   } catch {

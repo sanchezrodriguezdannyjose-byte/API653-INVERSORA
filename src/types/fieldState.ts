@@ -59,6 +59,12 @@ export const DEFAULT_USER_PROFILES: UserProfile[] = [
     specialtyNote: 'Fases I, VI, Rutinas y aprobaciones críticas',
   },
   {
+    id: 'USR-PLAN',
+    name: INSTITUTIONAL_META.planificador,
+    roleLabel: 'Planificador Principal · EDT y Control',
+    specialtyNote: 'Planificación EDT, Cronograma Gantt, Planificador Diario y Reportes',
+  },
+  {
     id: 'USR-SIAHO',
     name: 'Supervisor SIAHO',
     roleLabel: 'Seguridad Industrial & Control Atmosférico',

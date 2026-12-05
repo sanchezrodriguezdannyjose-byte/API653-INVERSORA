@@ -1033,13 +1033,13 @@ const SEEDED_AREA_USER_PROFILES: Array<Omit<StoredAreaUser, 'createdAtIso'>> = [
   {
     id: 'USR-PLAN',
     username: 'planificacion.sgm',
-    fullName: 'Coordinador de Planificación EDT',
-    roleTitle: 'Planificación, Cronograma y Seguimiento OT',
+    fullName: 'Ing. Yrania Blanco',
+    roleTitle: 'Planificador Principal · Cronograma, EDT y Seguimiento OT',
     primaryArea: 'planificacion',
     allowedAreas: ['planificacion'],
     isAdmin: false,
     active: true,
-    linkedProfileId: 'PER-001',
+    linkedProfileId: 'USR-PLAN',
   },
   {
     id: 'USR-PROC',
@@ -1126,8 +1126,17 @@ function loadAreaUsersMap(): Map<string, StoredAreaUser> {
             const filteredAreas = Array.isArray(candidate.allowedAreas)
               ? candidate.allowedAreas.filter((a): a is ServerAreaId => VALID_SERVER_AREAS.has(a))
               : ['operaciones' as ServerAreaId];
+            const isLegacyPlannerSeed =
+              candidate.id === 'USR-PLAN' &&
+              candidate.fullName === 'Coordinador de Planificación EDT';
             map.set(candidate.id, {
               ...candidate,
+              fullName: isLegacyPlannerSeed ? 'Ing. Yrania Blanco' : candidate.fullName,
+              roleTitle: isLegacyPlannerSeed
+                ? 'Planificador Principal · Cronograma, EDT y Seguimiento OT'
+                : candidate.roleTitle,
+              linkedProfileId:
+                isLegacyPlannerSeed ? 'USR-PLAN' : candidate.linkedProfileId,
               primaryArea: VALID_SERVER_AREAS.has(candidate.primaryArea)
                 ? candidate.primaryArea
                 : 'operaciones',

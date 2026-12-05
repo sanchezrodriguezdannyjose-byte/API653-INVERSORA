@@ -48,7 +48,11 @@ export function EdtView({
               </h2>
             </div>
             <p className="mt-0.5 text-xs text-slate-600">
-              Fases I–VI (EDT 1.1–6.3) y Rutinas En Servicio / CBM · Ruta Crítica Base:{' '}
+              Planificador:{' '}
+              <span className="font-semibold text-slate-900">
+                {INSTITUTIONAL_META.planificador}
+              </span>{' '}
+              · Fases I–VI (EDT 1.1–6.3) y Rutinas En Servicio / CBM · Ruta Crítica Base:{' '}
               <span className="font-semibold text-slate-900 tabular-nums">
                 {INSTITUTIONAL_META.rutaCriticaBaseDias} días/tanque
               </span>{' '}

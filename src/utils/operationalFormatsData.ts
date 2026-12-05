@@ -542,7 +542,7 @@ export function createDefaultPackage(
       materialesConsumidos: 'Electrodos E7018, discos corte/desbaste, abrasivo granalla, epóxico O-201',
       descripcionTrabajos: 'Ejecución de alcance mecánico, inspección API 653 y recubrimiento según EDT.',
       cierreTecnicoTeco: false,
-      planificadorNombre: 'Planificador SAP PM',
+      planificadorNombre: INSTITUTIONAL_META.planificador,
     },
     pssr: {
       numeroActa: `PSSR-${tank.replace('T-', '')}-001`,
@@ -586,9 +586,22 @@ export function loadOperationalPackages(): OperationalFormatPackage[] {
         validSet.has(p.tank)
       );
       if (validExisting.length > 0) {
-        const covered = new Set(validExisting.map((p) => p.tank));
+        const normalizedExisting = validExisting.map((p) => {
+          const currentPlanner = p.sapPm?.planificadorNombre?.trim();
+          if (!currentPlanner || currentPlanner === 'Planificador SAP PM') {
+            return {
+              ...p,
+              sapPm: {
+                ...p.sapPm,
+                planificadorNombre: INSTITUTIONAL_META.planificador,
+              },
+            };
+          }
+          return p;
+        });
+        const covered = new Set(normalizedExisting.map((p) => p.tank));
         const missing = buildSeedOperationalPackages().filter((p) => !covered.has(p.tank));
-        return [...validExisting, ...missing];
+        return [...normalizedExisting, ...missing];
       }
     }
   } catch {

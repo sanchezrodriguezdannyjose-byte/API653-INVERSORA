@@ -26,7 +26,8 @@ export type PdfDocTab =
   | 'edt'
   | 'manual_maestro'
   | 'computos_metricos'
-  | 'medidas_tanques';
+  | 'medidas_tanques'
+  | 'pts_hidrostatica_t2307';
 
 interface PdfDocsModalProps {
   isOpen: boolean;
@@ -110,6 +111,14 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
         pages: '1 página',
         path: INSTITUTIONAL_META.pdfMedidasTanquesPath,
         filename: 'Medidas_y_Capacidades_Tanques_Planta_Guatire.pdf',
+      },
+      pts_hidrostatica_t2307: {
+        title: 'PTS Prueba Hidrostática Línea de Drenaje de Techo Flotante — T 23-07 (ILE-PTS-PH-T2307)',
+        subtitle:
+          'Procedimiento de Trabajo Seguro, Ficha Técnica, Secuencia Operacional (7 Etapas), Reglas de Oro y Firmas Empresa/PDVSA',
+        pages: '3 páginas',
+        path: INSTITUTIONAL_META.pdfPtsHidrostaticaT2307Path,
+        filename: 'PTS_Prueba_Hidrostatica_Techo_Flotante_T23-07.pdf',
       },
     }),
     []
@@ -433,6 +442,17 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
               }`}
             >
               5. Medidas Tanques Guatire (PDF)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveDoc('pts_hidrostatica_t2307')}
+              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+                activeDoc === 'pts_hidrostatica_t2307'
+                  ? 'border-sky-700 bg-sky-700 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              6. PTS Prueba Hidrostática T 23-07 (3 págs.)
             </button>
           </div>
 

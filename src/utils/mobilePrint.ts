@@ -1581,7 +1581,7 @@ export function generateWeeklyReportPdfBlob({
   const colW = contentWidth / 3;
   [
     `${INSTITUTIONAL_META.residente} — Ing. Residente`,
-    'Planificación y Control',
+    `${INSTITUTIONAL_META.planificador} — Planificación y Control`,
     `QA/QC (${INSTITUTIONAL_META.selloCodigo})`,
   ].forEach((label, idx) => {
     const x = marginX + idx * colW;
@@ -1670,7 +1670,7 @@ export function generateWeeklyReportPrintHtml({
           <div style="font-size:11px;color:#475569;">
             Semana en Curso: <strong>${escapeHtml(summary.week.label)}</strong> · Ing. Residente: ${escapeHtml(
           INSTITUTIONAL_META.residente
-        )}
+        )} · Planificador: ${escapeHtml(INSTITUTIONAL_META.planificador)}
           </div>
         </div>
         <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />
@@ -4025,7 +4025,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   const colW = contentWidth / 3;
   [
     `${INSTITUTIONAL_META.residente} — Ing. Residente`,
-    'Control de Gestión y Planificación',
+    `${INSTITUTIONAL_META.planificador} — Planificación y Control`,
     `Aseguramiento QA/QC (${INSTITUTIONAL_META.selloCodigo})`,
   ].forEach((label, idx) => {
     const x = marginX + idx * colW;
@@ -4148,7 +4148,7 @@ export function generateMonthlyKpiPrintHtml(input: MonthlyKpiReportInput): strin
           summary.isProgramStarted ? `Activo (${escapeHtml(summary.programStartDate)})` : `Sin iniciar (Base ${escapeHtml(summary.programStartDate)})`
         }</strong> · Emisión: ${escapeHtml(issuedStamp)} · Ing. Residente: ${escapeHtml(
           INSTITUTIONAL_META.residente
-        )}
+        )} · Planificador: ${escapeHtml(INSTITUTIONAL_META.planificador)}
           </div>
         </div>
         <img src="${escapeHtml(getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath)}" alt="${escapeHtml(INSTITUTIONAL_META.empresa)}" style="height:38px;max-height:38px;width:auto;background:#fff;border:1px solid #cbd5e1;border-radius:5px;padding:3px 5px;flex-shrink:0;" />

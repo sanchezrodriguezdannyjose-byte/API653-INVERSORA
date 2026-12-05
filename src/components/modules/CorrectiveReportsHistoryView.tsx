@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Download,
+  Droplets,
   ExternalLink,
   FilePlus2,
   FileText,
@@ -37,11 +38,13 @@ import {
 } from '../../utils/correctiveReportsHistory';
 import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
 import { OfficialLogo } from '../OfficialLogo';
+import { HydrostaticPtsReportsPanel } from './HydrostaticPtsReportsPanel';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface CorrectiveReportsHistoryViewProps {
   activeUserName?: string;
+  initialSection?: 'correctivo' | 'hidrostatica';
   onReportsCountChange?: (count: number) => void;
   onPopupOpenChange?: (isOpen: boolean) => void;
 }
@@ -62,12 +65,19 @@ function dataUrlToUint8Array(dataUrl: string): Uint8Array {
 
 export function CorrectiveReportsHistoryView({
   activeUserName = INSTITUTIONAL_META.residente,
+  initialSection = 'correctivo',
   onReportsCountChange,
   onPopupOpenChange,
 }: CorrectiveReportsHistoryViewProps) {
+  const [activeSection, setActiveSection] = useState<'correctivo' | 'hidrostatica'>(initialSection);
+  const [hydrostaticCount, setHydrostaticCount] = useState<number>(5);
   const [reports, setReports] = useState<CorrectiveMaintenanceReportRecord[]>(
     loadCorrectiveReportsHistory
   );
+
+  useEffect(() => {
+    setActiveSection(initialSection);
+  }, [initialSection]);
   const [selectedId, setSelectedId] = useState<string>(
     () => loadCorrectiveReportsHistory()[0]?.id ?? ''
   );
@@ -616,6 +626,47 @@ export function CorrectiveReportsHistoryView({
 
   return (
     <div className="min-w-0 space-y-5">
+      {/* Top Reports Sub-Module Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 sm:px-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveSection('correctivo')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold transition-colors ${
+              activeSection === 'correctivo'
+                ? 'bg-slate-900 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            <span>Reportes Diarios y Movimiento de Lodos ({reports.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSection('hidrostatica')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold transition-colors ${
+              activeSection === 'hidrostatica'
+                ? 'bg-sky-700 text-white'
+                : 'bg-sky-50 text-sky-900 hover:bg-sky-100'
+            }`}
+          >
+            <Droplets className="h-3.5 w-3.5" />
+            <span>Pruebas Hidrostáticas PTS — PDF / Word + Testigos ({hydrostaticCount})</span>
+          </button>
+        </div>
+        <span className="text-[11px] font-medium text-slate-500">
+          Planta Guatire · Techo Flotante T 23-03 a T 23-07 y Campaña
+        </span>
+      </div>
+
+      {activeSection === 'hidrostatica' ? (
+        <HydrostaticPtsReportsPanel
+          activeUserName={activeUserName}
+          onPopupOpenChange={onPopupOpenChange}
+          onCountChange={setHydrostaticCount}
+        />
+      ) : (
+        <>
       {/* Executive Header & Action Strip */}
       <section className="rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1546,6 +1597,8 @@ export function CorrectiveReportsHistoryView({
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );
