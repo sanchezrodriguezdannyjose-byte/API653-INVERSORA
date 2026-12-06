@@ -328,7 +328,7 @@ export interface BrochureFontConfig {
 export const BROCHURE_FONT_OPTIONS: BrochureFontConfig[] = [
   {
     id: 'jakarta_sans',
-    name: 'Corporativa Moderna',
+    name: 'Sans-Serif · Corporativa',
     subtitle: 'Plus Jakarta Sans · Lectura ejecutiva limpia',
     twClass: 'font-sans',
     pdfFont: 'helvetica',
@@ -336,15 +336,15 @@ export const BROCHURE_FONT_OPTIONS: BrochureFontConfig[] = [
   },
   {
     id: 'editorial_serif',
-    name: 'Editorial Clásica',
-    subtitle: 'Serif institucional · Tono formal de dossier',
+    name: 'Serif · Editorial Clásica',
+    subtitle: 'Georgia / Times · Tono formal de dossier',
     twClass: 'font-serif',
     pdfFont: 'times',
     docxFont: 'Georgia',
   },
   {
     id: 'tecnica_mono',
-    name: 'Ingeniería & Datos',
+    name: 'Monospace · Ingeniería',
     subtitle: 'IBM Plex Mono · Precisión técnica API 653',
     twClass: 'font-mono',
     pdfFont: 'courier',
@@ -822,16 +822,24 @@ export interface BrochureCropAreaNorm {
   height: number; // 0..1
 }
 
+export type BrochureResolutionTier = 'print_high' | 'carta_balanced';
+
 /**
- * Crops an image using normalized coordinates (0..1) and automatically adjusts
- * output pixel resolution to stay sharp while fitting inside Carta/Tríptico margins.
+ * Crops an image using normalized coordinates (0..1) and automatically optimizes
+ * output pixel resolution so print PDF/Word exports stay crisp within Carta/Tríptico margins.
  */
 export function cropAndFitBrochureImageDataUrl(params: {
   sourceUrl: string;
   crop: BrochureCropAreaNorm;
   isDualSlot?: boolean;
+  resolutionTier?: BrochureResolutionTier;
 }): Promise<{ dataUrl: string; width: number; height: number }> {
-  const { sourceUrl, crop, isDualSlot = false } = params;
+  const {
+    sourceUrl,
+    crop,
+    isDualSlot = false,
+    resolutionTier = 'print_high',
+  } = params;
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -844,9 +852,21 @@ export function cropAndFitBrochureImageDataUrl(params: {
       const sw = Math.max(10, Math.min(natW - sx, Math.round(crop.width * natW)));
       const sh = Math.max(10, Math.min(natH - sy, Math.round(crop.height * natH)));
 
-      const maxOutW = isDualSlot ? 800 : 1200;
-      const maxOutH = isDualSlot ? 600 : 900;
-      const minOutW = isDualSlot ? 480 : 640;
+      const maxOutW = isDualSlot
+        ? resolutionTier === 'print_high'
+          ? 960
+          : 760
+        : resolutionTier === 'print_high'
+          ? 1400
+          : 1100;
+      const maxOutH = isDualSlot
+        ? resolutionTier === 'print_high'
+          ? 720
+          : 570
+        : resolutionTier === 'print_high'
+          ? 1050
+          : 825;
+      const minOutW = isDualSlot ? 520 : 720;
 
       // Auto-scale resolution: downscale oversized photos to fit margins cleanly,
       // and avoid upscaling tiny images beyond 1.5x to preserve crispness.
@@ -871,8 +891,9 @@ export function cropAndFitBrochureImageDataUrl(params: {
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, outW, outH);
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+      const quality = resolutionTier === 'print_high' ? 0.92 : 0.86;
       resolve({
-        dataUrl: canvas.toDataURL('image/jpeg', 0.9),
+        dataUrl: canvas.toDataURL('image/jpeg', quality),
         width: outW,
         height: outH,
       });

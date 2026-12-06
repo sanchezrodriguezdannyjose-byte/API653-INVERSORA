@@ -14,10 +14,11 @@ import {
 import {
   BrochureCropAreaNorm,
   BrochureCustomPhotoEntry,
+  BrochureResolutionTier,
   cropAndFitBrochureImageDataUrl,
 } from '../../utils/brochureDataAndStorage';
 
-export type CropAspectPresetId = '4_3' | '16_9' | '1_1' | 'original';
+export type CropAspectPresetId = '4_3' | '3_2' | '16_9' | '1_1' | 'original';
 
 interface CropTargetState {
   targetSlotId: string;
@@ -33,9 +34,10 @@ const ASPECT_PRESETS: {
   label: string;
   ratio: number | null;
 }[] = [
-  { id: '4_3', label: '4:3 (Ficha / Carta)', ratio: 4 / 3 },
+  { id: '4_3', label: '4:3 (Carta)', ratio: 4 / 3 },
+  { id: '3_2', label: '3:2 (Estándar)', ratio: 3 / 2 },
   { id: '16_9', label: '16:9 (Portada)', ratio: 16 / 9 },
-  { id: '1_1', label: '1:1 (Doble Columna)', ratio: 1 },
+  { id: '1_1', label: '1:1 (Doble)', ratio: 1 },
   { id: 'original', label: 'Original', ratio: null },
 ];
 
@@ -484,6 +486,8 @@ function BrochureImageCropModal({
   onConfirm: (croppedDataUrl: string) => Promise<void>;
 }) {
   const [aspectId, setAspectId] = useState<CropAspectPresetId>(defaultAspect);
+  const [resolutionTier, setResolutionTier] =
+    useState<BrochureResolutionTier>('print_high');
   const [zoom, setZoom] = useState<number>(1);
   const [panX, setPanX] = useState<number>(0); // -1 .. 1
   const [panY, setPanY] = useState<number>(0); // -1 .. 1
@@ -518,18 +522,44 @@ function BrochureImageCropModal({
   const outputDimensions = useMemo(() => {
     const sw = Math.max(10, Math.round(cropNorm.width * target.naturalWidth));
     const sh = Math.max(10, Math.round(cropNorm.height * target.naturalHeight));
-    const maxW = target.isDualSlot ? 800 : 1200;
-    const maxH = target.isDualSlot ? 600 : 900;
-    const minW = target.isDualSlot ? 480 : 640;
+    const maxW = target.isDualSlot
+      ? resolutionTier === 'print_high'
+        ? 960
+        : 760
+      : resolutionTier === 'print_high'
+        ? 1400
+        : 1100;
+    const maxH = target.isDualSlot
+      ? resolutionTier === 'print_high'
+        ? 720
+        : 570
+      : resolutionTier === 'print_high'
+        ? 1050
+        : 825;
+    const minW = target.isDualSlot ? 520 : 720;
     let scale = Math.min(1, maxW / sw, maxH / sh);
     if (sw < minW) scale = Math.min(1.5, minW / sw, maxH / sh);
+    const outW = Math.max(10, Math.round(sw * scale));
+    const outH = Math.max(10, Math.round(sh * scale));
+    const printQualityOk = sw >= minW;
     return {
-      width: Math.max(10, Math.round(sw * scale)),
-      height: Math.max(10, Math.round(sh * scale)),
+      width: outW,
+      height: outH,
       maxW,
       maxH,
+      printQualityOk,
+      aspectText: activePreset.ratio
+        ? activePreset.label.split(' ')[0]
+        : `${(outW / Math.max(1, outH)).toFixed(2)}:1`,
     };
-  }, [cropNorm, target.naturalWidth, target.naturalHeight, target.isDualSlot]);
+  }, [
+    cropNorm,
+    target.naturalWidth,
+    target.naturalHeight,
+    target.isDualSlot,
+    resolutionTier,
+    activePreset,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -629,6 +659,7 @@ function BrochureImageCropModal({
         sourceUrl: target.sourceUrl,
         crop: cropNorm,
         isDualSlot: target.isDualSlot,
+        resolutionTier,
       });
       await onConfirm(fitted.dataUrl);
     } finally {
@@ -741,14 +772,48 @@ function BrochureImageCropModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <Sparkles className="h-3.5 w-3.5 text-sky-700" />
-              Ajuste automático de resolución activo (máx. {outputDimensions.maxW}×{outputDimensions.maxH} px)
-            </span>
-            <span className="font-mono font-bold tabular-nums text-slate-900">
-              Salida: {outputDimensions.width} × {outputDimensions.height} px
-            </span>
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                <Sparkles className="h-3.5 w-3.5 text-sky-700" />
+                Optimización de Resolución para Impresión sin Exceder Márgenes
+              </span>
+              <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setResolutionTier('print_high')}
+                  className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    resolutionTier === 'print_high'
+                      ? 'bg-sky-700 text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  Alta Impresión (300 DPI)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResolutionTier('carta_balanced')}
+                  className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    resolutionTier === 'carta_balanced'
+                      ? 'bg-sky-700 text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  Carta Ligera
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px]">
+              <span className={outputDimensions.printQualityOk ? 'font-medium text-emerald-800' : 'font-medium text-amber-800'}>
+                {outputDimensions.printQualityOk
+                  ? `Calidad óptima de impresión · Proporción bloqueada (${outputDimensions.aspectText})`
+                  : `Resolución original reducida · Escalado seguro ≤ 1.5× (${outputDimensions.aspectText})`}
+              </span>
+              <span className="font-mono font-bold tabular-nums text-slate-900">
+                Salida: {outputDimensions.width} × {outputDimensions.height} px (máx. {outputDimensions.maxW}×{outputDimensions.maxH})
+              </span>
+            </div>
           </div>
         </div>
 

@@ -161,6 +161,7 @@ export async function generateCompanyBrochurePdfBlob(
   const { profile, activities, resolvedImages, resolvedSecondaryImages = {} } = payload;
   const pal = getBrochurePalette(profile.stylePaletteId);
   const fontCfg = getBrochureFontConfig(profile.fontFamilyId);
+  const isSimple = profile.layoutDensity === 'simple';
 
   // US Letter Portrait (215.9 x 279.4 mm) matching the clean corporate dossier model
   const doc = new jsPDF({
@@ -423,7 +424,13 @@ export async function generateCompanyBrochurePdfBlob(
     doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(7.8);
     doc.setTextColor(...pal.accentDarkRgb);
-    doc.text(`${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, margin, cy);
+    doc.text(
+      isSimple
+        ? act.subtitle
+        : `${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`,
+      margin,
+      cy
+    );
     cy += 4.5;
 
     doc.setFont(fontCfg.pdfFont, 'normal');
@@ -433,17 +440,19 @@ export async function generateCompanyBrochurePdfBlob(
     doc.text(dLines, margin, cy);
     cy += dLines.length * 4 + 2;
 
-    act.highlights.forEach((hl) => {
-      doc.setFillColor(...pal.accentRgb);
-      doc.circle(margin + 2.5, cy - 1, 0.8, 'F');
-      doc.setFont(fontCfg.pdfFont, 'normal');
-      doc.setFontSize(8.4);
-      doc.setTextColor(30, 41, 59);
-      const hLines = doc.splitTextToSize(hl, innerW - 7) as string[];
-      doc.text(hLines, margin + 5.5, cy);
-      cy += hLines.length * 3.9 + 1.4;
-    });
-    return cy + 3.5;
+    if (!isSimple) {
+      act.highlights.forEach((hl) => {
+        doc.setFillColor(...pal.accentRgb);
+        doc.circle(margin + 2.5, cy - 1, 0.8, 'F');
+        doc.setFont(fontCfg.pdfFont, 'normal');
+        doc.setFontSize(8.4);
+        doc.setTextColor(30, 41, 59);
+        const hLines = doc.splitTextToSize(hl, innerW - 7) as string[];
+        doc.text(hLines, margin + 5.5, cy);
+        cy += hLines.length * 3.9 + 1.4;
+      });
+    }
+    return cy + (isSimple ? 7 : 3.5);
   };
 
   activities.slice(0, 2).forEach((act) => {
@@ -463,52 +472,54 @@ export async function generateCompanyBrochurePdfBlob(
     p3y = drawEditorialServiceBlock(act, p3y);
   });
 
-  p3y += 2;
-  doc.setFont(fontCfg.pdfFont, 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(...pal.primaryDarkRgb);
-  doc.text('MARCO NORMATIVO Y ESTÁNDARES APLICADOS', margin, p3y);
-  p3y += 5;
-
-  const normCol1 = 44;
-  const normCol2 = innerW - normCol1;
-  doc.setFillColor(...pal.primaryRgb);
-  doc.rect(margin, p3y, innerW, 8, 'F');
-  doc.setFont(fontCfg.pdfFont, 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(255, 255, 255);
-  doc.text('CÓDIGO / NORMA', margin + 3.5, p3y + 5.4);
-  doc.text('ALCANCE DE APLICACIÓN EN PROYECTOS', margin + normCol1 + 3.5, p3y + 5.4);
-  p3y += 8;
-
-  const norms: [string, string][] = [
-    ['API 653 / API 650', 'Inspección, reemplazo de pisos, envolventes y pruebas hidrostáticas de tanques.'],
-    ['ASME Sec. IX / B31.3', 'Calificación de procedimientos y soldadores (WPS/PQR/WPQ) en piso y tuberías.'],
-    ['SSPC-SP10 / NACE', 'Limpieza abrasiva con sandblasting a metal casi blanco y recubrimientos (DFT/Holiday).'],
-    ['SIHO-A / RACDA', 'Saneamiento ambiental de fosas y acarreo seguro de crudo en camiones Vacuum.'],
-    ['ISA-5.1 / HART / SCADA', 'Instrumentación de campo, lazos 4-20 mA y telemetría remota con empresa aliada.'],
-  ];
-
-  norms.forEach(([code, desc]) => {
-    const nLines = doc.splitTextToSize(desc, normCol2 - 7) as string[];
-    const rh = Math.max(10, nLines.length * 4 + 4.5);
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(203, 213, 225);
-    doc.rect(margin, p3y, normCol1, rh, 'FD');
-    doc.setFillColor(255, 255, 255);
-    doc.rect(margin + normCol1, p3y, normCol2, rh, 'FD');
-
+  if (!isSimple) {
+    p3y += 2;
     doc.setFont(fontCfg.pdfFont, 'bold');
-    doc.setFontSize(8.1);
+    doc.setFontSize(12);
     doc.setTextColor(...pal.primaryDarkRgb);
-    doc.text(code, margin + 3.5, p3y + 5.8);
+    doc.text('MARCO NORMATIVO Y ESTÁNDARES APLICADOS', margin, p3y);
+    p3y += 5;
 
-    doc.setFont(fontCfg.pdfFont, 'normal');
-    doc.setFontSize(8.1);
-    doc.setTextColor(51, 65, 85);
-    doc.text(nLines, margin + normCol1 + 3.5, p3y + 5.8);
-    p3y += rh;
-  });
+    const normCol1 = 44;
+    const normCol2 = innerW - normCol1;
+    doc.setFillColor(...pal.primaryRgb);
+    doc.rect(margin, p3y, innerW, 8, 'F');
+    doc.setFont(fontCfg.pdfFont, 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(255, 255, 255);
+    doc.text('CÓDIGO / NORMA', margin + 3.5, p3y + 5.4);
+    doc.text('ALCANCE DE APLICACIÓN EN PROYECTOS', margin + normCol1 + 3.5, p3y + 5.4);
+    p3y += 8;
+
+    const norms: [string, string][] = [
+      ['API 653 / API 650', 'Inspección, reemplazo de pisos, envolventes y pruebas hidrostáticas de tanques.'],
+      ['ASME Sec. IX / B31.3', 'Calificación de procedimientos y soldadores (WPS/PQR/WPQ) en piso y tuberías.'],
+      ['SSPC-SP10 / NACE', 'Limpieza abrasiva con sandblasting a metal casi blanco y recubrimientos (DFT/Holiday).'],
+      ['SIHO-A / RACDA', 'Saneamiento ambiental de fosas y acarreo seguro de crudo en camiones Vacuum.'],
+      ['ISA-5.1 / HART / SCADA', 'Instrumentación de campo, lazos 4-20 mA y telemetría remota con empresa aliada.'],
+    ];
+
+    norms.forEach(([code, desc]) => {
+      const nLines = doc.splitTextToSize(desc, normCol2 - 7) as string[];
+      const rh = Math.max(10, nLines.length * 4 + 4.5);
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(margin, p3y, normCol1, rh, 'FD');
+      doc.setFillColor(255, 255, 255);
+      doc.rect(margin + normCol1, p3y, normCol2, rh, 'FD');
+
+      doc.setFont(fontCfg.pdfFont, 'bold');
+      doc.setFontSize(8.1);
+      doc.setTextColor(...pal.primaryDarkRgb);
+      doc.text(code, margin + 3.5, p3y + 5.8);
+
+      doc.setFont(fontCfg.pdfFont, 'normal');
+      doc.setFontSize(8.1);
+      doc.setTextColor(51, 65, 85);
+      doc.text(nLines, margin + normCol1 + 3.5, p3y + 5.8);
+      p3y += rh;
+    });
+  }
 
   // =========================================================================
   // PÁGINA 4: EVIDENCIA OPERATIVA EN CAMPO (2x2 FOTOS LADO A LADO ENMARCADAS)
@@ -656,53 +667,55 @@ export async function generateCompanyBrochurePdfBlob(
 
   p5y += 35;
 
-  // Ventajas Competitivas & Alcance Telemetría Table
-  doc.setFont(fontCfg.pdfFont, 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(...pal.primaryDarkRgb);
-  doc.text('VENTAJAS COMPETITIVAS Y CAPACIDAD OPERATIVA', margin, p5y);
-  p5y += 4.5;
+  // Ventajas Competitivas & Alcance Telemetría Table (Layout Detallado)
+  if (!isSimple) {
+    doc.setFont(fontCfg.pdfFont, 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(...pal.primaryDarkRgb);
+    doc.text('VENTAJAS COMPETITIVAS Y CAPACIDAD OPERATIVA', margin, p5y);
+    p5y += 4.5;
 
-  const vCol1 = 48;
-  const vCol2 = innerW - vCol1;
-  doc.setFillColor(...pal.primaryRgb);
-  doc.rect(margin, p5y, innerW, 8, 'F');
-  doc.setFont(fontCfg.pdfFont, 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(255, 255, 255);
-  doc.text('FACTOR DIFERENCIADOR', margin + 3.5, p5y + 5.4);
-  doc.text('BENEFICIO DIRECTO Y TECNOLOGÍA APLICADA', margin + vCol1 + 3.5, p5y + 5.4);
-  p5y += 8;
-
-  const advantages: [string, string][] = [
-    ['Saneamiento & Vacuum Propio', 'Limpieza de fosas, extracción de lodos y transporte certificado en unidades Vacuum de alto caudal.'],
-    ['Alquiler de Maquinaria', 'Compresores rotativos, tolvas de sandblasting, máquinas de soldar, generadores y grúas certificadas.'],
-    ['Protección & Soldadura API 653', 'Preparación abrasiva SSPC-SP10, esquemas epóxicos y soldadura de piso certificada ASME IX.'],
-    ['Instrumentación & Telemetría', 'Medición radar de nivel, lazos 4-20 mA / HART, transmisión LoRaWAN/LTE y supervisión SCADA 24/7.'],
-    ['Trazabilidad Documental', 'Entrega de dossier de calidad completo: registros NDT, certificados de espesores DFT y pruebas PTS.'],
-  ];
-
-  advantages.forEach(([factor, benefit]) => {
-    const bLines = doc.splitTextToSize(benefit, vCol2 - 7) as string[];
-    const rh = Math.max(11, bLines.length * 4 + 4.5);
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(203, 213, 225);
-    doc.rect(margin, p5y, vCol1, rh, 'FD');
-    doc.setFillColor(255, 255, 255);
-    doc.rect(margin + vCol1, p5y, vCol2, rh, 'FD');
-
+    const vCol1 = 48;
+    const vCol2 = innerW - vCol1;
+    doc.setFillColor(...pal.primaryRgb);
+    doc.rect(margin, p5y, innerW, 8, 'F');
     doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(8);
-    doc.setTextColor(30, 41, 59);
-    const fLines = doc.splitTextToSize(factor, vCol1 - 6) as string[];
-    doc.text(fLines, margin + 3.5, p5y + 5.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('FACTOR DIFERENCIADOR', margin + 3.5, p5y + 5.4);
+    doc.text('BENEFICIO DIRECTO Y TECNOLOGÍA APLICADA', margin + vCol1 + 3.5, p5y + 5.4);
+    p5y += 8;
 
-    doc.setFont(fontCfg.pdfFont, 'normal');
-    doc.setFontSize(8.1);
-    doc.setTextColor(51, 65, 85);
-    doc.text(bLines, margin + vCol1 + 3.5, p5y + 5.5);
-    p5y += rh;
-  });
+    const advantages: [string, string][] = [
+      ['Saneamiento & Vacuum Propio', 'Limpieza de fosas, extracción de lodos y transporte certificado en unidades Vacuum de alto caudal.'],
+      ['Alquiler de Maquinaria', 'Compresores rotativos, tolvas de sandblasting, máquinas de soldar, generadores y grúas certificadas.'],
+      ['Protección & Soldadura API 653', 'Preparación abrasiva SSPC-SP10, esquemas epóxicos y soldadura de piso certificada ASME IX.'],
+      ['Instrumentación & Telemetría', 'Medición radar de nivel, lazos 4-20 mA / HART, transmisión LoRaWAN/LTE y supervisión SCADA 24/7.'],
+      ['Trazabilidad Documental', 'Entrega de dossier de calidad completo: registros NDT, certificados de espesores DFT y pruebas PTS.'],
+    ];
+
+    advantages.forEach(([factor, benefit]) => {
+      const bLines = doc.splitTextToSize(benefit, vCol2 - 7) as string[];
+      const rh = Math.max(11, bLines.length * 4 + 4.5);
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(margin, p5y, vCol1, rh, 'FD');
+      doc.setFillColor(255, 255, 255);
+      doc.rect(margin + vCol1, p5y, vCol2, rh, 'FD');
+
+      doc.setFont(fontCfg.pdfFont, 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(30, 41, 59);
+      const fLines = doc.splitTextToSize(factor, vCol1 - 6) as string[];
+      doc.text(fLines, margin + 3.5, p5y + 5.5);
+
+      doc.setFont(fontCfg.pdfFont, 'normal');
+      doc.setFontSize(8.1);
+      doc.setTextColor(51, 65, 85);
+      doc.text(bLines, margin + vCol1 + 3.5, p5y + 5.5);
+      p5y += rh;
+    });
+  }
 
   // =========================================================================
   // PÁGINA 6: INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL (MODELO OFICIAL)
@@ -813,6 +826,7 @@ export async function generateCompanyBrochureDocxBlob(
   const { profile, activities, resolvedImages, resolvedSecondaryImages = {} } = payload;
   const pal = getBrochurePalette(profile.stylePaletteId);
   const fontCfg = getBrochureFontConfig(profile.fontFamilyId);
+  const isSimple = profile.layoutDensity === 'simple';
 
   const logoUrl = `data:image/png;base64,${OFFICIAL_LOGO_PNG_BASE64}`;
   const loadedLogo = await loadImageForExport(logoUrl);
@@ -1128,32 +1142,38 @@ export async function generateCompanyBrochureDocxBlob(
               }),
             ],
           }),
-          ...act.highlights.map(
-            (hl) =>
-              new Paragraph({
-                spacing: { after: 25 },
-                children: [
-                  new TextRun({
-                    text: `• ${hl}`,
-                    font: fontCfg.docxFont,
-                    size: 16,
-                    color: '1E293B',
-                  }),
-                ],
-              })
-          ),
-          new Paragraph({
-            spacing: { before: 60 },
-            children: [
-              new TextRun({
-                text: `Normas: ${act.normativeTags}`,
-                font: fontCfg.docxFont,
-                size: 15,
-                bold: true,
-                color: pal.primaryHex,
-              }),
-            ],
-          }),
+          ...(isSimple
+            ? []
+            : act.highlights.map(
+                (hl) =>
+                  new Paragraph({
+                    spacing: { after: 25 },
+                    children: [
+                      new TextRun({
+                        text: `• ${hl}`,
+                        font: fontCfg.docxFont,
+                        size: 16,
+                        color: '1E293B',
+                      }),
+                    ],
+                  })
+              )),
+          ...(isSimple
+            ? []
+            : [
+                new Paragraph({
+                  spacing: { before: 60 },
+                  children: [
+                    new TextRun({
+                      text: `Normas: ${act.normativeTags}`,
+                      font: fontCfg.docxFont,
+                      size: 15,
+                      bold: true,
+                      color: pal.primaryHex,
+                    }),
+                  ],
+                }),
+              ]),
         ],
       });
     });
