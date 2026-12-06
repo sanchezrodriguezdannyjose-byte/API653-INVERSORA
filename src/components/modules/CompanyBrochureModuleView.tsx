@@ -17,6 +17,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  Palette,
   Phone,
   Plus,
   Presentation,
@@ -29,16 +30,19 @@ import {
 import { OfficialLogo } from '../OfficialLogo';
 import {
   BROCHURE_DEFAULT_ACTIVITIES,
+  BROCHURE_STYLE_PALETTES,
   BrochureActivityId,
   BrochureActivitySection,
   BrochureCorporateContactRow,
   BrochureCustomPhotoEntry,
   BrochureProfileConfig,
+  BrochureStylePaletteId,
   BrochureTextOverrideMap,
   DEFAULT_BROCHURE_PROFILE,
   DEFAULT_COMMERCIAL_CONTACT_ROWS,
   compressUploadedPhotoFile,
   deleteBrochureCustomPhoto,
+  getBrochurePalette,
   loadAllBrochureCustomPhotos,
   loadBrochureProfile,
   loadBrochureTextOverrides,
@@ -64,6 +68,17 @@ import {
 
 type BrochureViewMode = 'brochure' | 'carta_5p' | 'triptico_6c' | 'presentacion';
 type TextEditorTab = 'identidad' | 'estrategia' | 'alianza_contacto' | 'servicios';
+
+const PALETTE_SWATCH_CLASSES: Record<
+  BrochureStylePaletteId,
+  [string, string, string]
+> = {
+  azul_petrolero: ['bg-blue-800', 'bg-amber-600', 'bg-blue-100'],
+  turquesa_industrial: ['bg-sky-700', 'bg-yellow-600', 'bg-sky-100'],
+  esmeralda_ambiental: ['bg-emerald-700', 'bg-amber-600', 'bg-emerald-100'],
+  pizarra_ejecutivo: ['bg-slate-700', 'bg-orange-600', 'bg-slate-200'],
+  indigo_telemetria: ['bg-indigo-700', 'bg-sky-500', 'bg-indigo-100'],
+};
 
 function DualOrSinglePhotoView({
   primaryUrl,
@@ -111,6 +126,7 @@ export function CompanyBrochureModuleView() {
     Record<string, BrochureCustomPhotoEntry>
   >({});
 
+  const [showStyleConfig, setShowStyleConfig] = useState<boolean>(true);
   const [showTextEditor, setShowTextEditor] = useState<boolean>(false);
   const [editorTab, setEditorTab] = useState<TextEditorTab>('identidad');
   const [editingActivityId, setEditingActivityId] =
@@ -183,14 +199,28 @@ export function CompanyBrochureModuleView() {
 
   const customPhotosCount = Object.keys(customPhotos).length;
 
-  const handleProfileChange = (
-    field: keyof BrochureProfileConfig,
-    value: string
+  const activePalette = useMemo(
+    () => getBrochurePalette(profile.stylePaletteId),
+    [profile.stylePaletteId]
+  );
+
+  const handleProfileChange = <K extends keyof BrochureProfileConfig>(
+    field: K,
+    value: BrochureProfileConfig[K]
   ) => {
     setProfile((prev) => {
       const next = { ...prev, [field]: value };
       saveBrochureProfile(next);
       return next;
+    });
+  };
+
+  const handleSelectStylePalette = (paletteId: BrochureStylePaletteId) => {
+    const selected = getBrochurePalette(paletteId);
+    handleProfileChange('stylePaletteId', paletteId);
+    setStatusFeedback({
+      kind: 'ok',
+      message: `Paleta "${selected.name}" aplicada globalmente al Brochure, Carta, Tríptico, Presentación, Word y PDF.`,
     });
   };
 
@@ -620,7 +650,7 @@ export function CompanyBrochureModuleView() {
                 onClick={() => setViewMode('brochure')}
                 className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   viewMode === 'brochure'
-                    ? 'bg-blue-800 text-white'
+                    ? `${activePalette.tw.buttonPrimaryBg} text-white`
                     : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
@@ -632,7 +662,7 @@ export function CompanyBrochureModuleView() {
                 onClick={() => setViewMode('carta_5p')}
                 className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   viewMode === 'carta_5p'
-                    ? 'bg-amber-600 text-white'
+                    ? `${activePalette.tw.topBarAccent} text-white`
                     : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
@@ -644,7 +674,7 @@ export function CompanyBrochureModuleView() {
                 onClick={() => setViewMode('triptico_6c')}
                 className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   viewMode === 'triptico_6c'
-                    ? 'bg-emerald-700 text-white'
+                    ? `${activePalette.tw.buttonPrimaryBg} text-white`
                     : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
@@ -659,7 +689,7 @@ export function CompanyBrochureModuleView() {
                 }}
                 className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   viewMode === 'presentacion'
-                    ? 'bg-sky-700 text-white'
+                    ? `${activePalette.tw.buttonPrimaryBg} text-white`
                     : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
@@ -670,12 +700,26 @@ export function CompanyBrochureModuleView() {
 
             <button
               type="button"
+              onClick={() => setShowStyleConfig((prev) => !prev)}
+              aria-pressed={showStyleConfig}
+              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                showStyleConfig
+                  ? `${activePalette.tw.softBorder} ${activePalette.tw.softSurface} ${activePalette.tw.headingStrongText}`
+                  : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:text-slate-900'
+              }`}
+            >
+              <Palette className="h-3.5 w-3.5" />
+              Configuración de Estilo
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowTextEditor((prev) => !prev)}
               aria-pressed={showTextEditor}
               className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 showTextEditor
-                  ? 'border-sky-700 bg-sky-50 text-sky-950'
-                  : 'border-slate-300 bg-white text-slate-700 hover:border-sky-600 hover:text-sky-800'
+                  ? `${activePalette.tw.softBorder} ${activePalette.tw.softSurface} ${activePalette.tw.headingStrongText}`
+                  : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:text-slate-900'
               }`}
             >
               <Edit3 className="h-3.5 w-3.5" />
@@ -686,7 +730,7 @@ export function CompanyBrochureModuleView() {
               type="button"
               onClick={() => void handleDownloadWord()}
               disabled={exportingType !== null}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-blue-700 bg-blue-700 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3.5 py-2 text-xs font-bold text-white transition-colors disabled:opacity-60 ${activePalette.tw.buttonPrimaryBg} ${activePalette.tw.buttonPrimaryHover}`}
             >
               {exportingType === 'docx' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -720,6 +764,68 @@ export function CompanyBrochureModuleView() {
           </div>
         </div>
 
+        {/* Configuración de Estilo: Paletas Corporativas Claras */}
+        {showStyleConfig && (
+          <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/80 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+              <div className="flex items-center gap-2">
+                <Palette className={`h-4 w-4 ${activePalette.tw.iconText}`} />
+                <div>
+                  <h3 className={`text-xs font-bold uppercase tracking-wider ${activePalette.tw.headingText}`}>
+                    Configuración de Estilo · Paletas Corporativas Luminosas
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    Seleccione una paleta corporativa clara para aplicar cambios globales en todas las vistas web y en las exportaciones Word y PDF.
+                  </p>
+                </div>
+              </div>
+              <span className={`text-[11px] font-bold ${activePalette.tw.accentBadgeText}`}>
+                Activa: {activePalette.name}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+              {BROCHURE_STYLE_PALETTES.map((palette) => {
+                const isSelected = activePalette.id === palette.id;
+                const [primarySwatch, accentSwatch, surfaceSwatch] =
+                  PALETTE_SWATCH_CLASSES[palette.id];
+                return (
+                  <button
+                    key={palette.id}
+                    type="button"
+                    onClick={() => handleSelectStylePalette(palette.id)}
+                    aria-pressed={isSelected}
+                    className={`flex flex-col justify-between rounded-lg border p-2.5 text-left transition-colors ${
+                      isSelected
+                        ? `${palette.tw.softBorder} ${palette.tw.softSurface} ring-1 ring-slate-400/40`
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <div className="flex items-center gap-1" aria-hidden="true">
+                        <span className={`h-4 w-4 rounded-sm border border-black/10 ${primarySwatch}`} />
+                        <span className={`h-4 w-4 rounded-sm border border-black/10 ${accentSwatch}`} />
+                        <span className={`h-4 w-4 rounded-sm border border-slate-300 ${surfaceSwatch}`} />
+                      </div>
+                      {isSelected && (
+                        <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${palette.tw.iconText}`} />
+                      )}
+                    </div>
+                    <div className="mt-2">
+                      <div className={`text-xs font-bold leading-tight ${isSelected ? palette.tw.headingStrongText : 'text-slate-900'}`}>
+                        {palette.name}
+                      </div>
+                      <div className="mt-0.5 text-[10px] leading-snug text-slate-600">
+                        {palette.subtitle}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {statusFeedback && (
           <div
             role="status"
@@ -748,7 +854,7 @@ export function CompanyBrochureModuleView() {
           <div className="mt-4 space-y-4 rounded-lg border border-slate-300 bg-slate-50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-blue-900">
+                <h3 className={`text-xs font-bold uppercase tracking-wider ${activePalette.tw.headingText}`}>
                   Editor Profesional de Contenido (Brochure, Carta, Tríptico y Presentación)
                 </h3>
                 <p className="text-[11px] text-slate-600">
@@ -781,8 +887,8 @@ export function CompanyBrochureModuleView() {
                   onClick={() => setEditorTab(tabKey)}
                   className={`inline-flex min-h-[34px] items-center rounded-md border px-3 py-1 text-xs font-semibold transition-colors ${
                     editorTab === tabKey
-                      ? 'border-blue-800 bg-blue-800 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:border-blue-500 hover:text-blue-900'
+                      ? `border-transparent ${activePalette.tw.buttonPrimaryBg} text-white`
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:text-slate-900'
                   }`}
                 >
                   {tabLabel}
@@ -1171,19 +1277,19 @@ export function CompanyBrochureModuleView() {
         <div className="space-y-6">
           {/* COVER SPREAD WITH OFFICIAL LOGO & FRAMED HERO PHOTO (LIGHT EDITORIAL PALETTE) */}
           <article className="overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-xs">
-            <div className="h-1.5 w-full bg-blue-800" aria-hidden="true" />
-            <div className="h-0.5 w-full bg-amber-600" aria-hidden="true" />
+            <div className={`h-1.5 w-full ${activePalette.tw.topBarPrimary}`} aria-hidden="true" />
+            <div className={`h-0.5 w-full ${activePalette.tw.topBarAccent}`} aria-hidden="true" />
             <div className="grid grid-cols-1 gap-6 p-6 sm:p-8 lg:grid-cols-12 lg:items-center lg:gap-8">
               <div className="space-y-5 lg:col-span-6">
                 <div className="flex flex-wrap items-center gap-4">
-                  <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-2.5">
+                  <div className={`rounded-xl border p-2.5 ${activePalette.tw.softBorder} ${activePalette.tw.softSurface}`}>
                     <OfficialLogo framed={false} heightPx={54} />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold uppercase tracking-wider text-amber-700">
+                    <div className={`text-xs font-bold uppercase tracking-wider ${activePalette.tw.accentText}`}>
                       Brochure Corporativo Oficial
                     </div>
-                    <h1 className="text-lg font-extrabold tracking-tight text-blue-900 sm:text-xl">
+                    <h1 className={`text-lg font-extrabold tracking-tight sm:text-xl ${activePalette.tw.headingText}`}>
                       {profile.companyName}
                     </h1>
                     <div className="text-xs font-medium text-slate-600">
@@ -1192,8 +1298,8 @@ export function CompanyBrochureModuleView() {
                   </div>
                 </div>
 
-                <div className="border-t border-amber-500/70 pt-4">
-                  <div className="text-xs font-bold uppercase tracking-wider text-sky-700">
+                <div className={`border-t pt-4 ${activePalette.tw.dividerAccent}`}>
+                  <div className={`text-xs font-bold uppercase tracking-wider ${activePalette.tw.iconText}`}>
                     {profile.tagline}
                   </div>
                   <h2 className="mt-2 text-2xl font-bold leading-tight tracking-tight text-slate-900 sm:text-3xl">
@@ -1206,7 +1312,7 @@ export function CompanyBrochureModuleView() {
 
                 <div className="grid grid-cols-2 gap-3 border-t border-slate-200 pt-4 text-xs sm:grid-cols-3">
                   <div>
-                    <div className="font-mono text-lg font-bold text-blue-900 tabular-nums">
+                    <div className={`font-mono text-lg font-bold tabular-nums ${activePalette.tw.headingText}`}>
                       06
                     </div>
                     <div className="text-[11px] text-slate-600">
@@ -1214,7 +1320,7 @@ export function CompanyBrochureModuleView() {
                     </div>
                   </div>
                   <div>
-                    <div className="font-mono text-lg font-bold text-sky-700">
+                    <div className={`font-mono text-lg font-bold ${activePalette.tw.iconText}`}>
                       API 653
                     </div>
                     <div className="text-[11px] text-slate-600">
@@ -1222,7 +1328,7 @@ export function CompanyBrochureModuleView() {
                     </div>
                   </div>
                   <div>
-                    <div className="font-mono text-lg font-bold text-emerald-700">
+                    <div className={`font-mono text-lg font-bold ${activePalette.tw.accentText}`}>
                       SCADA / IoT
                     </div>
                     <div className="text-[11px] text-slate-600">
@@ -1256,18 +1362,18 @@ export function CompanyBrochureModuleView() {
           {/* DIRECCIONAMIENTO & POLÍTICA SIAHO (MODELO CLARO WA0055) */}
           <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             <div className="rounded-xl border border-slate-300 bg-white p-5 lg:col-span-7">
-              <h3 className="text-sm font-extrabold uppercase tracking-wide text-blue-900">
+              <h3 className={`text-sm font-extrabold uppercase tracking-wide ${activePalette.tw.headingText}`}>
                 Direccionamiento Estratégico
               </h3>
               <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <div className="font-bold text-blue-900">Misión</div>
+                  <div className={`font-bold ${activePalette.tw.headingText}`}>Misión</div>
                   <p className="mt-1 leading-relaxed text-slate-600">
                     {profile.missionText}
                   </p>
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <div className="font-bold text-blue-900">Visión</div>
+                  <div className={`font-bold ${activePalette.tw.headingText}`}>Visión</div>
                   <p className="mt-1 leading-relaxed text-slate-600">
                     {profile.visionText}
                   </p>
@@ -1275,8 +1381,8 @@ export function CompanyBrochureModuleView() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-5 lg:col-span-5">
-              <div className="text-xs font-extrabold uppercase tracking-wide text-amber-800">
+            <div className={`rounded-xl border p-5 lg:col-span-5 ${activePalette.tw.accentBorder} ${activePalette.tw.accentSurface}`}>
+              <div className={`text-xs font-extrabold uppercase tracking-wide ${activePalette.tw.accentBadgeText}`}>
                 Política Integrada de Calidad, Seguridad y Ambiente (SIAHO)
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-700">
@@ -1289,10 +1395,10 @@ export function CompanyBrochureModuleView() {
           <section aria-label="Portafolio de servicios operativos" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-2 px-1">
               <div>
-                <div className="text-xs font-bold uppercase tracking-wider text-amber-700">
+                <div className={`text-xs font-bold uppercase tracking-wider ${activePalette.tw.accentText}`}>
                   Portafolio de Especialidades &amp; Evidencia Operativa en Campo
                 </div>
-                <h3 className="text-lg font-extrabold text-blue-900 sm:text-xl">
+                <h3 className={`text-lg font-extrabold sm:text-xl ${activePalette.tw.headingText}`}>
                   Servicios Especializados para la Industria Petrolera y Almacenamiento
                 </h3>
               </div>
@@ -1321,7 +1427,7 @@ export function CompanyBrochureModuleView() {
                           dualClassName="h-52 w-full rounded-lg object-cover sm:h-56"
                         />
                         <figcaption className="mt-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-blue-800">
+                          <span className={`text-[11px] font-bold uppercase tracking-wider ${activePalette.tw.headingText}`}>
                             {act.orderNumber} · {act.categoryLabel}
                           </span>
                           {(customPhotos[act.id] || secondarySrc) && (
@@ -1334,10 +1440,10 @@ export function CompanyBrochureModuleView() {
 
                       <div className="flex flex-1 flex-col justify-between p-5">
                         <div>
-                          <h4 className="text-base font-bold text-blue-950 sm:text-lg">
+                          <h4 className={`text-base font-bold sm:text-lg ${activePalette.tw.headingStrongText}`}>
                             {act.title}
                           </h4>
-                          <p className="mt-0.5 text-xs italic font-medium text-amber-700">
+                          <p className={`mt-0.5 text-xs italic font-medium ${activePalette.tw.accentText}`}>
                             {act.subtitle}
                           </p>
 
@@ -1363,7 +1469,7 @@ export function CompanyBrochureModuleView() {
                           <ul className="mt-3.5 space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-700">
                             {act.highlights.map((hl, i) => (
                               <li key={i} className="flex items-start gap-2">
-                                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-700" />
+                                <CheckCircle2 className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${activePalette.tw.iconText}`} />
                                 <span>{hl}</span>
                               </li>
                             ))}
@@ -1392,19 +1498,19 @@ export function CompanyBrochureModuleView() {
                 <section
                   key={techAct.id}
                   aria-label="Alianza Tecnológica en Instrumentación y Telemetría"
-                  className="overflow-hidden rounded-2xl border border-blue-200 bg-blue-50/60 text-slate-900"
+                  className={`overflow-hidden rounded-2xl border text-slate-900 ${activePalette.tw.softBorder} ${activePalette.tw.softSurface}`}
                 >
                   <div className="grid grid-cols-1 lg:grid-cols-12">
                     <div className="flex flex-col justify-between p-6 sm:p-8 lg:col-span-6">
                       <div>
-                        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-800">
+                        <div className={`flex items-center gap-2 text-xs font-bold uppercase tracking-wider ${activePalette.tw.iconText}`}>
                           <Radio className="h-4 w-4" />
                           <span>06 · Innovación y Alianza Tecnológica</span>
                         </div>
-                        <h3 className="mt-2 text-xl font-bold tracking-tight text-blue-950 sm:text-2xl">
+                        <h3 className={`mt-2 text-xl font-bold tracking-tight sm:text-2xl ${activePalette.tw.headingStrongText}`}>
                           {techAct.title}
                         </h3>
-                        <p className="mt-1 text-xs font-semibold text-amber-800">
+                        <p className={`mt-1 text-xs font-semibold ${activePalette.tw.accentBadgeText}`}>
                           {profile.allyCompanyName} — {profile.allyFocusHeadline}
                         </p>
 
@@ -1419,7 +1525,7 @@ export function CompanyBrochureModuleView() {
                                 e.target.value
                               )
                             }
-                            className="mt-3 w-full rounded-md border border-blue-300 bg-white px-3 py-2 text-xs text-slate-900"
+                            className={`mt-3 w-full rounded-md border bg-white px-3 py-2 text-xs text-slate-900 ${activePalette.tw.softBorder}`}
                           />
                         ) : (
                           <p className="mt-3 text-sm leading-relaxed text-slate-700">
@@ -1428,18 +1534,18 @@ export function CompanyBrochureModuleView() {
                         )}
 
                         <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <div className="rounded-lg border border-blue-200 bg-white p-3.5">
-                            <div className="flex items-center gap-2 text-xs font-bold text-blue-900">
-                              <Cpu className="h-4 w-4 text-sky-700" />
+                          <div className={`rounded-lg border bg-white p-3.5 ${activePalette.tw.softBorder}`}>
+                            <div className={`flex items-center gap-2 text-xs font-bold ${activePalette.tw.headingText}`}>
+                              <Cpu className={`h-4 w-4 ${activePalette.tw.iconText}`} />
                               <span>Instrumentación de Campo</span>
                             </div>
                             <p className="mt-1 text-xs leading-relaxed text-slate-600">
                               Radar de nivel, transmisores de presión diferencial, RTD de temperatura y detección multigas LEL/H₂S calibrada.
                             </p>
                           </div>
-                          <div className="rounded-lg border border-blue-200 bg-white p-3.5">
-                            <div className="flex items-center gap-2 text-xs font-bold text-blue-900">
-                              <Layers className="h-4 w-4 text-emerald-700" />
+                          <div className={`rounded-lg border bg-white p-3.5 ${activePalette.tw.softBorder}`}>
+                            <div className={`flex items-center gap-2 text-xs font-bold ${activePalette.tw.headingText}`}>
+                              <Layers className={`h-4 w-4 ${activePalette.tw.accentText}`} />
                               <span>Telemetría &amp; SCADA Remoto</span>
                             </div>
                             <p className="mt-1 text-xs leading-relaxed text-slate-600">
@@ -1451,22 +1557,22 @@ export function CompanyBrochureModuleView() {
                         <ul className="mt-4 space-y-1.5 text-xs text-slate-700">
                           {techAct.highlights.map((hl, i) => (
                             <li key={i} className="flex items-start gap-2">
-                              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-700" />
+                              <CheckCircle2 className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${activePalette.tw.iconText}`} />
                               <span>{hl}</span>
                             </li>
                           ))}
                         </ul>
                       </div>
 
-                      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-blue-200 pt-4">
-                        <span className="text-[11px] font-semibold text-sky-800">
+                      <div className={`mt-5 flex flex-wrap items-center justify-between gap-2 border-t pt-4 ${activePalette.tw.softBorder}`}>
+                        <span className={`text-[11px] font-semibold ${activePalette.tw.iconText}`}>
                           {techAct.normativeTags}
                         </span>
                         {renderPhotoUploadControls(techAct.id, false)}
                       </div>
                     </div>
 
-                    <div className="flex flex-col justify-between bg-white p-4 lg:col-span-6 lg:border-l lg:border-blue-200">
+                    <div className={`flex flex-col justify-between bg-white p-4 lg:col-span-6 lg:border-l ${activePalette.tw.softBorder}`}>
                       <DualOrSinglePhotoView
                         primaryUrl={imgSrc}
                         secondaryUrl={resolvedSecondaryImages[techAct.id]}
@@ -1488,17 +1594,17 @@ export function CompanyBrochureModuleView() {
             aria-label="Información Corporativa y Contacto Comercial"
             className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs"
           >
-            {/* Top Corporate Blue & Gold Dossier Framing Strip */}
-            <div className="h-1.5 w-full bg-blue-800" aria-hidden="true" />
-            <div className="h-0.5 w-full bg-amber-600" aria-hidden="true" />
+            {/* Top Corporate Palette Dossier Framing Strip */}
+            <div className={`h-1.5 w-full ${activePalette.tw.topBarPrimary}`} aria-hidden="true" />
+            <div className={`h-0.5 w-full ${activePalette.tw.topBarAccent}`} aria-hidden="true" />
 
             <div className="p-5 sm:p-7">
               <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="space-y-1.5">
-                  <div className="font-mono text-[11px] font-bold uppercase tracking-widest text-amber-700">
+                  <div className={`font-mono text-[11px] font-bold uppercase tracking-widest ${activePalette.tw.accentText}`}>
                     Dossier Corporativo · Ficha Institucional y Procura
                   </div>
-                  <h3 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+                  <h3 className={`text-lg font-extrabold tracking-tight sm:text-xl ${activePalette.tw.headingStrongText}`}>
                     INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL
                   </h3>
                   {editingCommercialTable ? (
@@ -1688,15 +1794,15 @@ export function CompanyBrochureModuleView() {
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600">
                   <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5 text-sky-700" />
+                    <MapPin className={`h-3.5 w-3.5 ${activePalette.tw.iconText}`} />
                     {profile.contactAddress}
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <Mail className="h-3.5 w-3.5 text-sky-700" />
+                    <Mail className={`h-3.5 w-3.5 ${activePalette.tw.iconText}`} />
                     {profile.contactEmail}
                   </span>
                   <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800">
-                    <Phone className="h-3.5 w-3.5 text-sky-700" />
+                    <Phone className={`h-3.5 w-3.5 ${activePalette.tw.iconText}`} />
                     {profile.contactPhone}
                   </span>
                 </div>
@@ -1733,12 +1839,12 @@ export function CompanyBrochureModuleView() {
           className="overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-xs"
         >
           {/* Slide Top Navigation */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-blue-50/70 px-5 py-3">
+          <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3 ${activePalette.tw.softSurface}`}>
             <div className="flex items-center gap-2 text-xs">
-              <Building2 className="h-4 w-4 text-blue-800" />
-              <span className="font-bold text-blue-950">{profile.companyName}</span>
+              <Building2 className={`h-4 w-4 ${activePalette.tw.iconText}`} />
+              <span className={`font-bold ${activePalette.tw.headingStrongText}`}>{profile.companyName}</span>
               <span className="text-slate-400">·</span>
-              <span className="font-mono font-bold text-sky-800 tabular-nums">
+              <span className={`font-mono font-bold tabular-nums ${activePalette.tw.iconText}`}>
                 Diapositiva {slideIndex + 1} / {totalSlides}
               </span>
             </div>
@@ -1759,7 +1865,7 @@ export function CompanyBrochureModuleView() {
                   setSlideIndex((i) => Math.min(totalSlides - 1, i + 1))
                 }
                 disabled={slideIndex === totalSlides - 1}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-blue-800 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+                className={`inline-flex min-h-[36px] items-center gap-1 rounded-md px-3 py-1 text-xs font-semibold text-white disabled:opacity-40 ${activePalette.tw.buttonPrimaryBg} ${activePalette.tw.buttonPrimaryHover}`}
               >
                 Siguiente
                 <ChevronRight className="h-4 w-4" />
@@ -1772,13 +1878,13 @@ export function CompanyBrochureModuleView() {
             {slideIndex === 0 && (
               <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
                 <div className="space-y-5 lg:col-span-6">
-                  <div className="inline-block rounded-xl border border-blue-200 bg-blue-50/50 p-3">
+                  <div className={`inline-block rounded-xl border p-3 ${activePalette.tw.softBorder} ${activePalette.tw.softSurface}`}>
                     <OfficialLogo framed={false} heightPx={60} />
                   </div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-amber-700">
+                  <div className={`text-xs font-bold uppercase tracking-widest ${activePalette.tw.accentText}`}>
                     {profile.companyName} · {profile.rif}
                   </div>
-                  <h2 className="text-2xl font-extrabold leading-tight text-blue-950 sm:text-3xl">
+                  <h2 className={`text-2xl font-extrabold leading-tight sm:text-3xl ${activePalette.tw.headingStrongText}`}>
                     {profile.heroTitle}
                   </h2>
                   <p className="text-sm leading-relaxed text-slate-600">
@@ -1811,13 +1917,13 @@ export function CompanyBrochureModuleView() {
               return (
                 <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
                   <div className="space-y-4 lg:col-span-6">
-                    <div className="text-xs font-bold uppercase tracking-widest text-amber-700">
+                    <div className={`text-xs font-bold uppercase tracking-widest ${activePalette.tw.accentText}`}>
                       {act.orderNumber} · {act.categoryLabel}
                     </div>
-                    <h2 className="text-2xl font-extrabold text-blue-950 sm:text-3xl">
+                    <h2 className={`text-2xl font-extrabold sm:text-3xl ${activePalette.tw.headingStrongText}`}>
                       {act.title}
                     </h2>
-                    <p className="text-sm italic font-semibold text-sky-800">
+                    <p className={`text-sm italic font-semibold ${activePalette.tw.iconText}`}>
                       {act.subtitle}
                     </p>
                     <p className="text-sm leading-relaxed text-slate-600">
@@ -1826,7 +1932,7 @@ export function CompanyBrochureModuleView() {
                     <ul className="space-y-2 border-t border-slate-200 pt-4 text-sm text-slate-700">
                       {act.highlights.map((hl, idx) => (
                         <li key={idx} className="flex items-start gap-2">
-                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+                          <CheckCircle2 className={`mt-0.5 h-4 w-4 shrink-0 ${activePalette.tw.iconText}`} />
                           <span>{hl}</span>
                         </li>
                       ))}
@@ -1846,7 +1952,7 @@ export function CompanyBrochureModuleView() {
                       />
                       <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
                         <span className="inline-flex items-center gap-1.5 text-xs italic text-slate-600">
-                          <Camera className="h-3.5 w-3.5 text-blue-700" />
+                          <Camera className={`h-3.5 w-3.5 ${activePalette.tw.iconText}`} />
                           Fotografía Operativa · {act.orderNumber}
                         </span>
                         {renderPhotoUploadControls(act.id, false)}
@@ -1859,16 +1965,16 @@ export function CompanyBrochureModuleView() {
 
             {slideIndex === totalSlides - 1 && (
               <div className="mx-auto max-w-4xl space-y-5 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-amber-500/80 pb-4">
+                <div className={`flex flex-wrap items-center justify-between gap-4 border-b pb-4 ${activePalette.tw.dividerAccent}`}>
                   <div className="flex items-center gap-3.5">
-                    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-2.5">
+                    <div className={`rounded-xl border p-2.5 ${activePalette.tw.softBorder} ${activePalette.tw.softSurface}`}>
                       <OfficialLogo framed={false} heightPx={50} />
                     </div>
                     <div>
-                      <div className="text-[11px] font-bold uppercase tracking-widest text-amber-700">
+                      <div className={`text-[11px] font-bold uppercase tracking-widest ${activePalette.tw.accentText}`}>
                         Cierre Comercial &amp; Licitaciones
                       </div>
-                      <h2 className="text-xl font-extrabold text-blue-950 sm:text-2xl">
+                      <h2 className={`text-xl font-extrabold sm:text-2xl ${activePalette.tw.headingStrongText}`}>
                         INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL
                       </h2>
                     </div>
@@ -1911,7 +2017,7 @@ export function CompanyBrochureModuleView() {
                       type="button"
                       onClick={() => void handleDownloadWord()}
                       disabled={exportingType !== null}
-                      className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-xs font-bold text-white hover:bg-blue-600"
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-4 py-2 text-xs font-bold text-white ${activePalette.tw.buttonPrimaryBg} ${activePalette.tw.buttonPrimaryHover}`}
                     >
                       <FileText className="h-4 w-4" />
                       Exportar Presentación a Word (.docx)
@@ -1941,7 +2047,7 @@ export function CompanyBrochureModuleView() {
                 aria-label={`Ir a diapositiva ${idx + 1}`}
                 className={`h-2.5 rounded-full transition-all ${
                   slideIndex === idx
-                    ? 'w-7 bg-blue-700'
+                    ? `w-7 ${activePalette.tw.dotActive}`
                     : 'w-2.5 bg-slate-300 hover:bg-slate-400'
                 }`}
               />

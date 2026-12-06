@@ -40,7 +40,277 @@ export interface BrochureCorporateContactRow {
   value: string;
 }
 
+export type BrochureStylePaletteId =
+  | 'azul_petrolero'
+  | 'turquesa_industrial'
+  | 'esmeralda_ambiental'
+  | 'pizarra_ejecutivo'
+  | 'indigo_telemetria';
+
+export interface BrochureStylePalette {
+  id: BrochureStylePaletteId;
+  name: string;
+  subtitle: string;
+  swatchHex: [string, string, string]; // [Primary, Accent, Soft Surface]
+  // PDF RGB tuples
+  primaryRgb: [number, number, number];
+  primaryDarkRgb: [number, number, number];
+  accentRgb: [number, number, number];
+  accentDarkRgb: [number, number, number];
+  softBgRgb: [number, number, number];
+  softBorderRgb: [number, number, number];
+  accentSoftBgRgb: [number, number, number];
+  accentSoftBorderRgb: [number, number, number];
+  // Word (.docx) 6-char Hex (no #)
+  primaryHex: string;
+  primaryDarkHex: string;
+  accentHex: string;
+  accentDarkHex: string;
+  softBgHex: string;
+  accentSoftBgHex: string;
+  // Tailwind static classes (light, high-contrast palette)
+  tw: {
+    topBarPrimary: string;
+    topBarAccent: string;
+    headingText: string;
+    headingStrongText: string;
+    accentText: string;
+    accentBadgeText: string;
+    softSurface: string;
+    softBorder: string;
+    accentSurface: string;
+    accentBorder: string;
+    tableHeaderBg: string;
+    buttonPrimaryBg: string;
+    buttonPrimaryHover: string;
+    bulletMarker: string;
+    iconText: string;
+    dotActive: string;
+    trifoldCoverBg: string;
+    trifoldContactBg: string;
+    dividerAccent: string;
+  };
+}
+
+export const BROCHURE_STYLE_PALETTES: BrochureStylePalette[] = [
+  {
+    id: 'azul_petrolero',
+    name: 'Azul Corporativo & Ámbar',
+    subtitle: 'Institucional petrolero clásico sobre fondo blanco',
+    swatchHex: ['#1E40AF', '#D97706', '#EFF6FF'],
+    primaryRgb: [30, 64, 175],
+    primaryDarkRgb: [30, 58, 138],
+    accentRgb: [217, 119, 6],
+    accentDarkRgb: [180, 83, 9],
+    softBgRgb: [239, 246, 255],
+    softBorderRgb: [191, 219, 254],
+    accentSoftBgRgb: [255, 251, 235],
+    accentSoftBorderRgb: [252, 211, 77],
+    primaryHex: '1E40AF',
+    primaryDarkHex: '1E3A8A',
+    accentHex: 'D97706',
+    accentDarkHex: 'B45309',
+    softBgHex: 'EFF6FF',
+    accentSoftBgHex: 'FFFBEB',
+    tw: {
+      topBarPrimary: 'bg-blue-800',
+      topBarAccent: 'bg-amber-600',
+      headingText: 'text-blue-900',
+      headingStrongText: 'text-blue-950',
+      accentText: 'text-amber-700',
+      accentBadgeText: 'text-amber-800',
+      softSurface: 'bg-blue-50/70',
+      softBorder: 'border-blue-200',
+      accentSurface: 'bg-amber-50/80',
+      accentBorder: 'border-amber-300',
+      tableHeaderBg: 'bg-blue-800',
+      buttonPrimaryBg: 'bg-blue-800',
+      buttonPrimaryHover: 'hover:bg-blue-700',
+      bulletMarker: 'marker:text-amber-600',
+      iconText: 'text-blue-700',
+      dotActive: 'bg-blue-700',
+      trifoldCoverBg: 'bg-blue-50/80',
+      trifoldContactBg: 'bg-slate-100/90',
+      dividerAccent: 'border-amber-500',
+    },
+  },
+  {
+    id: 'turquesa_industrial',
+    name: 'Cian Marino & Dorado',
+    subtitle: 'Luminoso de ingeniería y telemetría de campo',
+    swatchHex: ['#0369A1', '#CA8A04', '#F0F9FF'],
+    primaryRgb: [3, 105, 161],
+    primaryDarkRgb: [12, 74, 110],
+    accentRgb: [202, 138, 4],
+    accentDarkRgb: [161, 98, 7],
+    softBgRgb: [240, 249, 255],
+    softBorderRgb: [186, 230, 253],
+    accentSoftBgRgb: [254, 252, 232],
+    accentSoftBorderRgb: [253, 224, 71],
+    primaryHex: '0369A1',
+    primaryDarkHex: '0C4A6E',
+    accentHex: 'CA8A04',
+    accentDarkHex: 'A16207',
+    softBgHex: 'F0F9FF',
+    accentSoftBgHex: 'FEFCE8',
+    tw: {
+      topBarPrimary: 'bg-sky-700',
+      topBarAccent: 'bg-yellow-600',
+      headingText: 'text-sky-900',
+      headingStrongText: 'text-sky-950',
+      accentText: 'text-yellow-700',
+      accentBadgeText: 'text-yellow-800',
+      softSurface: 'bg-sky-50/75',
+      softBorder: 'border-sky-200',
+      accentSurface: 'bg-yellow-50/80',
+      accentBorder: 'border-yellow-300',
+      tableHeaderBg: 'bg-sky-700',
+      buttonPrimaryBg: 'bg-sky-700',
+      buttonPrimaryHover: 'hover:bg-sky-600',
+      bulletMarker: 'marker:text-yellow-600',
+      iconText: 'text-sky-700',
+      dotActive: 'bg-sky-700',
+      trifoldCoverBg: 'bg-sky-50/80',
+      trifoldContactBg: 'bg-slate-100/90',
+      dividerAccent: 'border-yellow-500',
+    },
+  },
+  {
+    id: 'esmeralda_ambiental',
+    name: 'Esmeralda Ambiental & Cobre',
+    subtitle: 'Énfasis en saneamiento ambiental, fosas y SIAHO',
+    swatchHex: ['#047857', '#B45309', '#ECFDF5'],
+    primaryRgb: [4, 120, 87],
+    primaryDarkRgb: [6, 95, 70],
+    accentRgb: [217, 119, 6],
+    accentDarkRgb: [180, 83, 9],
+    softBgRgb: [236, 253, 245],
+    softBorderRgb: [167, 243, 208],
+    accentSoftBgRgb: [255, 251, 235],
+    accentSoftBorderRgb: [252, 211, 77],
+    primaryHex: '047857',
+    primaryDarkHex: '065F46',
+    accentHex: 'D97706',
+    accentDarkHex: 'B45309',
+    softBgHex: 'ECFDF5',
+    accentSoftBgHex: 'FFFBEB',
+    tw: {
+      topBarPrimary: 'bg-emerald-700',
+      topBarAccent: 'bg-amber-600',
+      headingText: 'text-emerald-900',
+      headingStrongText: 'text-emerald-950',
+      accentText: 'text-amber-700',
+      accentBadgeText: 'text-amber-800',
+      softSurface: 'bg-emerald-50/75',
+      softBorder: 'border-emerald-200',
+      accentSurface: 'bg-amber-50/80',
+      accentBorder: 'border-amber-300',
+      tableHeaderBg: 'bg-emerald-700',
+      buttonPrimaryBg: 'bg-emerald-700',
+      buttonPrimaryHover: 'hover:bg-emerald-600',
+      bulletMarker: 'marker:text-amber-600',
+      iconText: 'text-emerald-700',
+      dotActive: 'bg-emerald-700',
+      trifoldCoverBg: 'bg-emerald-50/80',
+      trifoldContactBg: 'bg-stone-100/90',
+      dividerAccent: 'border-amber-500',
+    },
+  },
+  {
+    id: 'pizarra_ejecutivo',
+    name: 'Acero Claro & Terracota',
+    subtitle: 'Sobriedad ejecutiva de alta lectura y contraste limpio',
+    swatchHex: ['#334155', '#C2410C', '#F8FAFC'],
+    primaryRgb: [51, 65, 85],
+    primaryDarkRgb: [30, 41, 59],
+    accentRgb: [194, 65, 12],
+    accentDarkRgb: [154, 52, 18],
+    softBgRgb: [241, 245, 249],
+    softBorderRgb: [203, 213, 225],
+    accentSoftBgRgb: [255, 247, 237],
+    accentSoftBorderRgb: [253, 186, 116],
+    primaryHex: '334155',
+    primaryDarkHex: '1E293B',
+    accentHex: 'C2410C',
+    accentDarkHex: '9A3412',
+    softBgHex: 'F1F5F9',
+    accentSoftBgHex: 'FFF7ED',
+    tw: {
+      topBarPrimary: 'bg-slate-700',
+      topBarAccent: 'bg-orange-600',
+      headingText: 'text-slate-800',
+      headingStrongText: 'text-slate-900',
+      accentText: 'text-orange-700',
+      accentBadgeText: 'text-orange-800',
+      softSurface: 'bg-slate-100/80',
+      softBorder: 'border-slate-300',
+      accentSurface: 'bg-orange-50/80',
+      accentBorder: 'border-orange-300',
+      tableHeaderBg: 'bg-slate-700',
+      buttonPrimaryBg: 'bg-slate-700',
+      buttonPrimaryHover: 'hover:bg-slate-600',
+      bulletMarker: 'marker:text-orange-600',
+      iconText: 'text-slate-700',
+      dotActive: 'bg-slate-700',
+      trifoldCoverBg: 'bg-slate-100',
+      trifoldContactBg: 'bg-stone-100/80',
+      dividerAccent: 'border-orange-500',
+    },
+  },
+  {
+    id: 'indigo_telemetria',
+    name: 'Índigo Claro & Turquesa',
+    subtitle: 'Enfoque tecnológico en automatización, SCADA y telemetría',
+    swatchHex: ['#4338CA', '#0284C7', '#EEF2FF'],
+    primaryRgb: [67, 56, 202],
+    primaryDarkRgb: [49, 46, 129],
+    accentRgb: [2, 132, 199],
+    accentDarkRgb: [3, 105, 161],
+    softBgRgb: [238, 242, 255],
+    softBorderRgb: [199, 210, 254],
+    accentSoftBgRgb: [240, 249, 255],
+    accentSoftBorderRgb: [125, 211, 252],
+    primaryHex: '4338CA',
+    primaryDarkHex: '312E81',
+    accentHex: '0284C7',
+    accentDarkHex: '0369A1',
+    softBgHex: 'EEF2FF',
+    accentSoftBgHex: 'F0F9FF',
+    tw: {
+      topBarPrimary: 'bg-indigo-700',
+      topBarAccent: 'bg-sky-500',
+      headingText: 'text-indigo-900',
+      headingStrongText: 'text-indigo-950',
+      accentText: 'text-sky-700',
+      accentBadgeText: 'text-sky-800',
+      softSurface: 'bg-indigo-50/75',
+      softBorder: 'border-indigo-200',
+      accentSurface: 'bg-sky-50/80',
+      accentBorder: 'border-sky-300',
+      tableHeaderBg: 'bg-indigo-700',
+      buttonPrimaryBg: 'bg-indigo-700',
+      buttonPrimaryHover: 'hover:bg-indigo-600',
+      bulletMarker: 'marker:text-sky-600',
+      iconText: 'text-indigo-700',
+      dotActive: 'bg-indigo-700',
+      trifoldCoverBg: 'bg-indigo-50/80',
+      trifoldContactBg: 'bg-slate-100/90',
+      dividerAccent: 'border-sky-500',
+    },
+  },
+];
+
+export function getBrochurePalette(
+  paletteId?: BrochureStylePaletteId
+): BrochureStylePalette {
+  return (
+    BROCHURE_STYLE_PALETTES.find((p) => p.id === paletteId) ??
+    BROCHURE_STYLE_PALETTES[0]
+  );
+}
+
 export interface BrochureProfileConfig {
+  stylePaletteId?: BrochureStylePaletteId;
   companyName: string;
   rif: string;
   tagline: string;
@@ -104,6 +374,7 @@ export const DEFAULT_COMMERCIAL_CONTACT_ROWS: BrochureCorporateContactRow[] = [
 ];
 
 export const DEFAULT_BROCHURE_PROFILE: BrochureProfileConfig = {
+  stylePaletteId: 'azul_petrolero',
   companyName: INSTITUTIONAL_META.empresa,
   rif: INSTITUTIONAL_META.rif,
   tagline: 'Ingeniería Petrolera · Saneamiento Ambiental · Mantenimiento Mayor API 653',
@@ -257,6 +528,7 @@ export function loadBrochureProfile(): BrochureProfileConfig {
     return {
       ...DEFAULT_BROCHURE_PROFILE,
       ...parsed,
+      stylePaletteId: parsed.stylePaletteId ?? DEFAULT_BROCHURE_PROFILE.stylePaletteId,
       contactEmail: migratedEmail,
       coverCaption:
         typeof parsed.coverCaption === 'string' && parsed.coverCaption.trim().length > 0
