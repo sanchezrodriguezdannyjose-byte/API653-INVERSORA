@@ -46,6 +46,11 @@ export interface BrochureProfileConfig {
   tagline: string;
   heroTitle: string;
   heroSummary: string;
+  coverCaption: string;
+  missionText: string;
+  visionText: string;
+  valuesText: string;
+  siahoPolicyText: string;
   allyCompanyName: string;
   allyFocusHeadline: string;
   allySummary: string;
@@ -60,8 +65,12 @@ export interface BrochureProfileConfig {
 
 export interface BrochureTextOverrideMap {
   [activityId: string]: {
+    categoryLabel?: string;
     title?: string;
+    subtitle?: string;
     description?: string;
+    highlights?: string[];
+    normativeTags?: string;
   };
 }
 
@@ -102,6 +111,16 @@ export const DEFAULT_BROCHURE_PROFILE: BrochureProfileConfig = {
     'Soluciones Integrales para Infraestructura de Almacenamiento de Hidrocarburos, Saneamiento y Telemetría Industrial',
   heroSummary:
     'Ejecutamos proyectos de alta exigencia técnica en plantas de distribución, refinerías y patios de tanques bajo estándares API 653, SSPC/NACE, ASME IX e ISO 9001, integrando equipamiento pesado propio y tecnología de instrumentación remota con aliados especializados.',
+  coverCaption:
+    'Ejecución integral de saneamiento ambiental, acarreo en vacuum, sandblasting, soldadura de piso API 653, alquiler de equipos y telemetría SCADA.',
+  missionText:
+    'Proveer soluciones integrales en saneamiento ambiental, limpieza de fosas, acarreo de crudo en vacuum, alquiler de equipos, sandblasting, soldadura de piso API 653 y telemetría industrial, garantizando seguridad operacional y continuidad productiva.',
+  visionText:
+    'Consolidarnos como aliado estratégico líder en servicios petroleros, ambientales e instrumentación remota, reconocidos por nuestra capacidad operativa propia, rigor técnico y cero incidentes.',
+  valuesText:
+    'Seguridad Industrial Primero · Rigor Normativo (API / ASME / SSPC / RACDA) · Solvencia Operativa · Innovación Tecnológica con Empresa Aliada.',
+  siahoPolicyText:
+    'Ejecutamos cada proyecto bajo estrictos controles QA/QC y normativa SIHO-A / RACDA, garantizando trazabilidad de procedimientos (WPS/PQR/WPQ), monitoreo de atmósferas peligrosas (O2 / LEL / H2S), gestión ambiental de lodos y respaldo instrumental certificado.',
   allyCompanyName: 'Alianza Estratégica Tecnológica · Partner de Automatización & SCADA',
   allyFocusHeadline: 'Instrumentación Industrial, Lazo de Control y Telemetría Remota 24/7',
   allySummary:
@@ -239,6 +258,26 @@ export function loadBrochureProfile(): BrochureProfileConfig {
       ...DEFAULT_BROCHURE_PROFILE,
       ...parsed,
       contactEmail: migratedEmail,
+      coverCaption:
+        typeof parsed.coverCaption === 'string' && parsed.coverCaption.trim().length > 0
+          ? parsed.coverCaption
+          : DEFAULT_BROCHURE_PROFILE.coverCaption,
+      missionText:
+        typeof parsed.missionText === 'string' && parsed.missionText.trim().length > 0
+          ? parsed.missionText
+          : DEFAULT_BROCHURE_PROFILE.missionText,
+      visionText:
+        typeof parsed.visionText === 'string' && parsed.visionText.trim().length > 0
+          ? parsed.visionText
+          : DEFAULT_BROCHURE_PROFILE.visionText,
+      valuesText:
+        typeof parsed.valuesText === 'string' && parsed.valuesText.trim().length > 0
+          ? parsed.valuesText
+          : DEFAULT_BROCHURE_PROFILE.valuesText,
+      siahoPolicyText:
+        typeof parsed.siahoPolicyText === 'string' && parsed.siahoPolicyText.trim().length > 0
+          ? parsed.siahoPolicyText
+          : DEFAULT_BROCHURE_PROFILE.siahoPolicyText,
       commercialContactIntro:
         typeof parsed.commercialContactIntro === 'string' &&
         parsed.commercialContactIntro.trim().length > 0

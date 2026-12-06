@@ -23,7 +23,7 @@ import {
   BrochureActivitySection,
   loadImageForExport,
 } from './brochureDataAndStorage';
-import type { BrochureExportPayload } from './brochureExport';
+import type { BrochureExportPayload, LoadedExportImg } from './brochureExport';
 
 function fitSize(
   srcW: number,
@@ -55,6 +55,79 @@ function drawAspectFitImagePdf(
   const x = boxX + (boxW - drawW) / 2;
   const y = boxY + (boxH - drawH) / 2;
   doc.addImage(dataUrl, 'JPEG', x, y, drawW, drawH, undefined, 'FAST');
+}
+
+function drawDualOrSinglePhotoPdf(
+  doc: jsPDF,
+  primary: LoadedExportImg | undefined | null,
+  secondary: LoadedExportImg | undefined | null,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number,
+  gapMm = 2.5
+): void {
+  if (!primary && !secondary) return;
+  if (primary && secondary) {
+    const halfW = (boxW - gapMm) / 2;
+    drawAspectFitImagePdf(
+      doc,
+      primary.jpegDataUrl,
+      primary.width,
+      primary.height,
+      boxX,
+      boxY,
+      halfW,
+      boxH
+    );
+    drawAspectFitImagePdf(
+      doc,
+      secondary.jpegDataUrl,
+      secondary.width,
+      secondary.height,
+      boxX + halfW + gapMm,
+      boxY,
+      halfW,
+      boxH
+    );
+    return;
+  }
+  const active = primary ?? secondary;
+  if (active) {
+    drawAspectFitImagePdf(
+      doc,
+      active.jpegDataUrl,
+      active.width,
+      active.height,
+      boxX,
+      boxY,
+      boxW,
+      boxH
+    );
+  }
+}
+
+function buildDualOrSingleDocxRuns(
+  primary: LoadedExportImg | undefined | null,
+  secondary: LoadedExportImg | undefined | null,
+  singleMaxW: number,
+  singleMaxH: number,
+  dualMaxW: number,
+  dualMaxH: number
+): (ImageRun | TextRun)[] {
+  if (primary && secondary) {
+    const f1 = fitSize(primary.width, primary.height, dualMaxW, dualMaxH);
+    const f2 = fitSize(secondary.width, secondary.height, dualMaxW, dualMaxH);
+    return [
+      new ImageRun({ type: 'png', data: primary.pngBytes, transformation: f1 }),
+      new TextRun({ text: '  ' }),
+      new ImageRun({ type: 'png', data: secondary.pngBytes, transformation: f2 }),
+    ];
+  }
+  const active = primary ?? secondary;
+  if (!active) return [];
+  const f = fitSize(active.width, active.height, singleMaxW, singleMaxH);
+  return [new ImageRun({ type: 'png', data: active.pngBytes, transformation: f })];
 }
 
 export function buildContactQrPayload(payload: BrochureExportPayload): string {
@@ -107,14 +180,19 @@ async function preloadPayloadMedia(payload: BrochureExportPayload) {
   const loadedLogo = await loadImageForExport(logoUrl);
   const loadedQr = await generateQrCodeAssets(buildContactQrPayload(payload));
 
-  const loadedImages: Record<
-    string,
-    Awaited<ReturnType<typeof loadImageForExport>>
-  > = {};
+  const secondaryMap = payload.resolvedSecondaryImages ?? {};
+  const loadedImages: Record<string, LoadedExportImg> = {};
+  const loadedSecondaryImages: Record<string, LoadedExportImg> = {};
+
   await Promise.all(
     payload.activities.map(async (act) => {
       const url = payload.resolvedImages[act.id] || act.defaultImageUrl;
       loadedImages[act.id] = await loadImageForExport(url);
+      if (secondaryMap[act.id]) {
+        loadedSecondaryImages[act.id] = await loadImageForExport(
+          secondaryMap[act.id]
+        );
+      }
     })
   );
 
@@ -125,8 +203,18 @@ async function preloadPayloadMedia(payload: BrochureExportPayload) {
   const loadedCoverHero = coverHeroUrl
     ? await loadImageForExport(coverHeroUrl)
     : null;
+  const loadedCoverSecondary = secondaryMap.cover_hero
+    ? await loadImageForExport(secondaryMap.cover_hero)
+    : null;
 
-  return { loadedLogo, loadedQr, loadedImages, loadedCoverHero };
+  return {
+    loadedLogo,
+    loadedQr,
+    loadedImages,
+    loadedSecondaryImages,
+    loadedCoverHero,
+    loadedCoverSecondary,
+  };
 }
 
 // ============================================================================
@@ -136,8 +224,14 @@ export async function generateLetter5PageBrochurePdfBlob(
   payload: BrochureExportPayload
 ): Promise<Blob> {
   const { profile, activities } = payload;
-  const { loadedLogo, loadedQr, loadedImages, loadedCoverHero } =
-    await preloadPayloadMedia(payload);
+  const {
+    loadedLogo,
+    loadedQr,
+    loadedImages,
+    loadedSecondaryImages,
+    loadedCoverHero,
+    loadedCoverSecondary,
+  } = await preloadPayloadMedia(payload);
 
   // US Letter Portrait: 215.9 x 279.4 mm
   const doc = new jsPDF({
@@ -255,23 +349,20 @@ export async function generateLetter5PageBrochurePdfBlob(
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(margin, p1Y, innerW, heroImgH, 2, 2, 'FD');
-  if (loadedCoverHero) {
-    drawAspectFitImagePdf(
-      doc,
-      loadedCoverHero.jpegDataUrl,
-      loadedCoverHero.width,
-      loadedCoverHero.height,
-      margin + 2.5,
-      p1Y + 2.5,
-      innerW - 5,
-      heroImgH - 5
-    );
-  }
+  drawDualOrSinglePhotoPdf(
+    doc,
+    loadedCoverHero,
+    loadedCoverSecondary,
+    margin + 2.5,
+    p1Y + 2.5,
+    innerW - 5,
+    heroImgH - 5
+  );
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(8.4);
   doc.setTextColor(71, 85, 105);
   const heroCapLines = doc.splitTextToSize(
-    'Ejecución integral de saneamiento ambiental, acarreo en vacuum, sandblasting, soldadura de piso API 653, alquiler de equipos y telemetría.',
+    profile.coverCaption,
     innerW - 10
   ) as string[];
   doc.text(heroCapLines, pageW / 2, p1Y + heroImgH + 5.5, { align: 'center' });
@@ -303,18 +394,9 @@ export async function generateLetter5PageBrochurePdfBlob(
   p2Y += 8.5;
 
   const diffRows: [string, string][] = [
-    [
-      'Misión',
-      'Proveer soluciones integrales en saneamiento ambiental, limpieza de fosas, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura de piso API 653 y telemetría industrial, asegurando continuidad operativa y cumplimiento normativo.',
-    ],
-    [
-      'Visión',
-      'Ser el aliado estratégico líder en servicios petroleros, ambientales e instrumentación remota, distinguidos por nuestra flota propia, solvencia operativa y cero incidentes.',
-    ],
-    [
-      'Valores Corporativos',
-      'Seguridad Industrial Primero · Rigor Normativo (API / ASME / SSPC / RACDA) · Solvencia Operativa · Innovación con Empresa Aliada.',
-    ],
+    ['Misión', profile.missionText],
+    ['Visión', profile.visionText],
+    ['Valores Corporativos', profile.valuesText],
   ];
 
   diffRows.forEach(([pillar, desc]) => {
@@ -340,9 +422,7 @@ export async function generateLetter5PageBrochurePdfBlob(
   });
 
   p2Y += 6;
-  const siahoText =
-    'Ejecutamos cada proyecto bajo controles QA/QC y normativa SIHO-A / RACDA, garantizando calificación de procedimientos (WPS/PQR/WPQ), monitoreo de atmósferas (O2 / LEL / H2S), gestión ambiental certificada y trazabilidad documental.';
-  const siahoLines = doc.splitTextToSize(siahoText, innerW - 12) as string[];
+  const siahoLines = doc.splitTextToSize(profile.siahoPolicyText, innerW - 12) as string[];
   const siahoH = 11 + siahoLines.length * 4.2 + 3;
   doc.setFillColor(255, 251, 235);
   doc.setDrawColor(252, 211, 77);
@@ -514,19 +594,16 @@ export async function generateLetter5PageBrochurePdfBlob(
 
     doc.setFillColor(248, 250, 252);
     doc.rect(cx + 2, cy + 2, cardW4 - 4, photoH4, 'F');
-    const imgData = loadedImages[act.id];
-    if (imgData) {
-      drawAspectFitImagePdf(
-        doc,
-        imgData.jpegDataUrl,
-        imgData.width,
-        imgData.height,
-        cx + 2,
-        cy + 2,
-        cardW4 - 4,
-        photoH4
-      );
-    }
+    drawDualOrSinglePhotoPdf(
+      doc,
+      loadedImages[act.id],
+      loadedSecondaryImages[act.id],
+      cx + 2,
+      cy + 2,
+      cardW4 - 4,
+      photoH4,
+      2
+    );
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.8);
@@ -564,19 +641,16 @@ export async function generateLetter5PageBrochurePdfBlob(
     doc.setDrawColor(idx === 1 ? 147 : 203, idx === 1 ? 197 : 213, idx === 1 ? 253 : 225);
     doc.roundedRect(fx, p5Y, featW, featH, 1.5, 1.5, 'FD');
 
-    const imgData = loadedImages[act.id];
-    if (imgData) {
-      drawAspectFitImagePdf(
-        doc,
-        imgData.jpegDataUrl,
-        imgData.width,
-        imgData.height,
-        fx + 2.5,
-        p5Y + 2.5,
-        featW - 5,
-        49
-      );
-    }
+    drawDualOrSinglePhotoPdf(
+      doc,
+      loadedImages[act.id],
+      loadedSecondaryImages[act.id],
+      fx + 2.5,
+      p5Y + 2.5,
+      featW - 5,
+      49,
+      2
+    );
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.6);
     doc.setTextColor(30, 58, 138);
@@ -786,8 +860,14 @@ export async function generateLetter5PageBrochureDocxBlob(
   payload: BrochureExportPayload
 ): Promise<Blob> {
   const { profile, activities } = payload;
-  const { loadedLogo, loadedQr, loadedImages, loadedCoverHero } =
-    await preloadPayloadMedia(payload);
+  const {
+    loadedLogo,
+    loadedQr,
+    loadedImages,
+    loadedSecondaryImages,
+    loadedCoverHero,
+    loadedCoverSecondary,
+  } = await preloadPayloadMedia(payload);
 
   // Safe US Letter printable width: 10080 twips (0.75 in left/right margins)
   const contentW = 10080;
@@ -803,9 +883,6 @@ export async function generateLetter5PageBrochureDocxBlob(
   };
 
   const logoFit = loadedLogo ? fitSize(loadedLogo.width, loadedLogo.height, 130, 52) : null;
-  const coverFit = loadedCoverHero
-    ? fitSize(loadedCoverHero.width, loadedCoverHero.height, 520, 260)
-    : null;
   const qrFit = loadedQr ? fitSize(loadedQr.width, loadedQr.height, 92, 92) : null;
 
   // PÁGINA 1: PORTADA & QUIÉNES SOMOS
@@ -918,17 +995,21 @@ export async function generateLetter5PageBrochureDocxBlob(
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: 100, after: 80 },
-      children:
-        loadedCoverHero && coverFit
-          ? [new ImageRun({ type: 'png', data: loadedCoverHero.pngBytes, transformation: coverFit })]
-          : [],
+      children: buildDualOrSingleDocxRuns(
+        loadedCoverHero,
+        loadedCoverSecondary,
+        520,
+        260,
+        250,
+        170
+      ),
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: 40, after: 160 },
       children: [
         new TextRun({
-          text: 'Ejecución integral de saneamiento ambiental, acarreo en vacuum, sandblasting, soldadura de piso API 653, alquiler de equipos y telemetría.',
+          text: profile.coverCaption,
           font: 'Calibri',
           size: 17,
           italics: true,
@@ -972,9 +1053,9 @@ export async function generateLetter5PageBrochureDocxBlob(
           ],
         }),
         ...[
-          ['Misión', 'Proveer soluciones integrales en saneamiento ambiental, limpieza de fosas, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura de piso API 653 y telemetría industrial.'],
-          ['Visión', 'Consolidarnos como el aliado estratégico líder en mantenimiento petrolero, ambiental e instrumentación remota con cero accidentes.'],
-          ['Valores', 'Seguridad Industrial Primero · Rigor Normativo (API / ASME / SSPC / RACDA) · Flota Propia · Innovación Tecnológica con Empresa Aliada.'],
+          ['Misión', profile.missionText],
+          ['Visión', profile.visionText],
+          ['Valores', profile.valuesText],
         ].map(
           ([k, v]) =>
             new TableRow({
@@ -1023,7 +1104,7 @@ export async function generateLetter5PageBrochureDocxBlob(
                   children: [new TextRun({ text: 'POLÍTICA INTEGRADA DE LA CALIDAD, SEGURIDAD Y AMBIENTE (SIAHO)', font: 'Calibri', size: 18, bold: true, color: 'B45309' })],
                 }),
                 new Paragraph({
-                  children: [new TextRun({ text: 'Operamos bajo estricto control QA/QC y normativa SIHO-A / RACDA, garantizando calificación WPS/PQR/WPQ, monitoreo atmosférico (O2 / LEL / H2S), gestión ambiental de lodos y dossier documental completo.', font: 'Calibri', size: 18, color: '334155' })],
+                  children: [new TextRun({ text: profile.siahoPolicyText, font: 'Calibri', size: 18, color: '334155' })],
                 }),
               ],
             }),
@@ -1132,8 +1213,6 @@ export async function generateLetter5PageBrochureDocxBlob(
       new TableRow({
         cantSplit: true,
         children: pair.map((act) => {
-          const imgData = loadedImages[act.id];
-          const imgFit = imgData ? fitSize(imgData.width, imgData.height, 225, 138) : null;
           return new TableCell({
             width: { size: galColW, type: WidthType.DXA },
             borders: allCardBorders,
@@ -1143,10 +1222,14 @@ export async function generateLetter5PageBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 80 },
-                children:
-                  imgData && imgFit
-                    ? [new ImageRun({ type: 'png', data: imgData.pngBytes, transformation: imgFit })]
-                    : [],
+                children: buildDualOrSingleDocxRuns(
+                  loadedImages[act.id],
+                  loadedSecondaryImages[act.id],
+                  225,
+                  138,
+                  106,
+                  98
+                ),
               }),
               new Paragraph({
                 spacing: { after: 40 },
@@ -1184,10 +1267,6 @@ export async function generateLetter5PageBrochureDocxBlob(
   const equipAct = activities.find((a) => a.id === 'alquiler_equipos') ?? activities[2];
   const techAct =
     activities.find((a) => a.isTechAlliance) ?? activities[activities.length - 1];
-  const equipImg = loadedImages[equipAct.id];
-  const techImg = loadedImages[techAct.id];
-  const equipFit = equipImg ? fitSize(equipImg.width, equipImg.height, 225, 138) : null;
-  const techFit = techImg ? fitSize(techImg.width, techImg.height, 225, 138) : null;
 
   const page5Nodes: (Paragraph | Table)[] = [
     new Paragraph({ children: [new PageBreak()] }),
@@ -1208,7 +1287,14 @@ export async function generateLetter5PageBrochureDocxBlob(
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
                   spacing: { after: 80 },
-                  children: equipImg && equipFit ? [new ImageRun({ type: 'png', data: equipImg.pngBytes, transformation: equipFit })] : [],
+                  children: buildDualOrSingleDocxRuns(
+                    loadedImages[equipAct.id],
+                    loadedSecondaryImages[equipAct.id],
+                    225,
+                    138,
+                    106,
+                    98
+                  ),
                 }),
                 new Paragraph({
                   spacing: { after: 35 },
@@ -1228,7 +1314,14 @@ export async function generateLetter5PageBrochureDocxBlob(
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
                   spacing: { after: 80 },
-                  children: techImg && techFit ? [new ImageRun({ type: 'png', data: techImg.pngBytes, transformation: techFit })] : [],
+                  children: buildDualOrSingleDocxRuns(
+                    loadedImages[techAct.id],
+                    loadedSecondaryImages[techAct.id],
+                    225,
+                    138,
+                    106,
+                    98
+                  ),
                 }),
                 new Paragraph({
                   spacing: { after: 35 },
@@ -1439,8 +1532,14 @@ export async function generateTrifoldBrochurePdfBlob(
   payload: BrochureExportPayload
 ): Promise<Blob> {
   const { profile, activities } = payload;
-  const { loadedLogo, loadedQr, loadedImages, loadedCoverHero } =
-    await preloadPayloadMedia(payload);
+  const {
+    loadedLogo,
+    loadedQr,
+    loadedImages,
+    loadedSecondaryImages,
+    loadedCoverHero,
+    loadedCoverSecondary,
+  } = await preloadPayloadMedia(payload);
 
   // US Letter Landscape: 279.4 x 215.9 mm -> 3 panels of 93.13 mm
   const doc = new jsPDF({
@@ -1565,26 +1664,21 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(147, 197, 253);
   doc.roundedRect(c1X, y1, pInnerW, c1PhotoH, 1.5, 1.5, 'FD');
-  if (loadedCoverHero) {
-    drawAspectFitImagePdf(
-      doc,
-      loadedCoverHero.jpegDataUrl,
-      loadedCoverHero.width,
-      loadedCoverHero.height,
-      c1X + 1.5,
-      y1 + 1.5,
-      pInnerW - 3,
-      c1PhotoH - 3
-    );
-  }
+  drawDualOrSinglePhotoPdf(
+    doc,
+    loadedCoverHero,
+    loadedCoverSecondary,
+    c1X + 1.5,
+    y1 + 1.5,
+    pInnerW - 3,
+    c1PhotoH - 3,
+    1.8
+  );
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(7);
   doc.setTextColor(51, 65, 85);
-  const c1Cap = doc.splitTextToSize(
-    'Operaciones certificadas en plantas petroleras y patios de tanques.',
-    pInnerW
-  ) as string[];
-  doc.text(c1Cap, c1X + pInnerW / 2, y1 + c1PhotoH + 4.5, { align: 'center' });
+  const c1Cap = doc.splitTextToSize(profile.coverCaption, pInnerW) as string[];
+  doc.text(c1Cap.slice(0, 2), c1X + pInnerW / 2, y1 + c1PhotoH + 4.5, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
@@ -1613,19 +1707,16 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(c2X, y2, pInnerW, c2PhotoH, 1.5, 1.5, 'FD');
-  const sanImg = loadedImages[saneamientoAct.id];
-  if (sanImg) {
-    drawAspectFitImagePdf(
-      doc,
-      sanImg.jpegDataUrl,
-      sanImg.width,
-      sanImg.height,
-      c2X + 1.5,
-      y2 + 1.5,
-      pInnerW - 3,
-      c2PhotoH - 3
-    );
-  }
+  drawDualOrSinglePhotoPdf(
+    doc,
+    loadedImages[saneamientoAct.id],
+    loadedSecondaryImages[saneamientoAct.id],
+    c2X + 1.5,
+    y2 + 1.5,
+    pInnerW - 3,
+    c2PhotoH - 3,
+    1.8
+  );
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
@@ -1642,21 +1733,15 @@ export async function generateTrifoldBrochurePdfBlob(
   y2 += 5.5;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
+  doc.setFontSize(7.6);
   doc.setTextColor(15, 23, 42);
-  const misLines = doc.splitTextToSize(
-    'Misión: Proveer soluciones integrales en saneamiento de fosas, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura API 653 y telemetría.',
-    pInnerW
-  ) as string[];
-  doc.text(misLines, c2X, y2);
-  y2 += misLines.length * 3.8 + 3;
+  const misLines = doc.splitTextToSize(`Misión: ${profile.missionText}`, pInnerW) as string[];
+  doc.text(misLines.slice(0, 4), c2X, y2);
+  y2 += Math.min(4, misLines.length) * 3.6 + 2.5;
 
   doc.setFont('helvetica', 'normal');
-  const visLines = doc.splitTextToSize(
-    'Visión: Ser el aliado líder en mantenimiento petrolero, ambiental e instrumentación remota con cero incidentes.',
-    pInnerW
-  ) as string[];
-  doc.text(visLines, c2X, y2);
+  const visLines = doc.splitTextToSize(`Visión: ${profile.visionText}`, pInnerW) as string[];
+  doc.text(visLines.slice(0, 4), c2X, y2);
 
   // --- Col 3 (Der): Servicios Medulares (Blanco con viñetas claras) ---
   const c3X = panelW * 2 + padX;
@@ -1739,19 +1824,16 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(c1X, y21, pInnerW, p21PhotoH, 1.5, 1.5, 'FD');
-  const solImg = loadedImages[soldaduraAct.id];
-  if (solImg) {
-    drawAspectFitImagePdf(
-      doc,
-      solImg.jpegDataUrl,
-      solImg.width,
-      solImg.height,
-      c1X + 1.5,
-      y21 + 1.5,
-      pInnerW - 3,
-      p21PhotoH - 3
-    );
-  }
+  drawDualOrSinglePhotoPdf(
+    doc,
+    loadedImages[soldaduraAct.id],
+    loadedSecondaryImages[soldaduraAct.id],
+    c1X + 1.5,
+    y21 + 1.5,
+    pInnerW - 3,
+    p21PhotoH - 3,
+    1.8
+  );
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
@@ -1774,13 +1856,10 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setTextColor(180, 83, 9);
   doc.text('CALIDAD GARANTIZADA & SIAHO', c1X + 5, y21 + 7);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.4);
   doc.setTextColor(51, 65, 85);
-  const calText = doc.splitTextToSize(
-    'Procedimientos homologados (WPS/PQR/WPQ), limpieza abrasiva SSPC-SP10, caja de vacío, transporte Vacuum RACDA y Dossier As-Built certificado.',
-    pInnerW - 8
-  ) as string[];
-  doc.text(calText, c1X + 5, y21 + 13);
+  const calText = doc.splitTextToSize(profile.siahoPolicyText, pInnerW - 8) as string[];
+  doc.text(calText.slice(0, 5), c1X + 5, y21 + 13);
 
   // --- Col 2 (Centro): Alianza Tecnológica (Instrumentación y Telemetría) + Foto + Tabla ---
   doc.setFillColor(29, 78, 216);
@@ -1805,19 +1884,16 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(239, 246, 255);
   doc.setDrawColor(147, 197, 253);
   doc.roundedRect(c2X, y22, pInnerW, p22PhotoH, 1.5, 1.5, 'FD');
-  const tImg = loadedImages[techAct.id];
-  if (tImg) {
-    drawAspectFitImagePdf(
-      doc,
-      tImg.jpegDataUrl,
-      tImg.width,
-      tImg.height,
-      c2X + 1.5,
-      y22 + 1.5,
-      pInnerW - 3,
-      p22PhotoH - 3
-    );
-  }
+  drawDualOrSinglePhotoPdf(
+    doc,
+    loadedImages[techAct.id],
+    loadedSecondaryImages[techAct.id],
+    c2X + 1.5,
+    y22 + 1.5,
+    pInnerW - 3,
+    p22PhotoH - 3,
+    1.8
+  );
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
@@ -1973,8 +2049,14 @@ export async function generateTrifoldBrochureDocxBlob(
   payload: BrochureExportPayload
 ): Promise<Blob> {
   const { profile, activities } = payload;
-  const { loadedLogo, loadedQr, loadedImages, loadedCoverHero } =
-    await preloadPayloadMedia(payload);
+  const {
+    loadedLogo,
+    loadedQr,
+    loadedImages,
+    loadedSecondaryImages,
+    loadedCoverHero,
+    loadedCoverSecondary,
+  } = await preloadPayloadMedia(payload);
 
   // US Letter Landscape: 15840 x 12240 twips, margins 540 twips -> 14760 twips across 3 equal panels (4920 each)
   const totalW = 14760;
@@ -1987,11 +2069,8 @@ export async function generateTrifoldBrochureDocxBlob(
     right: slateBorder,
   };
 
-  // Safe inner image width <= 190px (2850 twips) inside 4920-twip column with 320+320 padding
+  // Safe inner image width <= 190px (single) or <= 90px x 2 (dual) inside 4920-twip column
   const logoFit = loadedLogo ? fitSize(loadedLogo.width, loadedLogo.height, 140, 50) : null;
-  const heroFit = loadedCoverHero
-    ? fitSize(loadedCoverHero.width, loadedCoverHero.height, 190, 112)
-    : null;
   const qrFit = loadedQr ? fitSize(loadedQr.width, loadedQr.height, 76, 76) : null;
 
   const saneamientoAct =
@@ -2006,13 +2085,6 @@ export async function generateTrifoldBrochureDocxBlob(
     activities.find((a) => a.id === 'soldadura_piso') ?? activities[4];
   const techAct =
     activities.find((a) => a.isTechAlliance) ?? activities[activities.length - 1];
-
-  const sanImg = loadedImages[saneamientoAct.id];
-  const sanFit = sanImg ? fitSize(sanImg.width, sanImg.height, 190, 105) : null;
-  const solImg = loadedImages[soldaduraAct.id];
-  const solFit = solImg ? fitSize(solImg.width, solImg.height, 190, 105) : null;
-  const techImg = loadedImages[techAct.id];
-  const techFit = techImg ? fitSize(techImg.width, techImg.height, 190, 105) : null;
 
   // HOJA 1 — FRENTE (Portada Soft Ice-Blue | Quiénes Somos + Foto | Servicios Medulares)
   const sheet1Table = new Table({
@@ -2059,15 +2131,19 @@ export async function generateTrifoldBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 60 },
-                children:
-                  loadedCoverHero && heroFit
-                    ? [new ImageRun({ type: 'png', data: loadedCoverHero.pngBytes, transformation: heroFit })]
-                    : [],
+                children: buildDualOrSingleDocxRuns(
+                  loadedCoverHero,
+                  loadedCoverSecondary,
+                  190,
+                  112,
+                  90,
+                  85
+                ),
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 120 },
-                children: [new TextRun({ text: 'Operaciones certificadas en campo.', font: 'Calibri', size: 15, italics: true, color: '475569' })],
+                children: [new TextRun({ text: profile.coverCaption, font: 'Calibri', size: 14, italics: true, color: '475569' })],
               }),
               new Paragraph({
                 spacing: { before: 40 },
@@ -2095,7 +2171,14 @@ export async function generateTrifoldBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 50 },
-                children: sanImg && sanFit ? [new ImageRun({ type: 'png', data: sanImg.pngBytes, transformation: sanFit })] : [],
+                children: buildDualOrSingleDocxRuns(
+                  loadedImages[saneamientoAct.id],
+                  loadedSecondaryImages[saneamientoAct.id],
+                  190,
+                  105,
+                  90,
+                  85
+                ),
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -2108,10 +2191,10 @@ export async function generateTrifoldBrochureDocxBlob(
               }),
               new Paragraph({
                 spacing: { after: 60 },
-                children: [new TextRun({ text: 'Misión: Proveer soluciones integrales en saneamiento de fosas, vacuum, equipos, sandblasting, soldadura API 653 y telemetría.', font: 'Calibri', size: 16, color: '334155' })],
+                children: [new TextRun({ text: `Misión: ${profile.missionText}`, font: 'Calibri', size: 15, color: '334155' })],
               }),
               new Paragraph({
-                children: [new TextRun({ text: 'Visión: Ser el aliado líder en mantenimiento petrolero, ambiental e instrumentación remota.', font: 'Calibri', size: 16, color: '334155' })],
+                children: [new TextRun({ text: `Visión: ${profile.visionText}`, font: 'Calibri', size: 15, color: '334155' })],
               }),
             ],
           }),
@@ -2176,7 +2259,14 @@ export async function generateTrifoldBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 50 },
-                children: solImg && solFit ? [new ImageRun({ type: 'png', data: solImg.pngBytes, transformation: solFit })] : [],
+                children: buildDualOrSingleDocxRuns(
+                  loadedImages[soldaduraAct.id],
+                  loadedSecondaryImages[soldaduraAct.id],
+                  190,
+                  105,
+                  90,
+                  85
+                ),
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -2190,7 +2280,7 @@ export async function generateTrifoldBrochureDocxBlob(
               }),
               new Paragraph({
                 shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFBEB' },
-                children: [new TextRun({ text: 'Procedimientos WPS/PQR/WPQ homologados, caja de vacío, transporte Vacuum RACDA y Dossier As-Built certificado.', font: 'Calibri', size: 16, color: '334155' })],
+                children: [new TextRun({ text: profile.siahoPolicyText, font: 'Calibri', size: 15, color: '334155' })],
               }),
             ],
           }),
@@ -2214,7 +2304,14 @@ export async function generateTrifoldBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 50 },
-                children: techImg && techFit ? [new ImageRun({ type: 'png', data: techImg.pngBytes, transformation: techFit })] : [],
+                children: buildDualOrSingleDocxRuns(
+                  loadedImages[techAct.id],
+                  loadedSecondaryImages[techAct.id],
+                  190,
+                  105,
+                  90,
+                  85
+                ),
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,

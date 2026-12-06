@@ -12,6 +12,7 @@ import {
   Download,
   Edit3,
   FileText,
+  ImagePlus,
   Layers,
   Loader2,
   Mail,
@@ -23,6 +24,7 @@ import {
   RotateCcw,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { OfficialLogo } from '../OfficialLogo';
 import {
@@ -61,6 +63,39 @@ import {
 } from './BrochureEditorialPreviews';
 
 type BrochureViewMode = 'brochure' | 'carta_5p' | 'triptico_6c' | 'presentacion';
+type TextEditorTab = 'identidad' | 'estrategia' | 'alianza_contacto' | 'servicios';
+
+function DualOrSinglePhotoView({
+  primaryUrl,
+  secondaryUrl,
+  alt,
+  singleClassName,
+  dualClassName,
+}: {
+  primaryUrl: string;
+  secondaryUrl?: string;
+  alt: string;
+  singleClassName: string;
+  dualClassName: string;
+}) {
+  if (secondaryUrl) {
+    return (
+      <div className="grid grid-cols-2 gap-2">
+        <img
+          src={primaryUrl}
+          alt={`${alt} (Foto 1)`}
+          className={dualClassName}
+        />
+        <img
+          src={secondaryUrl}
+          alt={`${alt} (Foto 2)`}
+          className={dualClassName}
+        />
+      </div>
+    );
+  }
+  return <img src={primaryUrl} alt={alt} className={singleClassName} />;
+}
 
 export function CompanyBrochureModuleView() {
   const [viewMode, setViewMode] = useState<BrochureViewMode>('brochure');
@@ -77,6 +112,9 @@ export function CompanyBrochureModuleView() {
   >({});
 
   const [showTextEditor, setShowTextEditor] = useState<boolean>(false);
+  const [editorTab, setEditorTab] = useState<TextEditorTab>('identidad');
+  const [editingActivityId, setEditingActivityId] =
+    useState<BrochureActivityId>('saneamiento_fosas');
   const [editingCommercialTable, setEditingCommercialTable] = useState<boolean>(false);
   const [newContactLabel, setNewContactLabel] = useState<string>('');
   const [newContactValue, setNewContactValue] = useState<string>('');
@@ -104,8 +142,15 @@ export function CompanyBrochureModuleView() {
       const ov = textOverrides[act.id];
       return {
         ...act,
+        categoryLabel: ov?.categoryLabel?.trim() ? ov.categoryLabel : act.categoryLabel,
         title: ov?.title?.trim() ? ov.title : act.title,
+        subtitle: ov?.subtitle?.trim() ? ov.subtitle : act.subtitle,
         description: ov?.description?.trim() ? ov.description : act.description,
+        highlights:
+          Array.isArray(ov?.highlights) && ov.highlights.some((h) => h.trim().length > 0)
+            ? ov.highlights
+            : act.highlights,
+        normativeTags: ov?.normativeTags?.trim() ? ov.normativeTags : act.normativeTags,
       };
     });
   }, [textOverrides]);
@@ -119,6 +164,20 @@ export function CompanyBrochureModuleView() {
       customPhotos.cover_hero?.dataUrl ||
       customPhotos[mergedActivities[0].id]?.dataUrl ||
       mergedActivities[0].defaultImageUrl;
+    return map;
+  }, [mergedActivities, customPhotos]);
+
+  const resolvedSecondaryImages = useMemo<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    if (customPhotos.cover_hero_2?.dataUrl) {
+      map.cover_hero = customPhotos.cover_hero_2.dataUrl;
+    }
+    mergedActivities.forEach((act) => {
+      const secKey = `${act.id}_2`;
+      if (customPhotos[secKey]?.dataUrl) {
+        map[act.id] = customPhotos[secKey].dataUrl;
+      }
+    });
     return map;
   }, [mergedActivities, customPhotos]);
 
@@ -137,7 +196,7 @@ export function CompanyBrochureModuleView() {
 
   const handleActivityTextChange = (
     activityId: BrochureActivityId,
-    field: 'title' | 'description',
+    field: 'categoryLabel' | 'title' | 'subtitle' | 'description' | 'normativeTags',
     value: string
   ) => {
     setTextOverrides((prev) => {
@@ -150,6 +209,36 @@ export function CompanyBrochureModuleView() {
       };
       saveBrochureTextOverrides(next);
       return next;
+    });
+  };
+
+  const handleActivityHighlightsChange = (
+    activityId: BrochureActivityId,
+    highlights: string[]
+  ) => {
+    setTextOverrides((prev) => {
+      const next: BrochureTextOverrideMap = {
+        ...prev,
+        [activityId]: {
+          ...prev[activityId],
+          highlights,
+        },
+      };
+      saveBrochureTextOverrides(next);
+      return next;
+    });
+  };
+
+  const handleResetSingleActivity = (activityId: BrochureActivityId) => {
+    setTextOverrides((prev) => {
+      const next = { ...prev };
+      delete next[activityId];
+      saveBrochureTextOverrides(next);
+      return next;
+    });
+    setStatusFeedback({
+      kind: 'ok',
+      message: 'Textos de la actividad restaurados a su versión base.',
     });
   };
 
@@ -291,7 +380,7 @@ export function CompanyBrochureModuleView() {
     }
   };
 
-  const handleRestorePhoto = async (slotId: string) => {
+  const handleRestorePhoto = async (slotId: string, customMessage?: string) => {
     await deleteBrochureCustomPhoto(slotId);
     setCustomPhotos((prev) => {
       const next = { ...prev };
@@ -300,7 +389,7 @@ export function CompanyBrochureModuleView() {
     });
     setStatusFeedback({
       kind: 'ok',
-      message: 'Fotografía estratégica original restaurada.',
+      message: customMessage ?? 'Fotografía estratégica original restaurada.',
     });
   };
 
@@ -312,6 +401,7 @@ export function CompanyBrochureModuleView() {
         profile,
         activities: mergedActivities,
         resolvedImages,
+        resolvedSecondaryImages,
       };
       const dateStr = new Date().toISOString().slice(0, 10);
       let blob: Blob;
@@ -355,6 +445,7 @@ export function CompanyBrochureModuleView() {
         profile,
         activities: mergedActivities,
         resolvedImages,
+        resolvedSecondaryImages,
       };
       const dateStr = new Date().toISOString().slice(0, 10);
       let blob: Blob;
@@ -394,8 +485,12 @@ export function CompanyBrochureModuleView() {
   const totalSlides = mergedActivities.length + 2;
 
   const renderPhotoUploadControls = (slotId: string, lightOnDark = false) => {
+    const secondSlotId = `${slotId}_2`;
     const hasCustom = Boolean(customPhotos[slotId]);
+    const hasSecond = Boolean(customPhotos[secondSlotId]);
     const isBusy = uploadingSlot === slotId;
+    const isSecondBusy = uploadingSlot === secondSlotId;
+
     return (
       <div className="flex flex-wrap items-center gap-1.5">
         <input
@@ -406,8 +501,19 @@ export function CompanyBrochureModuleView() {
           accept="image/*"
           onChange={(e) => void handlePhotoFileSelected(slotId, e)}
           className="hidden"
-          aria-label={`Subir foto desde dispositivo para ${slotId}`}
+          aria-label={`Subir foto principal desde dispositivo para ${slotId}`}
         />
+        <input
+          ref={(el) => {
+            fileInputRefs.current[secondSlotId] = el;
+          }}
+          type="file"
+          accept="image/*"
+          onChange={(e) => void handlePhotoFileSelected(secondSlotId, e)}
+          className="hidden"
+          aria-label={`Subir segunda foto opcional desde dispositivo para ${slotId}`}
+        />
+
         <button
           type="button"
           onClick={() => handlePickPhotoClick(slotId)}
@@ -423,7 +529,7 @@ export function CompanyBrochureModuleView() {
           ) : (
             <Upload className="h-3.5 w-3.5" />
           )}
-          <span>{hasCustom ? 'Cambiar Foto Guardada' : 'Cambiar Foto (Dispositivo)'}</span>
+          <span>{hasCustom ? 'Cambiar Foto 1' : 'Cambiar Foto'}</span>
         </button>
 
         {hasCustom && (
@@ -439,6 +545,48 @@ export function CompanyBrochureModuleView() {
           >
             <RotateCcw className="h-3 w-3" />
             <span>Original</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => handlePickPhotoClick(secondSlotId)}
+          disabled={isSecondBusy}
+          title="Insertar o cambiar una 2ª fotografía opcional junto a la principal"
+          className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+            lightOnDark
+              ? 'border border-sky-300/40 bg-slate-900/80 text-sky-200 hover:bg-sky-700 hover:text-white'
+              : hasSecond
+                ? 'border border-blue-300 bg-blue-50 text-blue-900 hover:bg-blue-100'
+                : 'border border-dashed border-slate-300 bg-slate-50 text-slate-700 hover:border-blue-500 hover:bg-blue-50 hover:text-blue-900'
+          }`}
+        >
+          {isSecondBusy ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <ImagePlus className="h-3.5 w-3.5" />
+          )}
+          <span>{hasSecond ? 'Cambiar 2ª Foto' : '+ 2ª Foto (Opcional)'}</span>
+        </button>
+
+        {hasSecond && (
+          <button
+            type="button"
+            onClick={() =>
+              void handleRestorePhoto(
+                secondSlotId,
+                'Segunda fotografía opcional eliminada.'
+              )
+            }
+            title="Quitar segunda fotografía opcional"
+            className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+              lightOnDark
+                ? 'border border-white/25 bg-slate-900/80 text-slate-200 hover:bg-rose-800 hover:text-white'
+                : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+            }`}
+          >
+            <X className="h-3 w-3" />
+            <span>Quitar 2ª</span>
           </button>
         )}
       </div>
@@ -595,82 +743,237 @@ export function CompanyBrochureModuleView() {
           </div>
         )}
 
-        {/* Collapsible Editorial Text & Ally Partner Customizer */}
+        {/* Collapsible Professional Full Editorial Studio Customizer */}
         {showTextEditor && (
-          <div className="mt-4 space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+          <div className="mt-4 space-y-4 rounded-lg border border-slate-300 bg-slate-50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                  Editor de Datos Corporativos, Alianza Tecnológica y Contacto
+                <h3 className="text-xs font-bold uppercase tracking-wider text-blue-900">
+                  Editor Profesional de Contenido (Brochure, Carta, Tríptico y Presentación)
                 </h3>
                 <p className="text-[11px] text-slate-600">
-                  Los cambios se guardan automáticamente en este dispositivo y se reflejan en las descargas Word y PDF.
+                  Edite cualquier texto institucional, misión, visión, SIAHO, contacto comercial o ficha de servicio. Todo se guarda en el dispositivo y se exporta a Word y PDF.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleResetTexts}
-                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                className="inline-flex min-h-[34px] items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
               >
                 <RotateCcw className="h-3 w-3" />
                 Restaurar Textos Base
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-800">
-                Nombre / Eslogan Corporativo
-                <input
-                  type="text"
-                  value={profile.tagline}
-                  onChange={(e) => handleProfileChange('tagline', e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
-                />
-              </label>
+            {/* Editor Section Tabs */}
+            <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2.5">
+              {(
+                [
+                  ['identidad', '1. Identidad y Portada'],
+                  ['estrategia', '2. Misión, Visión & SIAHO'],
+                  ['alianza_contacto', '3. Alianza & Contacto'],
+                  ['servicios', '4. Portafolio de Servicios (01–06)'],
+                ] as [TextEditorTab, string][]
+              ).map(([tabKey, tabLabel]) => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => setEditorTab(tabKey)}
+                  className={`inline-flex min-h-[34px] items-center rounded-md border px-3 py-1 text-xs font-semibold transition-colors ${
+                    editorTab === tabKey
+                      ? 'border-blue-800 bg-blue-800 text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-blue-500 hover:text-blue-900'
+                  }`}
+                >
+                  {tabLabel}
+                </button>
+              ))}
+            </div>
 
-              <label className="block text-xs font-semibold text-slate-800">
-                Empresa Aliada (Instrumentación y Telemetría)
-                <input
-                  type="text"
-                  value={profile.allyCompanyName}
-                  onChange={(e) => handleProfileChange('allyCompanyName', e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
-                />
-              </label>
-
-              <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
-                Titular de Portada
-                <input
-                  type="text"
-                  value={profile.heroTitle}
-                  onChange={(e) => handleProfileChange('heroTitle', e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
-                />
-              </label>
-
-              <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
-                Resumen Ejecutivo Corporativo
-                <textarea
-                  rows={2}
-                  value={profile.heroSummary}
-                  onChange={(e) => handleProfileChange('heroSummary', e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
-                />
-              </label>
-
-              <label className="block text-xs font-semibold text-slate-800">
-                Dirección / Cobertura Operativa
-                <input
-                  type="text"
-                  value={profile.contactAddress}
-                  onChange={(e) => handleProfileChange('contactAddress', e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
-                />
-              </label>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {editorTab === 'identidad' && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <label className="block text-xs font-semibold text-slate-800">
-                  Correo Comercial
+                  Razón Social / Empresa
+                  <input
+                    type="text"
+                    value={profile.companyName}
+                    onChange={(e) => handleProfileChange('companyName', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800">
+                  Registro Fiscal (RIF)
+                  <input
+                    type="text"
+                    value={profile.rif}
+                    onChange={(e) => handleProfileChange('rif', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                  Eslogan / Línea de Especialidades
+                  <input
+                    type="text"
+                    value={profile.tagline}
+                    onChange={(e) => handleProfileChange('tagline', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                  Titular Principal de Portada
+                  <input
+                    type="text"
+                    value={profile.heroTitle}
+                    onChange={(e) => handleProfileChange('heroTitle', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                  Resumen Ejecutivo (Quiénes Somos)
+                  <textarea
+                    rows={3}
+                    value={profile.heroSummary}
+                    onChange={(e) => handleProfileChange('heroSummary', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                  Pie de Foto Estratégico de Portada
+                  <input
+                    type="text"
+                    value={profile.coverCaption}
+                    onChange={(e) => handleProfileChange('coverCaption', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800">
+                  Responsable / Firma Institucional
+                  <input
+                    type="text"
+                    value={profile.directorSignatureName}
+                    onChange={(e) =>
+                      handleProfileChange('directorSignatureName', e.target.value)
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800">
+                  Cargo / Planificación en Pie Institucional
+                  <input
+                    type="text"
+                    value={profile.directorSignatureRole}
+                    onChange={(e) =>
+                      handleProfileChange('directorSignatureRole', e.target.value)
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+              </div>
+            )}
+
+            {editorTab === 'estrategia' && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <label className="block text-xs font-semibold text-slate-800">
+                  Misión Corporativa
+                  <textarea
+                    rows={3}
+                    value={profile.missionText}
+                    onChange={(e) => handleProfileChange('missionText', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800">
+                  Visión Corporativa
+                  <textarea
+                    rows={3}
+                    value={profile.visionText}
+                    onChange={(e) => handleProfileChange('visionText', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                  Valores Corporativos
+                  <input
+                    type="text"
+                    value={profile.valuesText}
+                    onChange={(e) => handleProfileChange('valuesText', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                  Política Integrada de Calidad, Seguridad y Ambiente (SIAHO)
+                  <textarea
+                    rows={3}
+                    value={profile.siahoPolicyText}
+                    onChange={(e) =>
+                      handleProfileChange('siahoPolicyText', e.target.value)
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+              </div>
+            )}
+
+            {editorTab === 'alianza_contacto' && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <label className="block text-xs font-semibold text-slate-800">
+                  Nombre / Etiqueta de Empresa Aliada
+                  <input
+                    type="text"
+                    value={profile.allyCompanyName}
+                    onChange={(e) =>
+                      handleProfileChange('allyCompanyName', e.target.value)
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800">
+                  Titular Tecnológico (Instrumentación &amp; Telemetría)
+                  <input
+                    type="text"
+                    value={profile.allyFocusHeadline}
+                    onChange={(e) =>
+                      handleProfileChange('allyFocusHeadline', e.target.value)
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                  Descripción de Alianza Tecnológica
+                  <textarea
+                    rows={2}
+                    value={profile.allySummary}
+                    onChange={(e) => handleProfileChange('allySummary', e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                  Dirección / Cobertura Operativa
+                  <input
+                    type="text"
+                    value={profile.contactAddress}
+                    onChange={(e) =>
+                      handleProfileChange('contactAddress', e.target.value)
+                    }
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  />
+                </label>
+
+                <label className="block text-xs font-semibold text-slate-800">
+                  Correo Comercial (y QR)
                   <input
                     type="text"
                     value={profile.contactEmail}
@@ -678,6 +981,7 @@ export function CompanyBrochureModuleView() {
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
                   />
                 </label>
+
                 <label className="block text-xs font-semibold text-slate-800">
                   Teléfono / Guardia Técnica
                   <input
@@ -688,7 +992,174 @@ export function CompanyBrochureModuleView() {
                   />
                 </label>
               </div>
-            </div>
+            )}
+
+            {editorTab === 'servicios' && (() => {
+              const activeAct =
+                mergedActivities.find((a) => a.id === editingActivityId) ??
+                mergedActivities[0];
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {mergedActivities.map((act) => (
+                        <button
+                          key={act.id}
+                          type="button"
+                          onClick={() => setEditingActivityId(act.id)}
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                            activeAct.id === act.id
+                              ? 'border-amber-600 bg-amber-600 text-white'
+                              : 'border-slate-300 bg-white text-slate-700 hover:border-amber-500'
+                          }`}
+                        >
+                          {act.orderNumber} · {act.title.split(' ')[0]}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleResetSingleActivity(activeAct.id)}
+                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Restaurar {activeAct.orderNumber}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-3.5 md:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-800">
+                      Categoría / Área ({activeAct.orderNumber})
+                      <input
+                        type="text"
+                        value={activeAct.categoryLabel}
+                        onChange={(e) =>
+                          handleActivityTextChange(
+                            activeAct.id,
+                            'categoryLabel',
+                            e.target.value
+                          )
+                        }
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+
+                    <label className="block text-xs font-semibold text-slate-800">
+                      Estándares / Normativa Aplicable
+                      <input
+                        type="text"
+                        value={activeAct.normativeTags}
+                        onChange={(e) =>
+                          handleActivityTextChange(
+                            activeAct.id,
+                            'normativeTags',
+                            e.target.value
+                          )
+                        }
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+
+                    <label className="block text-xs font-semibold text-slate-800">
+                      Título de la Actividad
+                      <input
+                        type="text"
+                        value={activeAct.title}
+                        onChange={(e) =>
+                          handleActivityTextChange(activeAct.id, 'title', e.target.value)
+                        }
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+
+                    <label className="block text-xs font-semibold text-slate-800">
+                      Subtítulo Técnico
+                      <input
+                        type="text"
+                        value={activeAct.subtitle}
+                        onChange={(e) =>
+                          handleActivityTextChange(
+                            activeAct.id,
+                            'subtitle',
+                            e.target.value
+                          )
+                        }
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+
+                    <label className="block text-xs font-semibold text-slate-800 md:col-span-2">
+                      Descripción Técnica
+                      <textarea
+                        rows={3}
+                        value={activeAct.description}
+                        onChange={(e) =>
+                          handleActivityTextChange(
+                            activeAct.id,
+                            'description',
+                            e.target.value
+                          )
+                        }
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                      />
+                    </label>
+
+                    <div className="space-y-2 md:col-span-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-800">
+                          Puntos Destacados / Viñetas ({activeAct.highlights.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleActivityHighlightsChange(activeAct.id, [
+                              ...activeAct.highlights,
+                              'Nuevo alcance técnico o capacidad certificada',
+                            ])
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-blue-300 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-900 hover:bg-blue-100"
+                        >
+                          <Plus className="h-3 w-3" />
+                          Agregar Punto
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {activeAct.highlights.map((hl, idx) => (
+                          <div key={idx} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={hl}
+                              onChange={(e) => {
+                                const nextList = [...activeAct.highlights];
+                                nextList[idx] = e.target.value;
+                                handleActivityHighlightsChange(activeAct.id, nextList);
+                              }}
+                              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                              aria-label={`Viñeta ${idx + 1} de ${activeAct.title}`}
+                            />
+                            {activeAct.highlights.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextList = activeAct.highlights.filter(
+                                    (_, i) => i !== idx
+                                  );
+                                  handleActivityHighlightsChange(activeAct.id, nextList);
+                                }}
+                                title="Eliminar viñeta"
+                                className="rounded border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </section>
@@ -761,17 +1232,19 @@ export function CompanyBrochureModuleView() {
                 </div>
               </div>
 
-              {/* Cover Strategic Framed Photo */}
+              {/* Cover Strategic Framed Photo (1 or 2 side-by-side) */}
               <div className="lg:col-span-6">
                 <figure className="overflow-hidden rounded-xl border border-slate-300 bg-slate-50 p-2.5">
-                  <img
-                    src={resolvedImages.cover_hero}
+                  <DualOrSinglePhotoView
+                    primaryUrl={resolvedImages.cover_hero}
+                    secondaryUrl={resolvedSecondaryImages.cover_hero}
                     alt="Portada de operaciones industriales Inversora La Experta B.G., C.A."
-                    className="h-[260px] w-full rounded-lg object-cover sm:h-[330px]"
+                    singleClassName="h-[260px] w-full rounded-lg object-cover sm:h-[330px]"
+                    dualClassName="h-[220px] w-full rounded-lg object-cover sm:h-[280px]"
                   />
                   <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
                     <span className="text-xs italic text-slate-600">
-                      Portada Estratégica · Saneamiento, Vacuum, Sandblasting, API 653 y Telemetría
+                      {profile.coverCaption}
                     </span>
                     {renderPhotoUploadControls('cover_hero', false)}
                   </figcaption>
@@ -790,13 +1263,13 @@ export function CompanyBrochureModuleView() {
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                   <div className="font-bold text-blue-900">Misión</div>
                   <p className="mt-1 leading-relaxed text-slate-600">
-                    Ejecutar soluciones integrales en saneamiento ambiental, limpieza de fosas, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura de piso API 653 y telemetría industrial.
+                    {profile.missionText}
                   </p>
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                   <div className="font-bold text-blue-900">Visión</div>
                   <p className="mt-1 leading-relaxed text-slate-600">
-                    Consolidarnos como aliado estratégico líder en servicios petroleros, ambientales e instrumentación remota con flota propia y cero incidentes.
+                    {profile.visionText}
                   </p>
                 </div>
               </div>
@@ -807,7 +1280,7 @@ export function CompanyBrochureModuleView() {
                 Política Integrada de Calidad, Seguridad y Ambiente (SIAHO)
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-700">
-                Operamos bajo controles QA/QC y normativa SIHO-A / RACDA, garantizando calificación de procedimientos (WPS/PQR/WPQ), monitoreo atmosférico (O₂ / LEL / H₂S), gestión ambiental certificada y trazabilidad documental completa.
+                {profile.siahoPolicyText}
               </p>
             </div>
           </section>
@@ -824,7 +1297,7 @@ export function CompanyBrochureModuleView() {
                 </h3>
               </div>
               <span className="text-xs text-slate-500">
-                Haga clic en &ldquo;Cambiar Foto (Dispositivo)&rdquo; en cualquier tarjeta para personalizar el brochure.
+                Cambie la foto principal o inserte una 2ª foto opcional en cada actividad desde su dispositivo.
               </span>
             </div>
 
@@ -833,24 +1306,27 @@ export function CompanyBrochureModuleView() {
                 .filter((a) => !a.isTechAlliance)
                 .map((act) => {
                   const imgSrc = resolvedImages[act.id] || act.defaultImageUrl;
+                  const secondarySrc = resolvedSecondaryImages[act.id];
                   return (
                     <article
                       key={act.id}
                       className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs"
                     >
                       <figure className="border-b border-slate-200 bg-slate-50 p-3">
-                        <img
-                          src={imgSrc}
+                        <DualOrSinglePhotoView
+                          primaryUrl={imgSrc}
+                          secondaryUrl={secondarySrc}
                           alt={act.title}
-                          className="h-56 w-full rounded-lg object-cover sm:h-60"
+                          singleClassName="h-56 w-full rounded-lg object-cover sm:h-60"
+                          dualClassName="h-52 w-full rounded-lg object-cover sm:h-56"
                         />
                         <figcaption className="mt-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-blue-800">
                             {act.orderNumber} · {act.categoryLabel}
                           </span>
-                          {customPhotos[act.id] && (
-                            <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
-                              Foto personalizada
+                          {(customPhotos[act.id] || secondarySrc) && (
+                            <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                              {secondarySrc ? '2 fotos en paralelo' : 'Foto personalizada'}
                             </span>
                           )}
                         </figcaption>
@@ -991,10 +1467,12 @@ export function CompanyBrochureModuleView() {
                     </div>
 
                     <div className="flex flex-col justify-between bg-white p-4 lg:col-span-6 lg:border-l lg:border-blue-200">
-                      <img
-                        src={imgSrc}
+                      <DualOrSinglePhotoView
+                        primaryUrl={imgSrc}
+                        secondaryUrl={resolvedSecondaryImages[techAct.id]}
                         alt={techAct.title}
-                        className="h-full min-h-[260px] w-full rounded-xl object-cover"
+                        singleClassName="h-full min-h-[260px] w-full rounded-xl object-cover"
+                        dualClassName="h-64 w-full rounded-xl object-cover sm:h-72"
                       />
                       <p className="mt-2.5 text-center text-xs italic text-slate-600">
                         Sensórica inteligente, lazos 4-20 mA / HART y supervisión SCADA remota con empresa aliada.
@@ -1231,6 +1709,7 @@ export function CompanyBrochureModuleView() {
           profile={profile}
           activities={mergedActivities}
           resolvedImages={resolvedImages}
+          resolvedSecondaryImages={resolvedSecondaryImages}
           renderPhotoButton={(slotId, lightOnDark) =>
             renderPhotoUploadControls(slotId, lightOnDark)
           }
@@ -1240,6 +1719,7 @@ export function CompanyBrochureModuleView() {
           profile={profile}
           activities={mergedActivities}
           resolvedImages={resolvedImages}
+          resolvedSecondaryImages={resolvedSecondaryImages}
           renderPhotoButton={(slotId, lightOnDark) =>
             renderPhotoUploadControls(slotId, lightOnDark)
           }
@@ -1307,14 +1787,16 @@ export function CompanyBrochureModuleView() {
                 </div>
                 <div className="lg:col-span-6">
                   <figure className="overflow-hidden rounded-xl border border-slate-300 bg-slate-50 p-2.5">
-                    <img
-                      src={resolvedImages.cover_hero}
+                    <DualOrSinglePhotoView
+                      primaryUrl={resolvedImages.cover_hero}
+                      secondaryUrl={resolvedSecondaryImages.cover_hero}
                       alt="Portada presentación"
-                      className="h-[300px] w-full rounded-lg object-cover sm:h-[350px]"
+                      singleClassName="h-[300px] w-full rounded-lg object-cover sm:h-[350px]"
+                      dualClassName="h-[250px] w-full rounded-lg object-cover sm:h-[300px]"
                     />
                     <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
                       <span className="text-xs italic text-slate-600">
-                        Portada Ejecutiva · Operaciones Petroleras &amp; Ambientales
+                        {profile.coverCaption}
                       </span>
                       {renderPhotoUploadControls('cover_hero', false)}
                     </figcaption>
@@ -1355,10 +1837,12 @@ export function CompanyBrochureModuleView() {
                   </div>
                   <div className="lg:col-span-6">
                     <figure className="overflow-hidden rounded-xl border border-slate-300 bg-slate-50 p-2.5">
-                      <img
-                        src={imgSrc}
+                      <DualOrSinglePhotoView
+                        primaryUrl={imgSrc}
+                        secondaryUrl={resolvedSecondaryImages[act.id]}
                         alt={act.title}
-                        className="h-[300px] w-full rounded-lg object-cover sm:h-[350px]"
+                        singleClassName="h-[300px] w-full rounded-lg object-cover sm:h-[350px]"
+                        dualClassName="h-[250px] w-full rounded-lg object-cover sm:h-[300px]"
                       />
                       <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
                         <span className="inline-flex items-center gap-1.5 text-xs italic text-slate-600">

@@ -12,7 +12,44 @@ interface EditorialPreviewProps {
   profile: BrochureProfileConfig;
   activities: BrochureActivitySection[];
   resolvedImages: Record<string, string>;
+  resolvedSecondaryImages?: Record<string, string>;
   renderPhotoButton: (slotId: string, lightOnDark?: boolean) => ReactNode;
+}
+
+function EditorialPhotoSlot({
+  primaryUrl,
+  secondaryUrl,
+  alt,
+  heightClass = 'h-44',
+}: {
+  primaryUrl: string;
+  secondaryUrl?: string;
+  alt: string;
+  heightClass?: string;
+}) {
+  if (secondaryUrl) {
+    return (
+      <div className="grid grid-cols-2 gap-2">
+        <img
+          src={primaryUrl}
+          alt={`${alt} (Foto 1)`}
+          className={`${heightClass} w-full rounded object-cover`}
+        />
+        <img
+          src={secondaryUrl}
+          alt={`${alt} (Foto 2)`}
+          className={`${heightClass} w-full rounded object-cover`}
+        />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={primaryUrl}
+      alt={alt}
+      className={`${heightClass} w-full rounded object-cover`}
+    />
+  );
 }
 
 function useLiveQrDataUrl(
@@ -56,6 +93,7 @@ export function Letter5PageBrochurePreview({
   profile,
   activities,
   resolvedImages,
+  resolvedSecondaryImages = {},
   renderPhotoButton,
 }: EditorialPreviewProps) {
   const qrUrl = useLiveQrDataUrl(profile, activities, resolvedImages);
@@ -119,14 +157,15 @@ export function Letter5PageBrochurePreview({
           </div>
 
           <figure className="rounded-lg border border-slate-300 bg-slate-50 p-2.5">
-            <img
-              src={resolvedImages.cover_hero}
+            <EditorialPhotoSlot
+              primaryUrl={resolvedImages.cover_hero}
+              secondaryUrl={resolvedSecondaryImages.cover_hero}
               alt="Portada Dossier Tamaño Carta"
-              className="h-60 w-full rounded object-cover sm:h-72"
+              heightClass="h-60 sm:h-72"
             />
             <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
               <span className="text-xs italic text-slate-600">
-                Ejecución integral de saneamiento ambiental, acarreo en vacuum, sandblasting, soldadura de piso API 653, alquiler de equipos y telemetría SCADA.
+                {profile.coverCaption}
               </span>
               {renderPhotoButton('cover_hero')}
             </figcaption>
@@ -162,18 +201,9 @@ export function Letter5PageBrochurePreview({
                 </thead>
                 <tbody>
                   {[
-                    [
-                      'Misión',
-                      'Proveer soluciones integrales en saneamiento ambiental, limpieza de fosas, acarreo de crudo en vacuum, alquiler de equipos, sandblasting, soldadura de piso API 653 y telemetría industrial, garantizando seguridad operacional.',
-                    ],
-                    [
-                      'Visión',
-                      'Consolidarnos como aliado estratégico líder en servicios petroleros, ambientales e instrumentación remota, distinguidos por nuestra flota propia, rigor técnico y cero accidentes.',
-                    ],
-                    [
-                      'Valores Corporativos',
-                      'Seguridad Industrial Primero · Rigor Normativo (API / ASME / SSPC / RACDA) · Solvencia Operativa · Innovación con Empresa Aliada.',
-                    ],
+                    ['Misión', profile.missionText],
+                    ['Visión', profile.visionText],
+                    ['Valores Corporativos', profile.valuesText],
                   ].map(([pilar, decl]) => (
                     <tr key={pilar} className="border-t border-slate-300">
                       <th
@@ -197,7 +227,7 @@ export function Letter5PageBrochurePreview({
               Política Integrada de la Calidad, Seguridad y Ambiente (SIAHO)
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-700">
-              Ejecutamos cada proyecto bajo controles QA/QC y normativa SIHO-A / RACDA, garantizando calificación de procedimientos (WPS/PQR/WPQ), monitoreo atmosférico (O₂ / LEL / H₂S), gestión ambiental de lodos y trazabilidad documental completa.
+              {profile.siahoPolicyText}
             </p>
           </div>
 
@@ -325,10 +355,11 @@ export function Letter5PageBrochurePreview({
                 className="flex flex-col justify-between rounded-lg border border-slate-300 bg-white p-2.5"
               >
                 <div>
-                  <img
-                    src={resolvedImages[act.id] || act.defaultImageUrl}
+                  <EditorialPhotoSlot
+                    primaryUrl={resolvedImages[act.id] || act.defaultImageUrl}
+                    secondaryUrl={resolvedSecondaryImages[act.id]}
                     alt={act.title}
-                    className="h-44 w-full rounded object-cover"
+                    heightClass="h-44"
                   />
                   <figcaption className="mt-2.5 space-y-1 px-1">
                     <div className="text-xs font-bold text-blue-900">
@@ -371,10 +402,11 @@ export function Letter5PageBrochurePreview({
                 }`}
               >
                 <div>
-                  <img
-                    src={resolvedImages[act.id] || act.defaultImageUrl}
+                  <EditorialPhotoSlot
+                    primaryUrl={resolvedImages[act.id] || act.defaultImageUrl}
+                    secondaryUrl={resolvedSecondaryImages[act.id]}
                     alt={act.title}
-                    className="h-44 w-full rounded object-cover"
+                    heightClass="h-44"
                   />
                   <figcaption className="mt-2.5 space-y-1 px-1">
                     <div className="text-xs font-bold text-blue-900">
@@ -547,6 +579,7 @@ export function TrifoldBrochurePreview({
   profile,
   activities,
   resolvedImages,
+  resolvedSecondaryImages = {},
   renderPhotoButton,
 }: EditorialPreviewProps) {
   const qrUrl = useLiveQrDataUrl(profile, activities, resolvedImages);
@@ -601,13 +634,14 @@ export function TrifoldBrochurePreview({
               </p>
 
               <figure className="mt-4 rounded-lg border border-blue-200 bg-white p-2">
-                <img
-                  src={resolvedImages.cover_hero}
+                <EditorialPhotoSlot
+                  primaryUrl={resolvedImages.cover_hero}
+                  secondaryUrl={resolvedSecondaryImages.cover_hero}
                   alt="Portada Tríptico"
-                  className="h-36 w-full rounded object-cover"
+                  heightClass="h-36"
                 />
                 <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
-                  Operaciones certificadas en plantas y patios de tanques.
+                  {profile.coverCaption}
                 </figcaption>
                 <div className="mt-2 flex justify-center">
                   {renderPhotoButton('cover_hero')}
@@ -630,10 +664,11 @@ export function TrifoldBrochurePreview({
               </p>
 
               <figure className="mt-4 rounded-lg border border-slate-300 bg-slate-50 p-2">
-                <img
-                  src={resolvedImages[saneamientoAct.id] || saneamientoAct.defaultImageUrl}
+                <EditorialPhotoSlot
+                  primaryUrl={resolvedImages[saneamientoAct.id] || saneamientoAct.defaultImageUrl}
+                  secondaryUrl={resolvedSecondaryImages[saneamientoAct.id]}
                   alt={saneamientoAct.title}
-                  className="h-36 w-full rounded object-cover"
+                  heightClass="h-36"
                 />
                 <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
                   {saneamientoAct.title}
@@ -648,10 +683,10 @@ export function TrifoldBrochurePreview({
                   MISIÓN &amp; VISIÓN
                 </h4>
                 <p className="text-xs leading-relaxed text-slate-700">
-                  <strong className="text-slate-900">Misión:</strong> Proveer soluciones integrales en saneamiento ambiental, acarreo en vacuum, equipos, sandblasting, soldadura API 653 y telemetría.
+                  <strong className="text-slate-900">Misión:</strong> {profile.missionText}
                 </p>
                 <p className="text-xs leading-relaxed text-slate-700">
-                  <strong className="text-slate-900">Visión:</strong> Consolidarnos como aliado estratégico líder en mantenimiento petrolero e instrumentación remota con cero incidentes.
+                  <strong className="text-slate-900">Visión:</strong> {profile.visionText}
                 </p>
               </div>
             </div>
@@ -713,10 +748,11 @@ export function TrifoldBrochurePreview({
               </p>
 
               <figure className="mt-3.5 rounded-lg border border-slate-300 bg-slate-50 p-2">
-                <img
-                  src={resolvedImages[soldaduraAct.id] || soldaduraAct.defaultImageUrl}
+                <EditorialPhotoSlot
+                  primaryUrl={resolvedImages[soldaduraAct.id] || soldaduraAct.defaultImageUrl}
+                  secondaryUrl={resolvedSecondaryImages[soldaduraAct.id]}
                   alt={soldaduraAct.title}
-                  className="h-36 w-full rounded object-cover"
+                  heightClass="h-36"
                 />
                 <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
                   Soldadura de piso API 653 y preparación abrasiva SSPC-SP10.
@@ -731,7 +767,7 @@ export function TrifoldBrochurePreview({
                   Calidad Garantizada &amp; SIAHO
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-700">
-                  Procedimientos homologados (WPS/PQR/WPQ), caja de vacío, transporte Vacuum RACDA y entrega de Dossier As-Built certificado.
+                  {profile.siahoPolicyText}
                 </p>
               </div>
             </div>
@@ -753,10 +789,11 @@ export function TrifoldBrochurePreview({
               </p>
 
               <figure className="mt-3.5 rounded-lg border border-blue-200 bg-blue-50/50 p-2">
-                <img
-                  src={resolvedImages[techAct.id] || techAct.defaultImageUrl}
+                <EditorialPhotoSlot
+                  primaryUrl={resolvedImages[techAct.id] || techAct.defaultImageUrl}
+                  secondaryUrl={resolvedSecondaryImages[techAct.id]}
                   alt={techAct.title}
-                  className="h-36 w-full rounded object-cover"
+                  heightClass="h-36"
                 />
                 <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
                   Sensórica 4-20 mA / HART y supervisión SCADA con empresa aliada.
