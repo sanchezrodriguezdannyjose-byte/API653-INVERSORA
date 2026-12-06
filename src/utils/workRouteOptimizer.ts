@@ -246,12 +246,14 @@ export function getPendingCandidatesForScope(
   workOrders: WorkOrder[],
   fieldStateMap: FieldStateMap,
   targetDate: string,
-  scope: RouteTaskScope
+  scope: RouteTaskScope,
+  isProgramStarted: boolean = true
 ): {
   dailyPending: WorkOrder[];
   windowPending: WorkOrder[];
   selected: WorkOrder[];
 } {
+  const now = new Date();
   const dailyPending = getDailyPlannedOrders(workOrders, fieldStateMap, targetDate)
     .map((entry) => entry.wo)
     .filter((wo) => getOrderStatus(fieldStateMap[wo.otCode]) !== 'Completada');
@@ -260,7 +262,7 @@ export function getPendingCandidatesForScope(
     const st = fieldStateMap[wo.otCode];
     if (getOrderStatus(st) === 'Completada') return false;
     const inWindow = wo.startDate <= targetDate && targetDate <= wo.endDate;
-    const exp = evaluateOrderExpiry48h(wo, st);
+    const exp = evaluateOrderExpiry48h(wo, st, now, isProgramStarted);
     return inWindow || exp.isOverdue || exp.isExpiringUnder48h || Boolean(st?.needsReview);
   });
 
@@ -278,9 +280,19 @@ export function optimizeWorkRoute(params: {
   targetDate: string;
   mode: RouteOptimizationMode;
   scope: RouteTaskScope;
+  isProgramStarted?: boolean;
 }): WorkRouteOptimizationResult {
-  const { workOrders, archetypes, fieldStateMap, targetDate, mode, scope } = params;
+  const {
+    workOrders,
+    archetypes,
+    fieldStateMap,
+    targetDate,
+    mode,
+    scope,
+    isProgramStarted = true,
+  } = params;
 
+  const now = new Date();
   const archByCode = new Map<string, ActivityArchetype>();
   archetypes.forEach((a) => archByCode.set(a.code, a));
 
@@ -288,7 +300,8 @@ export function optimizeWorkRoute(params: {
     workOrders,
     fieldStateMap,
     targetDate,
-    scope
+    scope,
+    isProgramStarted
   );
 
   // Build same-tank precedence graph among the selected pending orders
@@ -332,17 +345,17 @@ export function optimizeWorkRoute(params: {
   selected.forEach((wo) => {
     const st = fieldStateMap[wo.otCode];
     const status = getOrderStatus(st);
-    const exp = evaluateOrderExpiry48h(wo, st);
+    const exp = evaluateOrderExpiry48h(wo, st, now, isProgramStarted);
     const unlockedSuccessorsCount = successorsCountByOt.get(wo.otCode) ?? 0;
 
     let score = 0;
     const reasons: string[] = [];
 
     if (exp.isOverdue) {
-      score += 35;
+      score += 42;
       reasons.push('Vencida');
     } else if (exp.isExpiringUnder48h) {
-      score += 28;
+      score += 36;
       reasons.push('Vence <48h');
     } else if (wo.endDate === targetDate) {
       score += 18;

@@ -34,6 +34,7 @@ import {
   MessageSquare,
   PackageCheck,
   Play,
+  Presentation,
   Printer,
   QrCode,
   RefreshCw,
@@ -218,6 +219,7 @@ import { TestigosValuacionModuleView } from './components/modules/TestigosValuac
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import { AreaPortalModuleView } from './components/modules/AreaPortalModuleView';
+import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
 import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
 import {
   CloudRunPreflightModal,
@@ -2364,6 +2366,17 @@ function AppWorkspace() {
       windowSubtitle:
         'Cuentas personales por área (Planificación, Procura, SIAHO, Reportes, Campo) con edición de partes en tiempo real y emisión de reportes desde cualquier lugar',
     },
+    {
+      id: 'brochure_corporativo',
+      group: 'ingenieria',
+      title: 'Brochure Corporativo',
+      subtitle: 'Servicios · Telemetría · Word/PDF',
+      meta: 'Logo · Fotos · Presentación',
+      icon: <Presentation className="h-7 w-7" />,
+      windowIcon: <Presentation className="h-5 w-5" />,
+      windowSubtitle:
+        'Brochure empresarial y presentación ejecutiva con logo oficial, servicios ambientales/industriales, telemetría aliada, fotos editables y descarga Word/PDF',
+    },
   ];
 
   const menuTilesWithDynamicBadges = useMemo(() => {
@@ -2699,6 +2712,17 @@ function AppWorkspace() {
               <Box className="h-3.5 w-3.5 text-sky-700" />
               <span className="hidden sm:inline">Planos 3D/2D Tanques</span>
               <span className="sm:hidden">3D/2D</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModule('brochure_corporativo')}
+              title="Crear Brochure Corporativo y Presentación (Saneamiento, Vacuum, Sandblasting, Soldadura, Telemetría) en Word y PDF con fotos desde el dispositivo"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-900 bg-gradient-to-r from-slate-900 to-sky-900 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:from-slate-800 hover:to-sky-800 sm:gap-1.5 sm:px-3 sm:text-xs"
+            >
+              <Presentation className="h-3.5 w-3.5 text-sky-300" />
+              <span className="hidden sm:inline">Brochure Empresa</span>
+              <span className="sm:hidden">Brochure</span>
             </button>
 
             <button
@@ -3626,6 +3650,10 @@ function AppWorkspace() {
 
         {activeModule === 'testigos_valuacion' && (
           <TestigosValuacionModuleView />
+        )}
+
+        {activeModule === 'brochure_corporativo' && (
+          <CompanyBrochureModuleView />
         )}
 
         {activeModule === 'auditoria_tpm' && (

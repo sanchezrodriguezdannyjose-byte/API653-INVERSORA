@@ -57,7 +57,8 @@ export type ModuleId =
   | 'historial_correctivo'
   | 'testigos_valuacion'
   | 'auditoria_tpm'
-  | 'area_portal';
+  | 'area_portal'
+  | 'brochure_corporativo';
 
 export const VALID_MODULE_IDS = new Set<ModuleId>([
   'tanques',
@@ -83,6 +84,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'testigos_valuacion',
   'auditoria_tpm',
   'area_portal',
+  'brochure_corporativo',
 ]);
 
 export type PlanningSubTab = 'edt' | 'diario' | 'heatmap';

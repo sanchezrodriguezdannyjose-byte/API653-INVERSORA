@@ -1,0 +1,2322 @@
+import { jsPDF } from 'jspdf';
+import QRCode from 'qrcode';
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  ImageRun,
+  Packer,
+  PageBreak,
+  PageOrientation,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableLayoutType,
+  TableRow,
+  TextRun,
+  VerticalAlign,
+  WidthType,
+} from 'docx';
+import { OFFICIAL_LOGO_PNG_BASE64 } from './officialLogoBase64';
+import {
+  BrochureActivitySection,
+  loadImageForExport,
+} from './brochureDataAndStorage';
+import type { BrochureExportPayload } from './brochureExport';
+
+function fitSize(
+  srcW: number,
+  srcH: number,
+  maxW: number,
+  maxH: number
+): { width: number; height: number } {
+  if (!srcW || !srcH) return { width: maxW, height: maxH };
+  const ratio = Math.min(maxW / srcW, maxH / srcH);
+  return {
+    width: Math.max(10, Math.round(srcW * ratio)),
+    height: Math.max(10, Math.round(srcH * ratio)),
+  };
+}
+
+function drawAspectFitImagePdf(
+  doc: jsPDF,
+  dataUrl: string,
+  srcW: number,
+  srcH: number,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number
+): void {
+  const ratio = Math.min(boxW / Math.max(1, srcW), boxH / Math.max(1, srcH));
+  const drawW = srcW * ratio;
+  const drawH = srcH * ratio;
+  const x = boxX + (boxW - drawW) / 2;
+  const y = boxY + (boxH - drawH) / 2;
+  doc.addImage(dataUrl, 'JPEG', x, y, drawW, drawH, undefined, 'FAST');
+}
+
+export function buildContactQrPayload(payload: BrochureExportPayload): string {
+  const { profile } = payload;
+  const contactRow = profile.commercialContactRows.find((r) =>
+    r.label.toUpperCase().includes('CONTACTO')
+  );
+  const phoneRow = profile.commercialContactRows.find(
+    (r) =>
+      r.label.toUpperCase().includes('TELÉFONO') ||
+      r.label.toUpperCase().includes('WHATSAPP')
+  );
+  const lines = [
+    profile.companyName,
+    profile.rif,
+    `Contacto: ${contactRow?.value || profile.directorSignatureName}`,
+    `Tel/WhatsApp: ${phoneRow?.value || profile.contactPhone}`,
+    `Email: ${profile.contactEmail}`,
+    profile.contactAddress,
+  ];
+  return lines.join('\n');
+}
+
+export async function generateQrCodeAssets(
+  textPayload: string
+): Promise<{
+  jpegDataUrl: string;
+  pngBytes: Uint8Array;
+  width: number;
+  height: number;
+} | null> {
+  try {
+    const qrDataUrl = await QRCode.toDataURL(textPayload, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 280,
+      color: {
+        dark: '#1E3A8A',
+        light: '#FFFFFF',
+      },
+    });
+    return await loadImageForExport(qrDataUrl);
+  } catch {
+    return null;
+  }
+}
+
+async function preloadPayloadMedia(payload: BrochureExportPayload) {
+  const logoUrl = `data:image/png;base64,${OFFICIAL_LOGO_PNG_BASE64}`;
+  const loadedLogo = await loadImageForExport(logoUrl);
+  const loadedQr = await generateQrCodeAssets(buildContactQrPayload(payload));
+
+  const loadedImages: Record<
+    string,
+    Awaited<ReturnType<typeof loadImageForExport>>
+  > = {};
+  await Promise.all(
+    payload.activities.map(async (act) => {
+      const url = payload.resolvedImages[act.id] || act.defaultImageUrl;
+      loadedImages[act.id] = await loadImageForExport(url);
+    })
+  );
+
+  const coverHeroUrl =
+    payload.resolvedImages.cover_hero ||
+    payload.resolvedImages[payload.activities[0]?.id] ||
+    payload.activities[0]?.defaultImageUrl;
+  const loadedCoverHero = coverHeroUrl
+    ? await loadImageForExport(coverHeroUrl)
+    : null;
+
+  return { loadedLogo, loadedQr, loadedImages, loadedCoverHero };
+}
+
+// ============================================================================
+// 1A. DOSSIER EDITORIAL 6 PÁGINAS — CARTA VERTICAL (MODELO WA0055 CLARO) · PDF
+// ============================================================================
+export async function generateLetter5PageBrochurePdfBlob(
+  payload: BrochureExportPayload
+): Promise<Blob> {
+  const { profile, activities } = payload;
+  const { loadedLogo, loadedQr, loadedImages, loadedCoverHero } =
+    await preloadPayloadMedia(payload);
+
+  // US Letter Portrait: 215.9 x 279.4 mm
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'letter',
+    compress: true,
+  });
+
+  const pageW = 215.9;
+  const pageH = 279.4;
+  const margin = 19; // ~0.75 in comfortable editorial margin
+  const innerW = pageW - margin * 2;
+  const totalPages = 6;
+
+  const drawEditorialChrome = (pageNum: number) => {
+    doc.setFillColor(30, 64, 175); // #1E40AF medium corporate blue
+    doc.rect(margin, 10, innerW, 1.8, 'F');
+    doc.setFillColor(217, 119, 6); // #D97706 warm amber
+    doc.rect(margin, 12.2, innerW, 0.5, 'F');
+
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(margin, pageH - 16, pageW - margin, pageH - 16);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `${profile.companyName} · ${profile.rif} · Saneamiento, Equipos, API 653 & Telemetría`,
+      margin,
+      pageH - 10.5
+    );
+    doc.text(`Página ${pageNum} de ${totalPages}`, pageW - margin, pageH - 10.5, {
+      align: 'right',
+    });
+  };
+
+  // -------------------------------------------------------------------------
+  // PÁGINA 1: PORTADA & QUIÉNES SOMOS (FONDO BLANCO, FOTO CENTRADA CON PIE)
+  // -------------------------------------------------------------------------
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+  drawEditorialChrome(1);
+
+  if (loadedLogo) {
+    drawAspectFitImagePdf(
+      doc,
+      loadedLogo.jpegDataUrl,
+      loadedLogo.width,
+      loadedLogo.height,
+      margin,
+      17,
+      36,
+      16
+    );
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(180, 83, 9);
+  doc.text(
+    'DOSSIER CORPORATIVO · SANEAMIENTO, SANDBLASTING, API 653 & TELEMETRÍA',
+    margin + 40,
+    21
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text(profile.companyName.toUpperCase(), margin + 40, 28.5);
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(9.2);
+  doc.setTextColor(71, 85, 105);
+  const tagLines = doc.splitTextToSize(profile.tagline, innerW - 40) as string[];
+  doc.text(tagLines, margin + 40, 34);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(51, 65, 85);
+  doc.text(
+    `${profile.rif}  |  República Bolivariana de Venezuela  |  Sector Petrolero, Petroquímico e Industrial`,
+    margin,
+    44
+  );
+
+  doc.setDrawColor(217, 119, 6);
+  doc.setLineWidth(0.5);
+  doc.line(margin, 47.5, pageW - margin, 47.5);
+  doc.setLineWidth(0.2);
+
+  let p1Y = 56;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('QUIÉNES SOMOS & PROPUESTA DE VALOR', margin, p1Y);
+  p1Y += 6.5;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(30, 41, 59);
+  const coverTitleLines = doc.splitTextToSize(profile.heroTitle, innerW) as string[];
+  doc.text(coverTitleLines, margin, p1Y);
+  p1Y += coverTitleLines.length * 4.8 + 4;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(51, 65, 85);
+  const coverSubLines = doc.splitTextToSize(profile.heroSummary, innerW) as string[];
+  doc.text(coverSubLines, margin, p1Y);
+  p1Y += coverSubLines.length * 4.6 + 8;
+
+  const heroImgH = Math.min(104, pageH - p1Y - 34);
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(margin, p1Y, innerW, heroImgH, 2, 2, 'FD');
+  if (loadedCoverHero) {
+    drawAspectFitImagePdf(
+      doc,
+      loadedCoverHero.jpegDataUrl,
+      loadedCoverHero.width,
+      loadedCoverHero.height,
+      margin + 2.5,
+      p1Y + 2.5,
+      innerW - 5,
+      heroImgH - 5
+    );
+  }
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8.4);
+  doc.setTextColor(71, 85, 105);
+  const heroCapLines = doc.splitTextToSize(
+    'Ejecución integral de saneamiento ambiental, acarreo en vacuum, sandblasting, soldadura de piso API 653, alquiler de equipos y telemetría.',
+    innerW - 10
+  ) as string[];
+  doc.text(heroCapLines, pageW / 2, p1Y + heroImgH + 5.5, { align: 'center' });
+
+  // -------------------------------------------------------------------------
+  // PÁGINA 2: DIRECCIONAMIENTO ESTRATÉGICO, SIAHO & SERVICIOS 01–02
+  // -------------------------------------------------------------------------
+  doc.addPage('letter', 'portrait');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+  drawEditorialChrome(2);
+
+  let p2Y = 22;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('DIRECCIONAMIENTO ESTRATÉGICO Y PERFIL', margin, p2Y);
+  p2Y += 4.5;
+
+  const lblW2 = 42;
+  const valW2 = innerW - lblW2;
+  doc.setFillColor(30, 64, 175);
+  doc.rect(margin, p2Y, innerW, 8.5, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(255, 255, 255);
+  doc.text('PILAR', margin + 3.5, p2Y + 5.8);
+  doc.text('DECLARACIÓN CORPORATIVA', margin + lblW2 + 3.5, p2Y + 5.8);
+  p2Y += 8.5;
+
+  const diffRows: [string, string][] = [
+    [
+      'Misión',
+      'Proveer soluciones integrales en saneamiento ambiental, limpieza de fosas, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura de piso API 653 y telemetría industrial, asegurando continuidad operativa y cumplimiento normativo.',
+    ],
+    [
+      'Visión',
+      'Ser el aliado estratégico líder en servicios petroleros, ambientales e instrumentación remota, distinguidos por nuestra flota propia, solvencia operativa y cero incidentes.',
+    ],
+    [
+      'Valores Corporativos',
+      'Seguridad Industrial Primero · Rigor Normativo (API / ASME / SSPC / RACDA) · Solvencia Operativa · Innovación con Empresa Aliada.',
+    ],
+  ];
+
+  diffRows.forEach(([pillar, desc]) => {
+    const dLines = doc.splitTextToSize(desc, valW2 - 7) as string[];
+    const rh = Math.max(12, dLines.length * 4.2 + 5.5);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(margin, p2Y, lblW2, rh, 'FD');
+    doc.setFillColor(255, 255, 255);
+    doc.rect(margin + lblW2, p2Y, valW2, rh, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.6);
+    doc.setTextColor(30, 41, 59);
+    const pLines = doc.splitTextToSize(pillar, lblW2 - 6) as string[];
+    doc.text(pLines, margin + 3.5, p2Y + 6);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.4);
+    doc.setTextColor(51, 65, 85);
+    doc.text(dLines, margin + lblW2 + 3.5, p2Y + 6);
+    p2Y += rh;
+  });
+
+  p2Y += 6;
+  const siahoText =
+    'Ejecutamos cada proyecto bajo controles QA/QC y normativa SIHO-A / RACDA, garantizando calificación de procedimientos (WPS/PQR/WPQ), monitoreo de atmósferas (O2 / LEL / H2S), gestión ambiental certificada y trazabilidad documental.';
+  const siahoLines = doc.splitTextToSize(siahoText, innerW - 12) as string[];
+  const siahoH = 11 + siahoLines.length * 4.2 + 3;
+  doc.setFillColor(255, 251, 235);
+  doc.setDrawColor(252, 211, 77);
+  doc.roundedRect(margin, p2Y, innerW, siahoH, 1.5, 1.5, 'FD');
+  doc.setFillColor(217, 119, 6);
+  doc.rect(margin, p2Y, 1.8, siahoH, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(180, 83, 9);
+  doc.text('POLÍTICA INTEGRADA DE LA CALIDAD, SEGURIDAD Y AMBIENTE (SIAHO)', margin + 5.5, p2Y + 6.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
+  doc.setTextColor(51, 65, 85);
+  doc.text(siahoLines, margin + 5.5, p2Y + 12);
+  p2Y += siahoH + 8;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('PORTAFOLIO DE SERVICIOS ESPECIALIZADOS', margin, p2Y);
+  p2Y += 7;
+
+  const drawServiceSection = (
+    act: BrochureActivitySection,
+    startY: number
+  ): number => {
+    let cy = startY;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(30, 58, 138);
+    doc.text(`${act.orderNumber}. ${act.title}`, margin, cy);
+    cy += 4.5;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(180, 83, 9);
+    doc.text(`${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, margin, cy);
+    cy += 4.5;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.6);
+    doc.setTextColor(51, 65, 85);
+    const dLines = doc.splitTextToSize(act.description, innerW) as string[];
+    doc.text(dLines, margin, cy);
+    cy += dLines.length * 4 + 2;
+
+    act.highlights.forEach((hl) => {
+      doc.setFillColor(217, 119, 6);
+      doc.circle(margin + 2.5, cy - 1, 0.8, 'F');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.4);
+      doc.setTextColor(30, 41, 59);
+      const hLines = doc.splitTextToSize(hl, innerW - 7) as string[];
+      doc.text(hLines, margin + 5.5, cy);
+      cy += hLines.length * 3.9 + 1.4;
+    });
+    return cy + 3.5;
+  };
+
+  activities.slice(0, 2).forEach((act) => {
+    p2Y = drawServiceSection(act, p2Y);
+  });
+
+  // -------------------------------------------------------------------------
+  // PÁGINA 3: SERVICIOS 03–05 & MARCO NORMATIVO
+  // -------------------------------------------------------------------------
+  doc.addPage('letter', 'portrait');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+  drawEditorialChrome(3);
+
+  let p3Y = 22;
+  activities.slice(2, 5).forEach((act) => {
+    p3Y = drawServiceSection(act, p3Y);
+  });
+
+  p3Y += 2;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(30, 58, 138);
+  doc.text('MARCO NORMATIVO Y ESTÁNDARES APLICADOS', margin, p3Y);
+  p3Y += 5;
+
+  const normCol1 = 44;
+  const normCol2 = innerW - normCol1;
+  doc.setFillColor(30, 64, 175);
+  doc.rect(margin, p3Y, innerW, 8, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('CÓDIGO / NORMA', margin + 3.5, p3Y + 5.4);
+  doc.text('ALCANCE DE APLICACIÓN EN PROYECTOS', margin + normCol1 + 3.5, p3Y + 5.4);
+  p3Y += 8;
+
+  const norms: [string, string][] = [
+    ['API 653 / API 650', 'Inspección, reemplazo de pisos, envolventes y pruebas hidrostáticas de tanques.'],
+    ['ASME Sec. IX / B31.3', 'Calificación de procedimientos y soldadores (WPS/PQR/WPQ) en piso y tuberías.'],
+    ['SSPC-SP10 / NACE', 'Limpieza abrasiva con sandblasting a metal casi blanco y control DFT / Holiday.'],
+    ['SIHO-A / RACDA', 'Saneamiento ambiental de fosas y acarreo seguro de crudo en camiones Vacuum.'],
+    ['ISA-5.1 / HART / SCADA', 'Instrumentación de campo, lazos 4-20 mA y telemetría remota con empresa aliada.'],
+  ];
+
+  norms.forEach(([code, desc]) => {
+    const nLines = doc.splitTextToSize(desc, normCol2 - 7) as string[];
+    const rh = Math.max(10, nLines.length * 4 + 4.5);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(margin, p3Y, normCol1, rh, 'FD');
+    doc.setFillColor(255, 255, 255);
+    doc.rect(margin + normCol1, p3Y, normCol2, rh, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.1);
+    doc.setTextColor(30, 58, 138);
+    doc.text(code, margin + 3.5, p3Y + 5.8);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.1);
+    doc.setTextColor(51, 65, 85);
+    doc.text(nLines, margin + normCol1 + 3.5, p3Y + 5.8);
+    p3Y += rh;
+  });
+
+  // -------------------------------------------------------------------------
+  // PÁGINA 4: EVIDENCIA OPERATIVA EN CAMPO (2x2 FOTOS LADO A LADO)
+  // -------------------------------------------------------------------------
+  doc.addPage('letter', 'portrait');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+  drawEditorialChrome(4);
+
+  let p4Y = 22;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('EVIDENCIA OPERATIVA EN CAMPO', margin, p4Y);
+  p4Y += 5.5;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    'Galería estratégica de nuestras actividades ejecutadas en campo con personal certificado y flota propia:',
+    margin,
+    p4Y
+  );
+  p4Y += 7;
+
+  const galleryIds = ['saneamiento_fosas', 'vacuum_crudo', 'sandblasting', 'soldadura_piso'];
+  const galleryActs = galleryIds
+    .map((id) => activities.find((a) => a.id === id))
+    .filter((a): a is BrochureActivitySection => Boolean(a));
+
+  const cardGap4 = 7;
+  const cardW4 = (innerW - cardGap4) / 2;
+  const cardH4 = 104;
+  const photoH4 = 62;
+
+  galleryActs.forEach((act, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const cx = margin + col * (cardW4 + cardGap4);
+    const cy = p4Y + row * (cardH4 + 8);
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(cx, cy, cardW4, cardH4, 1.5, 1.5, 'FD');
+
+    doc.setFillColor(248, 250, 252);
+    doc.rect(cx + 2, cy + 2, cardW4 - 4, photoH4, 'F');
+    const imgData = loadedImages[act.id];
+    if (imgData) {
+      drawAspectFitImagePdf(
+        doc,
+        imgData.jpegDataUrl,
+        imgData.width,
+        imgData.height,
+        cx + 2,
+        cy + 2,
+        cardW4 - 4,
+        photoH4
+      );
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(30, 58, 138);
+    const tLines = doc.splitTextToSize(`${act.orderNumber}. ${act.title}`, cardW4 - 8) as string[];
+    doc.text(tLines.slice(0, 2), cx + 4, cy + photoH4 + 7.5);
+
+    const descY = cy + photoH4 + 7.5 + Math.min(2, tLines.length) * 4.2 + 1.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(51, 65, 85);
+    const dLines = doc.splitTextToSize(act.description, cardW4 - 8) as string[];
+    doc.text(dLines.slice(0, 4), cx + 4, descY);
+  });
+
+  // -------------------------------------------------------------------------
+  // PÁGINA 5: ALQUILER DE EQUIPOS + TELEMETRÍA ALIADA + VENTAJAS COMPETITIVAS
+  // -------------------------------------------------------------------------
+  doc.addPage('letter', 'portrait');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+  drawEditorialChrome(5);
+
+  let p5Y = 22;
+  const equipAct = activities.find((a) => a.id === 'alquiler_equipos') ?? activities[2];
+  const techAct =
+    activities.find((a) => a.isTechAlliance) ?? activities[activities.length - 1];
+
+  const featGap = 7;
+  const featW = (innerW - featGap) / 2;
+  const featH = 82;
+  [equipAct, techAct].forEach((act, idx) => {
+    const fx = margin + idx * (featW + featGap);
+    doc.setFillColor(idx === 1 ? 239 : 255, idx === 1 ? 246 : 255, 255);
+    doc.setDrawColor(idx === 1 ? 147 : 203, idx === 1 ? 197 : 213, idx === 1 ? 253 : 225);
+    doc.roundedRect(fx, p5Y, featW, featH, 1.5, 1.5, 'FD');
+
+    const imgData = loadedImages[act.id];
+    if (imgData) {
+      drawAspectFitImagePdf(
+        doc,
+        imgData.jpegDataUrl,
+        imgData.width,
+        imgData.height,
+        fx + 2.5,
+        p5Y + 2.5,
+        featW - 5,
+        49
+      );
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.6);
+    doc.setTextColor(30, 58, 138);
+    const titleLines = doc.splitTextToSize(`${act.orderNumber}. ${act.title}`, featW - 8) as string[];
+    doc.text(titleLines.slice(0, 2), fx + 4, p5Y + 57);
+
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    const subLines = doc.splitTextToSize(act.subtitle, featW - 8) as string[];
+    doc.text(subLines.slice(0, 2), fx + 4, p5Y + 66);
+  });
+
+  p5Y += featH + 8;
+
+  doc.setFillColor(239, 246, 255);
+  doc.setDrawColor(147, 197, 253);
+  doc.roundedRect(margin, p5Y, innerW, 28, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(3, 105, 161);
+  doc.text(`ALIANZA TECNOLÓGICA · ${profile.allyCompanyName.toUpperCase()}`, margin + 5, p5Y + 6.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text(profile.allyFocusHeadline, margin + 5, p5Y + 12.2);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(51, 65, 85);
+  const allyDesc = doc.splitTextToSize(techAct.description || profile.allySummary, innerW - 10) as string[];
+  doc.text(allyDesc.slice(0, 2), margin + 5, p5Y + 17.5);
+
+  p5Y += 35;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(30, 58, 138);
+  doc.text('VENTAJAS COMPETITIVAS Y CAPACIDAD OPERATIVA', margin, p5Y);
+  p5Y += 4.5;
+
+  const vCol1 = 48;
+  const vCol2 = innerW - vCol1;
+  doc.setFillColor(30, 64, 175);
+  doc.rect(margin, p5Y, innerW, 8, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('FACTOR DIFERENCIADOR', margin + 3.5, p5Y + 5.4);
+  doc.text('BENEFICIO DIRECTO Y TECNOLOGÍA APLICADA', margin + vCol1 + 3.5, p5Y + 5.4);
+  p5Y += 8;
+
+  const advantages: [string, string][] = [
+    ['Saneamiento & Vacuum Propio', 'Limpieza de fosas, extracción de lodos y transporte certificado en unidades Vacuum de alto caudal.'],
+    ['Alquiler de Maquinaria', 'Compresores rotativos, tolvas de sandblasting, máquinas de soldar, generadores y grúas certificadas.'],
+    ['Protección & Soldadura API 653', 'Preparación abrasiva SSPC-SP10, esquemas epóxicos y soldadura de piso certificada ASME IX.'],
+    ['Instrumentación & Telemetría', 'Medición radar de nivel, lazos 4-20 mA / HART, transmisión LoRaWAN/LTE y supervisión SCADA 24/7.'],
+    ['Trazabilidad Documental', 'Entrega de dossier de calidad completo: registros NDT, espesores DFT y pruebas hidrostáticas PTS.'],
+  ];
+
+  advantages.forEach(([factor, benefit]) => {
+    const bLines = doc.splitTextToSize(benefit, vCol2 - 7) as string[];
+    const rh = Math.max(11, bLines.length * 4 + 4.5);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(margin, p5Y, vCol1, rh, 'FD');
+    doc.setFillColor(255, 255, 255);
+    doc.rect(margin + vCol1, p5Y, vCol2, rh, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(30, 41, 59);
+    const fLines = doc.splitTextToSize(factor, vCol1 - 6) as string[];
+    doc.text(fLines, margin + 3.5, p5Y + 5.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.1);
+    doc.setTextColor(51, 65, 85);
+    doc.text(bLines, margin + vCol1 + 3.5, p5Y + 5.5);
+    p5Y += rh;
+  });
+
+  // -------------------------------------------------------------------------
+  // PÁGINA 6: INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL + CÓDIGO QR
+  // -------------------------------------------------------------------------
+  doc.addPage('letter', 'portrait');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+  drawEditorialChrome(6);
+
+  if (loadedLogo) {
+    drawAspectFitImagePdf(
+      doc,
+      loadedLogo.jpegDataUrl,
+      loadedLogo.width,
+      loadedLogo.height,
+      pageW - margin - 40,
+      18,
+      40,
+      17
+    );
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(180, 83, 9);
+  doc.text('DOSSIER CORPORATIVO · FICHA INSTITUCIONAL Y PROCURA', margin, 23);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14.5);
+  doc.setTextColor(30, 58, 138);
+  const cTitleLines = doc.splitTextToSize(
+    'INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL',
+    innerW - 44
+  ) as string[];
+  doc.text(cTitleLines, margin, 30);
+
+  let p6Y = 30 + cTitleLines.length * 6 + 3;
+  doc.setDrawColor(217, 119, 6);
+  doc.setLineWidth(0.5);
+  doc.line(margin, p6Y, pageW - margin, p6Y);
+  doc.setLineWidth(0.2);
+  p6Y += 7;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(51, 65, 85);
+  const cIntroLines = doc.splitTextToSize(profile.commercialContactIntro, innerW) as string[];
+  doc.text(cIntroLines, margin, p6Y);
+  p6Y += cIntroLines.length * 4.8 + 6;
+
+  const labelW6 = 56;
+  const valW6 = innerW - labelW6;
+
+  profile.commercialContactRows.forEach((row) => {
+    const valLines = doc.splitTextToSize(row.value || '—', valW6 - 8) as string[];
+    const lblLines = doc.splitTextToSize(row.label || '—', labelW6 - 6) as string[];
+    const rowH = Math.max(11, Math.max(valLines.length, lblLines.length) * 4.8 + 5.5);
+
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(margin, p6Y, labelW6, rowH, 'FD');
+    doc.setFillColor(255, 255, 255);
+    doc.rect(margin + labelW6, p6Y, valW6, rowH, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text(lblLines, margin + 3.5, p6Y + 6.5);
+
+    const isEmph =
+      row.label.toUpperCase().includes('CONTACTO') ||
+      row.label.toUpperCase().includes('TELÉFONO') ||
+      row.label.toUpperCase().includes('WHATSAPP');
+    doc.setFont('helvetica', isEmph ? 'bold' : 'normal');
+    doc.setFontSize(9.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(valLines, margin + labelW6 + 4, p6Y + 6.5);
+
+    p6Y += rowH;
+  });
+
+  // Clean Light Corporate QR Closure Box
+  const qrBoxY = Math.max(p6Y + 10, pageH - 64);
+  doc.setFillColor(239, 246, 255);
+  doc.setDrawColor(191, 219, 254);
+  doc.roundedRect(margin, qrBoxY, innerW, 40, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('Cierre Institucional & Atención Comercial', margin + 6, qrBoxY + 9);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.6);
+  doc.setTextColor(30, 41, 59);
+  doc.text(`Correo: ${profile.contactEmail}`, margin + 6, qrBoxY + 16);
+  doc.text(`Teléfono: ${profile.contactPhone}`, margin + 6, qrBoxY + 22);
+  const addrWrap = doc.splitTextToSize(`Sede: ${profile.contactAddress}`, innerW - 52) as string[];
+  doc.text(addrWrap.slice(0, 2), margin + 6, qrBoxY + 28);
+
+  const qrFrameX = margin + innerW - 38;
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(148, 163, 184);
+  doc.roundedRect(qrFrameX, qrBoxY + 3.5, 32, 33, 1.5, 1.5, 'FD');
+  if (loadedQr) {
+    drawAspectFitImagePdf(
+      doc,
+      loadedQr.jpegDataUrl,
+      loadedQr.width,
+      loadedQr.height,
+      qrFrameX + 2.5,
+      qrBoxY + 5,
+      27,
+      25
+    );
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('FICHA QR DIRECTA', qrFrameX + 16, qrBoxY + 34.5, { align: 'center' });
+
+  return doc.output('blob');
+}
+
+// ============================================================================
+// 1B. DOSSIER EDITORIAL 6 PÁGINAS — CARTA VERTICAL · WORD (.docx)
+// ============================================================================
+export async function generateLetter5PageBrochureDocxBlob(
+  payload: BrochureExportPayload
+): Promise<Blob> {
+  const { profile, activities } = payload;
+  const { loadedLogo, loadedQr, loadedImages, loadedCoverHero } =
+    await preloadPayloadMedia(payload);
+
+  // Safe US Letter printable width: 10080 twips (0.75 in left/right margins)
+  const contentW = 10080;
+  const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' } as const;
+  const slateBorder = { style: BorderStyle.SINGLE, size: 6, color: 'CBD5E1' } as const;
+  const amberLeftBorder = { style: BorderStyle.SINGLE, size: 24, color: 'D97706' } as const;
+  const allNoBorders = { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder };
+  const allCardBorders = {
+    top: slateBorder,
+    bottom: slateBorder,
+    left: slateBorder,
+    right: slateBorder,
+  };
+
+  const logoFit = loadedLogo ? fitSize(loadedLogo.width, loadedLogo.height, 130, 52) : null;
+  const coverFit = loadedCoverHero
+    ? fitSize(loadedCoverHero.width, loadedCoverHero.height, 520, 260)
+    : null;
+  const qrFit = loadedQr ? fitSize(loadedQr.width, loadedQr.height, 92, 92) : null;
+
+  // PÁGINA 1: PORTADA & QUIÉNES SOMOS
+  const p1Header = new Table({
+    width: { size: contentW, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [2800, contentW - 2800],
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: 2800, type: WidthType.DXA },
+            borders: allNoBorders,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              new Paragraph({
+                children:
+                  loadedLogo && logoFit
+                    ? [new ImageRun({ type: 'png', data: loadedLogo.pngBytes, transformation: logoFit })]
+                    : [new TextRun({ text: profile.companyName, bold: true, size: 22, color: '1E3A8A' })],
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: contentW - 2800, type: WidthType.DXA },
+            borders: allNoBorders,
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                children: [
+                  new TextRun({
+                    text: 'DOSSIER CORPORATIVO',
+                    font: 'Calibri',
+                    size: 18,
+                    bold: true,
+                    color: 'B45309',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                children: [
+                  new TextRun({
+                    text: profile.companyName.toUpperCase(),
+                    font: 'Calibri',
+                    size: 24,
+                    bold: true,
+                    color: '1E3A8A',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.RIGHT,
+                children: [
+                  new TextRun({
+                    text: `${profile.rif} · ${profile.tagline}`,
+                    font: 'Calibri',
+                    size: 17,
+                    italics: true,
+                    color: '475569',
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  const page1Nodes: (Paragraph | Table)[] = [
+    p1Header,
+    new Paragraph({
+      spacing: { before: 280, after: 80 },
+      children: [
+        new TextRun({
+          text: 'QUIÉNES SOMOS & PROPUESTA DE VALOR',
+          font: 'Calibri',
+          size: 26,
+          bold: true,
+          color: '1E3A8A',
+        }),
+      ],
+    }),
+    new Paragraph({
+      spacing: { before: 0, after: 100 },
+      children: [
+        new TextRun({
+          text: profile.heroTitle,
+          font: 'Calibri',
+          size: 24,
+          bold: true,
+          color: '1E293B',
+        }),
+      ],
+    }),
+    new Paragraph({
+      spacing: { before: 0, after: 220, line: 270 },
+      children: [
+        new TextRun({
+          text: profile.heroSummary,
+          font: 'Calibri',
+          size: 20,
+          color: '334155',
+        }),
+      ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 100, after: 80 },
+      children:
+        loadedCoverHero && coverFit
+          ? [new ImageRun({ type: 'png', data: loadedCoverHero.pngBytes, transformation: coverFit })]
+          : [],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 40, after: 160 },
+      children: [
+        new TextRun({
+          text: 'Ejecución integral de saneamiento ambiental, acarreo en vacuum, sandblasting, soldadura de piso API 653, alquiler de equipos y telemetría.',
+          font: 'Calibri',
+          size: 17,
+          italics: true,
+          color: '475569',
+        }),
+      ],
+    }),
+  ];
+
+  // PÁGINA 2: DIRECCIONAMIENTO ESTRATÉGICO + SIAHO + PORTAFOLIO (01..02)
+  const p2LblW = 2800;
+  const p2ValW = contentW - p2LblW;
+  const page2Nodes: (Paragraph | Table)[] = [
+    new Paragraph({ children: [new PageBreak()] }),
+    new Paragraph({
+      spacing: { before: 60, after: 80 },
+      children: [new TextRun({ text: 'DIRECCIONAMIENTO ESTRATÉGICO Y PERFIL', font: 'Calibri', size: 26, bold: true, color: '1E3A8A' })],
+    }),
+    new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [p2LblW, p2ValW],
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: p2LblW, type: WidthType.DXA },
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: '1E40AF' },
+              margins: { top: 100, bottom: 100, left: 140, right: 140 },
+              children: [new Paragraph({ children: [new TextRun({ text: 'PILAR', font: 'Calibri', size: 17, bold: true, color: 'FFFFFF' })] })],
+            }),
+            new TableCell({
+              width: { size: p2ValW, type: WidthType.DXA },
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: '1E40AF' },
+              margins: { top: 100, bottom: 100, left: 140, right: 140 },
+              children: [new Paragraph({ children: [new TextRun({ text: 'DECLARACIÓN CORPORATIVA', font: 'Calibri', size: 17, bold: true, color: 'FFFFFF' })] })],
+            }),
+          ],
+        }),
+        ...[
+          ['Misión', 'Proveer soluciones integrales en saneamiento ambiental, limpieza de fosas, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura de piso API 653 y telemetría industrial.'],
+          ['Visión', 'Consolidarnos como el aliado estratégico líder en mantenimiento petrolero, ambiental e instrumentación remota con cero accidentes.'],
+          ['Valores', 'Seguridad Industrial Primero · Rigor Normativo (API / ASME / SSPC / RACDA) · Flota Propia · Innovación Tecnológica con Empresa Aliada.'],
+        ].map(
+          ([k, v]) =>
+            new TableRow({
+              cantSplit: true,
+              children: [
+                new TableCell({
+                  width: { size: p2LblW, type: WidthType.DXA },
+                  borders: allCardBorders,
+                  shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
+                  margins: { top: 110, bottom: 110, left: 140, right: 140 },
+                  children: [new Paragraph({ children: [new TextRun({ text: k, font: 'Calibri', size: 18, bold: true, color: '1E293B' })] })],
+                }),
+                new TableCell({
+                  width: { size: p2ValW, type: WidthType.DXA },
+                  borders: allCardBorders,
+                  margins: { top: 110, bottom: 110, left: 140, right: 140 },
+                  children: [new Paragraph({ children: [new TextRun({ text: v, font: 'Calibri', size: 18, color: '334155' })] })],
+                }),
+              ],
+            })
+        ),
+      ],
+    }),
+    new Paragraph({ spacing: { before: 140, after: 0 }, children: [] }),
+    new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [contentW],
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: contentW, type: WidthType.DXA },
+              borders: {
+                top: slateBorder,
+                bottom: slateBorder,
+                right: slateBorder,
+                left: amberLeftBorder,
+              },
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFBEB' },
+              margins: { top: 140, bottom: 140, left: 180, right: 160 },
+              children: [
+                new Paragraph({
+                  spacing: { after: 50 },
+                  children: [new TextRun({ text: 'POLÍTICA INTEGRADA DE LA CALIDAD, SEGURIDAD Y AMBIENTE (SIAHO)', font: 'Calibri', size: 18, bold: true, color: 'B45309' })],
+                }),
+                new Paragraph({
+                  children: [new TextRun({ text: 'Operamos bajo estricto control QA/QC y normativa SIHO-A / RACDA, garantizando calificación WPS/PQR/WPQ, monitoreo atmosférico (O2 / LEL / H2S), gestión ambiental de lodos y dossier documental completo.', font: 'Calibri', size: 18, color: '334155' })],
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+    new Paragraph({
+      spacing: { before: 200, after: 80 },
+      children: [new TextRun({ text: 'PORTAFOLIO DE SERVICIOS ESPECIALIZADOS', font: 'Calibri', size: 25, bold: true, color: '1E3A8A' })],
+    }),
+    ...activities.slice(0, 2).flatMap((act) => [
+      new Paragraph({
+        spacing: { before: 100, after: 30 },
+        children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: 'Calibri', size: 21, bold: true, color: '1E3A8A' })],
+      }),
+      new Paragraph({
+        spacing: { after: 40 },
+        children: [new TextRun({ text: `${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, font: 'Calibri', size: 16, bold: true, color: 'B45309' })],
+      }),
+      new Paragraph({
+        spacing: { after: 50 },
+        children: [new TextRun({ text: act.description, font: 'Calibri', size: 18, color: '334155' })],
+      }),
+      ...act.highlights.map(
+        (hl) =>
+          new Paragraph({
+            spacing: { after: 20 },
+            children: [new TextRun({ text: `• ${hl}`, font: 'Calibri', size: 17, color: '1E293B' })],
+          })
+      ),
+    ]),
+  ];
+
+  // PÁGINA 3: SERVICIOS 03–05 + MARCO NORMATIVO
+  const page3Nodes: (Paragraph | Table)[] = [
+    new Paragraph({ children: [new PageBreak()] }),
+    ...activities.slice(2, 5).flatMap((act) => [
+      new Paragraph({
+        spacing: { before: 90, after: 30 },
+        children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: 'Calibri', size: 21, bold: true, color: '1E3A8A' })],
+      }),
+      new Paragraph({
+        spacing: { after: 40 },
+        children: [new TextRun({ text: `${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, font: 'Calibri', size: 16, bold: true, color: 'B45309' })],
+      }),
+      new Paragraph({
+        spacing: { after: 50 },
+        children: [new TextRun({ text: act.description, font: 'Calibri', size: 18, color: '334155' })],
+      }),
+      ...act.highlights.map(
+        (hl) =>
+          new Paragraph({
+            spacing: { after: 20 },
+            children: [new TextRun({ text: `• ${hl}`, font: 'Calibri', size: 17, color: '1E293B' })],
+          })
+      ),
+    ]),
+    new Paragraph({
+      spacing: { before: 160, after: 80 },
+      children: [new TextRun({ text: 'MARCO NORMATIVO Y ESTÁNDARES APLICADOS', font: 'Calibri', size: 23, bold: true, color: '1E3A8A' })],
+    }),
+    new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [2800, contentW - 2800],
+      rows: [
+        ['API 653 / API 650', 'Inspección, reemplazo de pisos, envolventes y pruebas hidrostáticas de tanques.'],
+        ['ASME IX / B31.3', 'Calificación de procedimientos y soldadores (WPS/PQR/WPQ) en piso y tuberías.'],
+        ['SSPC-SP10 / NACE', 'Limpieza abrasiva con sandblasting a metal casi blanco y control DFT / Holiday.'],
+        ['SIHO-A / RACDA / ISA', 'Saneamiento ambiental, acarreo en vacuum e instrumentación remota SCADA.'],
+      ].map(
+        ([code, desc]) =>
+          new TableRow({
+            cantSplit: true,
+            children: [
+              new TableCell({
+                width: { size: 2800, type: WidthType.DXA },
+                borders: allCardBorders,
+                shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
+                margins: { top: 90, bottom: 90, left: 120, right: 120 },
+                children: [new Paragraph({ children: [new TextRun({ text: code, font: 'Calibri', size: 18, bold: true, color: '1E3A8A' })] })],
+              }),
+              new TableCell({
+                width: { size: contentW - 2800, type: WidthType.DXA },
+                borders: allCardBorders,
+                margins: { top: 90, bottom: 90, left: 120, right: 120 },
+                children: [new Paragraph({ children: [new TextRun({ text: desc, font: 'Calibri', size: 18, color: '334155' })] })],
+              }),
+            ],
+          })
+      ),
+    }),
+  ];
+
+  // PÁGINA 4: EVIDENCIA OPERATIVA EN CAMPO (2x2 FOTOS ENMARCADAS)
+  const galleryIds = ['saneamiento_fosas', 'vacuum_crudo', 'sandblasting', 'soldadura_piso'];
+  const galleryActs = galleryIds
+    .map((id) => activities.find((a) => a.id === id))
+    .filter((a): a is BrochureActivitySection => Boolean(a));
+  const galColW = contentW / 2;
+  const galRows: TableRow[] = [];
+  for (let i = 0; i < galleryActs.length; i += 2) {
+    const pair = galleryActs.slice(i, i + 2);
+    galRows.push(
+      new TableRow({
+        cantSplit: true,
+        children: pair.map((act) => {
+          const imgData = loadedImages[act.id];
+          const imgFit = imgData ? fitSize(imgData.width, imgData.height, 225, 138) : null;
+          return new TableCell({
+            width: { size: galColW, type: WidthType.DXA },
+            borders: allCardBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 120, bottom: 120, left: 130, right: 130 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 80 },
+                children:
+                  imgData && imgFit
+                    ? [new ImageRun({ type: 'png', data: imgData.pngBytes, transformation: imgFit })]
+                    : [],
+              }),
+              new Paragraph({
+                spacing: { after: 40 },
+                children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: 'Calibri', size: 19, bold: true, color: '1E3A8A' })],
+              }),
+              new Paragraph({
+                children: [new TextRun({ text: act.description, font: 'Calibri', size: 16, color: '334155' })],
+              }),
+            ],
+          });
+        }),
+      })
+    );
+  }
+
+  const page4Nodes: (Paragraph | Table)[] = [
+    new Paragraph({ children: [new PageBreak()] }),
+    new Paragraph({
+      spacing: { before: 60, after: 40 },
+      children: [new TextRun({ text: 'EVIDENCIA OPERATIVA EN CAMPO', font: 'Calibri', size: 26, bold: true, color: '1E3A8A' })],
+    }),
+    new Paragraph({
+      spacing: { before: 0, after: 120 },
+      children: [new TextRun({ text: 'Registro fotográfico de campo con cuadrillas certificadas y equipamiento propio:', font: 'Calibri', size: 18, color: '475569' })],
+    }),
+    new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [galColW, galColW],
+      rows: galRows,
+    }),
+  ];
+
+  // PÁGINA 5: ALQUILER + TELEMETRÍA ALIADA + VENTAJAS COMPETITIVAS
+  const equipAct = activities.find((a) => a.id === 'alquiler_equipos') ?? activities[2];
+  const techAct =
+    activities.find((a) => a.isTechAlliance) ?? activities[activities.length - 1];
+  const equipImg = loadedImages[equipAct.id];
+  const techImg = loadedImages[techAct.id];
+  const equipFit = equipImg ? fitSize(equipImg.width, equipImg.height, 225, 138) : null;
+  const techFit = techImg ? fitSize(techImg.width, techImg.height, 225, 138) : null;
+
+  const page5Nodes: (Paragraph | Table)[] = [
+    new Paragraph({ children: [new PageBreak()] }),
+    new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [galColW, galColW],
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: galColW, type: WidthType.DXA },
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+              margins: { top: 120, bottom: 120, left: 130, right: 130 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { after: 80 },
+                  children: equipImg && equipFit ? [new ImageRun({ type: 'png', data: equipImg.pngBytes, transformation: equipFit })] : [],
+                }),
+                new Paragraph({
+                  spacing: { after: 35 },
+                  children: [new TextRun({ text: `${equipAct.orderNumber}. ${equipAct.title}`, font: 'Calibri', size: 19, bold: true, color: '1E3A8A' })],
+                }),
+                new Paragraph({
+                  children: [new TextRun({ text: equipAct.subtitle, font: 'Calibri', size: 16, italics: true, color: '475569' })],
+                }),
+              ],
+            }),
+            new TableCell({
+              width: { size: galColW, type: WidthType.DXA },
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'EFF6FF' },
+              margins: { top: 120, bottom: 120, left: 130, right: 130 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { after: 80 },
+                  children: techImg && techFit ? [new ImageRun({ type: 'png', data: techImg.pngBytes, transformation: techFit })] : [],
+                }),
+                new Paragraph({
+                  spacing: { after: 35 },
+                  children: [new TextRun({ text: `${techAct.orderNumber}. ${techAct.title}`, font: 'Calibri', size: 19, bold: true, color: '1E3A8A' })],
+                }),
+                new Paragraph({
+                  children: [new TextRun({ text: techAct.subtitle, font: 'Calibri', size: 16, italics: true, color: '475569' })],
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+    new Paragraph({
+      spacing: { before: 160, after: 80 },
+      children: [new TextRun({ text: 'VENTAJAS COMPETITIVAS Y ALIANZA TECNOLÓGICA', font: 'Calibri', size: 24, bold: true, color: '1E3A8A' })],
+    }),
+    new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [3000, contentW - 3000],
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: 3000, type: WidthType.DXA },
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: '1E40AF' },
+              margins: { top: 90, bottom: 90, left: 120, right: 120 },
+              children: [new Paragraph({ children: [new TextRun({ text: 'FACTOR DIFERENCIADOR', font: 'Calibri', size: 17, bold: true, color: 'FFFFFF' })] })],
+            }),
+            new TableCell({
+              width: { size: contentW - 3000, type: WidthType.DXA },
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: '1E40AF' },
+              margins: { top: 90, bottom: 90, left: 120, right: 120 },
+              children: [new Paragraph({ children: [new TextRun({ text: 'BENEFICIO DIRECTO Y TECNOLOGÍA APLICADA', font: 'Calibri', size: 17, bold: true, color: 'FFFFFF' })] })],
+            }),
+          ],
+        }),
+        ...[
+          ['Saneamiento & Vacuum Propio', 'Limpieza de fosas, extracción de lodos y transporte certificado en unidades Vacuum.'],
+          ['Alquiler de Equipos', 'Compresores, máquinas de soldar, generadores, tolvas y grúas con mantenimiento al día.'],
+          ['Sandblasting & API 653', 'Preparación abrasiva SSPC-SP10, esquemas epóxicos y soldadura de piso ASME IX.'],
+          ['Instrumentación & Telemetría', `${profile.allyCompanyName}: radares de nivel, 4-20 mA / HART, LoRaWAN/LTE y SCADA 24/7.`],
+          ['Trazabilidad Documental', 'Dossier de calidad completo con registros NDT, espesores DFT y pruebas hidrostáticas.'],
+        ].map(
+          ([f, b]) =>
+            new TableRow({
+              cantSplit: true,
+              children: [
+                new TableCell({
+                  width: { size: 3000, type: WidthType.DXA },
+                  borders: allCardBorders,
+                  shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
+                  margins: { top: 90, bottom: 90, left: 120, right: 120 },
+                  children: [new Paragraph({ children: [new TextRun({ text: f, font: 'Calibri', size: 17, bold: true, color: '1E293B' })] })],
+                }),
+                new TableCell({
+                  width: { size: contentW - 3000, type: WidthType.DXA },
+                  borders: allCardBorders,
+                  margins: { top: 90, bottom: 90, left: 120, right: 120 },
+                  children: [new Paragraph({ children: [new TextRun({ text: b, font: 'Calibri', size: 17, color: '334155' })] })],
+                }),
+              ],
+            })
+        ),
+      ],
+    }),
+  ];
+
+  // PÁGINA 6: INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL + QR
+  const p6LabelW = 3200;
+  const p6ValW = contentW - p6LabelW;
+  const page6Nodes: (Paragraph | Table)[] = [
+    new Paragraph({ children: [new PageBreak()] }),
+    new Paragraph({
+      spacing: { before: 60, after: 40 },
+      children: [new TextRun({ text: 'DOSSIER CORPORATIVO · FICHA INSTITUCIONAL Y PROCURA', font: 'Calibri', size: 17, bold: true, color: 'B45309' })],
+    }),
+    new Paragraph({
+      spacing: { before: 0, after: 90 },
+      children: [new TextRun({ text: 'INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL', font: 'Calibri', size: 28, bold: true, color: '1E3A8A' })],
+    }),
+    new Paragraph({
+      spacing: { before: 0, after: 160, line: 260 },
+      children: [new TextRun({ text: profile.commercialContactIntro, font: 'Calibri', size: 19, color: '334155' })],
+    }),
+    new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [p6LabelW, p6ValW],
+      rows: profile.commercialContactRows.map((row) => {
+        const isEmph =
+          row.label.toUpperCase().includes('CONTACTO') ||
+          row.label.toUpperCase().includes('TELÉFONO') ||
+          row.label.toUpperCase().includes('WHATSAPP');
+        return new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: p6LabelW, type: WidthType.DXA },
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
+              margins: { top: 120, bottom: 120, left: 140, right: 140 },
+              children: [new Paragraph({ children: [new TextRun({ text: row.label, font: 'Calibri', size: 18, bold: true, color: '1E293B' })] })],
+            }),
+            new TableCell({
+              width: { size: p6ValW, type: WidthType.DXA },
+              borders: allCardBorders,
+              margins: { top: 120, bottom: 120, left: 140, right: 140 },
+              children: [new Paragraph({ children: [new TextRun({ text: row.value, font: 'Calibri', size: 19, bold: isEmph, color: '0F172A' })] })],
+            }),
+          ],
+        });
+      }),
+    }),
+    new Paragraph({ spacing: { before: 200, after: 0 }, children: [] }),
+    new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [contentW - 2400, 2400],
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            new TableCell({
+              width: { size: contentW - 2400, type: WidthType.DXA },
+              verticalAlign: VerticalAlign.CENTER,
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'EFF6FF' },
+              margins: { top: 150, bottom: 150, left: 170, right: 170 },
+              children: [
+                new Paragraph({
+                  spacing: { after: 60 },
+                  children: [new TextRun({ text: 'CIERRE INSTITUCIONAL Y ATENCIÓN COMERCIAL', font: 'Calibri', size: 18, bold: true, color: '1E3A8A' })],
+                }),
+                new Paragraph({
+                  spacing: { after: 40 },
+                  children: [new TextRun({ text: `Correo: ${profile.contactEmail}   ·   Tel: ${profile.contactPhone}`, font: 'Calibri', size: 18, bold: true, color: '0369A1' })],
+                }),
+                new Paragraph({
+                  children: [new TextRun({ text: profile.contactAddress, font: 'Calibri', size: 17, color: '334155' })],
+                }),
+              ],
+            }),
+            new TableCell({
+              width: { size: 2400, type: WidthType.DXA },
+              verticalAlign: VerticalAlign.CENTER,
+              borders: allCardBorders,
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+              margins: { top: 110, bottom: 110, left: 110, right: 110 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  children:
+                    loadedQr && qrFit
+                      ? [new ImageRun({ type: 'png', data: loadedQr.pngBytes, transformation: qrFit })]
+                      : [new TextRun({ text: 'QR CONTACTO', bold: true, size: 16 })],
+                }),
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { before: 40 },
+                  children: [new TextRun({ text: 'FICHA QR DIRECTA', font: 'Calibri', size: 14, bold: true, color: '1E3A8A' })],
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  ];
+
+  const doc = new Document({
+    sections: [
+      {
+        properties: {
+          page: {
+            size: {
+              orientation: PageOrientation.PORTRAIT,
+              width: 12240,
+              height: 15840,
+            },
+            margin: { top: 1080, bottom: 1080, left: 1080, right: 1080 },
+          },
+        },
+        children: [
+          ...page1Nodes,
+          ...page2Nodes,
+          ...page3Nodes,
+          ...page4Nodes,
+          ...page5Nodes,
+          ...page6Nodes,
+        ],
+      },
+    ],
+  });
+
+  return Packer.toBlob(doc);
+}
+
+// ============================================================================
+// 2A. TRÍPTICO PLEGABLE (2 HOJAS CARTA HORIZONTAL · 6 CARAS CLARAS MODELO WA0056) · PDF
+// ============================================================================
+export async function generateTrifoldBrochurePdfBlob(
+  payload: BrochureExportPayload
+): Promise<Blob> {
+  const { profile, activities } = payload;
+  const { loadedLogo, loadedQr, loadedImages, loadedCoverHero } =
+    await preloadPayloadMedia(payload);
+
+  // US Letter Landscape: 279.4 x 215.9 mm -> 3 panels of 93.13 mm
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'letter',
+    compress: true,
+  });
+
+  const pageW = 279.4;
+  const pageH = 215.9;
+  const panelW = pageW / 3; // 93.133 mm
+  const padX = 9;
+  const padY = 12;
+  const pInnerW = panelW - padX * 2;
+
+  const saneamientoAct =
+    activities.find((a) => a.id === 'saneamiento_fosas') ?? activities[0];
+  const vacuumAct =
+    activities.find((a) => a.id === 'vacuum_crudo') ?? activities[1];
+  const equipAct =
+    activities.find((a) => a.id === 'alquiler_equipos') ?? activities[2];
+  const sandAct =
+    activities.find((a) => a.id === 'sandblasting') ?? activities[3];
+  const soldaduraAct =
+    activities.find((a) => a.id === 'soldadura_piso') ?? activities[4];
+  const techAct =
+    activities.find((a) => a.isTechAlliance) ?? activities[activities.length - 1];
+
+  const drawTrifoldFooter = (sheetLabel: string, pageNum: number) => {
+    doc.setDrawColor(203, 213, 225);
+    doc.line(padX, pageH - 12, pageW - padX, pageH - 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `${profile.companyName} · ${profile.rif} · ${sheetLabel}`,
+      padX,
+      pageH - 7.5
+    );
+    doc.text(`Página ${pageNum} de 2`, pageW - padX, pageH - 7.5, {
+      align: 'right',
+    });
+  };
+
+  const drawFoldGuides = () => {
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineDashPattern([2, 2], 0);
+    doc.line(panelW, 5, panelW, pageH - 14);
+    doc.line(panelW * 2, 5, panelW * 2, pageH - 14);
+    doc.setLineDashPattern([], 0);
+  };
+
+  // =========================================================================
+  // HOJA 1 — FRENTE (Portada Soft Ice-Blue | Quiénes Somos + Foto | Servicios Medulares)
+  // Colores claros y elegantes sin fondos oscuros/negros.
+  // =========================================================================
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+
+  // --- Col 1 (Izq): Portada (Soft Ice-Blue #EFF6FF + Medium Blue Accent) ---
+  const c1X = padX;
+  doc.setFillColor(239, 246, 255); // #EFF6FF bright ice-blue
+  doc.rect(4, 5, panelW - 8, pageH - 19, 'F');
+  doc.setFillColor(29, 78, 216); // #1D4ED8 corporate blue top strip
+  doc.rect(4, 5, panelW - 8, 3, 'F');
+
+  // Logo card
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(191, 219, 254);
+  doc.roundedRect(c1X, padY + 2, pInnerW, 20, 1.5, 1.5, 'FD');
+  if (loadedLogo) {
+    drawAspectFitImagePdf(
+      doc,
+      loadedLogo.jpegDataUrl,
+      loadedLogo.width,
+      loadedLogo.height,
+      c1X + 4,
+      padY + 3.5,
+      pInnerW - 8,
+      17
+    );
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(180, 83, 9);
+  doc.text('DOSSIER CORPORATIVO', c1X, padY + 28.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.setTextColor(30, 58, 138);
+  const c1Brand = doc.splitTextToSize(profile.companyName.toUpperCase(), pInnerW) as string[];
+  doc.text(c1Brand, c1X, padY + 35);
+
+  let y1 = padY + 35 + c1Brand.length * 5.6 + 1;
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.8);
+  doc.setTextColor(3, 105, 161);
+  const c1Tag = doc.splitTextToSize(profile.tagline, pInnerW) as string[];
+  doc.text(c1Tag, c1X, y1);
+  y1 += c1Tag.length * 3.8 + 4;
+
+  doc.setDrawColor(217, 119, 6);
+  doc.setLineWidth(0.45);
+  doc.line(c1X, y1, c1X + pInnerW, y1);
+  doc.setLineWidth(0.2);
+  y1 += 5;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(51, 65, 85);
+  const c1Pitch = doc.splitTextToSize(
+    'Saneamiento ambiental, acarreo en vacuum, alquiler de maquinaria, sandblasting, soldadura API 653 y telemetría SCADA.',
+    pInnerW
+  ) as string[];
+  doc.text(c1Pitch, c1X, y1);
+  y1 += c1Pitch.length * 3.8 + 5;
+
+  // Framed Hero Photo + caption strip cleanly inside Portada
+  const c1PhotoH = 54;
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(147, 197, 253);
+  doc.roundedRect(c1X, y1, pInnerW, c1PhotoH, 1.5, 1.5, 'FD');
+  if (loadedCoverHero) {
+    drawAspectFitImagePdf(
+      doc,
+      loadedCoverHero.jpegDataUrl,
+      loadedCoverHero.width,
+      loadedCoverHero.height,
+      c1X + 1.5,
+      y1 + 1.5,
+      pInnerW - 3,
+      c1PhotoH - 3
+    );
+  }
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7);
+  doc.setTextColor(51, 65, 85);
+  const c1Cap = doc.splitTextToSize(
+    'Operaciones certificadas en plantas petroleras y patios de tanques.',
+    pInnerW
+  ) as string[];
+  doc.text(c1Cap, c1X + pInnerW / 2, y1 + c1PhotoH + 4.5, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(30, 58, 138);
+  doc.text(`${profile.rif} · República Bolivariana de Venezuela`, c1X, pageH - 20);
+
+  // --- Col 2 (Centro): Quiénes Somos + Foto + Misión & Visión (Blanco) ---
+  const c2X = panelW + padX;
+  doc.setFillColor(217, 119, 6); // Warm Amber top rule
+  doc.rect(panelW + 4, 5, panelW - 8, 2.5, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(30, 58, 138);
+  doc.text('QUIÉNES SOMOS', c2X, padY + 4);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(51, 65, 85);
+  const c2Summary = doc.splitTextToSize(profile.heroSummary, pInnerW) as string[];
+  doc.text(c2Summary.slice(0, 6), c2X, padY + 10);
+
+  let y2 = padY + 10 + Math.min(6, c2Summary.length) * 3.8 + 4;
+  // Framed Centered Photo (Saneamiento Ambiental y Limpieza de Fosas)
+  const c2PhotoH = 44;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(c2X, y2, pInnerW, c2PhotoH, 1.5, 1.5, 'FD');
+  const sanImg = loadedImages[saneamientoAct.id];
+  if (sanImg) {
+    drawAspectFitImagePdf(
+      doc,
+      sanImg.jpegDataUrl,
+      sanImg.width,
+      sanImg.height,
+      c2X + 1.5,
+      y2 + 1.5,
+      pInnerW - 3,
+      c2PhotoH - 3
+    );
+  }
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7);
+  doc.setTextColor(71, 85, 105);
+  doc.text(saneamientoAct.title, c2X + pInnerW / 2, y2 + c2PhotoH + 4.5, {
+    align: 'center',
+    maxWidth: pInnerW,
+  });
+
+  y2 += c2PhotoH + 11;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('MISIÓN & VISIÓN', c2X, y2);
+  y2 += 5.5;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(15, 23, 42);
+  const misLines = doc.splitTextToSize(
+    'Misión: Proveer soluciones integrales en saneamiento de fosas, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura API 653 y telemetría.',
+    pInnerW
+  ) as string[];
+  doc.text(misLines, c2X, y2);
+  y2 += misLines.length * 3.8 + 3;
+
+  doc.setFont('helvetica', 'normal');
+  const visLines = doc.splitTextToSize(
+    'Visión: Ser el aliado líder en mantenimiento petrolero, ambiental e instrumentación remota con cero incidentes.',
+    pInnerW
+  ) as string[];
+  doc.text(visLines, c2X, y2);
+
+  // --- Col 3 (Der): Servicios Medulares (Blanco con viñetas claras) ---
+  const c3X = panelW * 2 + padX;
+  doc.setFillColor(29, 78, 216); // Corporate Blue top rule
+  doc.rect(panelW * 2 + 4, 5, panelW - 8, 2.5, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(30, 58, 138);
+  doc.text('SERVICIOS MEDULARES', c3X, padY + 4);
+
+  let y3 = padY + 11;
+  const medularBlocks = [
+    {
+      title: `1. ${saneamientoAct.title}`,
+      bullets: saneamientoAct.highlights,
+    },
+    {
+      title: `2. ${vacuumAct.title}`,
+      bullets: vacuumAct.highlights,
+    },
+    {
+      title: `3. ${equipAct.title}`,
+      bullets: equipAct.highlights,
+    },
+    {
+      title: `4. ${sandAct.title}`,
+      bullets: sandAct.highlights.slice(0, 2),
+    },
+  ];
+
+  medularBlocks.forEach((blk) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.4);
+    doc.setTextColor(30, 58, 138);
+    const bt = doc.splitTextToSize(blk.title, pInnerW) as string[];
+    doc.text(bt, c3X, y3);
+    y3 += bt.length * 3.9 + 1.5;
+
+    blk.bullets.forEach((b) => {
+      doc.setFillColor(217, 119, 6);
+      doc.circle(c3X + 1.8, y3 - 1, 0.7, 'F');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.4);
+      doc.setTextColor(51, 65, 85);
+      const bl = doc.splitTextToSize(b, pInnerW - 5) as string[];
+      doc.text(bl, c3X + 4.5, y3);
+      y3 += bl.length * 3.5 + 1.2;
+    });
+    y3 += 3.5;
+  });
+
+  drawFoldGuides();
+  drawTrifoldFooter('Tríptico Corporativo (Frente)', 1);
+
+  // =========================================================================
+  // HOJA 2 — REVERSO (Soldadura & Sandblasting | Telemetría & Tabla | Contáctenos)
+  // =========================================================================
+  doc.addPage('letter', 'landscape');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+
+  // --- Col 1 (Izq): Soldadura API 653 & Sandblasting + Foto + Callout Ámbar ---
+  doc.setFillColor(29, 78, 216);
+  doc.rect(4, 5, panelW - 8, 2.5, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('SOLDADURA API 653 & SANDBLASTING', c1X, padY + 4);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(51, 65, 85);
+  const sDesc = doc.splitTextToSize(soldaduraAct.description, pInnerW) as string[];
+  doc.text(sDesc.slice(0, 4), c1X, padY + 10);
+
+  let y21 = padY + 10 + Math.min(4, sDesc.length) * 3.8 + 4;
+  const p21PhotoH = 48;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(c1X, y21, pInnerW, p21PhotoH, 1.5, 1.5, 'FD');
+  const solImg = loadedImages[soldaduraAct.id];
+  if (solImg) {
+    drawAspectFitImagePdf(
+      doc,
+      solImg.jpegDataUrl,
+      solImg.width,
+      solImg.height,
+      c1X + 1.5,
+      y21 + 1.5,
+      pInnerW - 3,
+      p21PhotoH - 3
+    );
+  }
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    'Soldadura de piso API 653, sandblasting SSPC-SP10 y ensayos NDT.',
+    c1X + pInnerW / 2,
+    y21 + p21PhotoH + 4.5,
+    { align: 'center', maxWidth: pInnerW }
+  );
+
+  y21 += p21PhotoH + 10;
+  // Warm Amber Callout Box: CALIDAD GARANTIZADA & SIAHO
+  doc.setFillColor(255, 251, 235);
+  doc.setDrawColor(252, 211, 77);
+  doc.roundedRect(c1X, y21, pInnerW, 38, 1.5, 1.5, 'FD');
+  doc.setFillColor(217, 119, 6);
+  doc.rect(c1X, y21, 1.8, 38, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(180, 83, 9);
+  doc.text('CALIDAD GARANTIZADA & SIAHO', c1X + 5, y21 + 7);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(51, 65, 85);
+  const calText = doc.splitTextToSize(
+    'Procedimientos homologados (WPS/PQR/WPQ), limpieza abrasiva SSPC-SP10, caja de vacío, transporte Vacuum RACDA y Dossier As-Built certificado.',
+    pInnerW - 8
+  ) as string[];
+  doc.text(calText, c1X + 5, y21 + 13);
+
+  // --- Col 2 (Centro): Alianza Tecnológica (Instrumentación y Telemetría) + Foto + Tabla ---
+  doc.setFillColor(29, 78, 216);
+  doc.rect(panelW + 4, 5, panelW - 8, 2.5, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(30, 58, 138);
+  doc.text('INSTRUMENTACIÓN Y TELEMETRÍA', c2X, padY + 4);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(51, 65, 85);
+  const tDesc = doc.splitTextToSize(
+    techAct.description || profile.allySummary,
+    pInnerW
+  ) as string[];
+  doc.text(tDesc.slice(0, 4), c2X, padY + 10);
+
+  let y22 = padY + 10 + Math.min(4, tDesc.length) * 3.8 + 4;
+  const p22PhotoH = 48;
+  doc.setFillColor(239, 246, 255);
+  doc.setDrawColor(147, 197, 253);
+  doc.roundedRect(c2X, y22, pInnerW, p22PhotoH, 1.5, 1.5, 'FD');
+  const tImg = loadedImages[techAct.id];
+  if (tImg) {
+    drawAspectFitImagePdf(
+      doc,
+      tImg.jpegDataUrl,
+      tImg.width,
+      tImg.height,
+      c2X + 1.5,
+      y22 + 1.5,
+      pInnerW - 3,
+      p22PhotoH - 3
+    );
+  }
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    'Sensórica 4-20 mA / HART y supervisión SCADA con empresa aliada.',
+    c2X + pInnerW / 2,
+    y22 + p22PhotoH + 4.5,
+    { align: 'center', maxWidth: pInnerW }
+  );
+
+  y22 += p22PhotoH + 10;
+  // Compact 2-Column Technical Table with medium corporate blue header
+  const tw1 = 27;
+  const tw2 = pInnerW - tw1;
+  doc.setFillColor(30, 64, 175);
+  doc.rect(c2X, y22, pInnerW, 6.5, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(255, 255, 255);
+  doc.text('SISTEMA / NORMA', c2X + 2.5, y22 + 4.4);
+  doc.text('ALCANCE OPERATIVO', c2X + tw1 + 2.5, y22 + 4.4);
+  y22 += 6.5;
+
+  const tRows: [string, string][] = [
+    ['Nivel / Radar', 'Medición continua en tanques y fosas'],
+    ['LoRaWAN / LTE', 'Telemetría inalámbrica y SCADA 24/7'],
+    ['API 653 / SSPC', 'Soldadura de piso y sandblasting'],
+    ['Vacuum / Equipos', 'Acarreo de crudo y alquiler de flota'],
+  ];
+  tRows.forEach(([k, v]) => {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(c2X, y22, tw1, 7.5, 'FD');
+    doc.setFillColor(255, 255, 255);
+    doc.rect(c2X + tw1, y22, tw2, 7.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(30, 58, 138);
+    doc.text(k, c2X + 2.5, y22 + 5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
+    doc.text(v, c2X + tw1 + 2.5, y22 + 5);
+    y22 += 7.5;
+  });
+
+  // --- Col 3 (Der): CONTÁCTENOS (Soft Ice-Slate #F1F5F9 + Mint Disponibilidad + QR) ---
+  doc.setFillColor(241, 245, 249); // #F1F5F9 soft slate tint matching model
+  doc.rect(panelW * 2 + 4, 5, panelW - 8, pageH - 19, 'F');
+  doc.setFillColor(30, 64, 175);
+  doc.rect(panelW * 2 + 4, 5, panelW - 8, 2.5, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text('CONTÁCTENOS', c3X, padY + 4);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(30, 58, 138);
+  doc.text('Alianzas Comerciales & Procura', c3X, padY + 10);
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.4);
+  doc.setTextColor(51, 65, 85);
+  const c3Intro = doc.splitTextToSize(profile.commercialContactIntro, pInnerW) as string[];
+  doc.text(c3Intro.slice(0, 3), c3X, padY + 15.5);
+
+  let y23 = padY + 15.5 + Math.min(3, c3Intro.length) * 3.6 + 4;
+  const lblW3 = 23;
+  const valW3 = pInnerW - lblW3;
+  const compactContactRows = [
+    ...profile.commercialContactRows.slice(0, 5),
+    { id: 'email_row', label: 'CORREO', value: profile.contactEmail },
+  ];
+
+  compactContactRows.forEach((row) => {
+    const vLines = doc.splitTextToSize(row.value || '—', valW3 - 4) as string[];
+    const rh = Math.max(7.2, vLines.length * 3.5 + 3);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(c3X, y23, lblW3, rh, 'FD');
+    doc.setFillColor(255, 255, 255);
+    doc.rect(c3X + lblW3, y23, valW3, rh, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.setTextColor(30, 58, 138);
+    const lLines = doc.splitTextToSize(row.label, lblW3 - 3) as string[];
+    doc.text(lLines[0] ?? row.label, c3X + 2, y23 + 4.8);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(15, 23, 42);
+    doc.text(vLines.slice(0, 2), c3X + lblW3 + 2, y23 + 4.8);
+    y23 += rh;
+  });
+
+  y23 += 5;
+  // Soft Mint Green Box: DISPONIBILIDAD EN CAMPO (matching model!)
+  doc.setFillColor(236, 253, 245); // #ECFDF5
+  doc.setDrawColor(110, 231, 183); // #6EE7B7
+  doc.roundedRect(c3X, y23, pInnerW, 20, 1.5, 1.5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(4, 120, 87);
+  doc.text('DISPONIBILIDAD EN CAMPO', c3X + 3.5, y23 + 6);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.1);
+  doc.setTextColor(6, 95, 70);
+  const dispLines = doc.splitTextToSize(
+    'Cuadrillas técnicas, camiones Vacuum y flota de equipos propios listos para movilización nacional.',
+    pInnerW - 7
+  ) as string[];
+  doc.text(dispLines, c3X + 3.5, y23 + 11.5);
+
+  // Scannable QR Card at bottom of Contact panel
+  const qrY3 = Math.max(y23 + 23, pageH - 44);
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(c3X, qrY3, pInnerW, 24, 1.5, 1.5, 'FD');
+  if (loadedQr) {
+    drawAspectFitImagePdf(
+      doc,
+      loadedQr.jpegDataUrl,
+      loadedQr.width,
+      loadedQr.height,
+      c3X + 2.5,
+      qrY3 + 2,
+      20,
+      20
+    );
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(30, 58, 138);
+  doc.text(profile.companyName, c3X + 25, qrY3 + 8.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(51, 65, 85);
+  doc.text('Solidez y Confianza Industrial', c3X + 25, qrY3 + 13.5);
+  doc.text('Escanee QR para contacto directo', c3X + 25, qrY3 + 18.5);
+
+  drawFoldGuides();
+  drawTrifoldFooter('Tríptico Corporativo (Reverso)', 2);
+
+  return doc.output('blob');
+}
+
+// ============================================================================
+// 2B. TRÍPTICO PLEGABLE (2 HOJAS CARTA · 6 CARAS CLARAS) · WORD (.docx)
+// ============================================================================
+export async function generateTrifoldBrochureDocxBlob(
+  payload: BrochureExportPayload
+): Promise<Blob> {
+  const { profile, activities } = payload;
+  const { loadedLogo, loadedQr, loadedImages, loadedCoverHero } =
+    await preloadPayloadMedia(payload);
+
+  // US Letter Landscape: 15840 x 12240 twips, margins 540 twips -> 14760 twips across 3 equal panels (4920 each)
+  const totalW = 14760;
+  const panelW = 4920;
+  const slateBorder = { style: BorderStyle.SINGLE, size: 6, color: 'CBD5E1' } as const;
+  const panelBorders = {
+    top: slateBorder,
+    bottom: slateBorder,
+    left: slateBorder,
+    right: slateBorder,
+  };
+
+  // Safe inner image width <= 190px (2850 twips) inside 4920-twip column with 320+320 padding
+  const logoFit = loadedLogo ? fitSize(loadedLogo.width, loadedLogo.height, 140, 50) : null;
+  const heroFit = loadedCoverHero
+    ? fitSize(loadedCoverHero.width, loadedCoverHero.height, 190, 112)
+    : null;
+  const qrFit = loadedQr ? fitSize(loadedQr.width, loadedQr.height, 76, 76) : null;
+
+  const saneamientoAct =
+    activities.find((a) => a.id === 'saneamiento_fosas') ?? activities[0];
+  const vacuumAct =
+    activities.find((a) => a.id === 'vacuum_crudo') ?? activities[1];
+  const equipAct =
+    activities.find((a) => a.id === 'alquiler_equipos') ?? activities[2];
+  const sandAct =
+    activities.find((a) => a.id === 'sandblasting') ?? activities[3];
+  const soldaduraAct =
+    activities.find((a) => a.id === 'soldadura_piso') ?? activities[4];
+  const techAct =
+    activities.find((a) => a.isTechAlliance) ?? activities[activities.length - 1];
+
+  const sanImg = loadedImages[saneamientoAct.id];
+  const sanFit = sanImg ? fitSize(sanImg.width, sanImg.height, 190, 105) : null;
+  const solImg = loadedImages[soldaduraAct.id];
+  const solFit = solImg ? fitSize(solImg.width, solImg.height, 190, 105) : null;
+  const techImg = loadedImages[techAct.id];
+  const techFit = techImg ? fitSize(techImg.width, techImg.height, 190, 105) : null;
+
+  // HOJA 1 — FRENTE (Portada Soft Ice-Blue | Quiénes Somos + Foto | Servicios Medulares)
+  const sheet1Table = new Table({
+    width: { size: totalW, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [panelW, panelW, panelW],
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          // Col 1: Portada (Light Ice-Blue EFF6FF)
+          new TableCell({
+            width: { size: panelW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: panelBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'EFF6FF' },
+            margins: { top: 240, bottom: 240, left: 320, right: 320 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 120 },
+                shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+                children:
+                  loadedLogo && logoFit
+                    ? [new ImageRun({ type: 'png', data: loadedLogo.pngBytes, transformation: logoFit })]
+                    : [new TextRun({ text: profile.companyName, bold: true, size: 22, color: '1E3A8A' })],
+              }),
+              new Paragraph({
+                spacing: { after: 40 },
+                children: [new TextRun({ text: 'DOSSIER CORPORATIVO', font: 'Calibri', size: 16, bold: true, color: 'B45309' })],
+              }),
+              new Paragraph({
+                spacing: { after: 60 },
+                children: [new TextRun({ text: profile.companyName.toUpperCase(), font: 'Calibri', size: 26, bold: true, color: '1E3A8A' })],
+              }),
+              new Paragraph({
+                spacing: { after: 100 },
+                children: [new TextRun({ text: profile.tagline, font: 'Calibri', size: 17, italics: true, color: '0369A1' })],
+              }),
+              new Paragraph({
+                spacing: { after: 120 },
+                children: [new TextRun({ text: 'Saneamiento ambiental, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura API 653 y telemetría SCADA.', font: 'Calibri', size: 16, color: '334155' })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 60 },
+                children:
+                  loadedCoverHero && heroFit
+                    ? [new ImageRun({ type: 'png', data: loadedCoverHero.pngBytes, transformation: heroFit })]
+                    : [],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 120 },
+                children: [new TextRun({ text: 'Operaciones certificadas en campo.', font: 'Calibri', size: 15, italics: true, color: '475569' })],
+              }),
+              new Paragraph({
+                spacing: { before: 40 },
+                children: [new TextRun({ text: `${profile.rif} · República Bolivariana de Venezuela`, font: 'Calibri', size: 16, bold: true, color: '1E3A8A' })],
+              }),
+            ],
+          }),
+
+          // Col 2: Quiénes Somos + Foto + Misión y Visión (White)
+          new TableCell({
+            width: { size: panelW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: panelBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 240, bottom: 240, left: 320, right: 320 },
+            children: [
+              new Paragraph({
+                spacing: { after: 80 },
+                children: [new TextRun({ text: 'QUIÉNES SOMOS', font: 'Calibri', size: 22, bold: true, color: '1E3A8A' })],
+              }),
+              new Paragraph({
+                spacing: { after: 120, line: 240 },
+                children: [new TextRun({ text: profile.heroSummary, font: 'Calibri', size: 16, color: '334155' })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 50 },
+                children: sanImg && sanFit ? [new ImageRun({ type: 'png', data: sanImg.pngBytes, transformation: sanFit })] : [],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 120 },
+                children: [new TextRun({ text: saneamientoAct.title, font: 'Calibri', size: 15, italics: true, color: '475569' })],
+              }),
+              new Paragraph({
+                spacing: { after: 60 },
+                children: [new TextRun({ text: 'MISIÓN & VISIÓN', font: 'Calibri', size: 20, bold: true, color: '1E3A8A' })],
+              }),
+              new Paragraph({
+                spacing: { after: 60 },
+                children: [new TextRun({ text: 'Misión: Proveer soluciones integrales en saneamiento de fosas, vacuum, equipos, sandblasting, soldadura API 653 y telemetría.', font: 'Calibri', size: 16, color: '334155' })],
+              }),
+              new Paragraph({
+                children: [new TextRun({ text: 'Visión: Ser el aliado líder en mantenimiento petrolero, ambiental e instrumentación remota.', font: 'Calibri', size: 16, color: '334155' })],
+              }),
+            ],
+          }),
+
+          // Col 3: Servicios Medulares (White)
+          new TableCell({
+            width: { size: panelW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: panelBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 240, bottom: 240, left: 320, right: 320 },
+            children: [
+              new Paragraph({
+                spacing: { after: 100 },
+                children: [new TextRun({ text: 'SERVICIOS MEDULARES', font: 'Calibri', size: 22, bold: true, color: '1E3A8A' })],
+              }),
+              ...[saneamientoAct, vacuumAct, equipAct, sandAct].flatMap((act, idx) => [
+                new Paragraph({
+                  spacing: { before: 70, after: 30 },
+                  children: [new TextRun({ text: `${idx + 1}. ${act.title}`, font: 'Calibri', size: 18, bold: true, color: '1E3A8A' })],
+                }),
+                ...act.highlights.slice(0, 2).map(
+                  (hl) =>
+                    new Paragraph({
+                      spacing: { after: 20 },
+                      children: [new TextRun({ text: `• ${hl}`, font: 'Calibri', size: 16, color: '334155' })],
+                    })
+                ),
+              ]),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  // HOJA 2 — REVERSO (Soldadura & Sandblasting | Telemetría & Tabla | Contáctenos)
+  const sheet2Table = new Table({
+    width: { size: totalW, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [panelW, panelW, panelW],
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          // Col 1: Soldadura API 653 & Sandblasting + Foto + Calidad Ámbar
+          new TableCell({
+            width: { size: panelW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: panelBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 240, bottom: 240, left: 320, right: 320 },
+            children: [
+              new Paragraph({
+                spacing: { after: 80 },
+                children: [new TextRun({ text: 'SOLDADURA API 653 & SANDBLASTING', font: 'Calibri', size: 21, bold: true, color: '1E3A8A' })],
+              }),
+              new Paragraph({
+                spacing: { after: 110, line: 240 },
+                children: [new TextRun({ text: soldaduraAct.description, font: 'Calibri', size: 16, color: '334155' })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 50 },
+                children: solImg && solFit ? [new ImageRun({ type: 'png', data: solImg.pngBytes, transformation: solFit })] : [],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 120 },
+                children: [new TextRun({ text: 'Soldadura de piso API 653 y limpieza abrasiva SSPC-SP10.', font: 'Calibri', size: 15, italics: true, color: '475569' })],
+              }),
+              new Paragraph({
+                spacing: { before: 60, after: 40 },
+                shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFBEB' },
+                children: [new TextRun({ text: 'CALIDAD GARANTIZADA & SIAHO', font: 'Calibri', size: 17, bold: true, color: 'B45309' })],
+              }),
+              new Paragraph({
+                shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFBEB' },
+                children: [new TextRun({ text: 'Procedimientos WPS/PQR/WPQ homologados, caja de vacío, transporte Vacuum RACDA y Dossier As-Built certificado.', font: 'Calibri', size: 16, color: '334155' })],
+              }),
+            ],
+          }),
+
+          // Col 2: Instrumentación y Telemetría + Foto + Tabla Técnica
+          new TableCell({
+            width: { size: panelW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: panelBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 240, bottom: 240, left: 320, right: 320 },
+            children: [
+              new Paragraph({
+                spacing: { after: 80 },
+                children: [new TextRun({ text: 'INSTRUMENTACIÓN Y TELEMETRÍA', font: 'Calibri', size: 21, bold: true, color: '1E3A8A' })],
+              }),
+              new Paragraph({
+                spacing: { after: 110, line: 240 },
+                children: [new TextRun({ text: techAct.description || profile.allySummary, font: 'Calibri', size: 16, color: '334155' })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 50 },
+                children: techImg && techFit ? [new ImageRun({ type: 'png', data: techImg.pngBytes, transformation: techFit })] : [],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 120 },
+                children: [new TextRun({ text: 'Sensórica 4-20 mA / HART y telemetría SCADA con empresa aliada.', font: 'Calibri', size: 15, italics: true, color: '475569' })],
+              }),
+              ...[
+                ['Nivel / Radar', 'Medición continua en tanques y fosas'],
+                ['LoRaWAN / SCADA', 'Telemetría inalámbrica remota 24/7'],
+                ['API 653 / SSPC', 'Soldadura de piso y sandblasting'],
+                ['Vacuum / Equipos', 'Acarreo de crudo y alquiler de flota'],
+              ].map(([k, v]) =>
+                new Paragraph({
+                  spacing: { after: 35 },
+                  children: [
+                    new TextRun({ text: `${k}: `, font: 'Calibri', size: 16, bold: true, color: '1E3A8A' }),
+                    new TextRun({ text: v, font: 'Calibri', size: 16, color: '334155' }),
+                  ],
+                })
+              ),
+            ],
+          }),
+
+          // Col 3: CONTÁCTENOS (Soft Slate F1F5F9 + Mint Disponibilidad + QR)
+          new TableCell({
+            width: { size: panelW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: panelBorders,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
+            margins: { top: 240, bottom: 240, left: 320, right: 320 },
+            children: [
+              new Paragraph({
+                spacing: { after: 40 },
+                children: [new TextRun({ text: 'CONTÁCTENOS', font: 'Calibri', size: 16, bold: true, color: '64748B' })],
+              }),
+              new Paragraph({
+                spacing: { after: 60 },
+                children: [new TextRun({ text: 'Alianzas Comerciales & Procura', font: 'Calibri', size: 21, bold: true, color: '1E3A8A' })],
+              }),
+              new Paragraph({
+                spacing: { after: 100 },
+                children: [new TextRun({ text: profile.commercialContactIntro, font: 'Calibri', size: 15, italics: true, color: '334155' })],
+              }),
+              ...[
+                ...profile.commercialContactRows.slice(0, 5),
+                { id: 'email_row', label: 'CORREO', value: profile.contactEmail },
+              ].flatMap((r) => [
+                new Paragraph({
+                  spacing: { before: 35, after: 10 },
+                  children: [new TextRun({ text: r.label, font: 'Calibri', size: 14, bold: true, color: '1E3A8A' })],
+                }),
+                new Paragraph({
+                  spacing: { after: 35 },
+                  children: [new TextRun({ text: r.value, font: 'Calibri', size: 16, bold: true, color: '0F172A' })],
+                }),
+              ]),
+              new Paragraph({
+                spacing: { before: 90, after: 30 },
+                shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'ECFDF5' },
+                children: [new TextRun({ text: 'DISPONIBILIDAD EN CAMPO', font: 'Calibri', size: 16, bold: true, color: '047857' })],
+              }),
+              new Paragraph({
+                spacing: { after: 90 },
+                shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'ECFDF5' },
+                children: [new TextRun({ text: 'Cuadrillas, camiones Vacuum y equipos propios para movilización nacional inmediata.', font: 'Calibri', size: 15, color: '065F46' })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 60 },
+                children:
+                  loadedQr && qrFit
+                    ? [new ImageRun({ type: 'png', data: loadedQr.pngBytes, transformation: qrFit })]
+                    : [],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  const doc = new Document({
+    sections: [
+      {
+        properties: {
+          page: {
+            size: {
+              orientation: PageOrientation.LANDSCAPE,
+              width: 15840,
+              height: 12240,
+            },
+            margin: { top: 540, bottom: 540, left: 540, right: 540 },
+          },
+        },
+        children: [
+          sheet1Table,
+          new Paragraph({ children: [new PageBreak()] }),
+          sheet2Table,
+        ],
+      },
+    ],
+  });
+
+  return Packer.toBlob(doc);
+}

@@ -10,6 +10,7 @@ import {
   GripVertical,
   Plus,
   RotateCcw,
+  Route,
   Search,
   Sparkles,
   Trash2,
@@ -33,6 +34,7 @@ import {
   MmSystemCode,
   resolveMm001Binding,
 } from '../../data/mmMantApi001Catalog';
+import { optimizeWorkRoute } from '../../utils/workRouteOptimizer';
 
 interface DailyPlannerViewProps {
   archetypes: ActivityArchetype[];
@@ -48,6 +50,8 @@ interface DailyPlannerViewProps {
   onReorderDailyPlan: (dateYmd: string, orderedOtCodes: string[]) => void;
   onAutoPopulateDailyPlan: (dateYmd: string) => void;
   onClearDailyPlanForDate: (dateYmd: string) => void;
+  onOpenRouteOptimizer?: () => void;
+  onApplyOptimizedDailyRoute?: (dateYmd: string, orderedPendingOtCodes: string[]) => void;
 }
 
 type BankFilterScope = 'en_ventana' | 'urgentes' | 'pendientes' | 'todas';
@@ -66,6 +70,8 @@ export function DailyPlannerView({
   onReorderDailyPlan,
   onAutoPopulateDailyPlan,
   onClearDailyPlanForDate,
+  onOpenRouteOptimizer,
+  onApplyOptimizedDailyRoute,
 }: DailyPlannerViewProps) {
   const [internalSelectedDate, setInternalSelectedDate] = useState<string>(todayYmd);
   const selectedDate = controlledSelectedDate ?? internalSelectedDate;
@@ -97,6 +103,36 @@ export function DailyPlannerView({
     () => getDailyPlannedOrders(workOrders, fieldStateMap, selectedDate),
     [workOrders, fieldStateMap, selectedDate]
   );
+
+  const inlineRouteSuggestion = useMemo(() => {
+    const scope = dailyQueue.length > 0 ? 'cola_diaria' : 'ventana_dia';
+    return optimizeWorkRoute({
+      workOrders,
+      archetypes,
+      fieldStateMap,
+      targetDate: selectedDate,
+      mode: 'balanceado',
+      scope,
+      isProgramStarted,
+    });
+  }, [
+    dailyQueue.length,
+    workOrders,
+    archetypes,
+    fieldStateMap,
+    selectedDate,
+    isProgramStarted,
+  ]);
+
+  const handleApplyInlineOptimizedRoute = () => {
+    const orderedCodes = inlineRouteSuggestion.steps.map((s) => s.wo.otCode);
+    if (orderedCodes.length === 0) return;
+    if (onApplyOptimizedDailyRoute) {
+      onApplyOptimizedDailyRoute(selectedDate, orderedCodes);
+    } else {
+      onReorderDailyPlan(selectedDate, orderedCodes);
+    }
+  };
 
   const assignedOtSet = useMemo(
     () => new Set(dailyQueue.map((entry) => entry.wo.otCode)),
@@ -351,6 +387,22 @@ export function DailyPlannerView({
               Cargar Programadas del Día
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenRouteOptimizer) {
+                  onOpenRouteOptimizer();
+                } else {
+                  handleApplyInlineOptimizedRoute();
+                }
+              }}
+              title="Optimizar orden de OT según proximidad geográfica de tanques T-23-01 a T-23-08 y expiración < 48h"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-800"
+            >
+              <Route className="h-3.5 w-3.5" />
+              Optimización de Ruta
+            </button>
+
             {dailyQueue.length > 0 && (
               <button
                 type="button"
@@ -397,6 +449,54 @@ export function DailyPlannerView({
             </div>
           </div>
         </div>
+
+        {/* Inline Geographic Proximity & <48h Route Suggestion Strip */}
+        {inlineRouteSuggestion.steps.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-indigo-950">
+                <Route className="h-3.5 w-3.5 shrink-0 text-indigo-700" />
+                <span>
+                  Ruta Sugerida ({inlineRouteSuggestion.scopeUsed === 'cola_diaria' ? 'Cola del Día' : 'Ventana Activa'}):
+                </span>
+                <span className="font-mono text-[11px] font-bold text-indigo-800">
+                  {inlineRouteSuggestion.optimizedMetrics.tankOrderSequence.join(' → ')}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-indigo-900/90 tabular-nums">
+                {inlineRouteSuggestion.steps.length} OT · Recorrido:{' '}
+                <strong className="font-mono">
+                  {inlineRouteSuggestion.optimizedMetrics.totalDistanceMeters} m
+                </strong>{' '}
+                ({inlineRouteSuggestion.optimizedMetrics.totalTransitMinutes} min tránsito) ·{' '}
+                {inlineRouteSuggestion.steps.filter((s) => s.criticality.isOverdueOr48h).length}{' '}
+                urgentes (&lt;48h / vencidas) priorizadas
+                {inlineRouteSuggestion.distanceSavedMeters > 0
+                  ? ` · Ahorro de ${inlineRouteSuggestion.distanceSavedMeters} m`
+                  : ''}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {onOpenRouteOptimizer && (
+                <button
+                  type="button"
+                  onClick={onOpenRouteOptimizer}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-900 hover:bg-indigo-100"
+                >
+                  Mapa T-23-01..08
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleApplyInlineOptimizedRoute}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-indigo-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-800"
+              >
+                Aplicar Orden Óptimo
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {!isViewingToday && (

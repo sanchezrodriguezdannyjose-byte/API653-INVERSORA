@@ -55,7 +55,8 @@ export type ExecutiveModuleId =
   | 'historial_correctivo'
   | 'testigos_valuacion'
   | 'auditoria_tpm'
-  | 'area_portal';
+  | 'area_portal'
+  | 'brochure_corporativo';
 
 export interface QuickNavModuleItem {
   id: ExecutiveModuleId;

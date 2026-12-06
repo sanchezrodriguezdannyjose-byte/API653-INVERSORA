@@ -85,6 +85,7 @@ import { Api653NormModuleView } from './Api653NormModuleView';
 import { DailyPlannerView } from './DailyPlannerView';
 import { PlanningHeatmapView } from './PlanningHeatmapView';
 import { WorkRouteOptimizerModal } from './WorkRouteOptimizerModal';
+import { TrackingTankRingChart } from './TrackingTankRingChart';
 import { Forecast30DaysView } from './Forecast30DaysView';
 import { CampaignProjectionChart } from './CampaignProjectionChart';
 import { HorizonProgressTelemetryPanel } from '../HorizonProgressTelemetryPanel';
@@ -456,6 +457,14 @@ export function PlanningModuleView({
           onReorderDailyPlan={onReorderDailyPlan ?? (() => {})}
           onAutoPopulateDailyPlan={onAutoPopulateDailyPlan ?? (() => {})}
           onClearDailyPlanForDate={onClearDailyPlanForDate ?? (() => {})}
+          onOpenRouteOptimizer={() => setIsRouteOptimizerOpen(true)}
+          onApplyOptimizedDailyRoute={(dateYmd, orderedPendingOtCodes) => {
+            if (onApplyOptimizedDailyRoute) {
+              onApplyOptimizedDailyRoute(dateYmd, orderedPendingOtCodes);
+            } else {
+              onReorderDailyPlan?.(dateYmd, orderedPendingOtCodes);
+            }
+          }}
         />
       )}
 
@@ -2782,6 +2791,16 @@ export function ProgressTrackingModuleView({
           </button>
         </div>
       </section>
+
+      {/* Interactive 8-Tank Ring Chart (HH Compliance vs Physical Progress + Click-to-Filter) */}
+      <TrackingTankRingChart
+        workOrders={workOrders}
+        archetypes={archetypes}
+        fieldStateMap={fieldStateMap}
+        selectedTank={tankFilter}
+        isProgramStarted={isProgramStarted}
+        onSelectTank={setTankFilter}
+      />
 
       {/* Auto-generated QA/QC Control PDF Reports (Niveles I–IV on OT Completion) */}
       {qaReports.length > 0 && (
