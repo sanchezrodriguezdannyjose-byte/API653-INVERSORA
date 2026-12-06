@@ -5,6 +5,7 @@ import { OfficialLogo } from '../OfficialLogo';
 import {
   BrochureActivitySection,
   BrochureProfileConfig,
+  getBrochureFontConfig,
   getBrochurePalette,
 } from '../../utils/brochureDataAndStorage';
 import { buildContactQrPayload } from '../../utils/brochureEditorialExport';
@@ -15,6 +16,14 @@ interface EditorialPreviewProps {
   resolvedImages: Record<string, string>;
   resolvedSecondaryImages?: Record<string, string>;
   renderPhotoButton: (slotId: string, lightOnDark?: boolean) => ReactNode;
+  renderImageSlot?: (params: {
+    slotId: string;
+    primaryUrl: string;
+    secondaryUrl?: string;
+    alt: string;
+    caption?: string;
+    heightClass?: string;
+  }) => ReactNode;
 }
 
 function EditorialPhotoSlot({
@@ -97,9 +106,12 @@ export function Letter5PageBrochurePreview({
   resolvedImages,
   resolvedSecondaryImages = {},
   renderPhotoButton,
+  renderImageSlot,
 }: EditorialPreviewProps) {
   const qrUrl = useLiveQrDataUrl(profile, activities, resolvedImages);
   const pal = getBrochurePalette(profile.stylePaletteId);
+  const fontCfg = getBrochureFontConfig(profile.fontFamilyId);
+  const isSimple = profile.layoutDensity === 'simple';
   const saneamientoAct =
     activities.find((a) => a.id === 'saneamiento_fosas') ?? activities[0];
   const vacuumAct =
@@ -116,12 +128,12 @@ export function Letter5PageBrochurePreview({
   const galleryActivities = [saneamientoAct, vacuumAct, sandAct, soldaduraAct];
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 ${fontCfg.twClass}`}>
       <div className={`rounded-xl border ${pal.tw.softBorder} ${pal.tw.softSurface} px-4 py-3 text-xs text-slate-700`}>
         <span className={`font-bold ${pal.tw.headingText}`}>
-          Maquetación Dossier Corporativo Tamaño Carta (6 Páginas · Paleta Clara):
+          Maquetación Dossier Corporativo Tamaño Carta (6 Páginas · {isSimple ? 'Vista Simple' : 'Vista Detallada'}):
         </span>{' '}
-        Distribución editorial con fondos blancos, acentos corporativos claros, evidencia operativa de campo 2x2 con pie de foto, alianza de telemetría y ficha comercial con QR.
+        Distribución editorial con fondos blancos, acentos corporativos claros, evidencia operativa con arrastre de hasta 2 fotos por bloque, alianza de telemetría y ficha comercial con QR.
       </div>
 
       {/* PÁGINA 1: PORTADA & QUIÉNES SOMOS */}
@@ -159,20 +171,31 @@ export function Letter5PageBrochurePreview({
             </p>
           </div>
 
-          <figure className="rounded-lg border border-slate-300 bg-slate-50 p-2.5">
-            <EditorialPhotoSlot
-              primaryUrl={resolvedImages.cover_hero}
-              secondaryUrl={resolvedSecondaryImages.cover_hero}
-              alt="Portada Dossier Tamaño Carta"
-              heightClass="h-60 sm:h-72"
-            />
-            <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
-              <span className="text-xs italic text-slate-600">
-                {profile.coverCaption}
-              </span>
-              {renderPhotoButton('cover_hero')}
-            </figcaption>
-          </figure>
+          {renderImageSlot ? (
+            renderImageSlot({
+              slotId: 'cover_hero',
+              primaryUrl: resolvedImages.cover_hero,
+              secondaryUrl: resolvedSecondaryImages.cover_hero,
+              alt: 'Portada Dossier Tamaño Carta',
+              caption: profile.coverCaption,
+              heightClass: 'h-60 sm:h-72',
+            })
+          ) : (
+            <figure className="rounded-lg border border-slate-300 bg-slate-50 p-2.5">
+              <EditorialPhotoSlot
+                primaryUrl={resolvedImages.cover_hero}
+                secondaryUrl={resolvedSecondaryImages.cover_hero}
+                alt="Portada Dossier Tamaño Carta"
+                heightClass="h-60 sm:h-72"
+              />
+              <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
+                <span className="text-xs italic text-slate-600">
+                  {profile.coverCaption}
+                </span>
+                {renderPhotoButton('cover_hero')}
+              </figcaption>
+            </figure>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-[11px] text-slate-500">
             <span>
@@ -247,13 +270,15 @@ export function Letter5PageBrochurePreview({
                   {act.categoryLabel} · {act.normativeTags}
                 </div>
                 <p className="text-xs leading-relaxed text-slate-600">{act.description}</p>
-                <ul className="space-y-1 pl-3 text-xs text-slate-700">
-                  {act.highlights.map((hl, i) => (
-                    <li key={i} className={`list-disc ${pal.tw.bulletMarker}`}>
-                      {hl}
-                    </li>
-                  ))}
-                </ul>
+                {!isSimple && (
+                  <ul className="space-y-1 pl-3 text-xs text-slate-700">
+                    {act.highlights.map((hl, i) => (
+                      <li key={i} className={`list-disc ${pal.tw.bulletMarker}`}>
+                        {hl}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ))}
           </div>
@@ -282,51 +307,55 @@ export function Letter5PageBrochurePreview({
                   {act.categoryLabel} · {act.normativeTags}
                 </div>
                 <p className="text-xs leading-relaxed text-slate-600">{act.description}</p>
-                <ul className="space-y-1 pl-3 text-xs text-slate-700">
-                  {act.highlights.map((hl, i) => (
-                    <li key={i} className={`list-disc ${pal.tw.bulletMarker}`}>
-                      {hl}
-                    </li>
-                  ))}
-                </ul>
+                {!isSimple && (
+                  <ul className="space-y-1 pl-3 text-xs text-slate-700">
+                    {act.highlights.map((hl, i) => (
+                      <li key={i} className={`list-disc ${pal.tw.bulletMarker}`}>
+                        {hl}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ))}
           </div>
 
-          <div>
-            <h3 className={`text-base font-extrabold ${pal.tw.headingText}`}>
-              MARCO NORMATIVO Y ESTÁNDARES APLICADOS
-            </h3>
-            <div className="mt-2.5 overflow-hidden rounded-lg border border-slate-300">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className={`${pal.tw.tableHeaderBg} text-white`}>
-                    <th className="w-44 px-3.5 py-2 font-bold">CÓDIGO / NORMA</th>
-                    <th className="px-3.5 py-2 font-bold">ALCANCE DE APLICACIÓN</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[
-                    ['API 653 / API 650', 'Inspección, reemplazo de pisos, envolventes y pruebas hidrostáticas de tanques.'],
-                    ['ASME Sec. IX / B31.3', 'Calificación de procedimientos y soldadores (WPS/PQR/WPQ) en piso y tuberías.'],
-                    ['SSPC-SP10 / NACE', 'Limpieza abrasiva con sandblasting a metal casi blanco y control DFT / Holiday.'],
-                    ['SIHO-A / RACDA', 'Saneamiento ambiental de fosas y acarreo seguro de crudo en camiones Vacuum.'],
-                    ['ISA-5.1 / HART / SCADA', 'Instrumentación de campo, lazos 4-20 mA y telemetría remota con empresa aliada.'],
-                  ].map(([code, desc]) => (
-                    <tr key={code} className="border-t border-slate-300">
-                      <th
-                        scope="row"
-                        className={`border-r border-slate-300 bg-slate-50 px-3.5 py-2 font-bold ${pal.tw.headingText}`}
-                      >
-                        {code}
-                      </th>
-                      <td className="bg-white px-3.5 py-2 text-slate-700">{desc}</td>
+          {!isSimple && (
+            <div>
+              <h3 className={`text-base font-extrabold ${pal.tw.headingText}`}>
+                MARCO NORMATIVO Y ESTÁNDARES APLICADOS
+              </h3>
+              <div className="mt-2.5 overflow-hidden rounded-lg border border-slate-300">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className={`${pal.tw.tableHeaderBg} text-white`}>
+                      <th className="w-44 px-3.5 py-2 font-bold">CÓDIGO / NORMA</th>
+                      <th className="px-3.5 py-2 font-bold">ALCANCE DE APLICACIÓN</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {[
+                      ['API 653 / API 650', 'Inspección, reemplazo de pisos, envolventes y pruebas hidrostáticas de tanques.'],
+                      ['ASME Sec. IX / B31.3', 'Calificación de procedimientos y soldadores (WPS/PQR/WPQ) en piso y tuberías.'],
+                      ['SSPC-SP10 / NACE', 'Limpieza abrasiva con sandblasting a metal casi blanco y control DFT / Holiday.'],
+                      ['SIHO-A / RACDA', 'Saneamiento ambiental de fosas y acarreo seguro de crudo en camiones Vacuum.'],
+                      ['ISA-5.1 / HART / SCADA', 'Instrumentación de campo, lazos 4-20 mA y telemetría remota con empresa aliada.'],
+                    ].map(([code, desc]) => (
+                      <tr key={code} className="border-t border-slate-300">
+                        <th
+                          scope="row"
+                          className={`border-r border-slate-300 bg-slate-50 px-3.5 py-2 font-bold ${pal.tw.headingText}`}
+                        >
+                          {code}
+                        </th>
+                        <td className="bg-white px-3.5 py-2 text-slate-700">{desc}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-[11px] text-slate-500">
             <span>{profile.companyName} · {profile.rif}</span>
@@ -353,30 +382,43 @@ export function Letter5PageBrochurePreview({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {galleryActivities.map((act) => (
-              <figure
+              <div
                 key={act.id}
                 className="flex flex-col justify-between rounded-lg border border-slate-300 bg-white p-2.5"
               >
-                <div>
-                  <EditorialPhotoSlot
-                    primaryUrl={resolvedImages[act.id] || act.defaultImageUrl}
-                    secondaryUrl={resolvedSecondaryImages[act.id]}
-                    alt={act.title}
-                    heightClass="h-44"
-                  />
-                  <figcaption className="mt-2.5 space-y-1 px-1">
-                    <div className={`text-xs font-bold ${pal.tw.headingText}`}>
-                      {act.orderNumber}. {act.title}
+                {renderImageSlot ? (
+                  renderImageSlot({
+                    slotId: act.id,
+                    primaryUrl: resolvedImages[act.id] || act.defaultImageUrl,
+                    secondaryUrl: resolvedSecondaryImages[act.id],
+                    alt: act.title,
+                    caption: `${act.orderNumber}. ${act.title}${isSimple ? '' : ` — ${act.subtitle}`}`,
+                    heightClass: 'h-44',
+                  })
+                ) : (
+                  <figure>
+                    <EditorialPhotoSlot
+                      primaryUrl={resolvedImages[act.id] || act.defaultImageUrl}
+                      secondaryUrl={resolvedSecondaryImages[act.id]}
+                      alt={act.title}
+                      heightClass="h-44"
+                    />
+                    <figcaption className="mt-2.5 space-y-1 px-1">
+                      <div className={`text-xs font-bold ${pal.tw.headingText}`}>
+                        {act.orderNumber}. {act.title}
+                      </div>
+                      {!isSimple && (
+                        <p className="text-[11px] leading-relaxed text-slate-600">
+                          {act.description}
+                        </p>
+                      )}
+                    </figcaption>
+                    <div className="mt-2.5 flex justify-end border-t border-slate-100 pt-2">
+                      {renderPhotoButton(act.id)}
                     </div>
-                    <p className="text-[11px] leading-relaxed text-slate-600">
-                      {act.description}
-                    </p>
-                  </figcaption>
-                </div>
-                <div className="mt-2.5 flex justify-end border-t border-slate-100 pt-2">
-                  {renderPhotoButton(act.id)}
-                </div>
-              </figure>
+                  </figure>
+                )}
+              </div>
             ))}
           </div>
 
@@ -396,7 +438,7 @@ export function Letter5PageBrochurePreview({
         <div className="space-y-5 p-6 sm:p-10">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {[equipAct, techAct].map((act) => (
-              <figure
+              <div
                 key={act.id}
                 className={`flex flex-col justify-between rounded-lg border p-2.5 ${
                   act.isTechAlliance
@@ -404,24 +446,35 @@ export function Letter5PageBrochurePreview({
                     : 'border-slate-300 bg-white'
                 }`}
               >
-                <div>
-                  <EditorialPhotoSlot
-                    primaryUrl={resolvedImages[act.id] || act.defaultImageUrl}
-                    secondaryUrl={resolvedSecondaryImages[act.id]}
-                    alt={act.title}
-                    heightClass="h-44"
-                  />
-                  <figcaption className="mt-2.5 space-y-1 px-1">
-                    <div className={`text-xs font-bold ${pal.tw.headingText}`}>
-                      {act.orderNumber}. {act.title}
+                {renderImageSlot ? (
+                  renderImageSlot({
+                    slotId: act.id,
+                    primaryUrl: resolvedImages[act.id] || act.defaultImageUrl,
+                    secondaryUrl: resolvedSecondaryImages[act.id],
+                    alt: act.title,
+                    caption: `${act.orderNumber}. ${act.title}${isSimple ? '' : ` — ${act.subtitle}`}`,
+                    heightClass: 'h-44',
+                  })
+                ) : (
+                  <figure>
+                    <EditorialPhotoSlot
+                      primaryUrl={resolvedImages[act.id] || act.defaultImageUrl}
+                      secondaryUrl={resolvedSecondaryImages[act.id]}
+                      alt={act.title}
+                      heightClass="h-44"
+                    />
+                    <figcaption className="mt-2.5 space-y-1 px-1">
+                      <div className={`text-xs font-bold ${pal.tw.headingText}`}>
+                        {act.orderNumber}. {act.title}
+                      </div>
+                      <p className="text-[11px] italic text-slate-600">{act.subtitle}</p>
+                    </figcaption>
+                    <div className="mt-2.5 flex justify-end border-t border-slate-200/70 pt-2">
+                      {renderPhotoButton(act.id)}
                     </div>
-                    <p className="text-[11px] italic text-slate-600">{act.subtitle}</p>
-                  </figcaption>
-                </div>
-                <div className="mt-2.5 flex justify-end border-t border-slate-200/70 pt-2">
-                  {renderPhotoButton(act.id)}
-                </div>
-              </figure>
+                  </figure>
+                )}
+              </div>
             ))}
           </div>
 
@@ -584,9 +637,12 @@ export function TrifoldBrochurePreview({
   resolvedImages,
   resolvedSecondaryImages = {},
   renderPhotoButton,
+  renderImageSlot,
 }: EditorialPreviewProps) {
   const qrUrl = useLiveQrDataUrl(profile, activities, resolvedImages);
   const pal = getBrochurePalette(profile.stylePaletteId);
+  const fontCfg = getBrochureFontConfig(profile.fontFamilyId);
+  const isSimple = profile.layoutDensity === 'simple';
   const saneamientoAct =
     activities.find((a) => a.id === 'saneamiento_fosas') ?? activities[0];
   const vacuumAct =
@@ -601,12 +657,12 @@ export function TrifoldBrochurePreview({
     activities.find((a) => a.isTechAlliance) ?? activities[activities.length - 1];
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 ${fontCfg.twClass}`}>
       <div className={`rounded-xl border ${pal.tw.softBorder} ${pal.tw.softSurface} px-4 py-3 text-xs text-slate-700`}>
         <span className={`font-bold ${pal.tw.headingText}`}>
-          Diagramación Tríptico Corporativo (2 Hojas Carta Horizontal · 6 Caras Claras):
+          Diagramación Tríptico Corporativo (2 Hojas Carta Horizontal · {isSimple ? 'Vista Simple' : 'Vista Detallada'}):
         </span>{' '}
-        Frente y reverso siguiendo la distribución exacta del modelo de referencia, con colores claros corporativos y espacios seguros entre cada doblez.
+        Frente y reverso siguiendo la distribución exacta del modelo de referencia, con arrastre de hasta 2 fotos por panel, recorte y ajuste automático a márgenes.
       </div>
 
       {/* HOJA 1 — FRENTE (Portada Clara | Quiénes Somos + Foto | Servicios Medulares) */}
@@ -637,20 +693,33 @@ export function TrifoldBrochurePreview({
                 Saneamiento ambiental, limpieza de fosas, acarreo en camiones vacuum, alquiler de maquinaria, sandblasting, soldadura API 653 y telemetría SCADA.
               </p>
 
-              <figure className={`mt-4 rounded-lg border ${pal.tw.softBorder} bg-white p-2`}>
-                <EditorialPhotoSlot
-                  primaryUrl={resolvedImages.cover_hero}
-                  secondaryUrl={resolvedSecondaryImages.cover_hero}
-                  alt="Portada Tríptico"
-                  heightClass="h-36"
-                />
-                <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
-                  {profile.coverCaption}
-                </figcaption>
-                <div className="mt-2 flex justify-center">
-                  {renderPhotoButton('cover_hero')}
-                </div>
-              </figure>
+              <div className="mt-4">
+                {renderImageSlot ? (
+                  renderImageSlot({
+                    slotId: 'cover_hero',
+                    primaryUrl: resolvedImages.cover_hero,
+                    secondaryUrl: resolvedSecondaryImages.cover_hero,
+                    alt: 'Portada Tríptico',
+                    caption: profile.coverCaption,
+                    heightClass: 'h-36',
+                  })
+                ) : (
+                  <figure className={`rounded-lg border ${pal.tw.softBorder} bg-white p-2`}>
+                    <EditorialPhotoSlot
+                      primaryUrl={resolvedImages.cover_hero}
+                      secondaryUrl={resolvedSecondaryImages.cover_hero}
+                      alt="Portada Tríptico"
+                      heightClass="h-36"
+                    />
+                    <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
+                      {profile.coverCaption}
+                    </figcaption>
+                    <div className="mt-2 flex justify-center">
+                      {renderPhotoButton('cover_hero')}
+                    </div>
+                  </figure>
+                )}
+              </div>
             </div>
 
             <div className={`mt-4 border-t ${pal.tw.softBorder} pt-2.5 text-[11px] font-bold ${pal.tw.headingText}`}>
@@ -667,20 +736,33 @@ export function TrifoldBrochurePreview({
                 {profile.heroSummary}
               </p>
 
-              <figure className="mt-4 rounded-lg border border-slate-300 bg-slate-50 p-2">
-                <EditorialPhotoSlot
-                  primaryUrl={resolvedImages[saneamientoAct.id] || saneamientoAct.defaultImageUrl}
-                  secondaryUrl={resolvedSecondaryImages[saneamientoAct.id]}
-                  alt={saneamientoAct.title}
-                  heightClass="h-36"
-                />
-                <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
-                  {saneamientoAct.title}
-                </figcaption>
-                <div className="mt-2 flex justify-center">
-                  {renderPhotoButton(saneamientoAct.id)}
-                </div>
-              </figure>
+              <div className="mt-4">
+                {renderImageSlot ? (
+                  renderImageSlot({
+                    slotId: saneamientoAct.id,
+                    primaryUrl: resolvedImages[saneamientoAct.id] || saneamientoAct.defaultImageUrl,
+                    secondaryUrl: resolvedSecondaryImages[saneamientoAct.id],
+                    alt: saneamientoAct.title,
+                    caption: saneamientoAct.title,
+                    heightClass: 'h-36',
+                  })
+                ) : (
+                  <figure className="rounded-lg border border-slate-300 bg-slate-50 p-2">
+                    <EditorialPhotoSlot
+                      primaryUrl={resolvedImages[saneamientoAct.id] || saneamientoAct.defaultImageUrl}
+                      secondaryUrl={resolvedSecondaryImages[saneamientoAct.id]}
+                      alt={saneamientoAct.title}
+                      heightClass="h-36"
+                    />
+                    <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
+                      {saneamientoAct.title}
+                    </figcaption>
+                    <div className="mt-2 flex justify-center">
+                      {renderPhotoButton(saneamientoAct.id)}
+                    </div>
+                  </figure>
+                )}
+              </div>
 
               <div className="mt-4 space-y-2">
                 <h4 className={`text-sm font-extrabold ${pal.tw.headingText}`}>
@@ -713,13 +795,17 @@ export function TrifoldBrochurePreview({
                     <div className={`text-xs font-extrabold ${pal.tw.headingText}`}>
                       {idx + 1}. {act.title}
                     </div>
-                    <ul className="space-y-1 pl-4 text-[11px] text-slate-700">
-                      {act.highlights.slice(0, 3).map((hl, i) => (
-                        <li key={i} className={`list-disc ${pal.tw.bulletMarker}`}>
-                          {hl}
-                        </li>
-                      ))}
-                    </ul>
+                    {!isSimple ? (
+                      <ul className="space-y-1 pl-4 text-[11px] text-slate-700">
+                        {act.highlights.slice(0, 3).map((hl, i) => (
+                          <li key={i} className={`list-disc ${pal.tw.bulletMarker}`}>
+                            {hl}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-[11px] text-slate-600">{act.subtitle}</p>
+                    )}
                   </div>
                 ))}
               </div>
@@ -751,20 +837,33 @@ export function TrifoldBrochurePreview({
                 {soldaduraAct.description}
               </p>
 
-              <figure className="mt-3.5 rounded-lg border border-slate-300 bg-slate-50 p-2">
-                <EditorialPhotoSlot
-                  primaryUrl={resolvedImages[soldaduraAct.id] || soldaduraAct.defaultImageUrl}
-                  secondaryUrl={resolvedSecondaryImages[soldaduraAct.id]}
-                  alt={soldaduraAct.title}
-                  heightClass="h-36"
-                />
-                <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
-                  Soldadura de piso API 653 y preparación abrasiva SSPC-SP10.
-                </figcaption>
-                <div className="mt-2 flex flex-wrap justify-center gap-1.5">
-                  {renderPhotoButton(soldaduraAct.id)}
-                </div>
-              </figure>
+              <div className="mt-3.5">
+                {renderImageSlot ? (
+                  renderImageSlot({
+                    slotId: soldaduraAct.id,
+                    primaryUrl: resolvedImages[soldaduraAct.id] || soldaduraAct.defaultImageUrl,
+                    secondaryUrl: resolvedSecondaryImages[soldaduraAct.id],
+                    alt: soldaduraAct.title,
+                    caption: 'Soldadura de piso API 653 y preparación abrasiva SSPC-SP10.',
+                    heightClass: 'h-36',
+                  })
+                ) : (
+                  <figure className="rounded-lg border border-slate-300 bg-slate-50 p-2">
+                    <EditorialPhotoSlot
+                      primaryUrl={resolvedImages[soldaduraAct.id] || soldaduraAct.defaultImageUrl}
+                      secondaryUrl={resolvedSecondaryImages[soldaduraAct.id]}
+                      alt={soldaduraAct.title}
+                      heightClass="h-36"
+                    />
+                    <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
+                      Soldadura de piso API 653 y preparación abrasiva SSPC-SP10.
+                    </figcaption>
+                    <div className="mt-2 flex flex-wrap justify-center gap-1.5">
+                      {renderPhotoButton(soldaduraAct.id)}
+                    </div>
+                  </figure>
+                )}
+              </div>
 
               <div className={`mt-4 rounded-lg border ${pal.tw.accentBorder} ${pal.tw.accentSurface} p-3.5`}>
                 <div className={`text-[11px] font-extrabold uppercase ${pal.tw.accentBadgeText}`}>
@@ -792,20 +891,33 @@ export function TrifoldBrochurePreview({
                 {techAct.description || profile.allySummary}
               </p>
 
-              <figure className={`mt-3.5 rounded-lg border ${pal.tw.softBorder} ${pal.tw.softSurface} p-2`}>
-                <EditorialPhotoSlot
-                  primaryUrl={resolvedImages[techAct.id] || techAct.defaultImageUrl}
-                  secondaryUrl={resolvedSecondaryImages[techAct.id]}
-                  alt={techAct.title}
-                  heightClass="h-36"
-                />
-                <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
-                  Sensórica 4-20 mA / HART y supervisión SCADA con empresa aliada.
-                </figcaption>
-                <div className="mt-2 flex justify-center">
-                  {renderPhotoButton(techAct.id)}
-                </div>
-              </figure>
+              <div className="mt-3.5">
+                {renderImageSlot ? (
+                  renderImageSlot({
+                    slotId: techAct.id,
+                    primaryUrl: resolvedImages[techAct.id] || techAct.defaultImageUrl,
+                    secondaryUrl: resolvedSecondaryImages[techAct.id],
+                    alt: techAct.title,
+                    caption: 'Sensórica 4-20 mA / HART y supervisión SCADA con empresa aliada.',
+                    heightClass: 'h-36',
+                  })
+                ) : (
+                  <figure className={`rounded-lg border ${pal.tw.softBorder} ${pal.tw.softSurface} p-2`}>
+                    <EditorialPhotoSlot
+                      primaryUrl={resolvedImages[techAct.id] || techAct.defaultImageUrl}
+                      secondaryUrl={resolvedSecondaryImages[techAct.id]}
+                      alt={techAct.title}
+                      heightClass="h-36"
+                    />
+                    <figcaption className="mt-1.5 text-center text-[11px] italic text-slate-600">
+                      Sensórica 4-20 mA / HART y supervisión SCADA con empresa aliada.
+                    </figcaption>
+                    <div className="mt-2 flex justify-center">
+                      {renderPhotoButton(techAct.id)}
+                    </div>
+                  </figure>
+                )}
+              </div>
 
               <div className="mt-4 overflow-hidden rounded-lg border border-slate-300">
                 <table className="w-full border-collapse text-left text-[11px]">

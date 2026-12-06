@@ -309,8 +309,62 @@ export function getBrochurePalette(
   );
 }
 
+export type BrochureFontFamilyId =
+  | 'jakarta_sans'
+  | 'editorial_serif'
+  | 'tecnica_mono';
+
+export type BrochureLayoutDensity = 'simple' | 'detallado';
+
+export interface BrochureFontConfig {
+  id: BrochureFontFamilyId;
+  name: string;
+  subtitle: string;
+  twClass: 'font-sans' | 'font-serif' | 'font-mono';
+  pdfFont: 'helvetica' | 'times' | 'courier';
+  docxFont: 'Calibri' | 'Georgia' | 'Consolas';
+}
+
+export const BROCHURE_FONT_OPTIONS: BrochureFontConfig[] = [
+  {
+    id: 'jakarta_sans',
+    name: 'Corporativa Moderna',
+    subtitle: 'Plus Jakarta Sans · Lectura ejecutiva limpia',
+    twClass: 'font-sans',
+    pdfFont: 'helvetica',
+    docxFont: 'Calibri',
+  },
+  {
+    id: 'editorial_serif',
+    name: 'Editorial Clásica',
+    subtitle: 'Serif institucional · Tono formal de dossier',
+    twClass: 'font-serif',
+    pdfFont: 'times',
+    docxFont: 'Georgia',
+  },
+  {
+    id: 'tecnica_mono',
+    name: 'Ingeniería & Datos',
+    subtitle: 'IBM Plex Mono · Precisión técnica API 653',
+    twClass: 'font-mono',
+    pdfFont: 'courier',
+    docxFont: 'Consolas',
+  },
+];
+
+export function getBrochureFontConfig(
+  fontId?: BrochureFontFamilyId
+): BrochureFontConfig {
+  return (
+    BROCHURE_FONT_OPTIONS.find((f) => f.id === fontId) ??
+    BROCHURE_FONT_OPTIONS[0]
+  );
+}
+
 export interface BrochureProfileConfig {
   stylePaletteId?: BrochureStylePaletteId;
+  fontFamilyId?: BrochureFontFamilyId;
+  layoutDensity?: BrochureLayoutDensity;
   companyName: string;
   rif: string;
   tagline: string;
@@ -375,6 +429,8 @@ export const DEFAULT_COMMERCIAL_CONTACT_ROWS: BrochureCorporateContactRow[] = [
 
 export const DEFAULT_BROCHURE_PROFILE: BrochureProfileConfig = {
   stylePaletteId: 'azul_petrolero',
+  fontFamilyId: 'jakarta_sans',
+  layoutDensity: 'detallado',
   companyName: INSTITUTIONAL_META.empresa,
   rif: INSTITUTIONAL_META.rif,
   tagline: 'Ingeniería Petrolera · Saneamiento Ambiental · Mantenimiento Mayor API 653',
@@ -529,6 +585,8 @@ export function loadBrochureProfile(): BrochureProfileConfig {
       ...DEFAULT_BROCHURE_PROFILE,
       ...parsed,
       stylePaletteId: parsed.stylePaletteId ?? DEFAULT_BROCHURE_PROFILE.stylePaletteId,
+      fontFamilyId: parsed.fontFamilyId ?? DEFAULT_BROCHURE_PROFILE.fontFamilyId,
+      layoutDensity: parsed.layoutDensity ?? DEFAULT_BROCHURE_PROFILE.layoutDensity,
       contactEmail: migratedEmail,
       coverCaption:
         typeof parsed.coverCaption === 'string' && parsed.coverCaption.trim().length > 0
@@ -712,10 +770,13 @@ export async function deleteBrochureCustomPhoto(slotId: string): Promise<void> {
 }
 
 /**
- * Compresses a user-selected device image to a sharp 1600px max-width JPEG data URL
- * so storage remains fast offline and renders crisply in PDF & Word exports.
+ * Compresses & auto-scales a user-selected device image to safe document bounds
+ * (1200x900 single / 800x600 dual) so images keep crisp print quality without exceeding margins.
  */
-export function compressUploadedPhotoFile(file: File): Promise<string> {
+export function compressUploadedPhotoFile(
+  file: File,
+  isSecondarySlot = false
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
@@ -727,8 +788,8 @@ export function compressUploadedPhotoFile(file: File): Promise<string> {
       }
       const img = new Image();
       img.onload = () => {
-        const maxW = 1600;
-        const maxH = 1200;
+        const maxW = isSecondarySlot ? 800 : 1200;
+        const maxH = isSecondarySlot ? 600 : 900;
         const ratio = Math.min(1, maxW / img.width, maxH / img.height);
         const w = Math.max(1, Math.round(img.width * ratio));
         const h = Math.max(1, Math.round(img.height * ratio));
@@ -740,6 +801,8 @@ export function compressUploadedPhotoFile(file: File): Promise<string> {
           resolve(rawUrl);
           return;
         }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
@@ -749,6 +812,74 @@ export function compressUploadedPhotoFile(file: File): Promise<string> {
       img.src = rawUrl;
     };
     reader.readAsDataURL(file);
+  });
+}
+
+export interface BrochureCropAreaNorm {
+  x: number; // 0..1
+  y: number; // 0..1
+  width: number; // 0..1
+  height: number; // 0..1
+}
+
+/**
+ * Crops an image using normalized coordinates (0..1) and automatically adjusts
+ * output pixel resolution to stay sharp while fitting inside Carta/Tríptico margins.
+ */
+export function cropAndFitBrochureImageDataUrl(params: {
+  sourceUrl: string;
+  crop: BrochureCropAreaNorm;
+  isDualSlot?: boolean;
+}): Promise<{ dataUrl: string; width: number; height: number }> {
+  const { sourceUrl, crop, isDualSlot = false } = params;
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const natW = Math.max(1, img.naturalWidth || img.width);
+      const natH = Math.max(1, img.naturalHeight || img.height);
+
+      const sx = Math.max(0, Math.min(natW - 1, Math.round(crop.x * natW)));
+      const sy = Math.max(0, Math.min(natH - 1, Math.round(crop.y * natH)));
+      const sw = Math.max(10, Math.min(natW - sx, Math.round(crop.width * natW)));
+      const sh = Math.max(10, Math.min(natH - sy, Math.round(crop.height * natH)));
+
+      const maxOutW = isDualSlot ? 800 : 1200;
+      const maxOutH = isDualSlot ? 600 : 900;
+      const minOutW = isDualSlot ? 480 : 640;
+
+      // Auto-scale resolution: downscale oversized photos to fit margins cleanly,
+      // and avoid upscaling tiny images beyond 1.5x to preserve crispness.
+      let scale = Math.min(1, maxOutW / sw, maxOutH / sh);
+      if (sw < minOutW) {
+        scale = Math.min(1.5, minOutW / sw, maxOutH / sh);
+      }
+
+      const outW = Math.max(10, Math.round(sw * scale));
+      const outH = Math.max(10, Math.round(sh * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('No se pudo inicializar el lienzo de recorte.'));
+        return;
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+      resolve({
+        dataUrl: canvas.toDataURL('image/jpeg', 0.9),
+        width: outW,
+        height: outH,
+      });
+    };
+    img.onerror = () =>
+      reject(new Error('No se pudo cargar la imagen para recortar.'));
+    img.src = sourceUrl;
   });
 }
 

@@ -1,10 +1,9 @@
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   BookOpen,
   Building2,
-  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -12,8 +11,9 @@ import {
   Download,
   Edit3,
   FileText,
-  ImagePlus,
   Layers,
+  LayoutGrid,
+  LayoutList,
   Loader2,
   Mail,
   MapPin,
@@ -24,17 +24,19 @@ import {
   Radio,
   RotateCcw,
   Trash2,
-  Upload,
-  X,
+  Type,
 } from 'lucide-react';
 import { OfficialLogo } from '../OfficialLogo';
 import {
   BROCHURE_DEFAULT_ACTIVITIES,
+  BROCHURE_FONT_OPTIONS,
   BROCHURE_STYLE_PALETTES,
   BrochureActivityId,
   BrochureActivitySection,
   BrochureCorporateContactRow,
   BrochureCustomPhotoEntry,
+  BrochureFontFamilyId,
+  BrochureLayoutDensity,
   BrochureProfileConfig,
   BrochureStylePaletteId,
   BrochureTextOverrideMap,
@@ -42,6 +44,7 @@ import {
   DEFAULT_COMMERCIAL_CONTACT_ROWS,
   compressUploadedPhotoFile,
   deleteBrochureCustomPhoto,
+  getBrochureFontConfig,
   getBrochurePalette,
   loadAllBrochureCustomPhotos,
   loadBrochureProfile,
@@ -65,6 +68,7 @@ import {
   Letter5PageBrochurePreview,
   TrifoldBrochurePreview,
 } from './BrochureEditorialPreviews';
+import { BrochureImageSlotManager } from './BrochureImageSlotManager';
 
 type BrochureViewMode = 'brochure' | 'carta_5p' | 'triptico_6c' | 'presentacion';
 type TextEditorTab = 'identidad' | 'estrategia' | 'alianza_contacto' | 'servicios';
@@ -79,38 +83,6 @@ const PALETTE_SWATCH_CLASSES: Record<
   pizarra_ejecutivo: ['bg-slate-700', 'bg-orange-600', 'bg-slate-200'],
   indigo_telemetria: ['bg-indigo-700', 'bg-sky-500', 'bg-indigo-100'],
 };
-
-function DualOrSinglePhotoView({
-  primaryUrl,
-  secondaryUrl,
-  alt,
-  singleClassName,
-  dualClassName,
-}: {
-  primaryUrl: string;
-  secondaryUrl?: string;
-  alt: string;
-  singleClassName: string;
-  dualClassName: string;
-}) {
-  if (secondaryUrl) {
-    return (
-      <div className="grid grid-cols-2 gap-2">
-        <img
-          src={primaryUrl}
-          alt={`${alt} (Foto 1)`}
-          className={dualClassName}
-        />
-        <img
-          src={secondaryUrl}
-          alt={`${alt} (Foto 2)`}
-          className={dualClassName}
-        />
-      </div>
-    );
-  }
-  return <img src={primaryUrl} alt={alt} className={singleClassName} />;
-}
 
 export function CompanyBrochureModuleView() {
   const [viewMode, setViewMode] = useState<BrochureViewMode>('brochure');
@@ -134,14 +106,11 @@ export function CompanyBrochureModuleView() {
   const [editingCommercialTable, setEditingCommercialTable] = useState<boolean>(false);
   const [newContactLabel, setNewContactLabel] = useState<string>('');
   const [newContactValue, setNewContactValue] = useState<string>('');
-  const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [exportingType, setExportingType] = useState<'pdf' | 'docx' | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<{
     kind: 'ok' | 'err';
     message: string;
   } | null>(null);
-
-  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   useEffect(() => {
     let active = true;
@@ -204,6 +173,13 @@ export function CompanyBrochureModuleView() {
     [profile.stylePaletteId]
   );
 
+  const activeFont = useMemo(
+    () => getBrochureFontConfig(profile.fontFamilyId),
+    [profile.fontFamilyId]
+  );
+
+  const isSimpleLayout = profile.layoutDensity === 'simple';
+
   const handleProfileChange = <K extends keyof BrochureProfileConfig>(
     field: K,
     value: BrochureProfileConfig[K]
@@ -221,6 +197,26 @@ export function CompanyBrochureModuleView() {
     setStatusFeedback({
       kind: 'ok',
       message: `Paleta "${selected.name}" aplicada globalmente al Brochure, Carta, Tríptico, Presentación, Word y PDF.`,
+    });
+  };
+
+  const handleSelectFontFamily = (fontId: BrochureFontFamilyId) => {
+    const selected = getBrochureFontConfig(fontId);
+    handleProfileChange('fontFamilyId', fontId);
+    setStatusFeedback({
+      kind: 'ok',
+      message: `Tipografía global cambiada a "${selected.name}" para vista web y exportación.`,
+    });
+  };
+
+  const handleSelectLayoutDensity = (density: BrochureLayoutDensity) => {
+    handleProfileChange('layoutDensity', density);
+    setStatusFeedback({
+      kind: 'ok',
+      message:
+        density === 'simple'
+          ? 'Vista de layout Simple (ejecutiva y ligera) activada.'
+          : 'Vista de layout Detallada (ficha técnica completa) activada.',
     });
   };
 
@@ -369,45 +365,61 @@ export function CompanyBrochureModuleView() {
     });
   };
 
-  const handlePickPhotoClick = (slotId: string) => {
-    fileInputRefs.current[slotId]?.click();
+  const handleSaveCroppedPhoto = async (
+    slotId: string,
+    dataUrl: string,
+    fileName: string
+  ) => {
+    const entry: BrochureCustomPhotoEntry = {
+      slotId,
+      dataUrl,
+      fileName,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveBrochureCustomPhoto(entry);
+    setCustomPhotos((prev) => ({ ...prev, [slotId]: entry }));
+    setStatusFeedback({
+      kind: 'ok',
+      message: `Imagen "${fileName}" recortada y ajustada automáticamente a los márgenes del brochure.`,
+    });
   };
 
-  const handlePhotoFileSelected = async (
-    slotId: string,
-    e: ChangeEvent<HTMLInputElement>
+  const handleBatchAutoFitTwoPhotos = async (
+    primaryFile: File,
+    secondaryFile: File,
+    baseSlotId: string
   ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setUploadingSlot(slotId);
-    setStatusFeedback(null);
-    try {
-      const dataUrl = await compressUploadedPhotoFile(file);
-      const entry: BrochureCustomPhotoEntry = {
-        slotId,
-        dataUrl,
-        fileName: file.name,
-        updatedAt: new Date().toISOString(),
-      };
-      await saveBrochureCustomPhoto(entry);
-      setCustomPhotos((prev) => ({ ...prev, [slotId]: entry }));
-      setStatusFeedback({
-        kind: 'ok',
-        message: `Foto "${file.name}" guardada en el dispositivo y lista para Word y PDF.`,
-      });
-    } catch (err) {
-      setStatusFeedback({
-        kind: 'err',
-        message:
-          err instanceof Error
-            ? err.message
-            : 'No se pudo procesar la fotografía seleccionada.',
-      });
-    } finally {
-      setUploadingSlot(null);
-    }
+    const [url1, url2] = await Promise.all([
+      compressUploadedPhotoFile(primaryFile, true),
+      compressUploadedPhotoFile(secondaryFile, true),
+    ]);
+    const now = new Date().toISOString();
+    const secondSlotId = `${baseSlotId}_2`;
+    const entry1: BrochureCustomPhotoEntry = {
+      slotId: baseSlotId,
+      dataUrl: url1,
+      fileName: primaryFile.name,
+      updatedAt: now,
+    };
+    const entry2: BrochureCustomPhotoEntry = {
+      slotId: secondSlotId,
+      dataUrl: url2,
+      fileName: secondaryFile.name,
+      updatedAt: now,
+    };
+    await Promise.all([
+      saveBrochureCustomPhoto(entry1),
+      saveBrochureCustomPhoto(entry2),
+    ]);
+    setCustomPhotos((prev) => ({
+      ...prev,
+      [baseSlotId]: entry1,
+      [secondSlotId]: entry2,
+    }));
+    setStatusFeedback({
+      kind: 'ok',
+      message: `2 imágenes cargadas y ajustadas automáticamente en paralelo para "${baseSlotId}". Puedes recortar cada una desde el bloque.`,
+    });
   };
 
   const handleRestorePhoto = async (slotId: string, customMessage?: string) => {
@@ -513,115 +525,6 @@ export function CompanyBrochureModuleView() {
 
   // Presentation Slides: 0 = Cover, 1..6 = Activities, 7 = Tech Alliance & Contact Summary
   const totalSlides = mergedActivities.length + 2;
-
-  const renderPhotoUploadControls = (slotId: string, lightOnDark = false) => {
-    const secondSlotId = `${slotId}_2`;
-    const hasCustom = Boolean(customPhotos[slotId]);
-    const hasSecond = Boolean(customPhotos[secondSlotId]);
-    const isBusy = uploadingSlot === slotId;
-    const isSecondBusy = uploadingSlot === secondSlotId;
-
-    return (
-      <div className="flex flex-wrap items-center gap-1.5">
-        <input
-          ref={(el) => {
-            fileInputRefs.current[slotId] = el;
-          }}
-          type="file"
-          accept="image/*"
-          onChange={(e) => void handlePhotoFileSelected(slotId, e)}
-          className="hidden"
-          aria-label={`Subir foto principal desde dispositivo para ${slotId}`}
-        />
-        <input
-          ref={(el) => {
-            fileInputRefs.current[secondSlotId] = el;
-          }}
-          type="file"
-          accept="image/*"
-          onChange={(e) => void handlePhotoFileSelected(secondSlotId, e)}
-          className="hidden"
-          aria-label={`Subir segunda foto opcional desde dispositivo para ${slotId}`}
-        />
-
-        <button
-          type="button"
-          onClick={() => handlePickPhotoClick(slotId)}
-          disabled={isBusy}
-          className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
-            lightOnDark
-              ? 'border border-white/30 bg-slate-900/85 text-white hover:bg-sky-700'
-              : 'border border-slate-300 bg-white text-slate-800 shadow-xs hover:border-sky-600 hover:bg-sky-50 hover:text-sky-900'
-          }`}
-        >
-          {isBusy ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Upload className="h-3.5 w-3.5" />
-          )}
-          <span>{hasCustom ? 'Cambiar Foto 1' : 'Cambiar Foto'}</span>
-        </button>
-
-        {hasCustom && (
-          <button
-            type="button"
-            onClick={() => void handleRestorePhoto(slotId)}
-            title="Restaurar fotografía estratégica original"
-            className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-[11px] font-semibold transition-colors ${
-              lightOnDark
-                ? 'border border-white/25 bg-slate-900/80 text-slate-200 hover:bg-rose-800 hover:text-white'
-                : 'border border-slate-200 bg-white text-slate-600 hover:border-rose-500 hover:text-rose-700'
-            }`}
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>Original</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => handlePickPhotoClick(secondSlotId)}
-          disabled={isSecondBusy}
-          title="Insertar o cambiar una 2ª fotografía opcional junto a la principal"
-          className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-            lightOnDark
-              ? 'border border-sky-300/40 bg-slate-900/80 text-sky-200 hover:bg-sky-700 hover:text-white'
-              : hasSecond
-                ? 'border border-blue-300 bg-blue-50 text-blue-900 hover:bg-blue-100'
-                : 'border border-dashed border-slate-300 bg-slate-50 text-slate-700 hover:border-blue-500 hover:bg-blue-50 hover:text-blue-900'
-          }`}
-        >
-          {isSecondBusy ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <ImagePlus className="h-3.5 w-3.5" />
-          )}
-          <span>{hasSecond ? 'Cambiar 2ª Foto' : '+ 2ª Foto (Opcional)'}</span>
-        </button>
-
-        {hasSecond && (
-          <button
-            type="button"
-            onClick={() =>
-              void handleRestorePhoto(
-                secondSlotId,
-                'Segunda fotografía opcional eliminada.'
-              )
-            }
-            title="Quitar segunda fotografía opcional"
-            className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-[11px] font-semibold transition-colors ${
-              lightOnDark
-                ? 'border border-white/25 bg-slate-900/80 text-slate-200 hover:bg-rose-800 hover:text-white'
-                : 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
-            }`}
-          >
-            <X className="h-3 w-3" />
-            <span>Quitar 2ª</span>
-          </button>
-        )}
-      </div>
-    );
-  };
 
   return (
     <div className="min-w-0 space-y-5">
@@ -764,64 +667,167 @@ export function CompanyBrochureModuleView() {
           </div>
         </div>
 
-        {/* Configuración de Estilo: Paletas Corporativas Claras */}
+        {/* Configuración de Estilo (#brochure-config-section): Paleta, Tipografía y Layout */}
         {showStyleConfig && (
-          <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/80 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+          <div
+            id="brochure-config-section"
+            className="mt-4 space-y-4 rounded-lg border border-slate-200 bg-slate-50/80 p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
               <div className="flex items-center gap-2">
                 <Palette className={`h-4 w-4 ${activePalette.tw.iconText}`} />
                 <div>
                   <h3 className={`text-xs font-bold uppercase tracking-wider ${activePalette.tw.headingText}`}>
-                    Configuración de Estilo · Paletas Corporativas Luminosas
+                    Configuración de Estilo · Paleta, Tipografía y Layout
                   </h3>
                   <p className="text-[11px] text-slate-600">
-                    Seleccione una paleta corporativa clara para aplicar cambios globales en todas las vistas web y en las exportaciones Word y PDF.
+                    Personaliza la paleta corporativa clara, la tipografía global y el nivel de detalle del brochure y sus exportaciones Word/PDF.
                   </p>
                 </div>
               </div>
-              <span className={`text-[11px] font-bold ${activePalette.tw.accentBadgeText}`}>
-                Activa: {activePalette.name}
-              </span>
+              <div className="text-[11px] font-semibold text-slate-700">
+                <span className={activePalette.tw.accentBadgeText}>{activePalette.name}</span>
+                <span className="mx-1.5 text-slate-400">·</span>
+                <span>{activeFont.name}</span>
+                <span className="mx-1.5 text-slate-400">·</span>
+                <span>{isSimpleLayout ? 'Layout Simple' : 'Layout Detallado'}</span>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-              {BROCHURE_STYLE_PALETTES.map((palette) => {
-                const isSelected = activePalette.id === palette.id;
-                const [primarySwatch, accentSwatch, surfaceSwatch] =
-                  PALETTE_SWATCH_CLASSES[palette.id];
-                return (
+            {/* 1. Corporate Color Palettes */}
+            <div>
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                1. Paleta de Colores Corporativa (Tonos Luminosos)
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                {BROCHURE_STYLE_PALETTES.map((palette) => {
+                  const isSelected = activePalette.id === palette.id;
+                  const [primarySwatch, accentSwatch, surfaceSwatch] =
+                    PALETTE_SWATCH_CLASSES[palette.id];
+                  return (
+                    <button
+                      key={palette.id}
+                      type="button"
+                      onClick={() => handleSelectStylePalette(palette.id)}
+                      aria-pressed={isSelected}
+                      className={`flex flex-col justify-between rounded-lg border p-2.5 text-left transition-colors ${
+                        isSelected
+                          ? `${palette.tw.softBorder} ${palette.tw.softSurface} ring-1 ring-slate-400/40`
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <div className="flex items-center gap-1" aria-hidden="true">
+                          <span className={`h-4 w-4 rounded-sm border border-black/10 ${primarySwatch}`} />
+                          <span className={`h-4 w-4 rounded-sm border border-black/10 ${accentSwatch}`} />
+                          <span className={`h-4 w-4 rounded-sm border border-slate-300 ${surfaceSwatch}`} />
+                        </div>
+                        {isSelected && (
+                          <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${palette.tw.iconText}`} />
+                        )}
+                      </div>
+                      <div className="mt-2">
+                        <div className={`text-xs font-bold leading-tight ${isSelected ? palette.tw.headingStrongText : 'text-slate-900'}`}>
+                          {palette.name}
+                        </div>
+                        <div className="mt-0.5 text-[10px] leading-snug text-slate-600">
+                          {palette.subtitle}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 2. Global Typography + 3. Layout Simple vs Detallado */}
+            <div className="grid grid-cols-1 gap-4 border-t border-slate-200 pt-3.5 lg:grid-cols-12">
+              <div className="lg:col-span-7">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                  <Type className={`h-3.5 w-3.5 ${activePalette.tw.iconText}`} />
+                  <span>2. Tipografía Global del Documento</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {BROCHURE_FONT_OPTIONS.map((fontOpt) => {
+                    const isSelected = activeFont.id === fontOpt.id;
+                    return (
+                      <button
+                        key={fontOpt.id}
+                        type="button"
+                        onClick={() => handleSelectFontFamily(fontOpt.id)}
+                        aria-pressed={isSelected}
+                        className={`flex flex-col justify-between rounded-lg border px-3 py-2 text-left transition-colors ${fontOpt.twClass} ${
+                          isSelected
+                            ? `${activePalette.tw.softBorder} ${activePalette.tw.softSurface} ring-1 ring-slate-400/40`
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-xs font-bold ${isSelected ? activePalette.tw.headingStrongText : 'text-slate-900'}`}>
+                            {fontOpt.name}
+                          </span>
+                          {isSelected && (
+                            <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${activePalette.tw.iconText}`} />
+                          )}
+                        </div>
+                        <span className="mt-0.5 text-[10px] text-slate-600">
+                          {fontOpt.subtitle}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="lg:col-span-5">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                  <LayoutGrid className={`h-3.5 w-3.5 ${activePalette.tw.iconText}`} />
+                  <span>3. Densidad del Layout</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                   <button
-                    key={palette.id}
                     type="button"
-                    onClick={() => handleSelectStylePalette(palette.id)}
-                    aria-pressed={isSelected}
-                    className={`flex flex-col justify-between rounded-lg border p-2.5 text-left transition-colors ${
-                      isSelected
-                        ? `${palette.tw.softBorder} ${palette.tw.softSurface} ring-1 ring-slate-400/40`
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                    onClick={() => handleSelectLayoutDensity('simple')}
+                    aria-pressed={isSimpleLayout}
+                    className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                      isSimpleLayout
+                        ? `${activePalette.tw.softBorder} ${activePalette.tw.softSurface} ring-1 ring-slate-400/40`
+                        : 'border-slate-200 bg-white hover:border-slate-300'
                     }`}
                   >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <div className="flex items-center gap-1" aria-hidden="true">
-                        <span className={`h-4 w-4 rounded-sm border border-black/10 ${primarySwatch}`} />
-                        <span className={`h-4 w-4 rounded-sm border border-black/10 ${accentSwatch}`} />
-                        <span className={`h-4 w-4 rounded-sm border border-slate-300 ${surfaceSwatch}`} />
+                    <LayoutList className={`mt-0.5 h-4 w-4 shrink-0 ${isSimpleLayout ? activePalette.tw.iconText : 'text-slate-500'}`} />
+                    <div>
+                      <div className={`text-xs font-bold ${isSimpleLayout ? activePalette.tw.headingStrongText : 'text-slate-900'}`}>
+                        Layout Simple
                       </div>
-                      {isSelected && (
-                        <CheckCircle2 className={`h-3.5 w-3.5 shrink-0 ${palette.tw.iconText}`} />
-                      )}
-                    </div>
-                    <div className="mt-2">
-                      <div className={`text-xs font-bold leading-tight ${isSelected ? palette.tw.headingStrongText : 'text-slate-900'}`}>
-                        {palette.name}
-                      </div>
-                      <div className="mt-0.5 text-[10px] leading-snug text-slate-600">
-                        {palette.subtitle}
+                      <div className="text-[10px] leading-snug text-slate-600">
+                        Resumen ejecutivo limpio y aireado
                       </div>
                     </div>
                   </button>
-                );
-              })}
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectLayoutDensity('detallado')}
+                    aria-pressed={!isSimpleLayout}
+                    className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                      !isSimpleLayout
+                        ? `${activePalette.tw.softBorder} ${activePalette.tw.softSurface} ring-1 ring-slate-400/40`
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <LayoutGrid className={`mt-0.5 h-4 w-4 shrink-0 ${!isSimpleLayout ? activePalette.tw.iconText : 'text-slate-500'}`} />
+                    <div>
+                      <div className={`text-xs font-bold ${!isSimpleLayout ? activePalette.tw.headingStrongText : 'text-slate-900'}`}>
+                        Layout Detallado
+                      </div>
+                      <div className="text-[10px] leading-snug text-slate-600">
+                        Especificaciones, viñetas y normas API
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1274,7 +1280,7 @@ export function CompanyBrochureModuleView() {
        * MODE 1: FULL CORPORATE BROCHURE VIEW
        * ===================================================================== */}
       {viewMode === 'brochure' ? (
-        <div className="space-y-6">
+        <div className={`space-y-6 ${activeFont.twClass}`}>
           {/* COVER SPREAD WITH OFFICIAL LOGO & FRAMED HERO PHOTO (LIGHT EDITORIAL PALETTE) */}
           <article className="overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-xs">
             <div className={`h-1.5 w-full ${activePalette.tw.topBarPrimary}`} aria-hidden="true" />
@@ -1310,86 +1316,89 @@ export function CompanyBrochureModuleView() {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 border-t border-slate-200 pt-4 text-xs sm:grid-cols-3">
-                  <div>
-                    <div className={`font-mono text-lg font-bold tabular-nums ${activePalette.tw.headingText}`}>
-                      06
+                {!isSimpleLayout && (
+                  <div className="grid grid-cols-2 gap-3 border-t border-slate-200 pt-4 text-xs sm:grid-cols-3">
+                    <div>
+                      <div className={`font-mono text-lg font-bold tabular-nums ${activePalette.tw.headingText}`}>
+                        06
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        Líneas de Servicio y Tecnología
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-600">
-                      Líneas de Servicio y Tecnología
+                    <div>
+                      <div className={`font-mono text-lg font-bold ${activePalette.tw.iconText}`}>
+                        API 653
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        Integridad y Pruebas PTS
+                      </div>
+                    </div>
+                    <div>
+                      <div className={`font-mono text-lg font-bold ${activePalette.tw.accentText}`}>
+                        SCADA / IoT
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        Instrumentación y Telemetría
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className={`font-mono text-lg font-bold ${activePalette.tw.iconText}`}>
-                      API 653
-                    </div>
-                    <div className="text-[11px] text-slate-600">
-                      Integridad y Pruebas PTS
-                    </div>
-                  </div>
-                  <div>
-                    <div className={`font-mono text-lg font-bold ${activePalette.tw.accentText}`}>
-                      SCADA / IoT
-                    </div>
-                    <div className="text-[11px] text-slate-600">
-                      Instrumentación y Telemetría
-                    </div>
-                  </div>
-                </div>
+                )}
               </div>
 
-              {/* Cover Strategic Framed Photo (1 or 2 side-by-side) */}
+              {/* Cover Strategic Framed Photo (.brochure-image-slot: drag & drop up to 2 + crop + auto-resolution) */}
               <div className="lg:col-span-6">
-                <figure className="overflow-hidden rounded-xl border border-slate-300 bg-slate-50 p-2.5">
-                  <DualOrSinglePhotoView
-                    primaryUrl={resolvedImages.cover_hero}
-                    secondaryUrl={resolvedSecondaryImages.cover_hero}
-                    alt="Portada de operaciones industriales Inversora La Experta B.G., C.A."
-                    singleClassName="h-[260px] w-full rounded-lg object-cover sm:h-[330px]"
-                    dualClassName="h-[220px] w-full rounded-lg object-cover sm:h-[280px]"
-                  />
-                  <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
-                    <span className="text-xs italic text-slate-600">
-                      {profile.coverCaption}
-                    </span>
-                    {renderPhotoUploadControls('cover_hero', false)}
-                  </figcaption>
-                </figure>
+                <BrochureImageSlotManager
+                  slotId="cover_hero"
+                  primaryUrl={resolvedImages.cover_hero}
+                  secondaryUrl={resolvedSecondaryImages.cover_hero}
+                  alt="Portada de operaciones industriales Inversora La Experta B.G., C.A."
+                  caption={profile.coverCaption}
+                  singleHeightClass="h-[260px] sm:h-[320px]"
+                  dualHeightClass="h-[220px] sm:h-[270px]"
+                  customPhotos={customPhotos}
+                  onSaveCroppedPhoto={handleSaveCroppedPhoto}
+                  onBatchAutoFitTwoPhotos={handleBatchAutoFitTwoPhotos}
+                  onRestorePhoto={handleRestorePhoto}
+                  onError={(msg) => setStatusFeedback({ kind: 'err', message: msg })}
+                />
               </div>
             </div>
           </article>
 
-          {/* DIRECCIONAMIENTO & POLÍTICA SIAHO (MODELO CLARO WA0055) */}
-          <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div className="rounded-xl border border-slate-300 bg-white p-5 lg:col-span-7">
-              <h3 className={`text-sm font-extrabold uppercase tracking-wide ${activePalette.tw.headingText}`}>
-                Direccionamiento Estratégico
-              </h3>
-              <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <div className={`font-bold ${activePalette.tw.headingText}`}>Misión</div>
-                  <p className="mt-1 leading-relaxed text-slate-600">
-                    {profile.missionText}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <div className={`font-bold ${activePalette.tw.headingText}`}>Visión</div>
-                  <p className="mt-1 leading-relaxed text-slate-600">
-                    {profile.visionText}
-                  </p>
+          {/* DIRECCIONAMIENTO & POLÍTICA SIAHO (SOLO EN LAYOUT DETALLADO) */}
+          {!isSimpleLayout && (
+            <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+              <div className="rounded-xl border border-slate-300 bg-white p-5 lg:col-span-7">
+                <h3 className={`text-sm font-extrabold uppercase tracking-wide ${activePalette.tw.headingText}`}>
+                  Direccionamiento Estratégico
+                </h3>
+                <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <div className={`font-bold ${activePalette.tw.headingText}`}>Misión</div>
+                    <p className="mt-1 leading-relaxed text-slate-600">
+                      {profile.missionText}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <div className={`font-bold ${activePalette.tw.headingText}`}>Visión</div>
+                    <p className="mt-1 leading-relaxed text-slate-600">
+                      {profile.visionText}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className={`rounded-xl border p-5 lg:col-span-5 ${activePalette.tw.accentBorder} ${activePalette.tw.accentSurface}`}>
-              <div className={`text-xs font-extrabold uppercase tracking-wide ${activePalette.tw.accentBadgeText}`}>
-                Política Integrada de Calidad, Seguridad y Ambiente (SIAHO)
+              <div className={`rounded-xl border p-5 lg:col-span-5 ${activePalette.tw.accentBorder} ${activePalette.tw.accentSurface}`}>
+                <div className={`text-xs font-extrabold uppercase tracking-wide ${activePalette.tw.accentBadgeText}`}>
+                  Política Integrada de Calidad, Seguridad y Ambiente (SIAHO)
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                  {profile.siahoPolicyText}
+                </p>
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-700">
-                {profile.siahoPolicyText}
-              </p>
-            </div>
-          </section>
+            </section>
+          )}
 
           {/* STRATEGIC SERVICES PORTFOLIO & EVIDENCIA EN CAMPO (01 .. 05) */}
           <section aria-label="Portafolio de servicios operativos" className="space-y-4">
@@ -1403,7 +1412,7 @@ export function CompanyBrochureModuleView() {
                 </h3>
               </div>
               <span className="text-xs text-slate-500">
-                Cambie la foto principal o inserte una 2ª foto opcional en cada actividad desde su dispositivo.
+                Arrastra hasta 2 fotos por sección, recorta el encuadre y ajusta resolución automáticamente.
               </span>
             </div>
 
@@ -1416,31 +1425,28 @@ export function CompanyBrochureModuleView() {
                   return (
                     <article
                       key={act.id}
-                      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs"
+                      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white p-3.5 shadow-xs"
                     >
-                      <figure className="border-b border-slate-200 bg-slate-50 p-3">
-                        <DualOrSinglePhotoView
-                          primaryUrl={imgSrc}
-                          secondaryUrl={secondarySrc}
-                          alt={act.title}
-                          singleClassName="h-56 w-full rounded-lg object-cover sm:h-60"
-                          dualClassName="h-52 w-full rounded-lg object-cover sm:h-56"
-                        />
-                        <figcaption className="mt-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
-                          <span className={`text-[11px] font-bold uppercase tracking-wider ${activePalette.tw.headingText}`}>
-                            {act.orderNumber} · {act.categoryLabel}
-                          </span>
-                          {(customPhotos[act.id] || secondarySrc) && (
-                            <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                              {secondarySrc ? '2 fotos en paralelo' : 'Foto personalizada'}
-                            </span>
-                          )}
-                        </figcaption>
-                      </figure>
+                      <BrochureImageSlotManager
+                        slotId={act.id}
+                        primaryUrl={imgSrc}
+                        secondaryUrl={secondarySrc}
+                        alt={act.title}
+                        singleHeightClass="h-52 sm:h-56"
+                        dualHeightClass="h-48 sm:h-52"
+                        customPhotos={customPhotos}
+                        onSaveCroppedPhoto={handleSaveCroppedPhoto}
+                        onBatchAutoFitTwoPhotos={handleBatchAutoFitTwoPhotos}
+                        onRestorePhoto={handleRestorePhoto}
+                        onError={(msg) => setStatusFeedback({ kind: 'err', message: msg })}
+                      />
 
-                      <div className="flex flex-1 flex-col justify-between p-5">
+                      <div className="flex flex-1 flex-col justify-between px-1.5 pt-3.5 pb-1">
                         <div>
-                          <h4 className={`text-base font-bold sm:text-lg ${activePalette.tw.headingStrongText}`}>
+                          <div className={`text-[11px] font-bold uppercase tracking-wider ${activePalette.tw.headingText}`}>
+                            {act.orderNumber} · {act.categoryLabel}
+                          </div>
+                          <h4 className={`mt-1 text-base font-bold sm:text-lg ${activePalette.tw.headingStrongText}`}>
                             {act.title}
                           </h4>
                           <p className={`mt-0.5 text-xs italic font-medium ${activePalette.tw.accentText}`}>
@@ -1466,22 +1472,23 @@ export function CompanyBrochureModuleView() {
                             </p>
                           )}
 
-                          <ul className="mt-3.5 space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-700">
-                            {act.highlights.map((hl, i) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <CheckCircle2 className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${activePalette.tw.iconText}`} />
-                                <span>{hl}</span>
-                              </li>
-                            ))}
-                          </ul>
+                          {!isSimpleLayout && (
+                            <ul className="mt-3.5 space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-700">
+                              {act.highlights.map((hl, i) => (
+                                <li key={i} className="flex items-start gap-2">
+                                  <CheckCircle2 className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${activePalette.tw.iconText}`} />
+                                  <span>{hl}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </div>
 
-                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
-                          <span className="text-[11px] font-semibold text-slate-500">
+                        {!isSimpleLayout && (
+                          <div className="mt-4 border-t border-slate-200 pt-2.5 text-[11px] font-semibold text-slate-500">
                             {act.normativeTags}
-                          </span>
-                          {renderPhotoUploadControls(act.id, false)}
-                        </div>
+                          </div>
+                        )}
                       </div>
                     </article>
                   );
@@ -1533,56 +1540,63 @@ export function CompanyBrochureModuleView() {
                           </p>
                         )}
 
-                        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <div className={`rounded-lg border bg-white p-3.5 ${activePalette.tw.softBorder}`}>
-                            <div className={`flex items-center gap-2 text-xs font-bold ${activePalette.tw.headingText}`}>
-                              <Cpu className={`h-4 w-4 ${activePalette.tw.iconText}`} />
-                              <span>Instrumentación de Campo</span>
+                        {!isSimpleLayout && (
+                          <>
+                            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              <div className={`rounded-lg border bg-white p-3.5 ${activePalette.tw.softBorder}`}>
+                                <div className={`flex items-center gap-2 text-xs font-bold ${activePalette.tw.headingText}`}>
+                                  <Cpu className={`h-4 w-4 ${activePalette.tw.iconText}`} />
+                                  <span>Instrumentación de Campo</span>
+                                </div>
+                                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                                  Radar de nivel, transmisores de presión diferencial, RTD de temperatura y detección multigas LEL/H₂S calibrada.
+                                </p>
+                              </div>
+                              <div className={`rounded-lg border bg-white p-3.5 ${activePalette.tw.softBorder}`}>
+                                <div className={`flex items-center gap-2 text-xs font-bold ${activePalette.tw.headingText}`}>
+                                  <Layers className={`h-4 w-4 ${activePalette.tw.accentText}`} />
+                                  <span>Telemetría &amp; SCADA Remoto</span>
+                                </div>
+                                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                                  Lazos 4-20 mA / HART, Modbus RTU y enlaces inalámbricos LoRaWAN / LTE para supervisión en tiempo real.
+                                </p>
+                              </div>
                             </div>
-                            <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                              Radar de nivel, transmisores de presión diferencial, RTD de temperatura y detección multigas LEL/H₂S calibrada.
-                            </p>
-                          </div>
-                          <div className={`rounded-lg border bg-white p-3.5 ${activePalette.tw.softBorder}`}>
-                            <div className={`flex items-center gap-2 text-xs font-bold ${activePalette.tw.headingText}`}>
-                              <Layers className={`h-4 w-4 ${activePalette.tw.accentText}`} />
-                              <span>Telemetría &amp; SCADA Remoto</span>
-                            </div>
-                            <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                              Lazos 4-20 mA / HART, Modbus RTU y enlaces inalámbricos LoRaWAN / LTE para supervisión en tiempo real.
-                            </p>
-                          </div>
-                        </div>
 
-                        <ul className="mt-4 space-y-1.5 text-xs text-slate-700">
-                          {techAct.highlights.map((hl, i) => (
-                            <li key={i} className="flex items-start gap-2">
-                              <CheckCircle2 className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${activePalette.tw.iconText}`} />
-                              <span>{hl}</span>
-                            </li>
-                          ))}
-                        </ul>
+                            <ul className="mt-4 space-y-1.5 text-xs text-slate-700">
+                              {techAct.highlights.map((hl, i) => (
+                                <li key={i} className="flex items-start gap-2">
+                                  <CheckCircle2 className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${activePalette.tw.iconText}`} />
+                                  <span>{hl}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
+                        )}
                       </div>
 
-                      <div className={`mt-5 flex flex-wrap items-center justify-between gap-2 border-t pt-4 ${activePalette.tw.softBorder}`}>
-                        <span className={`text-[11px] font-semibold ${activePalette.tw.iconText}`}>
+                      {!isSimpleLayout && (
+                        <div className={`mt-5 border-t pt-3 text-[11px] font-semibold ${activePalette.tw.softBorder} ${activePalette.tw.iconText}`}>
                           {techAct.normativeTags}
-                        </span>
-                        {renderPhotoUploadControls(techAct.id, false)}
-                      </div>
+                        </div>
+                      )}
                     </div>
 
-                    <div className={`flex flex-col justify-between bg-white p-4 lg:col-span-6 lg:border-l ${activePalette.tw.softBorder}`}>
-                      <DualOrSinglePhotoView
+                    <div className={`flex flex-col justify-center bg-white p-4 lg:col-span-6 lg:border-l ${activePalette.tw.softBorder}`}>
+                      <BrochureImageSlotManager
+                        slotId={techAct.id}
                         primaryUrl={imgSrc}
                         secondaryUrl={resolvedSecondaryImages[techAct.id]}
                         alt={techAct.title}
-                        singleClassName="h-full min-h-[260px] w-full rounded-xl object-cover"
-                        dualClassName="h-64 w-full rounded-xl object-cover sm:h-72"
+                        caption="Sensórica inteligente, lazos 4-20 mA / HART y supervisión SCADA remota con empresa aliada."
+                        singleHeightClass="h-64 sm:h-72"
+                        dualHeightClass="h-56 sm:h-64"
+                        customPhotos={customPhotos}
+                        onSaveCroppedPhoto={handleSaveCroppedPhoto}
+                        onBatchAutoFitTwoPhotos={handleBatchAutoFitTwoPhotos}
+                        onRestorePhoto={handleRestorePhoto}
+                        onError={(msg) => setStatusFeedback({ kind: 'err', message: msg })}
                       />
-                      <p className="mt-2.5 text-center text-xs italic text-slate-600">
-                        Sensórica inteligente, lazos 4-20 mA / HART y supervisión SCADA remota con empresa aliada.
-                      </p>
                     </div>
                   </div>
                 </section>
@@ -1816,9 +1830,24 @@ export function CompanyBrochureModuleView() {
           activities={mergedActivities}
           resolvedImages={resolvedImages}
           resolvedSecondaryImages={resolvedSecondaryImages}
-          renderPhotoButton={(slotId, lightOnDark) =>
-            renderPhotoUploadControls(slotId, lightOnDark)
-          }
+          renderPhotoButton={() => null}
+          renderImageSlot={(params) => (
+            <BrochureImageSlotManager
+              slotId={params.slotId}
+              primaryUrl={params.primaryUrl}
+              secondaryUrl={params.secondaryUrl}
+              alt={params.alt}
+              caption={params.caption}
+              singleHeightClass={params.heightClass ?? 'h-48 sm:h-56'}
+              dualHeightClass={params.heightClass ?? 'h-44'}
+              compact
+              customPhotos={customPhotos}
+              onSaveCroppedPhoto={handleSaveCroppedPhoto}
+              onBatchAutoFitTwoPhotos={handleBatchAutoFitTwoPhotos}
+              onRestorePhoto={handleRestorePhoto}
+              onError={(msg) => setStatusFeedback({ kind: 'err', message: msg })}
+            />
+          )}
         />
       ) : viewMode === 'triptico_6c' ? (
         <TrifoldBrochurePreview
@@ -1826,9 +1855,24 @@ export function CompanyBrochureModuleView() {
           activities={mergedActivities}
           resolvedImages={resolvedImages}
           resolvedSecondaryImages={resolvedSecondaryImages}
-          renderPhotoButton={(slotId, lightOnDark) =>
-            renderPhotoUploadControls(slotId, lightOnDark)
-          }
+          renderPhotoButton={() => null}
+          renderImageSlot={(params) => (
+            <BrochureImageSlotManager
+              slotId={params.slotId}
+              primaryUrl={params.primaryUrl}
+              secondaryUrl={params.secondaryUrl}
+              alt={params.alt}
+              caption={params.caption}
+              singleHeightClass={params.heightClass ?? 'h-36'}
+              dualHeightClass={params.heightClass ?? 'h-32'}
+              compact
+              customPhotos={customPhotos}
+              onSaveCroppedPhoto={handleSaveCroppedPhoto}
+              onBatchAutoFitTwoPhotos={handleBatchAutoFitTwoPhotos}
+              onRestorePhoto={handleRestorePhoto}
+              onError={(msg) => setStatusFeedback({ kind: 'err', message: msg })}
+            />
+          )}
         />
       ) : (
         /* =====================================================================
@@ -1836,7 +1880,7 @@ export function CompanyBrochureModuleView() {
          * ===================================================================== */
         <section
           aria-label="Modo Presentación Corporativa"
-          className="overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-xs"
+          className={`overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-900 shadow-xs ${activeFont.twClass}`}
         >
           {/* Slide Top Navigation */}
           <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3 ${activePalette.tw.softSurface}`}>
@@ -1892,21 +1936,20 @@ export function CompanyBrochureModuleView() {
                   </p>
                 </div>
                 <div className="lg:col-span-6">
-                  <figure className="overflow-hidden rounded-xl border border-slate-300 bg-slate-50 p-2.5">
-                    <DualOrSinglePhotoView
-                      primaryUrl={resolvedImages.cover_hero}
-                      secondaryUrl={resolvedSecondaryImages.cover_hero}
-                      alt="Portada presentación"
-                      singleClassName="h-[300px] w-full rounded-lg object-cover sm:h-[350px]"
-                      dualClassName="h-[250px] w-full rounded-lg object-cover sm:h-[300px]"
-                    />
-                    <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
-                      <span className="text-xs italic text-slate-600">
-                        {profile.coverCaption}
-                      </span>
-                      {renderPhotoUploadControls('cover_hero', false)}
-                    </figcaption>
-                  </figure>
+                  <BrochureImageSlotManager
+                    slotId="cover_hero"
+                    primaryUrl={resolvedImages.cover_hero}
+                    secondaryUrl={resolvedSecondaryImages.cover_hero}
+                    alt="Portada presentación"
+                    caption={profile.coverCaption}
+                    singleHeightClass="h-[280px] sm:h-[330px]"
+                    dualHeightClass="h-[240px] sm:h-[280px]"
+                    customPhotos={customPhotos}
+                    onSaveCroppedPhoto={handleSaveCroppedPhoto}
+                    onBatchAutoFitTwoPhotos={handleBatchAutoFitTwoPhotos}
+                    onRestorePhoto={handleRestorePhoto}
+                    onError={(msg) => setStatusFeedback({ kind: 'err', message: msg })}
+                  />
                 </div>
               </div>
             )}
@@ -1929,35 +1972,37 @@ export function CompanyBrochureModuleView() {
                     <p className="text-sm leading-relaxed text-slate-600">
                       {act.description}
                     </p>
-                    <ul className="space-y-2 border-t border-slate-200 pt-4 text-sm text-slate-700">
-                      {act.highlights.map((hl, idx) => (
-                        <li key={idx} className="flex items-start gap-2">
-                          <CheckCircle2 className={`mt-0.5 h-4 w-4 shrink-0 ${activePalette.tw.iconText}`} />
-                          <span>{hl}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="pt-2 text-xs font-semibold text-slate-500">
-                      Estándares: {act.normativeTags}
-                    </div>
+                    {!isSimpleLayout && (
+                      <>
+                        <ul className="space-y-2 border-t border-slate-200 pt-4 text-sm text-slate-700">
+                          {act.highlights.map((hl, idx) => (
+                            <li key={idx} className="flex items-start gap-2">
+                              <CheckCircle2 className={`mt-0.5 h-4 w-4 shrink-0 ${activePalette.tw.iconText}`} />
+                              <span>{hl}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="pt-2 text-xs font-semibold text-slate-500">
+                          Estándares: {act.normativeTags}
+                        </div>
+                      </>
+                    )}
                   </div>
                   <div className="lg:col-span-6">
-                    <figure className="overflow-hidden rounded-xl border border-slate-300 bg-slate-50 p-2.5">
-                      <DualOrSinglePhotoView
-                        primaryUrl={imgSrc}
-                        secondaryUrl={resolvedSecondaryImages[act.id]}
-                        alt={act.title}
-                        singleClassName="h-[300px] w-full rounded-lg object-cover sm:h-[350px]"
-                        dualClassName="h-[250px] w-full rounded-lg object-cover sm:h-[300px]"
-                      />
-                      <figcaption className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
-                        <span className="inline-flex items-center gap-1.5 text-xs italic text-slate-600">
-                          <Camera className={`h-3.5 w-3.5 ${activePalette.tw.iconText}`} />
-                          Fotografía Operativa · {act.orderNumber}
-                        </span>
-                        {renderPhotoUploadControls(act.id, false)}
-                      </figcaption>
-                    </figure>
+                    <BrochureImageSlotManager
+                      slotId={act.id}
+                      primaryUrl={imgSrc}
+                      secondaryUrl={resolvedSecondaryImages[act.id]}
+                      alt={act.title}
+                      caption={`Fotografía Operativa · ${act.orderNumber}`}
+                      singleHeightClass="h-[280px] sm:h-[330px]"
+                      dualHeightClass="h-[240px] sm:h-[280px]"
+                      customPhotos={customPhotos}
+                      onSaveCroppedPhoto={handleSaveCroppedPhoto}
+                      onBatchAutoFitTwoPhotos={handleBatchAutoFitTwoPhotos}
+                      onRestorePhoto={handleRestorePhoto}
+                      onError={(msg) => setStatusFeedback({ kind: 'err', message: msg })}
+                    />
                   </div>
                 </div>
               );

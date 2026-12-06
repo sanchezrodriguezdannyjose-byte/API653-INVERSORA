@@ -21,6 +21,7 @@ import {
 import { OFFICIAL_LOGO_PNG_BASE64 } from './officialLogoBase64';
 import {
   BrochureActivitySection,
+  getBrochureFontConfig,
   getBrochurePalette,
   loadImageForExport,
 } from './brochureDataAndStorage';
@@ -231,6 +232,7 @@ export async function generateLetter5PageBrochurePdfBlob(
 ): Promise<Blob> {
   const { profile, activities } = payload;
   const pal = getBrochurePalette(profile.stylePaletteId);
+  const fontCfg = getBrochureFontConfig(profile.fontFamilyId);
   const {
     loadedLogo,
     loadedQr,
@@ -264,7 +266,7 @@ export async function generateLetter5PageBrochurePdfBlob(
     doc.setLineWidth(0.25);
     doc.line(margin, pageH - 16, pageW - margin, pageH - 16);
 
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontCfg.pdfFont, 'normal');
     doc.setFontSize(7.8);
     doc.setTextColor(100, 116, 139);
     doc.text(
@@ -297,7 +299,7 @@ export async function generateLetter5PageBrochurePdfBlob(
     );
   }
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(...pal.accentDarkRgb);
   doc.text(
@@ -306,18 +308,18 @@ export async function generateLetter5PageBrochurePdfBlob(
     21
   );
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(16.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text(profile.companyName.toUpperCase(), margin + 40, 28.5);
 
-  doc.setFont('helvetica', 'italic');
+  doc.setFont(fontCfg.pdfFont, 'italic');
   doc.setFontSize(9.2);
   doc.setTextColor(71, 85, 105);
   const tagLines = doc.splitTextToSize(profile.tagline, innerW - 40) as string[];
   doc.text(tagLines, margin + 40, 34);
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8);
   doc.setTextColor(51, 65, 85);
   doc.text(
@@ -332,20 +334,20 @@ export async function generateLetter5PageBrochurePdfBlob(
   doc.setLineWidth(0.2);
 
   let p1Y = 56;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(12.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('QUIÉNES SOMOS & PROPUESTA DE VALOR', margin, p1Y);
   p1Y += 6.5;
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(30, 41, 59);
   const coverTitleLines = doc.splitTextToSize(profile.heroTitle, innerW) as string[];
   doc.text(coverTitleLines, margin, p1Y);
   p1Y += coverTitleLines.length * 4.8 + 4;
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(51, 65, 85);
   const coverSubLines = doc.splitTextToSize(profile.heroSummary, innerW) as string[];
@@ -365,7 +367,7 @@ export async function generateLetter5PageBrochurePdfBlob(
     innerW - 5,
     heroImgH - 5
   );
-  doc.setFont('helvetica', 'italic');
+  doc.setFont(fontCfg.pdfFont, 'italic');
   doc.setFontSize(8.4);
   doc.setTextColor(71, 85, 105);
   const heroCapLines = doc.splitTextToSize(
@@ -383,7 +385,7 @@ export async function generateLetter5PageBrochurePdfBlob(
   drawEditorialChrome(2);
 
   let p2Y = 22;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(12.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('DIRECCIONAMIENTO ESTRATÉGICO Y PERFIL', margin, p2Y);
@@ -393,7 +395,7 @@ export async function generateLetter5PageBrochurePdfBlob(
   const valW2 = innerW - lblW2;
   doc.setFillColor(...pal.primaryRgb);
   doc.rect(margin, p2Y, innerW, 8.5, 'F');
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(255, 255, 255);
   doc.text('PILAR', margin + 3.5, p2Y + 5.8);
@@ -415,13 +417,13 @@ export async function generateLetter5PageBrochurePdfBlob(
     doc.setFillColor(255, 255, 255);
     doc.rect(margin + lblW2, p2Y, valW2, rh, 'FD');
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(8.6);
     doc.setTextColor(30, 41, 59);
     const pLines = doc.splitTextToSize(pillar, lblW2 - 6) as string[];
     doc.text(pLines, margin + 3.5, p2Y + 6);
 
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontCfg.pdfFont, 'normal');
     doc.setFontSize(8.4);
     doc.setTextColor(51, 65, 85);
     doc.text(dLines, margin + lblW2 + 3.5, p2Y + 6);
@@ -437,17 +439,17 @@ export async function generateLetter5PageBrochurePdfBlob(
   doc.setFillColor(...pal.accentRgb);
   doc.rect(margin, p2Y, 1.8, siahoH, 'F');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(...pal.accentDarkRgb);
   doc.text('POLÍTICA INTEGRADA DE LA CALIDAD, SEGURIDAD Y AMBIENTE (SIAHO)', margin + 5.5, p2Y + 6.5);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(8.3);
   doc.setTextColor(51, 65, 85);
   doc.text(siahoLines, margin + 5.5, p2Y + 12);
   p2Y += siahoH + 8;
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(12.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('PORTAFOLIO DE SERVICIOS ESPECIALIZADOS', margin, p2Y);
@@ -458,19 +460,19 @@ export async function generateLetter5PageBrochurePdfBlob(
     startY: number
   ): number => {
     let cy = startY;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(...pal.primaryDarkRgb);
     doc.text(`${act.orderNumber}. ${act.title}`, margin, cy);
     cy += 4.5;
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(7.8);
     doc.setTextColor(...pal.accentDarkRgb);
     doc.text(`${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, margin, cy);
     cy += 4.5;
 
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontCfg.pdfFont, 'normal');
     doc.setFontSize(8.6);
     doc.setTextColor(51, 65, 85);
     const dLines = doc.splitTextToSize(act.description, innerW) as string[];
@@ -480,7 +482,7 @@ export async function generateLetter5PageBrochurePdfBlob(
     act.highlights.forEach((hl) => {
       doc.setFillColor(...pal.accentRgb);
       doc.circle(margin + 2.5, cy - 1, 0.8, 'F');
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(fontCfg.pdfFont, 'normal');
       doc.setFontSize(8.4);
       doc.setTextColor(30, 41, 59);
       const hLines = doc.splitTextToSize(hl, innerW - 7) as string[];
@@ -508,7 +510,7 @@ export async function generateLetter5PageBrochurePdfBlob(
   });
 
   p3Y += 2;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(12);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('MARCO NORMATIVO Y ESTÁNDARES APLICADOS', margin, p3Y);
@@ -518,7 +520,7 @@ export async function generateLetter5PageBrochurePdfBlob(
   const normCol2 = innerW - normCol1;
   doc.setFillColor(...pal.primaryRgb);
   doc.rect(margin, p3Y, innerW, 8, 'F');
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8);
   doc.setTextColor(255, 255, 255);
   doc.text('CÓDIGO / NORMA', margin + 3.5, p3Y + 5.4);
@@ -542,12 +544,12 @@ export async function generateLetter5PageBrochurePdfBlob(
     doc.setFillColor(255, 255, 255);
     doc.rect(margin + normCol1, p3Y, normCol2, rh, 'FD');
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(8.1);
     doc.setTextColor(...pal.primaryDarkRgb);
     doc.text(code, margin + 3.5, p3Y + 5.8);
 
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontCfg.pdfFont, 'normal');
     doc.setFontSize(8.1);
     doc.setTextColor(51, 65, 85);
     doc.text(nLines, margin + normCol1 + 3.5, p3Y + 5.8);
@@ -563,13 +565,13 @@ export async function generateLetter5PageBrochurePdfBlob(
   drawEditorialChrome(4);
 
   let p4Y = 22;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(12.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('EVIDENCIA OPERATIVA EN CAMPO', margin, p4Y);
   p4Y += 5.5;
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
   doc.text(
@@ -612,14 +614,14 @@ export async function generateLetter5PageBrochurePdfBlob(
       2
     );
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(8.8);
     doc.setTextColor(...pal.primaryDarkRgb);
     const tLines = doc.splitTextToSize(`${act.orderNumber}. ${act.title}`, cardW4 - 8) as string[];
     doc.text(tLines.slice(0, 2), cx + 4, cy + photoH4 + 7.5);
 
     const descY = cy + photoH4 + 7.5 + Math.min(2, tLines.length) * 4.2 + 1.5;
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontCfg.pdfFont, 'normal');
     doc.setFontSize(7.8);
     doc.setTextColor(51, 65, 85);
     const dLines = doc.splitTextToSize(act.description, cardW4 - 8) as string[];
@@ -663,13 +665,13 @@ export async function generateLetter5PageBrochurePdfBlob(
       49,
       2
     );
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(8.6);
     doc.setTextColor(...pal.primaryDarkRgb);
     const titleLines = doc.splitTextToSize(`${act.orderNumber}. ${act.title}`, featW - 8) as string[];
     doc.text(titleLines.slice(0, 2), fx + 4, p5Y + 57);
 
-    doc.setFont('helvetica', 'italic');
+    doc.setFont(fontCfg.pdfFont, 'italic');
     doc.setFontSize(7.5);
     doc.setTextColor(71, 85, 105);
     const subLines = doc.splitTextToSize(act.subtitle, featW - 8) as string[];
@@ -681,22 +683,22 @@ export async function generateLetter5PageBrochurePdfBlob(
   doc.setFillColor(...pal.softBgRgb);
   doc.setDrawColor(...pal.softBorderRgb);
   doc.roundedRect(margin, p5Y, innerW, 28, 1.5, 1.5, 'FD');
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(...pal.primaryRgb);
   doc.text(`ALIANZA TECNOLÓGICA · ${profile.allyCompanyName.toUpperCase()}`, margin + 5, p5Y + 6.5);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text(profile.allyFocusHeadline, margin + 5, p5Y + 12.2);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(8);
   doc.setTextColor(51, 65, 85);
   const allyDesc = doc.splitTextToSize(techAct.description || profile.allySummary, innerW - 10) as string[];
   doc.text(allyDesc.slice(0, 2), margin + 5, p5Y + 17.5);
 
   p5Y += 35;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(12);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('VENTAJAS COMPETITIVAS Y CAPACIDAD OPERATIVA', margin, p5Y);
@@ -706,7 +708,7 @@ export async function generateLetter5PageBrochurePdfBlob(
   const vCol2 = innerW - vCol1;
   doc.setFillColor(...pal.primaryRgb);
   doc.rect(margin, p5Y, innerW, 8, 'F');
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8);
   doc.setTextColor(255, 255, 255);
   doc.text('FACTOR DIFERENCIADOR', margin + 3.5, p5Y + 5.4);
@@ -730,13 +732,13 @@ export async function generateLetter5PageBrochurePdfBlob(
     doc.setFillColor(255, 255, 255);
     doc.rect(margin + vCol1, p5Y, vCol2, rh, 'FD');
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(8);
     doc.setTextColor(30, 41, 59);
     const fLines = doc.splitTextToSize(factor, vCol1 - 6) as string[];
     doc.text(fLines, margin + 3.5, p5Y + 5.5);
 
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontCfg.pdfFont, 'normal');
     doc.setFontSize(8.1);
     doc.setTextColor(51, 65, 85);
     doc.text(bLines, margin + vCol1 + 3.5, p5Y + 5.5);
@@ -764,12 +766,12 @@ export async function generateLetter5PageBrochurePdfBlob(
     );
   }
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(...pal.accentDarkRgb);
   doc.text('DOSSIER CORPORATIVO · FICHA INSTITUCIONAL Y PROCURA', margin, 23);
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(14.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   const cTitleLines = doc.splitTextToSize(
@@ -785,7 +787,7 @@ export async function generateLetter5PageBrochurePdfBlob(
   doc.setLineWidth(0.2);
   p6Y += 7;
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(51, 65, 85);
   const cIntroLines = doc.splitTextToSize(profile.commercialContactIntro, innerW) as string[];
@@ -806,7 +808,7 @@ export async function generateLetter5PageBrochurePdfBlob(
     doc.setFillColor(255, 255, 255);
     doc.rect(margin + labelW6, p6Y, valW6, rowH, 'FD');
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(30, 41, 59);
     doc.text(lblLines, margin + 3.5, p6Y + 6.5);
@@ -815,7 +817,7 @@ export async function generateLetter5PageBrochurePdfBlob(
       row.label.toUpperCase().includes('CONTACTO') ||
       row.label.toUpperCase().includes('TELÉFONO') ||
       row.label.toUpperCase().includes('WHATSAPP');
-    doc.setFont('helvetica', isEmph ? 'bold' : 'normal');
+    doc.setFont(fontCfg.pdfFont, isEmph ? 'bold' : 'normal');
     doc.setFontSize(9.2);
     doc.setTextColor(15, 23, 42);
     doc.text(valLines, margin + labelW6 + 4, p6Y + 6.5);
@@ -829,11 +831,11 @@ export async function generateLetter5PageBrochurePdfBlob(
   doc.setDrawColor(...pal.softBorderRgb);
   doc.roundedRect(margin, qrBoxY, innerW, 40, 2, 2, 'FD');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('Cierre Institucional & Atención Comercial', margin + 6, qrBoxY + 9);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(8.6);
   doc.setTextColor(30, 41, 59);
   doc.text(`Correo: ${profile.contactEmail}`, margin + 6, qrBoxY + 16);
@@ -857,7 +859,7 @@ export async function generateLetter5PageBrochurePdfBlob(
       25
     );
   }
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('FICHA QR DIRECTA', qrFrameX + 16, qrBoxY + 34.5, { align: 'center' });
@@ -873,6 +875,7 @@ export async function generateLetter5PageBrochureDocxBlob(
 ): Promise<Blob> {
   const { profile, activities } = payload;
   const pal = getBrochurePalette(profile.stylePaletteId);
+  const fontCfg = getBrochureFontConfig(profile.fontFamilyId);
   const {
     loadedLogo,
     loadedQr,
@@ -930,7 +933,7 @@ export async function generateLetter5PageBrochureDocxBlob(
                 children: [
                   new TextRun({
                     text: 'DOSSIER CORPORATIVO',
-                    font: 'Calibri',
+                    font: fontCfg.docxFont,
                     size: 18,
                     bold: true,
                     color: pal.accentDarkHex,
@@ -942,7 +945,7 @@ export async function generateLetter5PageBrochureDocxBlob(
                 children: [
                   new TextRun({
                     text: profile.companyName.toUpperCase(),
-                    font: 'Calibri',
+                    font: fontCfg.docxFont,
                     size: 24,
                     bold: true,
                     color: pal.primaryDarkHex,
@@ -954,7 +957,7 @@ export async function generateLetter5PageBrochureDocxBlob(
                 children: [
                   new TextRun({
                     text: `${profile.rif} · ${profile.tagline}`,
-                    font: 'Calibri',
+                    font: fontCfg.docxFont,
                     size: 17,
                     italics: true,
                     color: '475569',
@@ -975,7 +978,7 @@ export async function generateLetter5PageBrochureDocxBlob(
       children: [
         new TextRun({
           text: 'QUIÉNES SOMOS & PROPUESTA DE VALOR',
-          font: 'Calibri',
+          font: fontCfg.docxFont,
           size: 26,
           bold: true,
           color: pal.primaryDarkHex,
@@ -987,7 +990,7 @@ export async function generateLetter5PageBrochureDocxBlob(
       children: [
         new TextRun({
           text: profile.heroTitle,
-          font: 'Calibri',
+          font: fontCfg.docxFont,
           size: 24,
           bold: true,
           color: '1E293B',
@@ -999,7 +1002,7 @@ export async function generateLetter5PageBrochureDocxBlob(
       children: [
         new TextRun({
           text: profile.heroSummary,
-          font: 'Calibri',
+          font: fontCfg.docxFont,
           size: 20,
           color: '334155',
         }),
@@ -1023,7 +1026,7 @@ export async function generateLetter5PageBrochureDocxBlob(
       children: [
         new TextRun({
           text: profile.coverCaption,
-          font: 'Calibri',
+          font: fontCfg.docxFont,
           size: 17,
           italics: true,
           color: '475569',
@@ -1039,7 +1042,7 @@ export async function generateLetter5PageBrochureDocxBlob(
     new Paragraph({ children: [new PageBreak()] }),
     new Paragraph({
       spacing: { before: 60, after: 80 },
-      children: [new TextRun({ text: 'DIRECCIONAMIENTO ESTRATÉGICO Y PERFIL', font: 'Calibri', size: 26, bold: true, color: pal.primaryDarkHex })],
+      children: [new TextRun({ text: 'DIRECCIONAMIENTO ESTRATÉGICO Y PERFIL', font: fontCfg.docxFont, size: 26, bold: true, color: pal.primaryDarkHex })],
     }),
     new Table({
       width: { size: contentW, type: WidthType.DXA },
@@ -1054,14 +1057,14 @@ export async function generateLetter5PageBrochureDocxBlob(
               borders: allCardBorders,
               shading: { type: ShadingType.CLEAR, color: 'auto', fill: pal.primaryHex },
               margins: { top: 100, bottom: 100, left: 140, right: 140 },
-              children: [new Paragraph({ children: [new TextRun({ text: 'PILAR', font: 'Calibri', size: 17, bold: true, color: 'FFFFFF' })] })],
+              children: [new Paragraph({ children: [new TextRun({ text: 'PILAR', font: fontCfg.docxFont, size: 17, bold: true, color: 'FFFFFF' })] })],
             }),
             new TableCell({
               width: { size: p2ValW, type: WidthType.DXA },
               borders: allCardBorders,
               shading: { type: ShadingType.CLEAR, color: 'auto', fill: pal.primaryHex },
               margins: { top: 100, bottom: 100, left: 140, right: 140 },
-              children: [new Paragraph({ children: [new TextRun({ text: 'DECLARACIÓN CORPORATIVA', font: 'Calibri', size: 17, bold: true, color: 'FFFFFF' })] })],
+              children: [new Paragraph({ children: [new TextRun({ text: 'DECLARACIÓN CORPORATIVA', font: fontCfg.docxFont, size: 17, bold: true, color: 'FFFFFF' })] })],
             }),
           ],
         }),
@@ -1079,13 +1082,13 @@ export async function generateLetter5PageBrochureDocxBlob(
                   borders: allCardBorders,
                   shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
                   margins: { top: 110, bottom: 110, left: 140, right: 140 },
-                  children: [new Paragraph({ children: [new TextRun({ text: k, font: 'Calibri', size: 18, bold: true, color: '1E293B' })] })],
+                  children: [new Paragraph({ children: [new TextRun({ text: k, font: fontCfg.docxFont, size: 18, bold: true, color: '1E293B' })] })],
                 }),
                 new TableCell({
                   width: { size: p2ValW, type: WidthType.DXA },
                   borders: allCardBorders,
                   margins: { top: 110, bottom: 110, left: 140, right: 140 },
-                  children: [new Paragraph({ children: [new TextRun({ text: v, font: 'Calibri', size: 18, color: '334155' })] })],
+                  children: [new Paragraph({ children: [new TextRun({ text: v, font: fontCfg.docxFont, size: 18, color: '334155' })] })],
                 }),
               ],
             })
@@ -1114,10 +1117,10 @@ export async function generateLetter5PageBrochureDocxBlob(
               children: [
                 new Paragraph({
                   spacing: { after: 50 },
-                  children: [new TextRun({ text: 'POLÍTICA INTEGRADA DE LA CALIDAD, SEGURIDAD Y AMBIENTE (SIAHO)', font: 'Calibri', size: 18, bold: true, color: pal.accentDarkHex })],
+                  children: [new TextRun({ text: 'POLÍTICA INTEGRADA DE LA CALIDAD, SEGURIDAD Y AMBIENTE (SIAHO)', font: fontCfg.docxFont, size: 18, bold: true, color: pal.accentDarkHex })],
                 }),
                 new Paragraph({
-                  children: [new TextRun({ text: profile.siahoPolicyText, font: 'Calibri', size: 18, color: '334155' })],
+                  children: [new TextRun({ text: profile.siahoPolicyText, font: fontCfg.docxFont, size: 18, color: '334155' })],
                 }),
               ],
             }),
@@ -1127,26 +1130,26 @@ export async function generateLetter5PageBrochureDocxBlob(
     }),
     new Paragraph({
       spacing: { before: 200, after: 80 },
-      children: [new TextRun({ text: 'PORTAFOLIO DE SERVICIOS ESPECIALIZADOS', font: 'Calibri', size: 25, bold: true, color: pal.primaryDarkHex })],
+      children: [new TextRun({ text: 'PORTAFOLIO DE SERVICIOS ESPECIALIZADOS', font: fontCfg.docxFont, size: 25, bold: true, color: pal.primaryDarkHex })],
     }),
     ...activities.slice(0, 2).flatMap((act) => [
       new Paragraph({
         spacing: { before: 100, after: 30 },
-        children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: 'Calibri', size: 21, bold: true, color: pal.primaryDarkHex })],
+        children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: fontCfg.docxFont, size: 21, bold: true, color: pal.primaryDarkHex })],
       }),
       new Paragraph({
         spacing: { after: 40 },
-        children: [new TextRun({ text: `${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, font: 'Calibri', size: 16, bold: true, color: pal.accentDarkHex })],
+        children: [new TextRun({ text: `${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, font: fontCfg.docxFont, size: 16, bold: true, color: pal.accentDarkHex })],
       }),
       new Paragraph({
         spacing: { after: 50 },
-        children: [new TextRun({ text: act.description, font: 'Calibri', size: 18, color: '334155' })],
+        children: [new TextRun({ text: act.description, font: fontCfg.docxFont, size: 18, color: '334155' })],
       }),
       ...act.highlights.map(
         (hl) =>
           new Paragraph({
             spacing: { after: 20 },
-            children: [new TextRun({ text: `• ${hl}`, font: 'Calibri', size: 17, color: '1E293B' })],
+            children: [new TextRun({ text: `• ${hl}`, font: fontCfg.docxFont, size: 17, color: '1E293B' })],
           })
       ),
     ]),
@@ -1158,27 +1161,27 @@ export async function generateLetter5PageBrochureDocxBlob(
     ...activities.slice(2, 5).flatMap((act) => [
       new Paragraph({
         spacing: { before: 90, after: 30 },
-        children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: 'Calibri', size: 21, bold: true, color: pal.primaryDarkHex })],
+        children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: fontCfg.docxFont, size: 21, bold: true, color: pal.primaryDarkHex })],
       }),
       new Paragraph({
         spacing: { after: 40 },
-        children: [new TextRun({ text: `${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, font: 'Calibri', size: 16, bold: true, color: pal.accentDarkHex })],
+        children: [new TextRun({ text: `${act.categoryLabel.toUpperCase()} · ${act.normativeTags}`, font: fontCfg.docxFont, size: 16, bold: true, color: pal.accentDarkHex })],
       }),
       new Paragraph({
         spacing: { after: 50 },
-        children: [new TextRun({ text: act.description, font: 'Calibri', size: 18, color: '334155' })],
+        children: [new TextRun({ text: act.description, font: fontCfg.docxFont, size: 18, color: '334155' })],
       }),
       ...act.highlights.map(
         (hl) =>
           new Paragraph({
             spacing: { after: 20 },
-            children: [new TextRun({ text: `• ${hl}`, font: 'Calibri', size: 17, color: '1E293B' })],
+            children: [new TextRun({ text: `• ${hl}`, font: fontCfg.docxFont, size: 17, color: '1E293B' })],
           })
       ),
     ]),
     new Paragraph({
       spacing: { before: 160, after: 80 },
-      children: [new TextRun({ text: 'MARCO NORMATIVO Y ESTÁNDARES APLICADOS', font: 'Calibri', size: 23, bold: true, color: pal.primaryDarkHex })],
+      children: [new TextRun({ text: 'MARCO NORMATIVO Y ESTÁNDARES APLICADOS', font: fontCfg.docxFont, size: 23, bold: true, color: pal.primaryDarkHex })],
     }),
     new Table({
       width: { size: contentW, type: WidthType.DXA },
@@ -1199,13 +1202,13 @@ export async function generateLetter5PageBrochureDocxBlob(
                 borders: allCardBorders,
                 shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
                 margins: { top: 90, bottom: 90, left: 120, right: 120 },
-                children: [new Paragraph({ children: [new TextRun({ text: code, font: 'Calibri', size: 18, bold: true, color: pal.primaryDarkHex })] })],
+                children: [new Paragraph({ children: [new TextRun({ text: code, font: fontCfg.docxFont, size: 18, bold: true, color: pal.primaryDarkHex })] })],
               }),
               new TableCell({
                 width: { size: contentW - 2800, type: WidthType.DXA },
                 borders: allCardBorders,
                 margins: { top: 90, bottom: 90, left: 120, right: 120 },
-                children: [new Paragraph({ children: [new TextRun({ text: desc, font: 'Calibri', size: 18, color: '334155' })] })],
+                children: [new Paragraph({ children: [new TextRun({ text: desc, font: fontCfg.docxFont, size: 18, color: '334155' })] })],
               }),
             ],
           })
@@ -1246,10 +1249,10 @@ export async function generateLetter5PageBrochureDocxBlob(
               }),
               new Paragraph({
                 spacing: { after: 40 },
-                children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: 'Calibri', size: 19, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: `${act.orderNumber}. ${act.title}`, font: fontCfg.docxFont, size: 19, bold: true, color: pal.primaryDarkHex })],
               }),
               new Paragraph({
-                children: [new TextRun({ text: act.description, font: 'Calibri', size: 16, color: '334155' })],
+                children: [new TextRun({ text: act.description, font: fontCfg.docxFont, size: 16, color: '334155' })],
               }),
             ],
           });
@@ -1262,11 +1265,11 @@ export async function generateLetter5PageBrochureDocxBlob(
     new Paragraph({ children: [new PageBreak()] }),
     new Paragraph({
       spacing: { before: 60, after: 40 },
-      children: [new TextRun({ text: 'EVIDENCIA OPERATIVA EN CAMPO', font: 'Calibri', size: 26, bold: true, color: pal.primaryDarkHex })],
+      children: [new TextRun({ text: 'EVIDENCIA OPERATIVA EN CAMPO', font: fontCfg.docxFont, size: 26, bold: true, color: pal.primaryDarkHex })],
     }),
     new Paragraph({
       spacing: { before: 0, after: 120 },
-      children: [new TextRun({ text: 'Registro fotográfico de campo con cuadrillas certificadas y equipamiento propio:', font: 'Calibri', size: 18, color: '475569' })],
+      children: [new TextRun({ text: 'Registro fotográfico de campo con cuadrillas certificadas y equipamiento propio:', font: fontCfg.docxFont, size: 18, color: '475569' })],
     }),
     new Table({
       width: { size: contentW, type: WidthType.DXA },
@@ -1311,10 +1314,10 @@ export async function generateLetter5PageBrochureDocxBlob(
                 }),
                 new Paragraph({
                   spacing: { after: 35 },
-                  children: [new TextRun({ text: `${equipAct.orderNumber}. ${equipAct.title}`, font: 'Calibri', size: 19, bold: true, color: pal.primaryDarkHex })],
+                  children: [new TextRun({ text: `${equipAct.orderNumber}. ${equipAct.title}`, font: fontCfg.docxFont, size: 19, bold: true, color: pal.primaryDarkHex })],
                 }),
                 new Paragraph({
-                  children: [new TextRun({ text: equipAct.subtitle, font: 'Calibri', size: 16, italics: true, color: '475569' })],
+                  children: [new TextRun({ text: equipAct.subtitle, font: fontCfg.docxFont, size: 16, italics: true, color: '475569' })],
                 }),
               ],
             }),
@@ -1338,10 +1341,10 @@ export async function generateLetter5PageBrochureDocxBlob(
                 }),
                 new Paragraph({
                   spacing: { after: 35 },
-                  children: [new TextRun({ text: `${techAct.orderNumber}. ${techAct.title}`, font: 'Calibri', size: 19, bold: true, color: pal.primaryDarkHex })],
+                  children: [new TextRun({ text: `${techAct.orderNumber}. ${techAct.title}`, font: fontCfg.docxFont, size: 19, bold: true, color: pal.primaryDarkHex })],
                 }),
                 new Paragraph({
-                  children: [new TextRun({ text: techAct.subtitle, font: 'Calibri', size: 16, italics: true, color: '475569' })],
+                  children: [new TextRun({ text: techAct.subtitle, font: fontCfg.docxFont, size: 16, italics: true, color: '475569' })],
                 }),
               ],
             }),
@@ -1351,7 +1354,7 @@ export async function generateLetter5PageBrochureDocxBlob(
     }),
     new Paragraph({
       spacing: { before: 160, after: 80 },
-      children: [new TextRun({ text: 'VENTAJAS COMPETITIVAS Y ALIANZA TECNOLÓGICA', font: 'Calibri', size: 24, bold: true, color: pal.primaryDarkHex })],
+      children: [new TextRun({ text: 'VENTAJAS COMPETITIVAS Y ALIANZA TECNOLÓGICA', font: fontCfg.docxFont, size: 24, bold: true, color: pal.primaryDarkHex })],
     }),
     new Table({
       width: { size: contentW, type: WidthType.DXA },
@@ -1366,14 +1369,14 @@ export async function generateLetter5PageBrochureDocxBlob(
               borders: allCardBorders,
               shading: { type: ShadingType.CLEAR, color: 'auto', fill: pal.primaryHex },
               margins: { top: 90, bottom: 90, left: 120, right: 120 },
-              children: [new Paragraph({ children: [new TextRun({ text: 'FACTOR DIFERENCIADOR', font: 'Calibri', size: 17, bold: true, color: 'FFFFFF' })] })],
+              children: [new Paragraph({ children: [new TextRun({ text: 'FACTOR DIFERENCIADOR', font: fontCfg.docxFont, size: 17, bold: true, color: 'FFFFFF' })] })],
             }),
             new TableCell({
               width: { size: contentW - 3000, type: WidthType.DXA },
               borders: allCardBorders,
               shading: { type: ShadingType.CLEAR, color: 'auto', fill: pal.primaryHex },
               margins: { top: 90, bottom: 90, left: 120, right: 120 },
-              children: [new Paragraph({ children: [new TextRun({ text: 'BENEFICIO DIRECTO Y TECNOLOGÍA APLICADA', font: 'Calibri', size: 17, bold: true, color: 'FFFFFF' })] })],
+              children: [new Paragraph({ children: [new TextRun({ text: 'BENEFICIO DIRECTO Y TECNOLOGÍA APLICADA', font: fontCfg.docxFont, size: 17, bold: true, color: 'FFFFFF' })] })],
             }),
           ],
         }),
@@ -1393,13 +1396,13 @@ export async function generateLetter5PageBrochureDocxBlob(
                   borders: allCardBorders,
                   shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
                   margins: { top: 90, bottom: 90, left: 120, right: 120 },
-                  children: [new Paragraph({ children: [new TextRun({ text: f, font: 'Calibri', size: 17, bold: true, color: '1E293B' })] })],
+                  children: [new Paragraph({ children: [new TextRun({ text: f, font: fontCfg.docxFont, size: 17, bold: true, color: '1E293B' })] })],
                 }),
                 new TableCell({
                   width: { size: contentW - 3000, type: WidthType.DXA },
                   borders: allCardBorders,
                   margins: { top: 90, bottom: 90, left: 120, right: 120 },
-                  children: [new Paragraph({ children: [new TextRun({ text: b, font: 'Calibri', size: 17, color: '334155' })] })],
+                  children: [new Paragraph({ children: [new TextRun({ text: b, font: fontCfg.docxFont, size: 17, color: '334155' })] })],
                 }),
               ],
             })
@@ -1415,15 +1418,15 @@ export async function generateLetter5PageBrochureDocxBlob(
     new Paragraph({ children: [new PageBreak()] }),
     new Paragraph({
       spacing: { before: 60, after: 40 },
-      children: [new TextRun({ text: 'DOSSIER CORPORATIVO · FICHA INSTITUCIONAL Y PROCURA', font: 'Calibri', size: 17, bold: true, color: pal.accentDarkHex })],
+      children: [new TextRun({ text: 'DOSSIER CORPORATIVO · FICHA INSTITUCIONAL Y PROCURA', font: fontCfg.docxFont, size: 17, bold: true, color: pal.accentDarkHex })],
     }),
     new Paragraph({
       spacing: { before: 0, after: 90 },
-      children: [new TextRun({ text: 'INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL', font: 'Calibri', size: 28, bold: true, color: pal.primaryDarkHex })],
+      children: [new TextRun({ text: 'INFORMACIÓN CORPORATIVA Y CONTACTO COMERCIAL', font: fontCfg.docxFont, size: 28, bold: true, color: pal.primaryDarkHex })],
     }),
     new Paragraph({
       spacing: { before: 0, after: 160, line: 260 },
-      children: [new TextRun({ text: profile.commercialContactIntro, font: 'Calibri', size: 19, color: '334155' })],
+      children: [new TextRun({ text: profile.commercialContactIntro, font: fontCfg.docxFont, size: 19, color: '334155' })],
     }),
     new Table({
       width: { size: contentW, type: WidthType.DXA },
@@ -1442,13 +1445,13 @@ export async function generateLetter5PageBrochureDocxBlob(
               borders: allCardBorders,
               shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
               margins: { top: 120, bottom: 120, left: 140, right: 140 },
-              children: [new Paragraph({ children: [new TextRun({ text: row.label, font: 'Calibri', size: 18, bold: true, color: '1E293B' })] })],
+              children: [new Paragraph({ children: [new TextRun({ text: row.label, font: fontCfg.docxFont, size: 18, bold: true, color: '1E293B' })] })],
             }),
             new TableCell({
               width: { size: p6ValW, type: WidthType.DXA },
               borders: allCardBorders,
               margins: { top: 120, bottom: 120, left: 140, right: 140 },
-              children: [new Paragraph({ children: [new TextRun({ text: row.value, font: 'Calibri', size: 19, bold: isEmph, color: '0F172A' })] })],
+              children: [new Paragraph({ children: [new TextRun({ text: row.value, font: fontCfg.docxFont, size: 19, bold: isEmph, color: '0F172A' })] })],
             }),
           ],
         });
@@ -1472,14 +1475,14 @@ export async function generateLetter5PageBrochureDocxBlob(
               children: [
                 new Paragraph({
                   spacing: { after: 60 },
-                  children: [new TextRun({ text: 'CIERRE INSTITUCIONAL Y ATENCIÓN COMERCIAL', font: 'Calibri', size: 18, bold: true, color: pal.primaryDarkHex })],
+                  children: [new TextRun({ text: 'CIERRE INSTITUCIONAL Y ATENCIÓN COMERCIAL', font: fontCfg.docxFont, size: 18, bold: true, color: pal.primaryDarkHex })],
                 }),
                 new Paragraph({
                   spacing: { after: 40 },
-                  children: [new TextRun({ text: `Correo: ${profile.contactEmail}   ·   Tel: ${profile.contactPhone}`, font: 'Calibri', size: 18, bold: true, color: pal.primaryHex })],
+                  children: [new TextRun({ text: `Correo: ${profile.contactEmail}   ·   Tel: ${profile.contactPhone}`, font: fontCfg.docxFont, size: 18, bold: true, color: pal.primaryHex })],
                 }),
                 new Paragraph({
-                  children: [new TextRun({ text: profile.contactAddress, font: 'Calibri', size: 17, color: '334155' })],
+                  children: [new TextRun({ text: profile.contactAddress, font: fontCfg.docxFont, size: 17, color: '334155' })],
                 }),
               ],
             }),
@@ -1500,7 +1503,7 @@ export async function generateLetter5PageBrochureDocxBlob(
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
                   spacing: { before: 40 },
-                  children: [new TextRun({ text: 'FICHA QR DIRECTA', font: 'Calibri', size: 14, bold: true, color: pal.primaryDarkHex })],
+                  children: [new TextRun({ text: 'FICHA QR DIRECTA', font: fontCfg.docxFont, size: 14, bold: true, color: pal.primaryDarkHex })],
                 }),
               ],
             }),
@@ -1546,6 +1549,7 @@ export async function generateTrifoldBrochurePdfBlob(
 ): Promise<Blob> {
   const { profile, activities } = payload;
   const pal = getBrochurePalette(profile.stylePaletteId);
+  const fontCfg = getBrochureFontConfig(profile.fontFamilyId);
   const {
     loadedLogo,
     loadedQr,
@@ -1586,7 +1590,7 @@ export async function generateTrifoldBrochurePdfBlob(
   const drawTrifoldFooter = (sheetLabel: string, pageNum: number) => {
     doc.setDrawColor(203, 213, 225);
     doc.line(padX, pageH - 12, pageW - padX, pageH - 12);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontCfg.pdfFont, 'normal');
     doc.setFontSize(7.2);
     doc.setTextColor(100, 116, 139);
     doc.text(
@@ -1638,19 +1642,19 @@ export async function generateTrifoldBrochurePdfBlob(
     );
   }
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(7.4);
   doc.setTextColor(...pal.accentDarkRgb);
   doc.text('DOSSIER CORPORATIVO', c1X, padY + 28.5);
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(13.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   const c1Brand = doc.splitTextToSize(profile.companyName.toUpperCase(), pInnerW) as string[];
   doc.text(c1Brand, c1X, padY + 35);
 
   let y1 = padY + 35 + c1Brand.length * 5.6 + 1;
-  doc.setFont('helvetica', 'italic');
+  doc.setFont(fontCfg.pdfFont, 'italic');
   doc.setFontSize(7.8);
   doc.setTextColor(...pal.primaryRgb);
   const c1Tag = doc.splitTextToSize(profile.tagline, pInnerW) as string[];
@@ -1663,7 +1667,7 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setLineWidth(0.2);
   y1 += 5;
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(51, 65, 85);
   const c1Pitch = doc.splitTextToSize(
@@ -1688,13 +1692,13 @@ export async function generateTrifoldBrochurePdfBlob(
     c1PhotoH - 3,
     1.8
   );
-  doc.setFont('helvetica', 'italic');
+  doc.setFont(fontCfg.pdfFont, 'italic');
   doc.setFontSize(7);
   doc.setTextColor(51, 65, 85);
   const c1Cap = doc.splitTextToSize(profile.coverCaption, pInnerW) as string[];
   doc.text(c1Cap.slice(0, 2), c1X + pInnerW / 2, y1 + c1PhotoH + 4.5, { align: 'center' });
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(7.2);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text(`${profile.rif} · República Bolivariana de Venezuela`, c1X, pageH - 20);
@@ -1704,12 +1708,12 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(...pal.accentRgb); // Warm Amber top rule
   doc.rect(panelW + 4, 5, panelW - 8, 2.5, 'F');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(11);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('QUIÉNES SOMOS', c2X, padY + 4);
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(51, 65, 85);
   const c2Summary = doc.splitTextToSize(profile.heroSummary, pInnerW) as string[];
@@ -1731,7 +1735,7 @@ export async function generateTrifoldBrochurePdfBlob(
     c2PhotoH - 3,
     1.8
   );
-  doc.setFont('helvetica', 'italic');
+  doc.setFont(fontCfg.pdfFont, 'italic');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
   doc.text(saneamientoAct.title, c2X + pInnerW / 2, y2 + c2PhotoH + 4.5, {
@@ -1740,20 +1744,20 @@ export async function generateTrifoldBrochurePdfBlob(
   });
 
   y2 += c2PhotoH + 11;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('MISIÓN & VISIÓN', c2X, y2);
   y2 += 5.5;
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(7.6);
   doc.setTextColor(15, 23, 42);
   const misLines = doc.splitTextToSize(`Misión: ${profile.missionText}`, pInnerW) as string[];
   doc.text(misLines.slice(0, 4), c2X, y2);
   y2 += Math.min(4, misLines.length) * 3.6 + 2.5;
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   const visLines = doc.splitTextToSize(`Visión: ${profile.visionText}`, pInnerW) as string[];
   doc.text(visLines.slice(0, 4), c2X, y2);
 
@@ -1762,7 +1766,7 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(...pal.primaryRgb); // Corporate Blue top rule
   doc.rect(panelW * 2 + 4, 5, panelW - 8, 2.5, 'F');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(11);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('SERVICIOS MEDULARES', c3X, padY + 4);
@@ -1788,7 +1792,7 @@ export async function generateTrifoldBrochurePdfBlob(
   ];
 
   medularBlocks.forEach((blk) => {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(8.4);
     doc.setTextColor(...pal.primaryDarkRgb);
     const bt = doc.splitTextToSize(blk.title, pInnerW) as string[];
@@ -1798,7 +1802,7 @@ export async function generateTrifoldBrochurePdfBlob(
     blk.bullets.forEach((b) => {
       doc.setFillColor(...pal.accentRgb);
       doc.circle(c3X + 1.8, y3 - 1, 0.7, 'F');
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(fontCfg.pdfFont, 'normal');
       doc.setFontSize(7.4);
       doc.setTextColor(51, 65, 85);
       const bl = doc.splitTextToSize(b, pInnerW - 5) as string[];
@@ -1822,12 +1826,12 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(...pal.primaryRgb);
   doc.rect(4, 5, panelW - 8, 2.5, 'F');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('SOLDADURA API 653 & SANDBLASTING', c1X, padY + 4);
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(51, 65, 85);
   const sDesc = doc.splitTextToSize(soldaduraAct.description, pInnerW) as string[];
@@ -1848,7 +1852,7 @@ export async function generateTrifoldBrochurePdfBlob(
     p21PhotoH - 3,
     1.8
   );
-  doc.setFont('helvetica', 'italic');
+  doc.setFont(fontCfg.pdfFont, 'italic');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
   doc.text(
@@ -1865,11 +1869,11 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.roundedRect(c1X, y21, pInnerW, 38, 1.5, 1.5, 'FD');
   doc.setFillColor(...pal.accentRgb);
   doc.rect(c1X, y21, 1.8, 38, 'F');
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...pal.accentDarkRgb);
   doc.text('CALIDAD GARANTIZADA & SIAHO', c1X + 5, y21 + 7);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(7.4);
   doc.setTextColor(51, 65, 85);
   const calText = doc.splitTextToSize(profile.siahoPolicyText, pInnerW - 8) as string[];
@@ -1879,12 +1883,12 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(...pal.primaryRgb);
   doc.rect(panelW + 4, 5, panelW - 8, 2.5, 'F');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('INSTRUMENTACIÓN Y TELEMETRÍA', c2X, padY + 4);
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(51, 65, 85);
   const tDesc = doc.splitTextToSize(
@@ -1908,7 +1912,7 @@ export async function generateTrifoldBrochurePdfBlob(
     p22PhotoH - 3,
     1.8
   );
-  doc.setFont('helvetica', 'italic');
+  doc.setFont(fontCfg.pdfFont, 'italic');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
   doc.text(
@@ -1924,7 +1928,7 @@ export async function generateTrifoldBrochurePdfBlob(
   const tw2 = pInnerW - tw1;
   doc.setFillColor(...pal.primaryRgb);
   doc.rect(c2X, y22, pInnerW, 6.5, 'F');
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(7);
   doc.setTextColor(255, 255, 255);
   doc.text('SISTEMA / NORMA', c2X + 2.5, y22 + 4.4);
@@ -1943,11 +1947,11 @@ export async function generateTrifoldBrochurePdfBlob(
     doc.rect(c2X, y22, tw1, 7.5, 'FD');
     doc.setFillColor(255, 255, 255);
     doc.rect(c2X + tw1, y22, tw2, 7.5, 'FD');
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(7);
     doc.setTextColor(...pal.primaryDarkRgb);
     doc.text(k, c2X + 2.5, y22 + 5);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(fontCfg.pdfFont, 'normal');
     doc.setTextColor(51, 65, 85);
     doc.text(v, c2X + tw1 + 2.5, y22 + 5);
     y22 += 7.5;
@@ -1959,17 +1963,17 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(...pal.primaryRgb);
   doc.rect(panelW * 2 + 4, 5, panelW - 8, 2.5, 'F');
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
   doc.text('CONTÁCTENOS', c3X, padY + 4);
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(11);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text('Alianzas Comerciales & Procura', c3X, padY + 10);
 
-  doc.setFont('helvetica', 'italic');
+  doc.setFont(fontCfg.pdfFont, 'italic');
   doc.setFontSize(7.4);
   doc.setTextColor(51, 65, 85);
   const c3Intro = doc.splitTextToSize(profile.commercialContactIntro, pInnerW) as string[];
@@ -1992,13 +1996,13 @@ export async function generateTrifoldBrochurePdfBlob(
     doc.setFillColor(255, 255, 255);
     doc.rect(c3X + lblW3, y23, valW3, rh, 'FD');
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(6.4);
     doc.setTextColor(...pal.primaryDarkRgb);
     const lLines = doc.splitTextToSize(row.label, lblW3 - 3) as string[];
     doc.text(lLines[0] ?? row.label, c3X + 2, y23 + 4.8);
 
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(fontCfg.pdfFont, 'bold');
     doc.setFontSize(7);
     doc.setTextColor(15, 23, 42);
     doc.text(vLines.slice(0, 2), c3X + lblW3 + 2, y23 + 4.8);
@@ -2010,11 +2014,11 @@ export async function generateTrifoldBrochurePdfBlob(
   doc.setFillColor(236, 253, 245); // #ECFDF5
   doc.setDrawColor(110, 231, 183); // #6EE7B7
   doc.roundedRect(c3X, y23, pInnerW, 20, 1.5, 1.5, 'FD');
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(4, 120, 87);
   doc.text('DISPONIBILIDAD EN CAMPO', c3X + 3.5, y23 + 6);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(7.1);
   doc.setTextColor(6, 95, 70);
   const dispLines = doc.splitTextToSize(
@@ -2040,11 +2044,11 @@ export async function generateTrifoldBrochurePdfBlob(
       20
     );
   }
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontCfg.pdfFont, 'bold');
   doc.setFontSize(7.2);
   doc.setTextColor(...pal.primaryDarkRgb);
   doc.text(profile.companyName, c3X + 25, qrY3 + 8.5);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontCfg.pdfFont, 'normal');
   doc.setFontSize(6.8);
   doc.setTextColor(51, 65, 85);
   doc.text('Solidez y Confianza Industrial', c3X + 25, qrY3 + 13.5);
@@ -2064,6 +2068,7 @@ export async function generateTrifoldBrochureDocxBlob(
 ): Promise<Blob> {
   const { profile, activities } = payload;
   const pal = getBrochurePalette(profile.stylePaletteId);
+  const fontCfg = getBrochureFontConfig(profile.fontFamilyId);
   const {
     loadedLogo,
     loadedQr,
@@ -2129,19 +2134,19 @@ export async function generateTrifoldBrochureDocxBlob(
               }),
               new Paragraph({
                 spacing: { after: 40 },
-                children: [new TextRun({ text: 'DOSSIER CORPORATIVO', font: 'Calibri', size: 16, bold: true, color: pal.accentDarkHex })],
+                children: [new TextRun({ text: 'DOSSIER CORPORATIVO', font: fontCfg.docxFont, size: 16, bold: true, color: pal.accentDarkHex })],
               }),
               new Paragraph({
                 spacing: { after: 60 },
-                children: [new TextRun({ text: profile.companyName.toUpperCase(), font: 'Calibri', size: 26, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: profile.companyName.toUpperCase(), font: fontCfg.docxFont, size: 26, bold: true, color: pal.primaryDarkHex })],
               }),
               new Paragraph({
                 spacing: { after: 100 },
-                children: [new TextRun({ text: profile.tagline, font: 'Calibri', size: 17, italics: true, color: pal.primaryHex })],
+                children: [new TextRun({ text: profile.tagline, font: fontCfg.docxFont, size: 17, italics: true, color: pal.primaryHex })],
               }),
               new Paragraph({
                 spacing: { after: 120 },
-                children: [new TextRun({ text: 'Saneamiento ambiental, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura API 653 y telemetría SCADA.', font: 'Calibri', size: 16, color: '334155' })],
+                children: [new TextRun({ text: 'Saneamiento ambiental, acarreo en vacuum, alquiler de equipos, sandblasting, soldadura API 653 y telemetría SCADA.', font: fontCfg.docxFont, size: 16, color: '334155' })],
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -2158,11 +2163,11 @@ export async function generateTrifoldBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 120 },
-                children: [new TextRun({ text: profile.coverCaption, font: 'Calibri', size: 14, italics: true, color: '475569' })],
+                children: [new TextRun({ text: profile.coverCaption, font: fontCfg.docxFont, size: 14, italics: true, color: '475569' })],
               }),
               new Paragraph({
                 spacing: { before: 40 },
-                children: [new TextRun({ text: `${profile.rif} · República Bolivariana de Venezuela`, font: 'Calibri', size: 16, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: `${profile.rif} · República Bolivariana de Venezuela`, font: fontCfg.docxFont, size: 16, bold: true, color: pal.primaryDarkHex })],
               }),
             ],
           }),
@@ -2177,11 +2182,11 @@ export async function generateTrifoldBrochureDocxBlob(
             children: [
               new Paragraph({
                 spacing: { after: 80 },
-                children: [new TextRun({ text: 'QUIÉNES SOMOS', font: 'Calibri', size: 22, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: 'QUIÉNES SOMOS', font: fontCfg.docxFont, size: 22, bold: true, color: pal.primaryDarkHex })],
               }),
               new Paragraph({
                 spacing: { after: 120, line: 240 },
-                children: [new TextRun({ text: profile.heroSummary, font: 'Calibri', size: 16, color: '334155' })],
+                children: [new TextRun({ text: profile.heroSummary, font: fontCfg.docxFont, size: 16, color: '334155' })],
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -2198,18 +2203,18 @@ export async function generateTrifoldBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 120 },
-                children: [new TextRun({ text: saneamientoAct.title, font: 'Calibri', size: 15, italics: true, color: '475569' })],
+                children: [new TextRun({ text: saneamientoAct.title, font: fontCfg.docxFont, size: 15, italics: true, color: '475569' })],
               }),
               new Paragraph({
                 spacing: { after: 60 },
-                children: [new TextRun({ text: 'MISIÓN & VISIÓN', font: 'Calibri', size: 20, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: 'MISIÓN & VISIÓN', font: fontCfg.docxFont, size: 20, bold: true, color: pal.primaryDarkHex })],
               }),
               new Paragraph({
                 spacing: { after: 60 },
-                children: [new TextRun({ text: `Misión: ${profile.missionText}`, font: 'Calibri', size: 15, color: '334155' })],
+                children: [new TextRun({ text: `Misión: ${profile.missionText}`, font: fontCfg.docxFont, size: 15, color: '334155' })],
               }),
               new Paragraph({
-                children: [new TextRun({ text: `Visión: ${profile.visionText}`, font: 'Calibri', size: 15, color: '334155' })],
+                children: [new TextRun({ text: `Visión: ${profile.visionText}`, font: fontCfg.docxFont, size: 15, color: '334155' })],
               }),
             ],
           }),
@@ -2224,18 +2229,18 @@ export async function generateTrifoldBrochureDocxBlob(
             children: [
               new Paragraph({
                 spacing: { after: 100 },
-                children: [new TextRun({ text: 'SERVICIOS MEDULARES', font: 'Calibri', size: 22, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: 'SERVICIOS MEDULARES', font: fontCfg.docxFont, size: 22, bold: true, color: pal.primaryDarkHex })],
               }),
               ...[saneamientoAct, vacuumAct, equipAct, sandAct].flatMap((act, idx) => [
                 new Paragraph({
                   spacing: { before: 70, after: 30 },
-                  children: [new TextRun({ text: `${idx + 1}. ${act.title}`, font: 'Calibri', size: 18, bold: true, color: pal.primaryDarkHex })],
+                  children: [new TextRun({ text: `${idx + 1}. ${act.title}`, font: fontCfg.docxFont, size: 18, bold: true, color: pal.primaryDarkHex })],
                 }),
                 ...act.highlights.slice(0, 2).map(
                   (hl) =>
                     new Paragraph({
                       spacing: { after: 20 },
-                      children: [new TextRun({ text: `• ${hl}`, font: 'Calibri', size: 16, color: '334155' })],
+                      children: [new TextRun({ text: `• ${hl}`, font: fontCfg.docxFont, size: 16, color: '334155' })],
                     })
                 ),
               ]),
@@ -2265,11 +2270,11 @@ export async function generateTrifoldBrochureDocxBlob(
             children: [
               new Paragraph({
                 spacing: { after: 80 },
-                children: [new TextRun({ text: 'SOLDADURA API 653 & SANDBLASTING', font: 'Calibri', size: 21, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: 'SOLDADURA API 653 & SANDBLASTING', font: fontCfg.docxFont, size: 21, bold: true, color: pal.primaryDarkHex })],
               }),
               new Paragraph({
                 spacing: { after: 110, line: 240 },
-                children: [new TextRun({ text: soldaduraAct.description, font: 'Calibri', size: 16, color: '334155' })],
+                children: [new TextRun({ text: soldaduraAct.description, font: fontCfg.docxFont, size: 16, color: '334155' })],
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -2286,16 +2291,16 @@ export async function generateTrifoldBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 120 },
-                children: [new TextRun({ text: 'Soldadura de piso API 653 y limpieza abrasiva SSPC-SP10.', font: 'Calibri', size: 15, italics: true, color: '475569' })],
+                children: [new TextRun({ text: 'Soldadura de piso API 653 y limpieza abrasiva SSPC-SP10.', font: fontCfg.docxFont, size: 15, italics: true, color: '475569' })],
               }),
               new Paragraph({
                 spacing: { before: 60, after: 40 },
                 shading: { type: ShadingType.CLEAR, color: 'auto', fill: pal.accentSoftBgHex },
-                children: [new TextRun({ text: 'CALIDAD GARANTIZADA & SIAHO', font: 'Calibri', size: 17, bold: true, color: pal.accentDarkHex })],
+                children: [new TextRun({ text: 'CALIDAD GARANTIZADA & SIAHO', font: fontCfg.docxFont, size: 17, bold: true, color: pal.accentDarkHex })],
               }),
               new Paragraph({
                 shading: { type: ShadingType.CLEAR, color: 'auto', fill: pal.accentSoftBgHex },
-                children: [new TextRun({ text: profile.siahoPolicyText, font: 'Calibri', size: 15, color: '334155' })],
+                children: [new TextRun({ text: profile.siahoPolicyText, font: fontCfg.docxFont, size: 15, color: '334155' })],
               }),
             ],
           }),
@@ -2310,11 +2315,11 @@ export async function generateTrifoldBrochureDocxBlob(
             children: [
               new Paragraph({
                 spacing: { after: 80 },
-                children: [new TextRun({ text: 'INSTRUMENTACIÓN Y TELEMETRÍA', font: 'Calibri', size: 21, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: 'INSTRUMENTACIÓN Y TELEMETRÍA', font: fontCfg.docxFont, size: 21, bold: true, color: pal.primaryDarkHex })],
               }),
               new Paragraph({
                 spacing: { after: 110, line: 240 },
-                children: [new TextRun({ text: techAct.description || profile.allySummary, font: 'Calibri', size: 16, color: '334155' })],
+                children: [new TextRun({ text: techAct.description || profile.allySummary, font: fontCfg.docxFont, size: 16, color: '334155' })],
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -2331,7 +2336,7 @@ export async function generateTrifoldBrochureDocxBlob(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { after: 120 },
-                children: [new TextRun({ text: 'Sensórica 4-20 mA / HART y telemetría SCADA con empresa aliada.', font: 'Calibri', size: 15, italics: true, color: '475569' })],
+                children: [new TextRun({ text: 'Sensórica 4-20 mA / HART y telemetría SCADA con empresa aliada.', font: fontCfg.docxFont, size: 15, italics: true, color: '475569' })],
               }),
               ...[
                 ['Nivel / Radar', 'Medición continua en tanques y fosas'],
@@ -2342,8 +2347,8 @@ export async function generateTrifoldBrochureDocxBlob(
                 new Paragraph({
                   spacing: { after: 35 },
                   children: [
-                    new TextRun({ text: `${k}: `, font: 'Calibri', size: 16, bold: true, color: pal.primaryDarkHex }),
-                    new TextRun({ text: v, font: 'Calibri', size: 16, color: '334155' }),
+                    new TextRun({ text: `${k}: `, font: fontCfg.docxFont, size: 16, bold: true, color: pal.primaryDarkHex }),
+                    new TextRun({ text: v, font: fontCfg.docxFont, size: 16, color: '334155' }),
                   ],
                 })
               ),
@@ -2360,15 +2365,15 @@ export async function generateTrifoldBrochureDocxBlob(
             children: [
               new Paragraph({
                 spacing: { after: 40 },
-                children: [new TextRun({ text: 'CONTÁCTENOS', font: 'Calibri', size: 16, bold: true, color: '64748B' })],
+                children: [new TextRun({ text: 'CONTÁCTENOS', font: fontCfg.docxFont, size: 16, bold: true, color: '64748B' })],
               }),
               new Paragraph({
                 spacing: { after: 60 },
-                children: [new TextRun({ text: 'Alianzas Comerciales & Procura', font: 'Calibri', size: 21, bold: true, color: pal.primaryDarkHex })],
+                children: [new TextRun({ text: 'Alianzas Comerciales & Procura', font: fontCfg.docxFont, size: 21, bold: true, color: pal.primaryDarkHex })],
               }),
               new Paragraph({
                 spacing: { after: 100 },
-                children: [new TextRun({ text: profile.commercialContactIntro, font: 'Calibri', size: 15, italics: true, color: '334155' })],
+                children: [new TextRun({ text: profile.commercialContactIntro, font: fontCfg.docxFont, size: 15, italics: true, color: '334155' })],
               }),
               ...[
                 ...profile.commercialContactRows.slice(0, 5),
@@ -2376,22 +2381,22 @@ export async function generateTrifoldBrochureDocxBlob(
               ].flatMap((r) => [
                 new Paragraph({
                   spacing: { before: 35, after: 10 },
-                  children: [new TextRun({ text: r.label, font: 'Calibri', size: 14, bold: true, color: pal.primaryDarkHex })],
+                  children: [new TextRun({ text: r.label, font: fontCfg.docxFont, size: 14, bold: true, color: pal.primaryDarkHex })],
                 }),
                 new Paragraph({
                   spacing: { after: 35 },
-                  children: [new TextRun({ text: r.value, font: 'Calibri', size: 16, bold: true, color: '0F172A' })],
+                  children: [new TextRun({ text: r.value, font: fontCfg.docxFont, size: 16, bold: true, color: '0F172A' })],
                 }),
               ]),
               new Paragraph({
                 spacing: { before: 90, after: 30 },
                 shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'ECFDF5' },
-                children: [new TextRun({ text: 'DISPONIBILIDAD EN CAMPO', font: 'Calibri', size: 16, bold: true, color: '047857' })],
+                children: [new TextRun({ text: 'DISPONIBILIDAD EN CAMPO', font: fontCfg.docxFont, size: 16, bold: true, color: '047857' })],
               }),
               new Paragraph({
                 spacing: { after: 90 },
                 shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'ECFDF5' },
-                children: [new TextRun({ text: 'Cuadrillas, camiones Vacuum y equipos propios para movilización nacional inmediata.', font: 'Calibri', size: 15, color: '065F46' })],
+                children: [new TextRun({ text: 'Cuadrillas, camiones Vacuum y equipos propios para movilización nacional inmediata.', font: fontCfg.docxFont, size: 15, color: '065F46' })],
               }),
               new Paragraph({
                 alignment: AlignmentType.CENTER,
