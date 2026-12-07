@@ -2185,15 +2185,15 @@ function AppWorkspace() {
     {
       id: 'gestion_procura',
       group: 'operativo',
-      title: 'Gestión de Procura',
-      subtitle: 'Variables · Proveedores · API 653',
-      meta: `${normativeProcurementAudit.detectedAlerts.length} Alertas · ${normativeProcurementAudit.compliancePct}% QA`,
+      title: 'Procura y Logística',
+      subtitle: 'Control KPIs · COT · OC Exp · Prov.',
+      meta: `134 Ítems · 24 Req. · OC Exp`,
       badgeCount: normativeProcurementAudit.detectedAlerts.length,
       badgeLabel: `${normativeProcurementAudit.detectedAlerts.length} brechas o requerimientos de procura detectados frente al inventario y API 653`,
       icon: <GitCompare className="h-7 w-7" />,
       windowIcon: <GitCompare className="h-5 w-5" />,
       windowSubtitle:
-        'Editor de variables de insumos, comparativa en tiempo real contra consumibles, seguimiento de proveedores ISO 9001 Cl. 8.4 y solicitudes automáticas API 653',
+        'Control Maestro KPIs (2026), Solicitud de Requerimientos COT, Órdenes de Compra Exp y Directorio de Proveedores',
     },
     {
       id: 'presupuesto',

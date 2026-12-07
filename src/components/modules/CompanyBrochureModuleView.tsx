@@ -11,6 +11,7 @@ import {
   Download,
   Edit3,
   FileText,
+  Film,
   Layers,
   LayoutGrid,
   LayoutList,
@@ -69,8 +70,9 @@ import {
   TrifoldBrochurePreview,
 } from './BrochureEditorialPreviews';
 import { BrochureImageSlotManager } from './BrochureImageSlotManager';
+import { BrochurePromoVideo3DStudio } from './BrochurePromoVideo3DStudio';
 
-type BrochureViewMode = 'brochure' | 'carta_5p' | 'triptico_6c' | 'presentacion';
+type BrochureViewMode = 'brochure' | 'carta_5p' | 'triptico_6c' | 'presentacion' | 'video_3d';
 type TextEditorTab = 'identidad' | 'estrategia' | 'alianza_contacto' | 'servicios';
 
 const PALETTE_SWATCH_CLASSES: Record<
@@ -598,6 +600,18 @@ export function CompanyBrochureModuleView() {
               >
                 <Presentation className="h-3.5 w-3.5" />
                 Presentación
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('video_3d')}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === 'video_3d'
+                    ? 'bg-slate-900 text-sky-300'
+                    : 'text-slate-700 hover:text-slate-900'
+                }`}
+              >
+                <Film className="h-3.5 w-3.5" />
+                Video 3D (20s)
               </button>
             </div>
 
@@ -1873,6 +1887,12 @@ export function CompanyBrochureModuleView() {
               onError={(msg) => setStatusFeedback({ kind: 'err', message: msg })}
             />
           )}
+        />
+      ) : viewMode === 'video_3d' ? (
+        <BrochurePromoVideo3DStudio
+          profile={profile}
+          activities={mergedActivities}
+          resolvedImages={resolvedImages}
         />
       ) : (
         /* =====================================================================
