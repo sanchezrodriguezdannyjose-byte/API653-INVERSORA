@@ -5,15 +5,14 @@ import {
   FileText,
   Import,
   Plus,
+  RefreshCw,
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
 import { OfficialLogo } from '../OfficialLogo';
 import {
-  PROCURA_CATEGORIES,
   PROCURA_CORPORATE_META,
-  PROCURA_DEPARTMENTS,
-  PROCURA_PRIORITIES,
+  ProcuraCatalogConfig,
   ProcuraCategory,
   ProcuraDepartment,
   ProcuraMasterItem,
@@ -21,6 +20,7 @@ import {
   ProcuraRequisitionDoc,
   ProcuraRequisitionLine,
   ProcuraSupplierRecord,
+  computeRequisitionLineBestOffer,
   computeRequisitionLineBestUnitUsd,
   computeRequisitionTotals,
   formatNextRequisitionCode,
@@ -34,7 +34,9 @@ interface ProcuraRequisitionTabProps {
   requisitions: ProcuraRequisitionDoc[];
   masterItems: ProcuraMasterItem[];
   suppliers: ProcuraSupplierRecord[];
+  catalogs: ProcuraCatalogConfig;
   onChangeRequisitions: (next: ProcuraRequisitionDoc[]) => void;
+  onPushRequisitionToMaster?: (req: ProcuraRequisitionDoc) => void;
   onGeneratePurchaseOrderFromReq: (req: ProcuraRequisitionDoc, supplierName: string) => void;
   onNotify: (tone: 'ok' | 'err', message: string) => void;
 }
@@ -50,7 +52,9 @@ export function ProcuraRequisitionTab({
   requisitions,
   masterItems,
   suppliers,
+  catalogs,
   onChangeRequisitions,
+  onPushRequisitionToMaster,
   onGeneratePurchaseOrderFromReq,
   onNotify,
 }: ProcuraRequisitionTabProps) {
@@ -75,7 +79,7 @@ export function ProcuraRequisitionTab({
     if (!activeReq) return [];
     const set = new Set<string>();
     activeReq.lines.forEach((l) => {
-      if (l.awardedSupplier && l.awardedSupplier !== 'Por Definir') {
+      if (l.status !== 'Cancelado' && l.awardedSupplier && l.awardedSupplier !== 'Por Definir') {
         set.add(l.awardedSupplier);
       }
     });
@@ -89,10 +93,56 @@ export function ProcuraRequisitionTab({
     );
   };
 
+  const updateSignatory = (
+    field: keyof ProcuraRequisitionDoc['signatories'],
+    value: string
+  ) => {
+    if (!activeReq) return;
+    updateActiveReq({
+      signatories: {
+        ...activeReq.signatories,
+        [field]: value,
+      },
+    });
+  };
+
   const updateLine = (lineId: string, patch: Partial<ProcuraRequisitionLine>) => {
     if (!activeReq) return;
     const nextLines = activeReq.lines.map((l) => (l.id === lineId ? { ...l, ...patch } : l));
     updateActiveReq({ lines: nextLines });
+  };
+
+  const handleAutoAwardLine = (line: ProcuraRequisitionLine) => {
+    const { bestUnitUsd, bestSupplier } = computeRequisitionLineBestOffer(line);
+    if (bestUnitUsd <= 0) {
+      onNotify('err', `El ítem #${line.itemNumber} no tiene cotizaciones válidas (> 0) aún.`);
+      return;
+    }
+    updateLine(line.id, {
+      awardedSupplier: bestSupplier || line.awardedSupplier,
+      status: 'Adjudicado',
+    });
+    onNotify('ok', `Ítem #${line.itemNumber} adjudicado a ${bestSupplier || 'menor oferente'} (${fmtUsd(bestUnitUsd)}).`);
+  };
+
+  const handleAutoAwardAllLines = () => {
+    if (!activeReq) return;
+    let updatedCount = 0;
+    const nextLines = activeReq.lines.map((l) => {
+      if (l.status === 'Cancelado') return l;
+      const { bestUnitUsd, bestSupplier } = computeRequisitionLineBestOffer(l);
+      if (bestUnitUsd > 0 && bestSupplier) {
+        updatedCount += 1;
+        return {
+          ...l,
+          awardedSupplier: bestSupplier,
+          status: 'Adjudicado' as const,
+        };
+      }
+      return l;
+    });
+    updateActiveReq({ lines: nextLines });
+    onNotify('ok', `${updatedCount} renglón(es) adjudicados automáticamente al menor precio.`);
   };
 
   const handleCreateNewRequisition = () => {
@@ -102,21 +152,21 @@ export function ProcuraRequisitionTab({
       code: nextCode,
       issueDateYmd: new Date().toISOString().slice(0, 10),
       executionWeek: 'Semana Activa — 2026',
-      requestingArea: 'Operaciones',
+      requestingArea: (catalogs.departments[0] ?? 'Operaciones') as ProcuraDepartment,
       priority: 'Alta',
       currency: 'USD ($)',
       applyIva: true,
       technicalNotes:
-        'Validez de ofertas comparadas: 5 días hábiles. Verificación técnica obligatoria previa a recepción en almacén Terrinca.',
+        '• Todo proveedor debe consignar cotización formal con validez mínima de 5 días hábiles, disponibilidad inmediata y tiempo de entrega en PD Guatire.\n• La columna "Proveedor Adjudicado" selecciona automáticamente la oferta de menor precio; si se adjudica por disponibilidad o tiempo de entrega, indicar justificación en observaciones.',
       lines: [
         {
           id: `rl-${Date.now()}`,
           itemNumber: 1,
           requisitionRef: 'ILE-00407',
           description: 'Nuevo ítem requerido — especificar descripción técnica y equivalencias',
-          category: 'Materiales Industriales',
+          category: (catalogs.categories[1] ?? 'Materiales Industriales') as ProcuraCategory,
           quantity: 1,
-          unit: 'Pza',
+          unit: catalogs.units[0] ?? 'Pza',
           supplier1: suppliers[0]?.businessName ?? '',
           quote1UnitUsd: 0,
           supplier2: suppliers[1]?.businessName ?? '',
@@ -140,7 +190,7 @@ export function ProcuraRequisitionTab({
     };
     onChangeRequisitions([...requisitions, created]);
     setSelectedReqId(created.id);
-    onNotify('ok', `Requisición ${nextCode} creada.`);
+    onNotify('ok', `Requisición ${nextCode} creada y lista para edición y exportación.`);
   };
 
   const handleAddLine = () => {
@@ -149,11 +199,11 @@ export function ProcuraRequisitionTab({
     const newLine: ProcuraRequisitionLine = {
       id: `rl-${Date.now()}-${nextItemNum}`,
       itemNumber: nextItemNum,
-      requisitionRef: 'ILE-00406',
+      requisitionRef: activeReq.lines[activeReq.lines.length - 1]?.requisitionRef || 'ILE-00407',
       description: 'Nuevo ítem técnico',
-      category: 'Repuestos',
+      category: (catalogs.categories[6] ?? 'Repuestos') as ProcuraCategory,
       quantity: 1,
-      unit: 'Pza',
+      unit: catalogs.units[0] ?? 'Pza',
       supplier1: '',
       quote1UnitUsd: 0,
       supplier2: '',
@@ -184,14 +234,14 @@ export function ProcuraRequisitionTab({
         category: it.category,
         quantity: it.quantity,
         unit: it.unit,
-        supplier1: it.selectedSupplier || suppliers[0]?.businessName || '',
+        supplier1: it.selectedSupplier && it.selectedSupplier !== 'Por Adjudicar' ? it.selectedSupplier : suppliers[0]?.businessName || '',
         quote1UnitUsd: it.quote1Usd,
         supplier2: suppliers[1]?.businessName || '',
         quote2UnitUsd: it.quote2Usd,
         supplier3: suppliers[2]?.businessName || '',
         quote3UnitUsd: it.quote3Usd,
         awardedSupplier: it.selectedSupplier || 'Por Definir',
-        status: it.quote1Usd > 0 ? 'Cotizado' : 'Pendiente por Cotizar',
+        status: it.quote1Usd > 0 || it.quote2Usd > 0 || it.quote3Usd > 0 ? 'Cotizado' : 'Pendiente por Cotizar',
       };
     });
     updateActiveReq({ lines: [...activeReq.lines, ...importedLines] });
@@ -212,7 +262,7 @@ export function ProcuraRequisitionTab({
               Módulo 2 · Solicitud de Requerimientos y Análisis de Procura
             </h3>
             <p className="text-xs text-slate-600">
-              Comparativa de 3 cotizaciones por ítem · Formato <span className="font-mono font-semibold">Requisición de Procura 00001</span>
+              Comparativa de 3 cotizaciones por ítem · Actualización automática en vista, PDF y Word (.docx)
             </p>
           </div>
           <select
@@ -230,7 +280,7 @@ export function ProcuraRequisitionTab({
           <button
             type="button"
             onClick={handleCreateNewRequisition}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-[#1B365D] px-3 text-xs font-bold text-white hover:bg-slate-800"
           >
             <Plus className="h-3.5 w-3.5" />
             Nueva Requisición ({formatNextRequisitionCode(requisitions)})
@@ -251,7 +301,7 @@ export function ProcuraRequisitionTab({
             type="button"
             onClick={() => {
               exportProcuraRequisitionPdf(activeReq, paperSize);
-              onNotify('ok', `PDF ${activeReq.code} descargado.`);
+              onNotify('ok', `PDF ${activeReq.code} descargado con los datos actualizados.`);
             }}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-rose-700 px-3 text-xs font-bold text-white hover:bg-rose-800"
           >
@@ -262,7 +312,7 @@ export function ProcuraRequisitionTab({
             type="button"
             onClick={() => {
               void exportProcuraRequisitionDocx(activeReq).then(() =>
-                onNotify('ok', `Word ${activeReq.code}.docx descargado.`)
+                onNotify('ok', `Word ${activeReq.code}.docx descargado con los datos actualizados.`)
               );
             }}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-blue-800 px-3 text-xs font-bold text-white hover:bg-blue-700"
@@ -273,96 +323,130 @@ export function ProcuraRequisitionTab({
         </div>
       </div>
 
-      {/* Corporate Header Sheet Preview */}
+      {/* Corporate Sheet Matching PDF / Word Format */}
       <div className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-300 bg-slate-900 px-5 py-4 text-white">
-          <div className="flex items-center gap-4">
-            <div className="rounded-lg bg-white p-1.5">
-              <OfficialLogo framed={false} heightPx={44} />
-            </div>
-            <div>
-              <div className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
-                {PROCURA_CORPORATE_META.empresa} · RIF: {PROCURA_CORPORATE_META.rif} · {PROCURA_CORPORATE_META.departamento}
-              </div>
-              <h4 className="text-base font-extrabold uppercase tracking-tight">
+        {/* 3-Column Framed Corporate Header */}
+        <div className="grid grid-cols-1 border-b border-slate-300 lg:grid-cols-12">
+          <div className="flex items-center justify-center border-b border-slate-300 bg-white p-3 lg:col-span-2 lg:border-r lg:border-b-0">
+            <OfficialLogo framed={false} heightPx={48} />
+          </div>
+
+          <div className="flex flex-col border-b border-slate-300 lg:col-span-8 lg:border-r lg:border-b-0">
+            <div className="bg-[#1B365D] px-4 py-2.5 text-center text-white">
+              <h4 className="text-sm font-extrabold uppercase tracking-wide sm:text-base">
                 SOLICITUD DE REQUERIMIENTOS Y ANÁLISIS DE PROCURA
               </h4>
-              <p className="mt-0.5 text-[11px] text-slate-300">
-                Proyecto: {PROCURA_CORPORATE_META.proyecto} · Contrato: {PROCURA_CORPORATE_META.contrato}
-              </p>
+            </div>
+            <div className="bg-white px-4 py-2 text-center text-[11px] font-bold text-slate-900">
+              {PROCURA_CORPORATE_META.empresa}  |  RIF: {PROCURA_CORPORATE_META.rif}  |  {PROCURA_CORPORATE_META.departamento}
             </div>
           </div>
 
-          <div className="rounded-lg border border-sky-400/50 bg-sky-800 px-4 py-2 text-center">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-200">
+          <div className="flex flex-col lg:col-span-2">
+            <div className="bg-[#1B365D] px-3 py-2 text-center text-[11px] font-bold uppercase tracking-wider text-white">
               N° DE REQUISICIÓN
             </div>
-            <div className="font-mono text-base font-extrabold text-white">{activeReq.code}</div>
+            <div className="flex flex-1 items-center justify-center bg-white px-3 py-2 font-mono text-sm font-extrabold text-[#1B365D]">
+              {activeReq.code}
+            </div>
           </div>
         </div>
 
-        {/* Editable Metadata Strip */}
-        <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 text-xs sm:grid-cols-2 lg:grid-cols-6">
-          <div className="lg:col-span-2">
-            <span className="block text-[10px] font-bold uppercase text-slate-500">Ubicación</span>
-            <span className="font-semibold text-slate-800">{PROCURA_CORPORATE_META.ubicacion}</span>
+        {/* 3-Row Structured Metadata Grid */}
+        <div className="grid grid-cols-1 border-b border-slate-300 text-xs lg:grid-cols-12">
+          {/* Row 1 */}
+          <div className="border-b border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800 lg:col-span-2">
+            PROYECTO / OBRA:
           </div>
-          <div>
-            <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Fecha de Emisión</label>
+          <div className="border-b border-slate-200 bg-white px-3 py-2 font-medium text-slate-900 lg:col-span-7">
+            {PROCURA_CORPORATE_META.proyecto}
+          </div>
+          <div className="border-b border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800 lg:col-span-1">
+            CONTRATO:
+          </div>
+          <div className="border-b border-slate-200 bg-white px-3 py-2 text-center font-mono font-bold text-slate-900 lg:col-span-2">
+            {PROCURA_CORPORATE_META.contrato}
+          </div>
+
+          {/* Row 2 */}
+          <div className="border-b border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800 lg:col-span-2">
+            UBICACIÓN / FRENTE:
+          </div>
+          <div className="border-b border-slate-200 bg-white px-3 py-2 text-slate-900 lg:col-span-4">
+            {PROCURA_CORPORATE_META.ubicacion}
+          </div>
+          <div className="border-b border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800 lg:col-span-1">
+            F. EMISIÓN:
+          </div>
+          <div className="border-b border-slate-200 bg-white px-2 py-1.5 lg:col-span-2">
             <input
               type="date"
               value={activeReq.issueDateYmd}
               onChange={(e) => updateActiveReq({ issueDateYmd: e.target.value })}
-              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
+              className="w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-xs font-semibold text-slate-900"
             />
           </div>
-          <div>
-            <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Semana de Ejecución</label>
+          <div className="border-b border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800 lg:col-span-1">
+            SEMANA:
+          </div>
+          <div className="border-b border-slate-200 bg-white px-2 py-1.5 lg:col-span-2">
             <input
               type="text"
               value={activeReq.executionWeek}
               onChange={(e) => updateActiveReq({ executionWeek: e.target.value })}
-              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
+              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-900"
             />
           </div>
-          <div>
-            <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Área Solicitante</label>
+
+          {/* Row 3 */}
+          <div className="bg-slate-100 px-3 py-2 font-bold text-slate-800 lg:col-span-2">
+            ÁREA SOLICITANTE:
+          </div>
+          <div className="bg-white px-2 py-1.5 lg:col-span-4">
             <select
               value={activeReq.requestingArea}
               onChange={(e) => updateActiveReq({ requestingArea: e.target.value as ProcuraDepartment })}
-              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
+              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-900"
             >
-              {PROCURA_DEPARTMENTS.map((d) => (
+              {catalogs.departments.map((d) => (
                 <option key={d} value={d}>{d}</option>
               ))}
             </select>
           </div>
-          <div>
-            <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Prioridad / Moneda</label>
-            <div className="flex gap-1.5">
-              <select
-                value={activeReq.priority}
-                onChange={(e) => updateActiveReq({ priority: e.target.value as ProcuraPriority })}
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
-              >
-                {PROCURA_PRIORITIES.map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-              <span className="inline-flex items-center rounded border border-slate-300 bg-white px-2 text-[11px] font-bold text-slate-700">
-                USD
-              </span>
-            </div>
+          <div className="bg-slate-100 px-3 py-2 font-bold text-slate-800 lg:col-span-1">
+            PRIORIDAD:
+          </div>
+          <div className="bg-white px-2 py-1.5 lg:col-span-2">
+            <select
+              value={activeReq.priority}
+              onChange={(e) => updateActiveReq({ priority: e.target.value as ProcuraPriority })}
+              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-slate-900"
+            >
+              {catalogs.priorities.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </div>
+          <div className="bg-slate-100 px-3 py-2 font-bold text-slate-800 lg:col-span-1">
+            MONEDA:
+          </div>
+          <div className="bg-white px-2 py-1.5 lg:col-span-2">
+            <input
+              type="text"
+              value={activeReq.currency}
+              onChange={(e) => updateActiveReq({ currency: e.target.value })}
+              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-center text-xs font-bold text-slate-900"
+            />
           </div>
         </div>
 
         {/* Action Strip inside Sheet */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleAddLine}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
             >
               <Plus className="h-3.5 w-3.5 text-sky-700" />
               Agregar Fila
@@ -373,7 +457,25 @@ export function ProcuraRequisitionTab({
               className="inline-flex items-center gap-1.5 rounded-md border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-900 hover:bg-sky-100"
             >
               <Import className="h-3.5 w-3.5" />
-              Importar Ítems de Base Consolidada
+              Importar de Control Maestro
+            </button>
+            {onPushRequisitionToMaster && (
+              <button
+                type="button"
+                onClick={() => onPushRequisitionToMaster(activeReq)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Registrar Nuevos en Control Maestro
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleAutoAwardAllLines}
+              className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100"
+            >
+              <FileCheck2 className="h-3.5 w-3.5" />
+              Auto-Adjudicar Menor Precio
             </button>
           </div>
 
@@ -386,7 +488,7 @@ export function ProcuraRequisitionTab({
                 className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
               >
                 <ShoppingCart className="h-3.5 w-3.5" />
-                Generar OC para {sup.slice(0, 26)}
+                Generar OC para {sup.slice(0, 24)}
               </button>
             ))}
           </div>
@@ -417,7 +519,7 @@ export function ProcuraRequisitionTab({
               </div>
             </div>
             <div className="max-h-48 overflow-y-auto rounded border border-slate-200 bg-white">
-              {masterItems.slice(0, 50).map((it) => (
+              {masterItems.slice(0, 80).map((it) => (
                 <label
                   key={it.id}
                   className="flex cursor-pointer items-center gap-2.5 border-b border-slate-100 px-3 py-1.5 text-xs hover:bg-slate-50"
@@ -438,48 +540,66 @@ export function ProcuraRequisitionTab({
           </div>
         )}
 
-        {/* 16-Column 3-Quote Comparison Table */}
+        {/* 16-Column 2-Tier Grouped Header Table */}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1680px] border-collapse text-left text-[11px]">
-            <thead className="bg-slate-800 text-[10px] font-bold uppercase tracking-wider text-white">
-              <tr>
-                <th className="px-2 py-2.5 text-center">Ítem</th>
-                <th className="px-2 py-2.5">N° Requisición</th>
-                <th className="px-2 py-2.5">Descripción Técnica y Equivalencias</th>
-                <th className="px-2 py-2.5">Categoría</th>
-                <th className="px-2 py-2.5 text-right">Cant.</th>
-                <th className="px-2 py-2.5 text-center">Und.</th>
-                <th className="px-2 py-2.5">Proveedor Cotiz. 1</th>
-                <th className="px-2 py-2.5 text-right">Cotiz. 1 ($)</th>
-                <th className="px-2 py-2.5">Proveedor Cotiz. 2</th>
-                <th className="px-2 py-2.5 text-right">Cotiz. 2 ($)</th>
-                <th className="px-2 py-2.5">Proveedor Cotiz. 3</th>
-                <th className="px-2 py-2.5 text-right">Cotiz. 3 ($)</th>
-                <th className="px-2 py-2.5 text-right">Mejor Unit. ($)</th>
-                <th className="px-2 py-2.5 text-right">Total Est. ($)</th>
-                <th className="px-2 py-2.5">Proveedor Adjudicado</th>
-                <th className="px-2 py-2.5">Estatus</th>
-                <th className="px-2 py-2.5 text-center">Quitar</th>
+          <table className="w-full min-w-[1720px] border-collapse text-left text-[11px]">
+            <thead>
+              <tr className="text-[10px] font-bold uppercase tracking-wider text-white">
+                <th colSpan={6} className="border border-slate-400/40 bg-[#1B365D] px-2 py-1.5 text-center">
+                  DATOS DEL REQUERIMIENTO TÉCNICO
+                </th>
+                <th colSpan={2} className="border border-slate-400/40 bg-[#2B4C7E] px-2 py-1.5 text-center">
+                  COTIZACIÓN 1
+                </th>
+                <th colSpan={2} className="border border-slate-400/40 bg-[#2B4C7E] px-2 py-1.5 text-center">
+                  COTIZACIÓN 2
+                </th>
+                <th colSpan={2} className="border border-slate-400/40 bg-[#2B4C7E] px-2 py-1.5 text-center">
+                  COTIZACIÓN 3
+                </th>
+                <th colSpan={5} className="border border-slate-400/40 bg-[#1B365D] px-2 py-1.5 text-center">
+                  ADJUDICACIÓN Y CONTROL DE PROCURA
+                </th>
+              </tr>
+              <tr className="bg-[#1B365D] text-[10px] font-bold text-white">
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Ítem</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">N° de Requisición</th>
+                <th className="border border-slate-400/40 px-2 py-2">Descripción Técnica y Equivalencias</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Categoría</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Cant.</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Und.</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Proveedor Cotiz. 1</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-right">Cotiz. 1 (Unit. $)</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Proveedor Cotiz. 2</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-right">Cotiz. 2 (Unit. $)</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Proveedor Cotiz. 3</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-right">Cotiz. 3 (Unit. $)</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-right">Mejor Precio Unit. ($)</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-right">Total Estimado ($)</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Proveedor Adjudicado</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Estatus</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Acción</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {activeReq.lines.map((l, idx) => {
                 const best = computeRequisitionLineBestUnitUsd(l);
-                const rowTotal = Math.round(best * l.quantity * 100) / 100;
+                const rowTotal = l.status === 'Cancelado' ? 0 : Math.round(best * l.quantity * 100) / 100;
+                const isWin = (q: number) => q > 0 && best > 0 && Math.abs(q - best) < 0.005;
                 return (
                   <tr key={l.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
-                    <td className="px-2 py-2 text-center font-mono font-bold text-slate-900">
+                    <td className="border border-slate-200 px-2 py-1.5 text-center font-mono font-bold text-slate-900">
                       {l.itemNumber}
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="border border-slate-200 px-1.5 py-1.5">
                       <input
                         type="text"
                         value={l.requisitionRef}
                         onChange={(e) => updateLine(l.id, { requisitionRef: e.target.value })}
-                        className="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono text-[11px] font-bold text-sky-900"
+                        className="w-24 rounded border border-slate-200 px-1.5 py-1 font-mono text-[11px] font-bold text-[#1B365D]"
                       />
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="border border-slate-200 px-1.5 py-1.5">
                       <input
                         type="text"
                         value={l.description}
@@ -487,18 +607,18 @@ export function ProcuraRequisitionTab({
                         className="w-64 rounded border border-slate-200 px-1.5 py-1 text-[11px] font-medium text-slate-900"
                       />
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="border border-slate-200 px-1.5 py-1.5">
                       <select
                         value={l.category}
                         onChange={(e) => updateLine(l.id, { category: e.target.value as ProcuraCategory })}
                         className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px]"
                       >
-                        {PROCURA_CATEGORIES.map((c) => (
+                        {catalogs.categories.map((c) => (
                           <option key={c} value={c}>{c}</option>
                         ))}
                       </select>
                     </td>
-                    <td className="px-2 py-2 text-right">
+                    <td className="border border-slate-200 px-1.5 py-1.5 text-right">
                       <input
                         type="number"
                         min={0}
@@ -508,15 +628,16 @@ export function ProcuraRequisitionTab({
                         className="w-14 rounded border border-slate-200 px-1.5 py-1 text-right font-mono text-[11px]"
                       />
                     </td>
-                    <td className="px-2 py-2 text-center">
+                    <td className="border border-slate-200 px-1.5 py-1.5 text-center">
                       <input
                         type="text"
+                        list="procura-req-units-list"
                         value={l.unit}
                         onChange={(e) => updateLine(l.id, { unit: e.target.value })}
-                        className="w-12 rounded border border-slate-200 px-1 py-1 text-center text-[11px]"
+                        className="w-14 rounded border border-slate-200 px-1 py-1 text-center text-[11px]"
                       />
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="border border-slate-200 px-1.5 py-1.5">
                       <input
                         type="text"
                         list="procura-suppliers-list"
@@ -525,17 +646,21 @@ export function ProcuraRequisitionTab({
                         className="w-36 rounded border border-slate-200 px-1.5 py-1 text-[11px]"
                       />
                     </td>
-                    <td className="px-2 py-2 text-right">
+                    <td className={`border border-slate-200 px-1.5 py-1.5 text-right ${isWin(l.quote1UnitUsd) ? 'bg-[#DCFCE7]' : ''}`}>
                       <input
                         type="number"
                         min={0}
                         step="0.01"
                         value={l.quote1UnitUsd}
                         onChange={(e) => updateLine(l.id, { quote1UnitUsd: Number(e.target.value) || 0 })}
-                        className="w-20 rounded border border-slate-200 px-1.5 py-1 text-right font-mono text-[11px]"
+                        className={`w-20 rounded border px-1.5 py-1 text-right font-mono text-[11px] ${
+                          isWin(l.quote1UnitUsd)
+                            ? 'border-emerald-400 bg-transparent font-bold text-[#166534]'
+                            : 'border-slate-200 bg-white'
+                        }`}
                       />
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="border border-slate-200 px-1.5 py-1.5">
                       <input
                         type="text"
                         list="procura-suppliers-list"
@@ -544,17 +669,21 @@ export function ProcuraRequisitionTab({
                         className="w-36 rounded border border-slate-200 px-1.5 py-1 text-[11px]"
                       />
                     </td>
-                    <td className="px-2 py-2 text-right">
+                    <td className={`border border-slate-200 px-1.5 py-1.5 text-right ${isWin(l.quote2UnitUsd) ? 'bg-[#DCFCE7]' : ''}`}>
                       <input
                         type="number"
                         min={0}
                         step="0.01"
                         value={l.quote2UnitUsd}
                         onChange={(e) => updateLine(l.id, { quote2UnitUsd: Number(e.target.value) || 0 })}
-                        className="w-20 rounded border border-slate-200 px-1.5 py-1 text-right font-mono text-[11px]"
+                        className={`w-20 rounded border px-1.5 py-1 text-right font-mono text-[11px] ${
+                          isWin(l.quote2UnitUsd)
+                            ? 'border-emerald-400 bg-transparent font-bold text-[#166534]'
+                            : 'border-slate-200 bg-white'
+                        }`}
                       />
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="border border-slate-200 px-1.5 py-1.5">
                       <input
                         type="text"
                         list="procura-suppliers-list"
@@ -563,23 +692,27 @@ export function ProcuraRequisitionTab({
                         className="w-32 rounded border border-slate-200 px-1.5 py-1 text-[11px]"
                       />
                     </td>
-                    <td className="px-2 py-2 text-right">
+                    <td className={`border border-slate-200 px-1.5 py-1.5 text-right ${isWin(l.quote3UnitUsd) ? 'bg-[#DCFCE7]' : ''}`}>
                       <input
                         type="number"
                         min={0}
                         step="0.01"
                         value={l.quote3UnitUsd}
                         onChange={(e) => updateLine(l.id, { quote3UnitUsd: Number(e.target.value) || 0 })}
-                        className="w-20 rounded border border-slate-200 px-1.5 py-1 text-right font-mono text-[11px]"
+                        className={`w-20 rounded border px-1.5 py-1 text-right font-mono text-[11px] ${
+                          isWin(l.quote3UnitUsd)
+                            ? 'border-emerald-400 bg-transparent font-bold text-[#166534]'
+                            : 'border-slate-200 bg-white'
+                        }`}
                       />
                     </td>
-                    <td className="px-2 py-2 text-right font-mono font-bold tabular-nums text-emerald-800">
+                    <td className="border border-slate-200 px-2 py-1.5 text-right font-mono font-bold tabular-nums text-slate-900">
                       {best > 0 ? fmtUsd(best) : '—'}
                     </td>
-                    <td className="px-2 py-2 text-right font-mono font-extrabold tabular-nums text-sky-900">
-                      {rowTotal > 0 ? fmtUsd(rowTotal) : '—'}
+                    <td className="border border-slate-200 px-2 py-1.5 text-right font-mono font-extrabold tabular-nums text-[#1B365D]">
+                      {rowTotal > 0 ? fmtUsd(rowTotal) : l.status === 'Cancelado' ? '$0.00' : '—'}
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="border border-slate-200 px-1.5 py-1.5">
                       <input
                         type="text"
                         list="procura-suppliers-list"
@@ -588,7 +721,7 @@ export function ProcuraRequisitionTab({
                         className="w-40 rounded border border-slate-200 px-1.5 py-1 text-[11px] font-semibold"
                       />
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="border border-slate-200 px-1.5 py-1.5">
                       <select
                         value={l.status}
                         onChange={(e) =>
@@ -612,7 +745,15 @@ export function ProcuraRequisitionTab({
                         <option value="Cancelado">Cancelado</option>
                       </select>
                     </td>
-                    <td className="px-2 py-2 text-center">
+                    <td className="border border-slate-200 px-2 py-1.5 text-center whitespace-nowrap">
+                      <button
+                        type="button"
+                        title="Adjudicar al menor precio"
+                        onClick={() => handleAutoAwardLine(l)}
+                        className="mr-1 rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        Auto
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -635,33 +776,67 @@ export function ProcuraRequisitionTab({
               <option key={s.id} value={s.businessName} />
             ))}
           </datalist>
+          <datalist id="procura-req-units-list">
+            {catalogs.units.map((u) => (
+              <option key={u} value={u} />
+            ))}
+          </datalist>
         </div>
 
-        {/* Footer: Left Summary, Center Notes, Right Totals */}
-        <div className="grid grid-cols-1 gap-4 border-t border-slate-300 bg-slate-50 p-5 lg:grid-cols-12">
-          <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3.5 text-xs lg:col-span-3">
-            <div className="flex items-center gap-1.5 font-extrabold uppercase text-slate-800">
-              <FileCheck2 className="h-4 w-4 text-sky-700" />
-              Resumen de Ítems
+        {/* Summary Counts (Left) + Financial Totals (Right) matching corporate PDF */}
+        <div className="grid grid-cols-1 border-t border-slate-300 text-xs lg:grid-cols-12">
+          <div className="divide-y divide-slate-200 border-b border-slate-300 bg-white lg:col-span-8 lg:border-r lg:border-b-0">
+            <div className="px-4 py-2 font-bold text-slate-900">
+              Total Ítems Requeridos: <span className="font-mono">{totals.totalItems}</span>
             </div>
-            <div className="flex justify-between border-b border-slate-100 py-1">
-              <span className="text-slate-600">Total Ítems Requeridos:</span>
-              <span className="font-mono font-bold text-slate-900">{totals.totalItems}</span>
+            <div className="px-4 py-2 font-bold text-slate-900">
+              Ítems Cotizados / Adjudicados: <span className="font-mono text-emerald-800">{totals.quotedOrAwardedCount}</span>
             </div>
-            <div className="flex justify-between border-b border-slate-100 py-1">
-              <span className="text-slate-600">Cotizados / Adjudicados:</span>
-              <span className="font-mono font-bold text-emerald-700">{totals.quotedOrAwardedCount}</span>
-            </div>
-            <div className="flex justify-between py-1">
-              <span className="text-slate-600">Pendientes por Cotizar:</span>
-              <span className="font-mono font-bold text-amber-700">{totals.pendingCount}</span>
+            <div className="px-4 py-2 font-bold text-slate-900">
+              Ítems Pendientes por Cotizar: <span className="font-mono text-amber-700">{totals.pendingCount}</span>
+              {totals.cancelledCount > 0 && (
+                <span className="ml-4 text-rose-700">
+                  | Cancelados: <span className="font-mono">{totals.cancelledCount}</span>
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-white p-3.5 lg:col-span-5">
-            <label className="mb-1 block text-xs font-extrabold uppercase text-slate-800">
-              Observaciones Técnicas y Justificación de Adjudicación
-            </label>
+          <div className="divide-y divide-slate-200 bg-white lg:col-span-4">
+            <div className="flex items-center justify-between px-4 py-2">
+              <span className="font-bold text-slate-700">SUBTOTAL ESTIMADO (USD)</span>
+              <span className="font-mono font-extrabold text-slate-900 tabular-nums">
+                {fmtUsd(totals.subtotalUsd)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2">
+              <label className="flex items-center gap-2 font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={activeReq.applyIva}
+                  onChange={(e) => updateActiveReq({ applyIva: e.target.checked })}
+                />
+                IVA (16%) — SI APLICA
+              </label>
+              <span className="font-mono font-bold text-slate-900 tabular-nums">
+                {fmtUsd(totals.ivaUsd)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between bg-[#1B365D] px-4 py-2.5 text-white">
+              <span className="font-extrabold uppercase">TOTAL GENERAL ESTIMADO (USD)</span>
+              <span className="font-mono text-sm font-extrabold tabular-nums">
+                {fmtUsd(totals.totalUsd)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Full-Width Navy Header Observations Block */}
+        <div className="border-t border-slate-300">
+          <div className="bg-[#1B365D] px-4 py-2 text-xs font-extrabold uppercase tracking-wide text-white">
+            OBSERVACIONES TÉCNICAS Y CONDICIONES DE COMPRA
+          </div>
+          <div className="bg-white p-3">
             <textarea
               rows={3}
               value={activeReq.technicalNotes}
@@ -669,52 +844,71 @@ export function ProcuraRequisitionTab({
               className="w-full rounded border border-slate-300 p-2 text-xs text-slate-800"
             />
           </div>
-
-          <div className="rounded-lg border border-sky-200 bg-white p-3.5 text-xs lg:col-span-4">
-            <div className="flex items-center justify-between border-b border-slate-100 py-1.5">
-              <span className="font-bold text-slate-700">SUBTOTAL ESTIMADO:</span>
-              <span className="font-mono text-sm font-extrabold text-slate-900 tabular-nums">
-                {fmtUsd(totals.subtotalUsd)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between border-b border-slate-100 py-1.5">
-              <label className="flex items-center gap-2 font-semibold text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={activeReq.applyIva}
-                  onChange={(e) => updateActiveReq({ applyIva: e.target.checked })}
-                />
-                IVA (16%) — SI APLICA:
-              </label>
-              <span className="font-mono text-sm font-bold text-slate-800 tabular-nums">
-                {fmtUsd(totals.ivaUsd)}
-              </span>
-            </div>
-            <div className="mt-2 flex items-center justify-between rounded-md bg-slate-900 px-3 py-2 text-white">
-              <span className="font-extrabold uppercase">TOTAL GENERAL ESTIMADO:</span>
-              <span className="font-mono text-base font-extrabold tabular-nums">
-                {fmtUsd(totals.totalUsd)}
-              </span>
-            </div>
-          </div>
         </div>
 
-        {/* 4 Official Signature Blocks */}
-        <div className="grid grid-cols-1 gap-3 border-t border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 4 Official Editable Signature Blocks */}
+        <div className="grid grid-cols-1 border-t border-slate-300 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { role: 'SOLICITADO POR', name: activeReq.signatories.solicitadoNombre, title: activeReq.signatories.solicitadoCargo },
-            { role: 'ELABORADO / REVISADO POR', name: activeReq.signatories.elaboradoNombre, title: activeReq.signatories.elaboradoCargo },
-            { role: 'VERIFICADO POR ING. RESIDENTE', name: activeReq.signatories.verificadoNombre, title: activeReq.signatories.verificadoCargo },
-            { role: 'APROBADO POR', name: activeReq.signatories.aprobadoNombre, title: activeReq.signatories.aprobadoCargo },
-          ].map((sig) => (
-            <div key={sig.role} className="rounded-lg border border-slate-300 bg-slate-50/70 p-3 text-center">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">
+            {
+              role: 'SOLICITADO POR:',
+              nameField: 'solicitadoNombre' as const,
+              cargoField: 'solicitadoCargo' as const,
+              nameVal: activeReq.signatories.solicitadoNombre,
+              cargoVal: activeReq.signatories.solicitadoCargo,
+              prefix: 'Cargo / Dpto.:',
+            },
+            {
+              role: 'ELABORADO / REVISADO POR:',
+              nameField: 'elaboradoNombre' as const,
+              cargoField: 'elaboradoCargo' as const,
+              nameVal: activeReq.signatories.elaboradoNombre,
+              cargoVal: activeReq.signatories.elaboradoCargo,
+              prefix: 'Cargo / Dpto.:',
+            },
+            {
+              role: 'VERIFICADO POR ING. RESIDENTE:',
+              nameField: 'verificadoNombre' as const,
+              cargoField: 'verificadoCargo' as const,
+              nameVal: activeReq.signatories.verificadoNombre,
+              cargoVal: activeReq.signatories.verificadoCargo,
+              prefix: 'Cargo /',
+            },
+            {
+              role: 'APROBADO POR:',
+              nameField: 'aprobadoNombre' as const,
+              cargoField: 'aprobadoCargo' as const,
+              nameVal: activeReq.signatories.aprobadoNombre,
+              cargoVal: activeReq.signatories.aprobadoCargo,
+              prefix: 'Cargo /',
+            },
+          ].map((sig, idx) => (
+            <div
+              key={sig.role}
+              className={`border-b border-slate-300 bg-white text-center lg:border-b-0 ${
+                idx < 3 ? 'lg:border-r' : ''
+              }`}
+            >
+              <div className="border-b border-slate-200 bg-slate-100 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-800">
                 {sig.role}
               </div>
-              <div className="mt-7 border-t border-slate-400 pt-1.5 text-xs font-extrabold text-slate-900">
-                {sig.name}
+              <div className="px-3 pt-8 pb-2">
+                <input
+                  type="text"
+                  value={sig.nameVal}
+                  onChange={(e) => updateSignatory(sig.nameField, e.target.value)}
+                  className="w-full border-t border-slate-400 pt-1 text-center text-xs font-extrabold text-slate-900 focus:outline-none"
+                />
+                <div className="mt-0.5 flex items-center justify-center gap-1 text-[10px] text-slate-600">
+                  <span>{sig.prefix}</span>
+                  <input
+                    type="text"
+                    value={sig.cargoVal}
+                    onChange={(e) => updateSignatory(sig.cargoField, e.target.value)}
+                    className="w-28 border-b border-transparent text-center text-[10px] font-medium text-slate-700 hover:border-slate-300 focus:border-sky-500 focus:outline-none"
+                  />
+                  <span>| Fecha: ____/____/2026</span>
+                </div>
               </div>
-              <div className="text-[11px] font-medium text-slate-600">{sig.title}</div>
             </div>
           ))}
         </div>

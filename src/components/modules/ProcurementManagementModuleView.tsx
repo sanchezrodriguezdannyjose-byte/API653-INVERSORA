@@ -5,8 +5,8 @@ import {
   CheckCircle2,
   ClipboardCheck,
   FileSpreadsheet,
+  Lock,
   PackageCheck,
-  RotateCcw,
   ShoppingCart,
   Upload,
 } from 'lucide-react';
@@ -16,21 +16,21 @@ import { evaluateConsumablesInventory } from '../../utils/consumablesInventory';
 import { TankApi653EvaluationsMap } from '../../utils/api653SystemIntegration';
 import {
   PROCURA_CORPORATE_META,
+  ProcuraCatalogConfig,
   ProcuraMasterItem,
   ProcuraPurchaseOrderDoc,
   ProcuraRequisitionDoc,
   ProcuraSupplierRecord,
-  buildDefaultMasterItems,
-  buildDefaultPurchaseOrders,
-  buildDefaultRequisitions,
-  buildDefaultSuppliers,
   computeProcuraMasterKpis,
   computeRequisitionLineBestUnitUsd,
   formatNextPurchaseOrderCode,
+  loadProcuraCatalogs,
   loadProcuraMasterItems,
   loadProcuraPurchaseOrders,
   loadProcuraRequisitions,
   loadProcuraSuppliers,
+  recalculateMasterItem,
+  saveProcuraCatalogs,
   saveProcuraMasterItems,
   saveProcuraPurchaseOrders,
   saveProcuraRequisitions,
@@ -38,7 +38,7 @@ import {
 } from '../../utils/procuraMasterStorage';
 import {
   exportProcuraSuiteXlsx,
-  importMasterItemsFromXlsxFile,
+  importProcuraWorkbookFromXlsx,
 } from '../../utils/procuraExports';
 import { ProcuraMasterKpisTab } from './ProcuraMasterKpisTab';
 import { ProcuraRequisitionTab } from './ProcuraRequisitionTab';
@@ -56,6 +56,7 @@ export interface ProcurementManagementModuleViewProps {
   onReceiveRestock?: (consumableId: string, addedQty: number) => void;
   onUpdateReorderPoint?: (consumableId: string, nextReorderPoint: number) => void;
   onOpenPurchaseOrders?: () => void;
+  onLockModule?: () => void;
 }
 
 export type ProcuraSuiteTab = 'kpis' | 'requisiciones' | 'ordenes_compra' | 'proveedores';
@@ -63,12 +64,14 @@ export type ProcuraSuiteTab = 'kpis' | 'requisiciones' | 'ordenes_compra' | 'pro
 export function ProcurementManagementModuleView({
   initialTab = 'kpis',
   onOpenPurchaseOrders,
+  onLockModule,
 }: ProcurementManagementModuleViewProps) {
   const [activeTab, setActiveTab] = useState<ProcuraSuiteTab>(initialTab);
   const [masterItems, setMasterItems] = useState<ProcuraMasterItem[]>(loadProcuraMasterItems);
   const [requisitions, setRequisitions] = useState<ProcuraRequisitionDoc[]>(loadProcuraRequisitions);
   const [purchaseOrders, setPurchaseOrders] = useState<ProcuraPurchaseOrderDoc[]>(loadProcuraPurchaseOrders);
   const [suppliers, setSuppliers] = useState<ProcuraSupplierRecord[]>(loadProcuraSuppliers);
+  const [catalogs, setCatalogs] = useState<ProcuraCatalogConfig>(loadProcuraCatalogs);
   const [selectedOcIdForJump, setSelectedOcIdForJump] = useState<string | null>(null);
   const [toast, setToast] = useState<{ tone: 'ok' | 'err'; message: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -79,7 +82,7 @@ export function ProcurementManagementModuleView({
     setToast({ tone, message });
     window.setTimeout(() => {
       setToast((curr) => (curr?.message === message ? null : curr));
-    }, 4500);
+    }, 5000);
   };
 
   const handleChangeMasterItems = (next: ProcuraMasterItem[]) => {
@@ -87,19 +90,236 @@ export function ProcurementManagementModuleView({
     saveProcuraMasterItems(next);
   };
 
+  const mapReqStatusToMaster = (
+    reqStatus: ProcuraRequisitionDoc['lines'][number]['status'],
+    currentMasterStatus: ProcuraMasterItem['status']
+  ): ProcuraMasterItem['status'] => {
+    if (reqStatus === 'Cancelado') return 'Cancelado';
+    if (reqStatus === 'Adjudicado') {
+      return currentMasterStatus === 'Recibido' || currentMasterStatus === 'Suministrado PDVSA'
+        ? currentMasterStatus
+        : 'Aprobado / OC';
+    }
+    if (reqStatus === 'Cotizado') {
+      return currentMasterStatus === 'Aprobado / OC' ||
+        currentMasterStatus === 'Entrega Parcial' ||
+        currentMasterStatus === 'Recibido' ||
+        currentMasterStatus === 'Suministrado PDVSA'
+        ? currentMasterStatus
+        : 'Cotizado';
+    }
+    return 'En Cotización';
+  };
+
   const handleChangeRequisitions = (next: ProcuraRequisitionDoc[]) => {
     setRequisitions(next);
     saveProcuraRequisitions(next);
+
+    // Real-time sync of matching Control Maestro items with updated quotes, quantities, units, suppliers & status
+    const today = new Date().toISOString().slice(0, 10);
+    const lineLookup = new Map<string, ProcuraRequisitionDoc['lines'][number]>();
+    next.forEach((reqDoc) => {
+      reqDoc.lines.forEach((line) => {
+        const key = `${line.requisitionRef.trim().toLowerCase()}||${line.description.trim().toLowerCase()}`;
+        lineLookup.set(key, line);
+      });
+    });
+
+    let masterChanged = false;
+    const nextMaster = masterItems.map((it) => {
+      const key = `${it.requisitionNumber.trim().toLowerCase()}||${it.description.trim().toLowerCase()}`;
+      const matched = lineLookup.get(key);
+      if (!matched) return it;
+
+      const hasAnyQuote =
+        matched.quote1UnitUsd > 0 || matched.quote2UnitUsd > 0 || matched.quote3UnitUsd > 0;
+      const nextStatus = mapReqStatusToMaster(matched.status, it.status);
+      const nextSupplier =
+        matched.awardedSupplier && matched.awardedSupplier !== 'Por Definir'
+          ? matched.awardedSupplier
+          : it.selectedSupplier;
+      const nextRespDate = !it.responseDateYmd && hasAnyQuote ? today : it.responseDateYmd;
+
+      if (
+        it.quantity === matched.quantity &&
+        it.unit === matched.unit &&
+        it.category === matched.category &&
+        it.quote1Usd === matched.quote1UnitUsd &&
+        it.quote2Usd === matched.quote2UnitUsd &&
+        it.quote3Usd === matched.quote3UnitUsd &&
+        it.status === nextStatus &&
+        it.selectedSupplier === nextSupplier &&
+        it.responseDateYmd === nextRespDate
+      ) {
+        return it;
+      }
+
+      masterChanged = true;
+      return recalculateMasterItem({
+        ...it,
+        category: matched.category,
+        quantity: matched.quantity,
+        unit: matched.unit,
+        quote1Usd: matched.quote1UnitUsd,
+        quote2Usd: matched.quote2UnitUsd,
+        quote3Usd: matched.quote3UnitUsd,
+        status: nextStatus,
+        selectedSupplier: nextSupplier,
+        responseDateYmd: nextRespDate,
+      });
+    });
+
+    if (masterChanged) {
+      handleChangeMasterItems(nextMaster);
+    }
+  };
+
+  const handlePushRequisitionToMaster = (req: ProcuraRequisitionDoc) => {
+    const existingKeys = new Set(
+      masterItems.map(
+        (it) => `${it.requisitionNumber.trim().toLowerCase()}||${it.description.trim().toLowerCase()}`
+      )
+    );
+    let cursor = masterItems.reduce((m, it) => Math.max(m, it.itemNumber), 0);
+    const additions: ProcuraMasterItem[] = [];
+
+    req.lines.forEach((line) => {
+      const key = `${line.requisitionRef.trim().toLowerCase()}||${line.description.trim().toLowerCase()}`;
+      if (existingKeys.has(key)) return;
+      existingKeys.add(key);
+      cursor += 1;
+      const hasAnyQuote = line.quote1UnitUsd > 0 || line.quote2UnitUsd > 0 || line.quote3UnitUsd > 0;
+      additions.push(
+        recalculateMasterItem({
+          id: `m-item-sync-${Date.now()}-${cursor}`,
+          itemNumber: cursor,
+          requisitionNumber: line.requisitionRef || req.code,
+          department: req.requestingArea,
+          category: line.category,
+          description: line.description,
+          priority: req.priority,
+          requestDateYmd: req.issueDateYmd,
+          responseDateYmd: hasAnyQuote ? new Date().toISOString().slice(0, 10) : '',
+          quantity: line.quantity,
+          unit: line.unit,
+          quote1Usd: line.quote1UnitUsd,
+          quote2Usd: line.quote2UnitUsd,
+          quote3Usd: line.quote3UnitUsd,
+          totalEstimatedUsd: 0,
+          status: mapReqStatusToMaster(line.status, 'Pendiente'),
+          selectedSupplier:
+            line.awardedSupplier && line.awardedSupplier !== 'Por Definir'
+              ? line.awardedSupplier
+              : 'Por Adjudicar',
+          observations: `Sincronizado desde ${req.code}`,
+        })
+      );
+    });
+
+    if (additions.length === 0) {
+      notify('ok', `Todos los ítems de ${req.code} ya están sincronizados con Control Maestro.`);
+      return;
+    }
+
+    handleChangeMasterItems([...masterItems, ...additions]);
+    notify('ok', `${additions.length} ítem(s) nuevo(s) de ${req.code} registrados en Control Maestro KPIs.`);
   };
 
   const handleChangePurchaseOrders = (next: ProcuraPurchaseOrderDoc[]) => {
     setPurchaseOrders(next);
     saveProcuraPurchaseOrders(next);
+
+    // Sync OC status back to matching items in Control Maestro
+    const today = new Date().toISOString().slice(0, 10);
+    const ocLineStatus = new Map<
+      string,
+      { status: ProcuraMasterItem['status']; supplier: string }
+    >();
+    next.forEach((oc) => {
+      const mappedStatus: ProcuraMasterItem['status'] =
+        oc.status === 'Entregada' || oc.status === 'Cerrada'
+          ? 'Recibido'
+          : oc.status === 'Anulada'
+            ? 'Cotizado'
+            : 'Aprobado / OC';
+      oc.lines.forEach((l) => {
+        const descKey = l.description.trim().toLowerCase();
+        if (descKey) {
+          ocLineStatus.set(descKey, { status: mappedStatus, supplier: oc.supplierName });
+        }
+      });
+    });
+
+    let masterChanged = false;
+    const nextMaster = masterItems.map((it) => {
+      const match = ocLineStatus.get(it.description.trim().toLowerCase());
+      if (!match) return it;
+      const nextResp = it.responseDateYmd || today;
+      if (it.status === match.status && it.selectedSupplier === match.supplier && it.responseDateYmd === nextResp) {
+        return it;
+      }
+      masterChanged = true;
+      return recalculateMasterItem({
+        ...it,
+        status: match.status,
+        selectedSupplier: match.supplier,
+        responseDateYmd: nextResp,
+      });
+    });
+
+    if (masterChanged) {
+      handleChangeMasterItems(nextMaster);
+    }
   };
 
   const handleChangeSuppliers = (next: ProcuraSupplierRecord[]) => {
     setSuppliers(next);
     saveProcuraSuppliers(next);
+
+    // Keep linked open Purchase Orders updated when supplier profile details change
+    const byId = new Map(next.map((s) => [s.id, s]));
+    let ocChanged = false;
+    const nextOcs = purchaseOrders.map((oc) => {
+      if (!oc.supplierId || oc.status === 'Cerrada' || oc.status === 'Anulada') return oc;
+      const sup = byId.get(oc.supplierId);
+      if (!sup) return oc;
+      const nextPhoneEmail = `${sup.phone} / ${sup.email}`;
+      const nextBank = `${sup.bankName} ${sup.bankAccount}`.trim();
+      const nextHolder = sup.mobilePayInfo;
+      if (
+        oc.supplierName === sup.businessName &&
+        oc.supplierRif === sup.rif &&
+        oc.supplierFiscalAddress === sup.fiscalAddress &&
+        oc.supplierContact === sup.contactName &&
+        oc.supplierPhoneEmail === nextPhoneEmail &&
+        oc.paymentCondition === sup.paymentTerms &&
+        oc.bankAccountToTransfer === nextBank
+      ) {
+        return oc;
+      }
+      ocChanged = true;
+      return {
+        ...oc,
+        supplierName: sup.businessName,
+        supplierRif: sup.rif,
+        supplierFiscalAddress: sup.fiscalAddress,
+        supplierContact: sup.contactName,
+        supplierPhoneEmail: nextPhoneEmail,
+        paymentCondition: sup.paymentTerms,
+        bankAccountToTransfer: nextBank || oc.bankAccountToTransfer,
+        bankHolderOrMobilePay: nextHolder || oc.bankHolderOrMobilePay,
+      };
+    });
+
+    if (ocChanged) {
+      setPurchaseOrders(nextOcs);
+      saveProcuraPurchaseOrders(nextOcs);
+    }
+  };
+
+  const handleChangeCatalogs = (next: ProcuraCatalogConfig) => {
+    setCatalogs(next);
+    saveProcuraCatalogs(next);
   };
 
   const handleGeneratePurchaseOrderFromReq = (
@@ -107,7 +327,7 @@ export function ProcurementManagementModuleView({
     supplierName: string
   ) => {
     const matchingLines = req.lines.filter(
-      (l) => l.awardedSupplier.toLowerCase() === supplierName.toLowerCase()
+      (l) => l.status !== 'Cancelado' && l.awardedSupplier.toLowerCase() === supplierName.toLowerCase()
     );
     if (matchingLines.length === 0) {
       notify('err', `No hay ítems adjudicados a ${supplierName} en ${req.code}.`);
@@ -128,17 +348,17 @@ export function ProcurementManagementModuleView({
       supplierFiscalAddress: sup?.fiscalAddress ?? 'Guatire, Edo. Miranda',
       supplierContact: sup?.contactName ?? 'Contacto Comercial',
       supplierPhoneEmail: sup ? `${sup.phone} / ${sup.email}` : '—',
-      paymentCondition: sup?.paymentTerms ?? 'Contado / Transferencia',
+      paymentCondition: sup?.paymentTerms ?? catalogs.defaultPaymentTerms,
       deliveryAddress: PROCURA_CORPORATE_META.lugarEntrega,
       companyReceiver: PROCURA_CORPORATE_META.receptorEmpresa,
       issueDateYmd: new Date().toISOString().slice(0, 10),
       bankAccountToTransfer: sup ? `${sup.bankName} ${sup.bankAccount}` : 'Por Confirmar',
       bankHolderOrMobilePay: sup?.mobilePayInfo ?? '',
       supplierQuoteRef: req.code,
-      currency: 'USD ($)',
-      bcvRateVes: purchaseOrders[0]?.bcvRateVes ?? 64.5,
+      currency: req.currency || 'USD ($)',
+      bcvRateVes: catalogs.defaultBcvRateVes,
       status: 'Emitida',
-      deliveryDeadline: '48 horas en Terrinca',
+      deliveryDeadline: catalogs.defaultDeliveryDeadline,
       freightUsd: 0,
       applyIva: req.applyIva,
       billingClause: `Facturación fiscal obligatoria a nombre de ${PROCURA_CORPORATE_META.empresa}, RIF ${PROCURA_CORPORATE_META.rif}, indicando el N° de OC (${nextCode}) y Contrato ${PROCURA_CORPORATE_META.contrato}.`,
@@ -159,9 +379,38 @@ export function ProcurementManagementModuleView({
 
     const nextOcs = [...purchaseOrders, created];
     handleChangePurchaseOrders(nextOcs);
+
+    // Sync matching items in Control Maestro to "Aprobado / OC" & selected supplier
+    const matchedRefs = new Set(matchingLines.map((l) => l.requisitionRef.trim().toLowerCase()));
+    const matchedDescs = new Set(matchingLines.map((l) => l.description.trim().toLowerCase()));
+    const today = new Date().toISOString().slice(0, 10);
+    let syncedMaster = 0;
+    const updatedMaster = masterItems.map((it) => {
+      const refMatch = matchedRefs.has(it.requisitionNumber.trim().toLowerCase());
+      const descMatch = matchedDescs.has(it.description.trim().toLowerCase());
+      if (refMatch || descMatch) {
+        syncedMaster += 1;
+        return recalculateMasterItem({
+          ...it,
+          status: 'Aprobado / OC',
+          selectedSupplier: sup?.businessName ?? supplierName,
+          responseDateYmd: it.responseDateYmd || today,
+        });
+      }
+      return it;
+    });
+    if (syncedMaster > 0) {
+      handleChangeMasterItems(updatedMaster);
+    }
+
     setSelectedOcIdForJump(created.id);
     setActiveTab('ordenes_compra');
-    notify('ok', `Orden de Compra ${nextCode} generada desde ${req.code} para ${supplierName}.`);
+    notify(
+      'ok',
+      `Orden de Compra ${nextCode} generada desde ${req.code} para ${supplierName}${
+        syncedMaster > 0 ? ` (${syncedMaster} ítems actualizados en Control Maestro)` : ''
+      }.`
+    );
   };
 
   const handleExportFullXlsx = () => {
@@ -170,9 +419,10 @@ export function ProcurementManagementModuleView({
       requisitions,
       purchaseOrders,
       suppliers,
+      catalogs,
     })
       .then(() => {
-        notify('ok', 'Libro completo Excel (.xlsx) descargado con las 4 hojas corporativas.');
+        notify('ok', 'Libro completo Excel (.xlsx) descargado con las 7 hojas corporativas y KPIs.');
       })
       .catch(() => {
         notify('err', 'No se pudo generar el archivo Excel.');
@@ -184,24 +434,19 @@ export function ProcurementManagementModuleView({
     e.target.value = '';
     if (!file) return;
     try {
-      const imported = await importMasterItemsFromXlsxFile(file);
-      handleChangeMasterItems(imported);
-      notify('ok', `${imported.length} ítems importados desde "${file.name}" a Control Maestro.`);
+      const imported = await importProcuraWorkbookFromXlsx(file);
+      if (imported.masterItems) handleChangeMasterItems(imported.masterItems);
+      if (imported.requisitions) handleChangeRequisitions(imported.requisitions);
+      if (imported.purchaseOrders) handleChangePurchaseOrders(imported.purchaseOrders);
+      if (imported.suppliers) handleChangeSuppliers(imported.suppliers);
+      if (imported.catalogs) handleChangeCatalogs(imported.catalogs);
+      notify(
+        'ok',
+        `Excel "${file.name}" importado sin pérdida de datos (hojas: ${imported.importedSheets.join(', ')}).`
+      );
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Error al importar el archivo Excel.');
     }
-  };
-
-  const handleRestoreDefaults = () => {
-    const defItems = buildDefaultMasterItems();
-    const defReqs = buildDefaultRequisitions();
-    const defOcs = buildDefaultPurchaseOrders();
-    const defSups = buildDefaultSuppliers();
-    handleChangeMasterItems(defItems);
-    handleChangeRequisitions(defReqs);
-    handleChangePurchaseOrders(defOcs);
-    handleChangeSuppliers(defSups);
-    notify('ok', 'Datos reales iniciales restaurados (134 ítems, COT-2026-EXP-00001, OC-2026-00001 y 5 proveedores).');
   };
 
   return (
@@ -234,6 +479,7 @@ export function ProcurementManagementModuleView({
               onChange={(e) => void handleImportXlsx(e)}
               className="hidden"
             />
+
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -252,15 +498,6 @@ export function ProcurementManagementModuleView({
               Exportar Libro (.xlsx)
             </button>
 
-            <button
-              type="button"
-              onClick={handleRestoreDefaults}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Restaurar Base 2026
-            </button>
-
             {onOpenPurchaseOrders && (
               <button
                 type="button"
@@ -269,6 +506,18 @@ export function ProcurementManagementModuleView({
               >
                 <PackageCheck className="h-3.5 w-3.5" />
                 Almacén y QR
+              </button>
+            )}
+
+            {onLockModule && (
+              <button
+                type="button"
+                onClick={onLockModule}
+                title="Bloquear módulo de Procura y requerir clave nuevamente"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-800"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Bloquear
               </button>
             )}
           </div>
@@ -325,7 +574,7 @@ export function ProcurementManagementModuleView({
             }`}
           >
             <Building2 className="h-4 w-4" />
-            4. Directorio de Proveedores ({suppliers.length})
+            4. Proveedores y Catálogos ({suppliers.length})
           </button>
         </div>
 
@@ -347,6 +596,7 @@ export function ProcurementManagementModuleView({
         <ProcuraMasterKpisTab
           items={masterItems}
           suppliers={suppliers}
+          catalogs={catalogs}
           onChangeItems={handleChangeMasterItems}
           onExportXlsx={handleExportFullXlsx}
           onNotify={notify}
@@ -358,7 +608,9 @@ export function ProcurementManagementModuleView({
           requisitions={requisitions}
           masterItems={masterItems}
           suppliers={suppliers}
+          catalogs={catalogs}
           onChangeRequisitions={handleChangeRequisitions}
+          onPushRequisitionToMaster={handlePushRequisitionToMaster}
           onGeneratePurchaseOrderFromReq={handleGeneratePurchaseOrderFromReq}
           onNotify={notify}
         />
@@ -368,6 +620,7 @@ export function ProcurementManagementModuleView({
         <ProcuraPurchaseOrderTab
           purchaseOrders={purchaseOrders}
           suppliers={suppliers}
+          catalogs={catalogs}
           activeOrderIdFromParent={selectedOcIdForJump}
           onChangePurchaseOrders={handleChangePurchaseOrders}
           onNotify={notify}
@@ -377,7 +630,9 @@ export function ProcurementManagementModuleView({
       {activeTab === 'proveedores' && (
         <ProcuraSuppliersTab
           suppliers={suppliers}
+          catalogs={catalogs}
           onChangeSuppliers={handleChangeSuppliers}
+          onChangeCatalogs={handleChangeCatalogs}
           onNotify={notify}
         />
       )}

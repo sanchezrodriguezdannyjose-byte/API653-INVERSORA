@@ -226,10 +226,101 @@ export interface ProcuraSupplierRecord {
   notes: string;
 }
 
+export interface ProcuraCatalogConfig {
+  departments: string[];
+  categories: string[];
+  priorities: string[];
+  units: string[];
+  defaultBcvRateVes: number;
+  defaultPaymentTerms: string;
+  defaultDeliveryDeadline: string;
+}
+
+export interface ProcuraBackupSnapshot {
+  app: 'SGM_API653_PROCURA';
+  version: 2;
+  exportedAtIso: string;
+  empresa: string;
+  rif: string;
+  contrato: string;
+  masterItems: ProcuraMasterItem[];
+  requisitions: ProcuraRequisitionDoc[];
+  purchaseOrders: ProcuraPurchaseOrderDoc[];
+  suppliers: ProcuraSupplierRecord[];
+  catalogs: ProcuraCatalogConfig;
+}
+
 const MASTER_ITEMS_KEY = 'ile_procura_master_items_v1';
 const REQUISITIONS_KEY = 'ile_procura_requisitions_v1';
 const PURCHASE_ORDERS_KEY = 'ile_procura_purchase_orders_v1';
 const SUPPLIERS_KEY = 'ile_procura_suppliers_v1';
+const CATALOGS_KEY = 'ile_procura_catalogs_v1';
+
+export function buildDefaultCatalogs(): ProcuraCatalogConfig {
+  return {
+    departments: [...PROCURA_DEPARTMENTS],
+    categories: [...PROCURA_CATEGORIES],
+    priorities: [...PROCURA_PRIORITIES],
+    units: ['Pza', 'Jgo', 'Kit', 'Gal', 'Caja', 'Lote', 'Serv', 'Par', 'Tramo', 'Tamb', 'Paila', 'Eq', 'Viaje', 'Paca', 'Mtr', 'Kg'],
+    defaultBcvRateVes: 64.5,
+    defaultPaymentTerms: 'Contado / Transferencia',
+    defaultDeliveryDeadline: '48 horas en Terrinca',
+  };
+}
+
+export function loadProcuraCatalogs(): ProcuraCatalogConfig {
+  const defaults = buildDefaultCatalogs();
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(CATALOGS_KEY);
+    if (!raw) {
+      window.localStorage.setItem(CATALOGS_KEY, JSON.stringify(defaults));
+      return defaults;
+    }
+    const parsed = JSON.parse(raw) as Partial<ProcuraCatalogConfig>;
+    return {
+      departments:
+        Array.isArray(parsed.departments) && parsed.departments.length > 0
+          ? parsed.departments.map(String)
+          : defaults.departments,
+      categories:
+        Array.isArray(parsed.categories) && parsed.categories.length > 0
+          ? parsed.categories.map(String)
+          : defaults.categories,
+      priorities:
+        Array.isArray(parsed.priorities) && parsed.priorities.length > 0
+          ? parsed.priorities.map(String)
+          : defaults.priorities,
+      units:
+        Array.isArray(parsed.units) && parsed.units.length > 0
+          ? parsed.units.map(String)
+          : defaults.units,
+      defaultBcvRateVes:
+        typeof parsed.defaultBcvRateVes === 'number' && parsed.defaultBcvRateVes >= 0
+          ? parsed.defaultBcvRateVes
+          : defaults.defaultBcvRateVes,
+      defaultPaymentTerms:
+        typeof parsed.defaultPaymentTerms === 'string' && parsed.defaultPaymentTerms.trim()
+          ? parsed.defaultPaymentTerms
+          : defaults.defaultPaymentTerms,
+      defaultDeliveryDeadline:
+        typeof parsed.defaultDeliveryDeadline === 'string' && parsed.defaultDeliveryDeadline.trim()
+          ? parsed.defaultDeliveryDeadline
+          : defaults.defaultDeliveryDeadline,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveProcuraCatalogs(catalogs: ProcuraCatalogConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CATALOGS_KEY, JSON.stringify(catalogs));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function computeResponseDays(requestYmd: string, responseYmd: string): number | null {
   if (!requestYmd || !responseYmd) return null;
@@ -257,18 +348,35 @@ export function computeMasterBestTotalUsd(item: {
   return Math.round((Number(item.totalEstimatedUsd) || 0) * 100) / 100;
 }
 
+export function computeRequisitionLineBestOffer(line: ProcuraRequisitionLine): {
+  bestUnitUsd: number;
+  bestSupplier: string;
+} {
+  const candidates: Array<{ price: number; supplier: string }> = [
+    { price: Number(line.quote1UnitUsd) || 0, supplier: line.supplier1.trim() },
+    { price: Number(line.quote2UnitUsd) || 0, supplier: line.supplier2.trim() },
+    { price: Number(line.quote3UnitUsd) || 0, supplier: line.supplier3.trim() },
+  ].filter((c) => Number.isFinite(c.price) && c.price > 0);
+
+  if (candidates.length === 0) {
+    return { bestUnitUsd: 0, bestSupplier: '' };
+  }
+  candidates.sort((a, b) => a.price - b.price);
+  return {
+    bestUnitUsd: Math.round(candidates[0].price * 100) / 100,
+    bestSupplier: candidates[0].supplier,
+  };
+}
+
 export function computeRequisitionLineBestUnitUsd(line: ProcuraRequisitionLine): number {
-  const positives = [line.quote1UnitUsd, line.quote2UnitUsd, line.quote3UnitUsd].filter(
-    (q) => Number.isFinite(q) && q > 0
-  );
-  if (positives.length === 0) return 0;
-  return Math.round(Math.min(...positives) * 100) / 100;
+  return computeRequisitionLineBestOffer(line).bestUnitUsd;
 }
 
 export function computeRequisitionTotals(req: ProcuraRequisitionDoc): {
   totalItems: number;
   quotedOrAwardedCount: number;
   pendingCount: number;
+  cancelledCount: number;
   subtotalUsd: number;
   ivaUsd: number;
   totalUsd: number;
@@ -276,8 +384,13 @@ export function computeRequisitionTotals(req: ProcuraRequisitionDoc): {
   let subtotalUsd = 0;
   let quotedOrAwardedCount = 0;
   let pendingCount = 0;
+  let cancelledCount = 0;
 
   req.lines.forEach((line) => {
+    if (line.status === 'Cancelado') {
+      cancelledCount += 1;
+      return;
+    }
     const bestUnit = computeRequisitionLineBestUnitUsd(line);
     const lineTotal = Math.round(bestUnit * Math.max(0, line.quantity) * 100) / 100;
     subtotalUsd += lineTotal;
@@ -296,6 +409,7 @@ export function computeRequisitionTotals(req: ProcuraRequisitionDoc): {
     totalItems: req.lines.length,
     quotedOrAwardedCount,
     pendingCount,
+    cancelledCount,
     subtotalUsd,
     ivaUsd,
     totalUsd,
@@ -1212,3 +1326,165 @@ export function formatNextPurchaseOrderCode(ocs: ProcuraPurchaseOrderDoc[]): str
   });
   return `OC-2026-${String(maxNum + 1).padStart(5, '0')}`;
 }
+
+export interface ProcuraBreakdownRow {
+  label: string;
+  count: number;
+  pct: number;
+  totalUsd: number;
+}
+
+export function computeMasterBreakdowns(
+  items: ProcuraMasterItem[],
+  catalogs?: Partial<ProcuraCatalogConfig>
+): {
+  byStatus: ProcuraBreakdownRow[];
+  byDepartment: ProcuraBreakdownRow[];
+  byPriority: ProcuraBreakdownRow[];
+  byCategory: ProcuraBreakdownRow[];
+} {
+  const totalCount = items.length;
+  const buildGroup = (labels: string[], picker: (it: ProcuraMasterItem) => string): ProcuraBreakdownRow[] => {
+    const orderedLabels = Array.from(
+      new Set([
+        ...labels,
+        ...items.map((it) => picker(it)).filter((v) => v && v.trim().length > 0),
+      ])
+    );
+    return orderedLabels.map((label) => {
+      const matched = items.filter((it) => picker(it) === label);
+      const count = matched.length;
+      const pct = totalCount > 0 ? Math.round((count / totalCount) * 1000) / 10 : 0;
+      const totalUsd = matched.reduce((sum, it) => {
+        if (it.status === 'Cancelado') return sum;
+        return sum + (Number(it.totalEstimatedUsd) || 0);
+      }, 0);
+      return {
+        label,
+        count,
+        pct,
+        totalUsd: Math.round(totalUsd * 100) / 100,
+      };
+    });
+  };
+
+  return {
+    byStatus: buildGroup(PROCURA_STATUSES, (it) => it.status),
+    byDepartment: buildGroup(catalogs?.departments ?? PROCURA_DEPARTMENTS, (it) => it.department),
+    byPriority: buildGroup(catalogs?.priorities ?? PROCURA_PRIORITIES, (it) => it.priority),
+    byCategory: buildGroup(catalogs?.categories ?? PROCURA_CATEGORIES, (it) => it.category),
+  };
+}
+
+export function recalculateMasterItem(item: ProcuraMasterItem): ProcuraMasterItem {
+  return {
+    ...item,
+    totalEstimatedUsd:
+      item.status === 'Cancelado'
+        ? 0
+        : computeMasterBestTotalUsd({
+            quantity: item.quantity,
+            quote1Usd: item.quote1Usd,
+            quote2Usd: item.quote2Usd,
+            quote3Usd: item.quote3Usd,
+            totalEstimatedUsd: item.totalEstimatedUsd,
+          }),
+  };
+}
+
+export function buildProcuraBackupSnapshot(params: {
+  masterItems: ProcuraMasterItem[];
+  requisitions: ProcuraRequisitionDoc[];
+  purchaseOrders: ProcuraPurchaseOrderDoc[];
+  suppliers: ProcuraSupplierRecord[];
+  catalogs: ProcuraCatalogConfig;
+}): ProcuraBackupSnapshot {
+  return {
+    app: 'SGM_API653_PROCURA',
+    version: 2,
+    exportedAtIso: new Date().toISOString(),
+    empresa: PROCURA_CORPORATE_META.empresa,
+    rif: PROCURA_CORPORATE_META.rif,
+    contrato: PROCURA_CORPORATE_META.contrato,
+    masterItems: params.masterItems,
+    requisitions: params.requisitions,
+    purchaseOrders: params.purchaseOrders,
+    suppliers: params.suppliers,
+    catalogs: params.catalogs,
+  };
+}
+
+export function parseProcuraBackupSnapshot(rawJson: string): {
+  masterItems: ProcuraMasterItem[];
+  requisitions: ProcuraRequisitionDoc[];
+  purchaseOrders: ProcuraPurchaseOrderDoc[];
+  suppliers: ProcuraSupplierRecord[];
+  catalogs: ProcuraCatalogConfig;
+} {
+  const parsed = JSON.parse(rawJson) as Partial<ProcuraBackupSnapshot> | null;
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('El archivo JSON de respaldo no es válido.');
+  }
+  const hasAny =
+    Array.isArray(parsed.masterItems) ||
+    Array.isArray(parsed.requisitions) ||
+    Array.isArray(parsed.purchaseOrders) ||
+    Array.isArray(parsed.suppliers);
+  if (!hasAny) {
+    throw new Error('El archivo JSON no contiene datos de Procura y Logística.');
+  }
+
+  const defaultsCatalog = buildDefaultCatalogs();
+  const catalogs: ProcuraCatalogConfig = parsed.catalogs
+    ? {
+        departments:
+          Array.isArray(parsed.catalogs.departments) && parsed.catalogs.departments.length > 0
+            ? parsed.catalogs.departments.map(String)
+            : defaultsCatalog.departments,
+        categories:
+          Array.isArray(parsed.catalogs.categories) && parsed.catalogs.categories.length > 0
+            ? parsed.catalogs.categories.map(String)
+            : defaultsCatalog.categories,
+        priorities:
+          Array.isArray(parsed.catalogs.priorities) && parsed.catalogs.priorities.length > 0
+            ? parsed.catalogs.priorities.map(String)
+            : defaultsCatalog.priorities,
+        units:
+          Array.isArray(parsed.catalogs.units) && parsed.catalogs.units.length > 0
+            ? parsed.catalogs.units.map(String)
+            : defaultsCatalog.units,
+        defaultBcvRateVes:
+          typeof parsed.catalogs.defaultBcvRateVes === 'number' &&
+          parsed.catalogs.defaultBcvRateVes >= 0
+            ? parsed.catalogs.defaultBcvRateVes
+            : defaultsCatalog.defaultBcvRateVes,
+        defaultPaymentTerms:
+          typeof parsed.catalogs.defaultPaymentTerms === 'string' &&
+          parsed.catalogs.defaultPaymentTerms.trim()
+            ? parsed.catalogs.defaultPaymentTerms
+            : defaultsCatalog.defaultPaymentTerms,
+        defaultDeliveryDeadline:
+          typeof parsed.catalogs.defaultDeliveryDeadline === 'string' &&
+          parsed.catalogs.defaultDeliveryDeadline.trim()
+            ? parsed.catalogs.defaultDeliveryDeadline
+            : defaultsCatalog.defaultDeliveryDeadline,
+      }
+    : loadProcuraCatalogs();
+
+  return {
+    masterItems: Array.isArray(parsed.masterItems)
+      ? parsed.masterItems.map(recalculateMasterItem)
+      : loadProcuraMasterItems(),
+    requisitions: Array.isArray(parsed.requisitions)
+      ? parsed.requisitions
+      : loadProcuraRequisitions(),
+    purchaseOrders: Array.isArray(parsed.purchaseOrders)
+      ? parsed.purchaseOrders
+      : loadProcuraPurchaseOrders(),
+    suppliers: Array.isArray(parsed.suppliers)
+      ? parsed.suppliers
+      : loadProcuraSuppliers(),
+    catalogs,
+  };
+}
+

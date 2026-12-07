@@ -213,6 +213,7 @@ import { InteractiveTutorialModal } from './components/InteractiveTutorialModal'
 import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleView';
 import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
 import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
+import { ProcuraAccessGate } from './components/modules/ProcuraAccessGate';
 import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
@@ -459,6 +460,7 @@ function AppWorkspace() {
     'correctivo' | 'hidrostatica'
   >('correctivo');
   const [areaAuthSession, setAreaAuthSession] = useState<AreaAuthSession | null>(null);
+  const [procuraAccessToken, setProcuraAccessToken] = useState<string | null>(null);
   const [deployPreflightMeta, setDeployPreflightMeta] =
     useState<DeployPreflightResponse | null>(null);
   const [dismissedPreflightBanner, setDismissedPreflightBanner] = useState(false);
@@ -3513,32 +3515,45 @@ function AppWorkspace() {
         )}
 
         {activeModule === 'ordenes_compra' && (
-          <ProcurementModuleView
-            workOrders={allWorkOrders}
-            fieldStateMap={fieldStateMap}
-            inventoryEval={consumablesEval}
-            logEntries={bitacoraLogs}
-            programEpoch={programEpoch}
-            initialSubView={procurementInitialTab}
-            tankApi653Evaluations={tankApi653Evaluations}
-            onLogConsumption={handleLogConsumableConsumption}
-            onDeleteConsumptionLog={handleDeleteConsumptionLog}
-            onUpdateReorderPoint={handleUpdateReorderPoint}
-            onReceiveRestock={handleReceiveConsumableRestock}
-          />
+          <ProcuraAccessGate
+            accessToken={procuraAccessToken}
+            onAccessTokenChange={setProcuraAccessToken}
+            subtitle="Órdenes de Compra (OC), Procura Normativa, Consumibles Críticos y Recepción QR"
+          >
+            <ProcurementModuleView
+              workOrders={allWorkOrders}
+              fieldStateMap={fieldStateMap}
+              inventoryEval={consumablesEval}
+              logEntries={bitacoraLogs}
+              programEpoch={programEpoch}
+              initialSubView={procurementInitialTab}
+              tankApi653Evaluations={tankApi653Evaluations}
+              onLogConsumption={handleLogConsumableConsumption}
+              onDeleteConsumptionLog={handleDeleteConsumptionLog}
+              onUpdateReorderPoint={handleUpdateReorderPoint}
+              onReceiveRestock={handleReceiveConsumableRestock}
+              onLockModule={() => setProcuraAccessToken(null)}
+            />
+          </ProcuraAccessGate>
         )}
 
         {activeModule === 'gestion_procura' && (
-          <ProcurementManagementModuleView
-            workOrders={allWorkOrders}
-            fieldStateMap={fieldStateMap}
-            inventoryEval={consumablesEval}
-            tankApi653Evaluations={tankApi653Evaluations}
-            programEpoch={programEpoch}
-            onReceiveRestock={handleReceiveConsumableRestock}
-            onUpdateReorderPoint={handleUpdateReorderPoint}
-            onOpenPurchaseOrders={() => setActiveModule('ordenes_compra', undefined, 'ordenes')}
-          />
+          <ProcuraAccessGate
+            accessToken={procuraAccessToken}
+            onAccessTokenChange={setProcuraAccessToken}
+          >
+            <ProcurementManagementModuleView
+              workOrders={allWorkOrders}
+              fieldStateMap={fieldStateMap}
+              inventoryEval={consumablesEval}
+              tankApi653Evaluations={tankApi653Evaluations}
+              programEpoch={programEpoch}
+              onReceiveRestock={handleReceiveConsumableRestock}
+              onUpdateReorderPoint={handleUpdateReorderPoint}
+              onOpenPurchaseOrders={() => setActiveModule('ordenes_compra', undefined, 'ordenes')}
+              onLockModule={() => setProcuraAccessToken(null)}
+            />
+          </ProcuraAccessGate>
         )}
 
         {activeModule === 'presupuesto' && (

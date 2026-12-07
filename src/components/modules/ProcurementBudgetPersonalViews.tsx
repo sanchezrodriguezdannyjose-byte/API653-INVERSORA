@@ -785,6 +785,7 @@ export interface ProcurementModuleViewProps {
   onDeleteConsumptionLog?: (id: string) => void;
   onUpdateReorderPoint?: (consumableId: string, nextReorderPoint: number) => void;
   onReceiveRestock?: (consumableId: string, addedQty: number) => void;
+  onLockModule?: () => void;
 }
 
 export function ProcurementModuleView({
@@ -799,6 +800,7 @@ export function ProcurementModuleView({
   onDeleteConsumptionLog,
   onUpdateReorderPoint,
   onReceiveRestock,
+  onLockModule,
 }: ProcurementModuleViewProps = {}) {
   const [activeSubView, setActiveSubView] = useState<ProcurementSubTab>(
     initialSubView ?? 'inventario'
@@ -2265,6 +2267,18 @@ export function ProcurementModuleView({
                 className="sgm-input pl-8"
               />
             </div>
+
+            {onLockModule && (
+              <button
+                type="button"
+                onClick={onLockModule}
+                title="Bloquear Procura y requerir clave nuevamente"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-800"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Bloquear</span>
+              </button>
+            )}
           </div>
         </div>
       </section>

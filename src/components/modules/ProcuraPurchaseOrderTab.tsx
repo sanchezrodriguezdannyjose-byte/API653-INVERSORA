@@ -11,6 +11,7 @@ import {
 import { OfficialLogo } from '../OfficialLogo';
 import {
   PROCURA_CORPORATE_META,
+  ProcuraCatalogConfig,
   ProcuraPurchaseOrderDoc,
   ProcuraPurchaseOrderLine,
   ProcuraSupplierRecord,
@@ -26,6 +27,7 @@ import {
 interface ProcuraPurchaseOrderTabProps {
   purchaseOrders: ProcuraPurchaseOrderDoc[];
   suppliers: ProcuraSupplierRecord[];
+  catalogs: ProcuraCatalogConfig;
   activeOrderIdFromParent?: string | null;
   onChangePurchaseOrders: (next: ProcuraPurchaseOrderDoc[]) => void;
   onNotify: (tone: 'ok' | 'err', message: string) => void;
@@ -62,6 +64,7 @@ function ocStatusBadge(status: PurchaseOrderStatus): string {
 export function ProcuraPurchaseOrderTab({
   purchaseOrders,
   suppliers,
+  catalogs,
   activeOrderIdFromParent,
   onChangePurchaseOrders,
   onNotify,
@@ -108,6 +111,25 @@ export function ProcuraPurchaseOrderTab({
     );
   };
 
+  const updateOcById = (ocId: string, patch: Partial<ProcuraPurchaseOrderDoc>) => {
+    onChangePurchaseOrders(
+      purchaseOrders.map((o) => (o.id === ocId ? { ...o, ...patch } : o))
+    );
+  };
+
+  const handleDeleteOc = (oc: ProcuraPurchaseOrderDoc) => {
+    if (purchaseOrders.length <= 1) {
+      onNotify('err', 'Debe permanecer al menos una Orden de Compra registrada.');
+      return;
+    }
+    const next = purchaseOrders.filter((o) => o.id !== oc.id);
+    onChangePurchaseOrders(next);
+    if (selectedOcId === oc.id && next[0]) {
+      setSelectedOcId(next[0].id);
+    }
+    onNotify('ok', `Orden de Compra ${oc.ocNumber} eliminada.`);
+  };
+
   const updateLine = (lineId: string, patch: Partial<ProcuraPurchaseOrderLine>) => {
     if (!activeOc) return;
     updateActiveOc({
@@ -144,7 +166,7 @@ export function ProcuraPurchaseOrderTab({
       supplierFiscalAddress: defaultSup?.fiscalAddress ?? '',
       supplierContact: defaultSup?.contactName ?? '',
       supplierPhoneEmail: defaultSup ? `${defaultSup.phone} / ${defaultSup.email}` : '',
-      paymentCondition: defaultSup?.paymentTerms ?? 'Contado / Transferencia',
+      paymentCondition: defaultSup?.paymentTerms ?? catalogs.defaultPaymentTerms,
       deliveryAddress: PROCURA_CORPORATE_META.lugarEntrega,
       companyReceiver: PROCURA_CORPORATE_META.receptorEmpresa,
       issueDateYmd: new Date().toISOString().slice(0, 10),
@@ -152,9 +174,9 @@ export function ProcuraPurchaseOrderTab({
       bankHolderOrMobilePay: defaultSup?.mobilePayInfo ?? '',
       supplierQuoteRef: '',
       currency: 'USD ($)',
-      bcvRateVes: activeOc?.bcvRateVes ?? 64.5,
+      bcvRateVes: catalogs.defaultBcvRateVes,
       status: 'Emitida',
-      deliveryDeadline: '48 horas en Terrinca',
+      deliveryDeadline: catalogs.defaultDeliveryDeadline,
       freightUsd: 0,
       applyIva: true,
       billingClause: `Facturación fiscal obligatoria a nombre de ${PROCURA_CORPORATE_META.empresa}, RIF ${PROCURA_CORPORATE_META.rif}, indicando el N° de OC (${nextCode}) y Contrato ${PROCURA_CORPORATE_META.contrato}.`,
@@ -168,7 +190,7 @@ export function ProcuraPurchaseOrderTab({
           description: 'Descripción técnica del suministro o servicio',
           equipmentApplication: 'Tanques PD Guatire',
           quantity: 1,
-          unit: 'Pza',
+          unit: catalogs.units[0] ?? 'Pza',
           unitPriceUsd: 0,
           discountPct: 0,
         },
@@ -193,7 +215,7 @@ export function ProcuraPurchaseOrderTab({
           description: 'Nuevo renglón técnico',
           equipmentApplication: 'PD Guatire',
           quantity: 1,
-          unit: 'Pza',
+          unit: catalogs.units[0] ?? 'Pza',
           unitPriceUsd: 0,
           discountPct: 0,
         },
@@ -369,12 +391,23 @@ export function ProcuraPurchaseOrderTab({
                           {fmtUsd(t.totalUsd)}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono text-slate-600 tabular-nums">
-                          {fmtVes(t.equivalentVes)}
+                          {oc.bcvRateVes > 0 ? fmtVes(t.equivalentVes) : '—'}
                         </td>
                         <td className="px-3 py-2.5 text-center">
-                          <span className={`inline-block rounded border px-2 py-0.5 text-[10px] font-bold ${ocStatusBadge(oc.status)}`}>
-                            {oc.status}
-                          </span>
+                          <select
+                            aria-label={`Estatus ${oc.ocNumber}`}
+                            value={oc.status}
+                            onChange={(e) =>
+                              updateOcById(oc.id, { status: e.target.value as PurchaseOrderStatus })
+                            }
+                            className={`rounded border px-2 py-0.5 text-[10px] font-bold ${ocStatusBadge(oc.status)}`}
+                          >
+                            <option value="Emitida">Emitida</option>
+                            <option value="Aprobada">Aprobada</option>
+                            <option value="Entregada">Entregada</option>
+                            <option value="Cerrada">Cerrada</option>
+                            <option value="Anulada">Anulada</option>
+                          </select>
                         </td>
                         <td className="px-3 py-2.5 text-center whitespace-nowrap">
                           <button
@@ -390,9 +423,17 @@ export function ProcuraPurchaseOrderTab({
                           <button
                             type="button"
                             onClick={() => exportProcuraPurchaseOrderPdf(oc, paperSize)}
-                            className="rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                            className="mr-1.5 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
                           >
                             PDF
+                          </button>
+                          <button
+                            type="button"
+                            title="Eliminar Orden de Compra"
+                            onClick={() => handleDeleteOc(oc)}
+                            className="rounded border border-slate-300 bg-white p-1 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </td>
                       </tr>
@@ -404,217 +445,267 @@ export function ProcuraPurchaseOrderTab({
           </div>
         </div>
       ) : (
-        /* Interactive Corporate OC Sheet */
+        /* Interactive Corporate OC Sheet Matching PDF / Word Format */
         <div className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs">
-          {/* Header Banner */}
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-300 bg-slate-900 px-5 py-4 text-white">
-            <div className="flex items-center gap-4">
-              <div className="rounded-lg bg-white p-1.5">
-                <OfficialLogo framed={false} heightPx={44} />
-              </div>
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
-                  {PROCURA_CORPORATE_META.empresa} · RIF: {PROCURA_CORPORATE_META.rif}
-                </div>
-                <h4 className="text-lg font-extrabold uppercase tracking-tight">
+          {/* 3-Column Framed Corporate Header */}
+          <div className="grid grid-cols-1 border-b border-slate-300 lg:grid-cols-12">
+            <div className="flex items-center justify-center border-b border-slate-300 bg-white p-3 lg:col-span-2 lg:border-r lg:border-b-0">
+              <OfficialLogo framed={false} heightPx={50} />
+            </div>
+
+            <div className="flex flex-col border-b border-slate-300 lg:col-span-8 lg:border-r lg:border-b-0">
+              <div className="bg-[#1B365D] px-4 py-2.5 text-center text-white">
+                <h4 className="text-base font-extrabold uppercase tracking-wide">
                   ORDEN DE COMPRA / SERVICIO
                 </h4>
-                <p className="text-[11px] text-slate-300">
-                  Proyecto: Tanques PD Guatire · Contrato {PROCURA_CORPORATE_META.contrato}
-                </p>
+              </div>
+              <div className="bg-white px-4 py-2 text-center text-slate-900">
+                <div className="text-xs font-extrabold">
+                  {PROCURA_CORPORATE_META.empresa}  |  RIF: {PROCURA_CORPORATE_META.rif}
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  Dirección Fiscal: Guatire, Edo. Miranda, Venezuela  |  Dpto. de Procura y Logística
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-300">Estatus de Orden</label>
-                <select
-                  value={activeOc.status}
-                  onChange={(e) => updateActiveOc({ status: e.target.value as PurchaseOrderStatus })}
-                  className="mt-0.5 rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-bold text-white"
-                >
-                  <option value="Emitida">Emitida</option>
-                  <option value="Aprobada">Aprobada</option>
-                  <option value="Entregada">Entregada</option>
-                  <option value="Cerrada">Cerrada</option>
-                  <option value="Anulada">Anulada</option>
-                </select>
+            <div className="flex flex-col lg:col-span-2">
+              <div className="bg-[#1B365D] px-3 py-2 text-center text-[11px] font-bold uppercase tracking-wider text-white">
+                N° ORDEN DE COMPRA
               </div>
-              <div className="rounded-lg border border-sky-400/50 bg-sky-800 px-4 py-2 text-center">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-sky-200">N° ORDEN DE COMPRA</div>
-                <div className="font-mono text-base font-extrabold text-white">{activeOc.ocNumber}</div>
+              <div className="flex flex-1 items-center justify-center bg-white px-3 py-2 font-mono text-base font-extrabold text-[#B91C1C]">
+                {activeOc.ocNumber}
               </div>
             </div>
           </div>
 
-          {/* 2-Column Supplier & Bank Info */}
-          <div className="grid grid-cols-1 gap-4 border-b border-slate-200 bg-slate-50/70 p-5 lg:grid-cols-2">
-            {/* Left Column: Supplier & Delivery */}
-            <div className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-4 text-xs">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <span className="font-extrabold uppercase text-slate-800">
-                  Proveedor Adjudicado y Lugar de Entrega
+          {/* 2-Column Formal Metadata Grid */}
+          <div className="grid grid-cols-1 gap-4 border-b border-slate-300 bg-white p-4 text-xs lg:grid-cols-2">
+            {/* Left Block: Supplier */}
+            <div className="overflow-hidden rounded border border-slate-300">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#1B365D] px-3 py-1.5 text-white">
+                <span className="text-[11px] font-extrabold uppercase tracking-wide">
+                  DATOS DEL PROVEEDOR ADJUDICADO
                 </span>
                 <select
                   aria-label="Cargar proveedor del directorio"
                   value={activeOc.supplierId}
                   onChange={(e) => handleSelectSupplierFromDirectory(e.target.value)}
-                  className="rounded border border-sky-300 bg-sky-50 px-2 py-1 text-[11px] font-bold text-sky-900"
+                  className="rounded border border-white/30 bg-white/10 px-2 py-0.5 text-[11px] font-bold text-white"
                 >
-                  <option value="">Cargar del Directorio...</option>
+                  <option value="" className="text-slate-900">Cargar del Directorio...</option>
                   {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>{s.code} · {s.businessName}</option>
+                    <option key={s.id} value={s.id} className="text-slate-900">
+                      {s.code} · {s.businessName}
+                    </option>
                   ))}
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Razón Social</label>
-                  <input
-                    type="text"
-                    value={activeOc.supplierName}
-                    onChange={(e) => updateActiveOc({ supplierName: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1 font-bold text-slate-900"
-                  />
+              <div className="divide-y divide-slate-200">
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Razón Social:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.supplierName}
+                      onChange={(e) => updateActiveOc({ supplierName: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5 font-bold text-slate-900"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">RIF / ID Fiscal</label>
-                  <input
-                    type="text"
-                    value={activeOc.supplierRif}
-                    onChange={(e) => updateActiveOc({ supplierRif: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1 font-mono font-semibold"
-                  />
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">RIF / ID Fiscal:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.supplierRif}
+                      onChange={(e) => updateActiveOc({ supplierRif: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5 font-mono font-semibold"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Persona Contacto</label>
-                  <input
-                    type="text"
-                    value={activeOc.supplierContact}
-                    onChange={(e) => updateActiveOc({ supplierContact: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1"
-                  />
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Dirección Fiscal:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.supplierFiscalAddress}
+                      onChange={(e) => updateActiveOc({ supplierFiscalAddress: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5"
+                    />
+                  </div>
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Dirección Fiscal</label>
-                  <input
-                    type="text"
-                    value={activeOc.supplierFiscalAddress}
-                    onChange={(e) => updateActiveOc({ supplierFiscalAddress: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1"
-                  />
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Persona Contacto:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.supplierContact}
+                      onChange={(e) => updateActiveOc({ supplierContact: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Teléfono / Email</label>
-                  <input
-                    type="text"
-                    value={activeOc.supplierPhoneEmail}
-                    onChange={(e) => updateActiveOc({ supplierPhoneEmail: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1"
-                  />
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Teléfono / Email:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.supplierPhoneEmail}
+                      onChange={(e) => updateActiveOc({ supplierPhoneEmail: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Condición de Pago</label>
-                  <input
-                    type="text"
-                    value={activeOc.paymentCondition}
-                    onChange={(e) => updateActiveOc({ paymentCondition: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Lugar de Entrega</label>
-                  <input
-                    type="text"
-                    value={activeOc.deliveryAddress}
-                    onChange={(e) => updateActiveOc({ deliveryAddress: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Recibe por la Empresa</label>
-                  <input
-                    type="text"
-                    value={activeOc.companyReceiver}
-                    onChange={(e) => updateActiveOc({ companyReceiver: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1 font-semibold"
-                  />
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Condición de Pago:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.paymentCondition}
+                      onChange={(e) => updateActiveOc({ paymentCondition: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Right Column: Issuance & Bank Data */}
-            <div className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-4 text-xs">
-              <div className="flex items-center gap-2 border-b border-slate-200 pb-2 font-extrabold uppercase text-slate-800">
-                <Landmark className="h-4 w-4 text-sky-700" />
-                Emisión, Banco y Tasa BCV
+            {/* Right Block: Issuance, Bank & Currency */}
+            <div className="overflow-hidden rounded border border-slate-300">
+              <div className="flex items-center gap-2 bg-[#1B365D] px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wide text-white">
+                <Landmark className="h-3.5 w-3.5" />
+                CONTROL DE EMISIÓN, DATOS BANCARIOS Y MONEDA
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div>
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Fecha de Emisión</label>
-                  <input
-                    type="date"
-                    value={activeOc.issueDateYmd}
-                    onChange={(e) => updateActiveOc({ issueDateYmd: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1 font-mono"
-                  />
+              <div className="divide-y divide-slate-200">
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Fecha de Emisión:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="date"
+                      value={activeOc.issueDateYmd}
+                      onChange={(e) => updateActiveOc({ issueDateYmd: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5 text-center font-mono"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Requisición Origen</label>
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Cuenta a Transferir:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.bankAccountToTransfer}
+                      onChange={(e) => updateActiveOc({ bankAccountToTransfer: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5 text-center font-mono font-semibold text-slate-900"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Titular / Pago Móvil:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.bankHolderOrMobilePay}
+                      onChange={(e) => updateActiveOc({ bankHolderOrMobilePay: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5 text-center"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">N° Cotización Prov.:</div>
+                  <div className="col-span-8 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.supplierQuoteRef}
+                      onChange={(e) => updateActiveOc({ supplierQuoteRef: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5 text-center font-mono font-bold text-sky-700"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Moneda / Tasa BCV:</div>
+                  <div className="col-span-8 grid grid-cols-2 gap-1.5 p-1">
+                    <input
+                      type="text"
+                      value={activeOc.currency}
+                      onChange={(e) => updateActiveOc({ currency: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5 text-center font-semibold"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder="Tasa Bs/$"
+                      value={activeOc.bcvRateVes}
+                      onChange={(e) => updateActiveOc({ bcvRateVes: Number(e.target.value) || 0 })}
+                      className="w-full rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-center font-mono font-bold text-sky-950"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-12">
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Estatus de la Orden:</div>
+                  <div className="col-span-8 grid grid-cols-2 gap-1.5 p-1">
+                    <select
+                      value={activeOc.status}
+                      onChange={(e) => updateActiveOc({ status: e.target.value as PurchaseOrderStatus })}
+                      className="w-full rounded border border-slate-200 bg-white px-2 py-0.5 text-center font-bold text-sky-700"
+                    >
+                      <option value="Emitida">Emitida</option>
+                      <option value="Aprobada">Aprobada</option>
+                      <option value="Entregada">Entregada</option>
+                      <option value="Cerrada">Cerrada</option>
+                      <option value="Anulada">Anulada</option>
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Req. Origen"
+                      value={activeOc.requisitionCode}
+                      onChange={(e) => updateActiveOc({ requisitionCode: e.target.value })}
+                      className="w-full rounded border border-slate-200 px-2 py-0.5 text-center font-mono text-[11px] font-semibold text-slate-700"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Full-Width Delivery Address + Receiver + Deadline Row */}
+            <div className="overflow-hidden rounded border border-slate-300 lg:col-span-2">
+              <div className="grid grid-cols-12 border-b border-slate-200">
+                <div className="col-span-12 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700 sm:col-span-2">
+                  Lugar de Entrega:
+                </div>
+                <div className="col-span-12 p-1 sm:col-span-10">
                   <input
                     type="text"
-                    value={activeOc.requisitionCode}
-                    onChange={(e) => updateActiveOc({ requisitionCode: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1 font-mono font-bold text-sky-900"
+                    value={activeOc.deliveryAddress}
+                    onChange={(e) => updateActiveOc({ deliveryAddress: e.target.value })}
+                    className="w-full rounded border border-slate-200 px-2 py-0.5"
                   />
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Cuenta Bancaria a Transferir</label>
+              </div>
+              <div className="grid grid-cols-12">
+                <div className="col-span-12 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700 sm:col-span-2">
+                  Recibe por la Empresa :
+                </div>
+                <div className="col-span-12 p-1 sm:col-span-4">
                   <input
                     type="text"
-                    value={activeOc.bankAccountToTransfer}
-                    onChange={(e) => updateActiveOc({ bankAccountToTransfer: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1 font-mono font-semibold text-slate-900"
+                    value={activeOc.companyReceiver}
+                    onChange={(e) => updateActiveOc({ companyReceiver: e.target.value })}
+                    className="w-full rounded border border-slate-200 px-2 py-0.5 font-semibold"
                   />
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Titular / Pago Móvil</label>
-                  <input
-                    type="text"
-                    value={activeOc.bankHolderOrMobilePay}
-                    onChange={(e) => updateActiveOc({ bankHolderOrMobilePay: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1"
-                  />
+                <div className="col-span-12 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700 sm:col-span-2">
+                  Plazo de Entrega:
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">N° Cotización Proveedor</label>
-                  <input
-                    type="text"
-                    value={activeOc.supplierQuoteRef}
-                    onChange={(e) => updateActiveOc({ supplierQuoteRef: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1 font-mono font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Tasa BCV Editable (Bs / USD)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={activeOc.bcvRateVes}
-                    onChange={(e) => updateActiveOc({ bcvRateVes: Number(e.target.value) || 0 })}
-                    className="w-full rounded border border-sky-300 bg-sky-50 px-2 py-1 font-mono font-bold text-sky-950"
-                  />
-                </div>
-                <div>
-                  <label className="mb-0.5 block text-[10px] font-bold uppercase text-slate-500">Plazo de Entrega</label>
+                <div className="col-span-12 p-1 sm:col-span-4">
                   <input
                     type="text"
                     value={activeOc.deliveryDeadline}
                     onChange={(e) => updateActiveOc({ deliveryDeadline: e.target.value })}
-                    className="w-full rounded border border-slate-300 px-2 py-1"
+                    className="w-full rounded border border-slate-200 px-2 py-0.5 text-center font-semibold"
                   />
                 </div>
               </div>
@@ -622,11 +713,11 @@ export function ProcuraPurchaseOrderTab({
           </div>
 
           {/* Line Items Table */}
-          <div className="border-b border-slate-200 bg-white px-5 py-2.5">
+          <div className="border-b border-slate-200 bg-slate-50 px-4 py-2">
             <button
               type="button"
               onClick={handleAddLine}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
             >
               <Plus className="h-3.5 w-3.5 text-sky-700" />
               Agregar Ítem a la OC
@@ -635,18 +726,18 @@ export function ProcuraPurchaseOrderTab({
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1050px] border-collapse text-left text-xs">
-              <thead className="bg-slate-800 text-[10px] font-bold uppercase tracking-wider text-white">
+              <thead className="bg-[#1B365D] text-[10px] font-bold uppercase tracking-wider text-white">
                 <tr>
-                  <th className="px-2.5 py-2.5 text-center">Ítem</th>
-                  <th className="px-2.5 py-2.5">N° de Parte</th>
-                  <th className="px-2.5 py-2.5">Descripción Técnica y Especificaciones</th>
-                  <th className="px-2.5 py-2.5">Equipo / Aplicación</th>
-                  <th className="px-2.5 py-2.5 text-right">Cant.</th>
-                  <th className="px-2.5 py-2.5 text-center">Unidad</th>
-                  <th className="px-2.5 py-2.5 text-right">Precio Unit. ($)</th>
-                  <th className="px-2.5 py-2.5 text-right">Desc. (%)</th>
-                  <th className="px-2.5 py-2.5 text-right">Subtotal Neto ($)</th>
-                  <th className="px-2.5 py-2.5 text-center">Quitar</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-center">Ítem</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-center">N° de Parte</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5">Descripción Técnica y Especificaciones</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-center">Equipo / Aplicación</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-center">Cant.</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-center">Unidad</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-right">Precio Unit. ($)</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-center">Desc. (%)</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-right">Subtotal Neto ($)</th>
+                  <th className="border border-slate-400/40 px-2.5 py-2.5 text-center">Quitar</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -654,16 +745,16 @@ export function ProcuraPurchaseOrderTab({
                   const net = l.quantity * l.unitPriceUsd * (1 - Math.min(100, Math.max(0, l.discountPct)) / 100);
                   return (
                     <tr key={l.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
-                      <td className="px-2.5 py-2 text-center font-mono font-bold">{l.itemNumber}</td>
-                      <td className="px-2.5 py-2">
+                      <td className="border border-slate-200 px-2.5 py-2 text-center font-mono font-bold">{l.itemNumber}</td>
+                      <td className="border border-slate-200 px-2 py-1.5">
                         <input
                           type="text"
                           value={l.partNumber}
                           onChange={(e) => updateLine(l.id, { partNumber: e.target.value })}
-                          className="w-28 rounded border border-slate-200 px-1.5 py-1 font-mono text-xs"
+                          className="w-28 rounded border border-slate-200 px-1.5 py-1 text-center font-mono text-xs font-bold"
                         />
                       </td>
-                      <td className="px-2.5 py-2">
+                      <td className="border border-slate-200 px-2 py-1.5">
                         <input
                           type="text"
                           value={l.description}
@@ -671,33 +762,34 @@ export function ProcuraPurchaseOrderTab({
                           className="w-72 rounded border border-slate-200 px-1.5 py-1 text-xs font-medium"
                         />
                       </td>
-                      <td className="px-2.5 py-2">
+                      <td className="border border-slate-200 px-2 py-1.5">
                         <input
                           type="text"
                           value={l.equipmentApplication}
                           onChange={(e) => updateLine(l.id, { equipmentApplication: e.target.value })}
-                          className="w-52 rounded border border-slate-200 px-1.5 py-1 text-xs"
+                          className="w-52 rounded border border-slate-200 px-1.5 py-1 text-center text-xs"
                         />
                       </td>
-                      <td className="px-2.5 py-2 text-right">
+                      <td className="border border-slate-200 px-2 py-1.5 text-center">
                         <input
                           type="number"
                           min={0}
                           step="any"
                           value={l.quantity}
                           onChange={(e) => updateLine(l.id, { quantity: Number(e.target.value) || 0 })}
-                          className="w-16 rounded border border-slate-200 px-1.5 py-1 text-right font-mono text-xs"
+                          className="w-16 rounded border border-slate-200 px-1.5 py-1 text-center font-mono text-xs"
                         />
                       </td>
-                      <td className="px-2.5 py-2 text-center">
+                      <td className="border border-slate-200 px-2 py-1.5 text-center">
                         <input
                           type="text"
+                          list="procura-oc-units-list"
                           value={l.unit}
                           onChange={(e) => updateLine(l.id, { unit: e.target.value })}
                           className="w-14 rounded border border-slate-200 px-1 py-1 text-center text-xs"
                         />
                       </td>
-                      <td className="px-2.5 py-2 text-right">
+                      <td className="border border-slate-200 px-2 py-1.5 text-right">
                         <input
                           type="number"
                           min={0}
@@ -707,7 +799,7 @@ export function ProcuraPurchaseOrderTab({
                           className="w-24 rounded border border-slate-200 px-1.5 py-1 text-right font-mono text-xs"
                         />
                       </td>
-                      <td className="px-2.5 py-2 text-right">
+                      <td className="border border-slate-200 px-2 py-1.5 text-center">
                         <input
                           type="number"
                           min={0}
@@ -715,13 +807,13 @@ export function ProcuraPurchaseOrderTab({
                           step="0.1"
                           value={l.discountPct}
                           onChange={(e) => updateLine(l.id, { discountPct: Number(e.target.value) || 0 })}
-                          className="w-16 rounded border border-slate-200 px-1.5 py-1 text-right font-mono text-xs"
+                          className="w-16 rounded border border-slate-200 px-1.5 py-1 text-center font-mono text-xs"
                         />
                       </td>
-                      <td className="px-2.5 py-2 text-right font-mono font-extrabold tabular-nums text-sky-900">
+                      <td className="border border-slate-200 px-2.5 py-2 text-right font-mono font-extrabold tabular-nums text-[#1B365D]">
                         {fmtUsd(net)}
                       </td>
-                      <td className="px-2.5 py-2 text-center">
+                      <td className="border border-slate-200 px-2.5 py-2 text-center">
                         <button
                           type="button"
                           onClick={() =>
@@ -739,81 +831,93 @@ export function ProcuraPurchaseOrderTab({
                 })}
               </tbody>
             </table>
+            <datalist id="procura-oc-units-list">
+              {catalogs.units.map((u) => (
+                <option key={u} value={u} />
+              ))}
+            </datalist>
           </div>
 
-          {/* Clauses + Financial Totals */}
-          <div className="grid grid-cols-1 gap-4 border-t border-slate-300 bg-slate-50 p-5 lg:grid-cols-12">
-            <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-xs lg:col-span-7">
-              <div>
-                <label className="mb-1 block font-extrabold uppercase text-slate-800">
-                  Cláusula de Facturación Fiscal
-                </label>
-                <textarea
-                  rows={2}
-                  value={activeOc.billingClause}
-                  onChange={(e) => updateActiveOc({ billingClause: e.target.value })}
-                  className="w-full rounded border border-slate-300 p-2 text-xs text-slate-800"
-                />
+          {/* Bottom Split Block Matching Corporate PDF: Clauses (Left) + 7-Row Totals (Right) */}
+          <div className="grid grid-cols-1 gap-4 border-t border-slate-300 bg-white p-4 lg:grid-cols-12">
+            <div className="overflow-hidden rounded border border-slate-300 text-xs lg:col-span-7">
+              <div className="bg-[#1B365D] px-3 py-2 text-[11px] font-extrabold uppercase tracking-wide text-white">
+                CLÁUSULAS Y CONDICIONES GENERALES DE LA ORDEN DE COMPRA
               </div>
-              <div>
-                <label className="mb-1 block font-extrabold uppercase text-slate-800">
-                  Cláusula de Garantía y Calidad
-                </label>
-                <textarea
-                  rows={2}
-                  value={activeOc.warrantyClause}
-                  onChange={(e) => updateActiveOc({ warrantyClause: e.target.value })}
-                  className="w-full rounded border border-slate-300 p-2 text-xs text-slate-800"
-                />
+              <div className="space-y-2.5 p-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                    1. FACTURACIÓN Y PAGO:
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={activeOc.billingClause}
+                    onChange={(e) => updateActiveOc({ billingClause: e.target.value })}
+                    className="w-full rounded border border-slate-300 p-2 text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                    2. GARANTÍA Y CALIDAD:
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={activeOc.warrantyClause}
+                    onChange={(e) => updateActiveOc({ warrantyClause: e.target.value })}
+                    className="w-full rounded border border-slate-300 p-2 text-xs text-slate-800"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="space-y-1.5 rounded-lg border border-sky-200 bg-white p-4 text-xs lg:col-span-5">
-              <div className="flex justify-between py-1">
-                <span className="text-slate-600">SUBTOTAL BRUTO:</span>
-                <span className="font-mono font-bold tabular-nums">{fmtUsd(totals.grossSubtotalUsd)}</span>
-              </div>
-              <div className="flex justify-between py-1">
-                <span className="text-slate-600">DESCUENTO COMERCIAL (-):</span>
-                <span className="font-mono font-semibold text-rose-700 tabular-nums">
-                  {fmtUsd(totals.totalDiscountUsd)}
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-slate-100 py-1 font-bold">
-                <span className="text-slate-800">BASE IMPONIBLE / NETO:</span>
-                <span className="font-mono tabular-nums">{fmtUsd(totals.netTaxableUsd)}</span>
-              </div>
-              <div className="flex items-center justify-between py-1">
-                <span className="text-slate-600">FLETE / TRANSPORTE (+):</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={activeOc.freightUsd}
-                  onChange={(e) => updateActiveOc({ freightUsd: Number(e.target.value) || 0 })}
-                  className="w-24 rounded border border-slate-300 px-2 py-0.5 text-right font-mono font-semibold"
-                />
-              </div>
-              <div className="flex items-center justify-between py-1">
-                <label className="flex items-center gap-2 text-slate-700">
+            <div className="overflow-hidden rounded border border-slate-300 text-xs lg:col-span-5">
+              <div className="divide-y divide-slate-200">
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="font-bold text-slate-700">SUBTOTAL BRUTO (USD)</span>
+                  <span className="font-mono font-bold tabular-nums text-slate-900">{fmtUsd(totals.grossSubtotalUsd)}</span>
+                </div>
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-slate-700">DESCUENTO COMERCIAL (-)</span>
+                  <span className="font-mono font-semibold text-rose-700 tabular-nums">
+                    {fmtUsd(totals.totalDiscountUsd)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between bg-slate-100 px-3 py-2 font-bold">
+                  <span className="text-slate-900">BASE IMPONIBLE / NETO (USD)</span>
+                  <span className="font-mono tabular-nums text-slate-900">{fmtUsd(totals.netTaxableUsd)}</span>
+                </div>
+                <div className="flex items-center justify-between px-3 py-1.5">
+                  <span className="text-slate-700">FLETE / TRANSPORTE (+)</span>
                   <input
-                    type="checkbox"
-                    checked={activeOc.applyIva}
-                    onChange={(e) => updateActiveOc({ applyIva: e.target.checked })}
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={activeOc.freightUsd}
+                    onChange={(e) => updateActiveOc({ freightUsd: Number(e.target.value) || 0 })}
+                    className="w-24 rounded border border-slate-300 px-2 py-0.5 text-right font-mono font-semibold"
                   />
-                  IVA (16%) — SENIAT:
-                </label>
-                <span className="font-mono font-bold tabular-nums">{fmtUsd(totals.ivaUsd)}</span>
-              </div>
-              <div className="mt-2 flex items-center justify-between rounded-md bg-slate-900 px-3 py-2 text-white">
-                <span className="font-extrabold uppercase">TOTAL ORDEN DE COMPRA:</span>
-                <span className="font-mono text-base font-extrabold tabular-nums">{fmtUsd(totals.totalUsd)}</span>
-              </div>
-              <div className="flex items-center justify-between rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-sky-950">
-                <span className="font-bold">EQUIVALENTE REFERENCIAL (VES):</span>
-                <span className="font-mono text-sm font-extrabold tabular-nums">
-                  {fmtVes(totals.equivalentVes)}
-                </span>
+                </div>
+                <div className="flex items-center justify-between px-3 py-2">
+                  <label className="flex items-center gap-2 text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={activeOc.applyIva}
+                      onChange={(e) => updateActiveOc({ applyIva: e.target.checked })}
+                    />
+                    IVA (16%) — SENIAT
+                  </label>
+                  <span className="font-mono font-bold tabular-nums text-slate-900">{fmtUsd(totals.ivaUsd)}</span>
+                </div>
+                <div className="flex items-center justify-between bg-[#1B365D] px-3 py-2.5 text-white">
+                  <span className="font-extrabold uppercase">TOTAL ORDEN DE COMPRA (USD)</span>
+                  <span className="font-mono text-sm font-extrabold tabular-nums">{fmtUsd(totals.totalUsd)}</span>
+                </div>
+                <div className="flex items-center justify-between bg-slate-50 px-3 py-2 text-slate-900">
+                  <span className="font-bold">EQUIVALENTE REFERENCIAL (VES)</span>
+                  <span className="font-mono font-extrabold tabular-nums">
+                    {activeOc.bcvRateVes > 0 ? fmtVes(totals.equivalentVes) : 'Bs. 0.00'}
+                  </span>
+                </div>
               </div>
             </div>
           </div>

@@ -16,10 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  PROCURA_CATEGORIES,
-  PROCURA_DEPARTMENTS,
-  PROCURA_PRIORITIES,
   PROCURA_STATUSES,
+  ProcuraCatalogConfig,
   ProcuraCategory,
   ProcuraDepartment,
   ProcuraMasterItem,
@@ -27,8 +25,10 @@ import {
   ProcuraProcessStatus,
   ProcuraSupplierRecord,
   computeMasterBestTotalUsd,
+  computeMasterBreakdowns,
   computeProcuraMasterKpis,
   computeResponseDays,
+  recalculateMasterItem,
 } from '../../utils/procuraMasterStorage';
 import {
   exportProcuraMasterDocx,
@@ -38,6 +38,7 @@ import {
 interface ProcuraMasterKpisTabProps {
   items: ProcuraMasterItem[];
   suppliers: ProcuraSupplierRecord[];
+  catalogs: ProcuraCatalogConfig;
   onChangeItems: (next: ProcuraMasterItem[]) => void;
   onExportXlsx: () => void;
   onNotify: (tone: 'ok' | 'err', message: string) => void;
@@ -86,16 +87,17 @@ function priorityBadgeClass(prio: ProcuraPriority): string {
 export function ProcuraMasterKpisTab({
   items,
   suppliers,
+  catalogs,
   onChangeItems,
   onExportXlsx,
   onNotify,
 }: ProcuraMasterKpisTabProps) {
   const [search, setSearch] = useState('');
   const [filterReq, setFilterReq] = useState('Todas');
-  const [filterDept, setFilterDept] = useState<'Todos' | ProcuraDepartment>('Todos');
+  const [filterDept, setFilterDept] = useState<'Todos' | string>('Todos');
   const [filterStatus, setFilterStatus] = useState<'Todos' | ProcuraProcessStatus>('Todos');
-  const [filterPriority, setFilterPriority] = useState<'Todas' | ProcuraPriority>('Todas');
-  const [filterCategory, setFilterCategory] = useState<'Todas' | ProcuraCategory>('Todas');
+  const [filterPriority, setFilterPriority] = useState<'Todas' | string>('Todas');
+  const [filterCategory, setFilterCategory] = useState<'Todas' | string>('Todas');
   const [paperSize, setPaperSize] = useState<'letter' | 'legal'>('letter');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -109,14 +111,14 @@ export function ProcuraMasterKpisTab({
 
   const [draft, setDraft] = useState<Omit<ProcuraMasterItem, 'id' | 'itemNumber' | 'totalEstimatedUsd'>>({
     requisitionNumber: 'ILE-00407',
-    department: 'Operaciones',
-    category: 'Materiales Industriales',
+    department: (catalogs.departments[0] ?? 'Operaciones') as ProcuraDepartment,
+    category: (catalogs.categories[1] ?? 'Materiales Industriales') as ProcuraCategory,
     description: '',
     priority: 'Alta',
     requestDateYmd: new Date().toISOString().slice(0, 10),
     responseDateYmd: '',
     quantity: 1,
-    unit: 'Pza',
+    unit: catalogs.units[0] ?? 'Pza',
     quote1Usd: 0,
     quote2Usd: 0,
     quote3Usd: 0,
@@ -125,7 +127,26 @@ export function ProcuraMasterKpisTab({
     observations: '',
   });
 
+  const draftPreviewDays = useMemo(
+    () => computeResponseDays(draft.requestDateYmd, draft.responseDateYmd),
+    [draft.requestDateYmd, draft.responseDateYmd]
+  );
+
+  const draftPreviewTotal = useMemo(
+    () =>
+      draft.status === 'Cancelado'
+        ? 0
+        : computeMasterBestTotalUsd({
+            quantity: draft.quantity,
+            quote1Usd: draft.quote1Usd,
+            quote2Usd: draft.quote2Usd,
+            quote3Usd: draft.quote3Usd,
+          }),
+    [draft.status, draft.quantity, draft.quote1Usd, draft.quote2Usd, draft.quote3Usd]
+  );
+
   const kpis = useMemo(() => computeProcuraMasterKpis(items), [items]);
+  const breakdowns = useMemo(() => computeMasterBreakdowns(items, catalogs), [items, catalogs]);
 
   const uniqueRequisitionsList = useMemo(() => {
     const set = new Set<string>();
@@ -134,47 +155,6 @@ export function ProcuraMasterKpisTab({
     });
     return Array.from(set).sort();
   }, [items]);
-
-  // 4 dynamic summary tables
-  const summaryByStatus = useMemo(
-    () =>
-      PROCURA_STATUSES.map((status) => {
-        const rows = items.filter((it) => it.status === status);
-        const total = rows.reduce((s, r) => s + (Number(r.totalEstimatedUsd) || 0), 0);
-        return { label: status, count: rows.length, totalUsd: total };
-      }),
-    [items]
-  );
-
-  const summaryByDepartment = useMemo(
-    () =>
-      PROCURA_DEPARTMENTS.map((dept) => {
-        const rows = items.filter((it) => it.department === dept);
-        const total = rows.reduce((s, r) => s + (Number(r.totalEstimatedUsd) || 0), 0);
-        return { label: dept, count: rows.length, totalUsd: total };
-      }),
-    [items]
-  );
-
-  const summaryByPriority = useMemo(
-    () =>
-      PROCURA_PRIORITIES.map((prio) => {
-        const rows = items.filter((it) => it.priority === prio);
-        const total = rows.reduce((s, r) => s + (Number(r.totalEstimatedUsd) || 0), 0);
-        return { label: prio, count: rows.length, totalUsd: total };
-      }),
-    [items]
-  );
-
-  const summaryByCategory = useMemo(
-    () =>
-      PROCURA_CATEGORIES.map((cat) => {
-        const rows = items.filter((it) => it.category === cat);
-        const total = rows.reduce((s, r) => s + (Number(r.totalEstimatedUsd) || 0), 0);
-        return { label: cat, count: rows.length, totalUsd: total };
-      }),
-    [items]
-  );
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -209,21 +189,16 @@ export function ProcuraMasterKpisTab({
       return;
     }
 
-    const totalEstimatedUsd = computeMasterBestTotalUsd({
-      quantity: draft.quantity,
-      quote1Usd: draft.quote1Usd,
-      quote2Usd: draft.quote2Usd,
-      quote3Usd: draft.quote3Usd,
-    });
+    const totalEstimatedUsd = draftPreviewTotal;
 
     if (editingId) {
       const next = items.map((it) =>
         it.id === editingId
-          ? {
+          ? recalculateMasterItem({
               ...it,
               ...draft,
               totalEstimatedUsd,
-            }
+            })
           : it
       );
       onChangeItems(next);
@@ -231,12 +206,12 @@ export function ProcuraMasterKpisTab({
       setEditingId(null);
       setShowAddForm(false);
     } else {
-      const created: ProcuraMasterItem = {
+      const created: ProcuraMasterItem = recalculateMasterItem({
         id: `m-item-${Date.now()}`,
         itemNumber: nextItemNumber,
         ...draft,
         totalEstimatedUsd,
-      };
+      });
       onChangeItems([...items, created]);
       onNotify('ok', `Ítem #${created.itemNumber} agregado a la Base Consolidada.`);
       setDraft({
@@ -280,11 +255,11 @@ export function ProcuraMasterKpisTab({
       const shouldSetResp =
         !it.responseDateYmd &&
         ['Cotizado', 'Aprobado / OC', 'Entrega Parcial', 'Suministrado PDVSA', 'Recibido'].includes(nextStatus);
-      return {
+      return recalculateMasterItem({
         ...it,
         status: nextStatus,
         responseDateYmd: shouldSetResp ? today : it.responseDateYmd,
-      };
+      });
     });
     onChangeItems(next);
   };
@@ -321,7 +296,7 @@ export function ProcuraMasterKpisTab({
           <button
             type="button"
             onClick={() => {
-              exportProcuraMasterPdf(filteredItems, paperSize);
+              exportProcuraMasterPdf(filteredItems, paperSize, catalogs);
               onNotify('ok', `PDF de Control Maestro (${paperSize === 'letter' ? 'Carta' : 'Oficio'}) descargado.`);
             }}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-rose-700 px-3 text-xs font-bold text-white hover:bg-rose-800"
@@ -333,7 +308,7 @@ export function ProcuraMasterKpisTab({
           <button
             type="button"
             onClick={() => {
-              void exportProcuraMasterDocx(filteredItems).then(() =>
+              void exportProcuraMasterDocx(filteredItems, catalogs).then(() =>
                 onNotify('ok', 'Word (.docx) de Control Maestro descargado.')
               );
             }}
@@ -387,7 +362,11 @@ export function ProcuraMasterKpisTab({
           <div className="mt-2 font-mono text-2xl font-extrabold text-slate-900 tabular-nums">
             {kpis.uniqueRequisitions}
           </div>
-          <p className="mt-0.5 text-[11px] text-slate-500">Rango ILE-00254 a ILE-00406</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            {uniqueRequisitionsList.length > 0
+              ? `Rango ${uniqueRequisitionsList[0]} a ${uniqueRequisitionsList[uniqueRequisitionsList.length - 1]}`
+              : 'Sin requisiciones'}
+          </p>
         </div>
 
         <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 shadow-xs">
@@ -448,11 +427,12 @@ export function ProcuraMasterKpisTab({
                 <tr>
                   <th className="px-3 py-2">Etapa / Estatus</th>
                   <th className="px-3 py-2 text-right">Ítems</th>
+                  <th className="px-3 py-2 text-right">%</th>
                   <th className="px-3 py-2 text-right">Monto Est. (USD)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {summaryByStatus.map((row) => (
+                {breakdowns.byStatus.map((row) => (
                   <tr
                     key={row.label}
                     onClick={() => {
@@ -468,6 +448,9 @@ export function ProcuraMasterKpisTab({
                     </td>
                     <td className="px-3 py-1.5 text-right font-mono font-bold tabular-nums text-slate-800">
                       {row.count}
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-mono tabular-nums text-slate-500">
+                      {row.pct.toFixed(1)}%
                     </td>
                     <td className="px-3 py-1.5 text-right font-mono tabular-nums text-slate-700">
                       {fmtUsd(row.totalUsd)}
@@ -490,21 +473,23 @@ export function ProcuraMasterKpisTab({
                 <tr>
                   <th className="px-3 py-2">Departamento</th>
                   <th className="px-3 py-2 text-right">Ítems</th>
+                  <th className="px-3 py-2 text-right">%</th>
                   <th className="px-3 py-2 text-right">Monto Est. (USD)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {summaryByDepartment.map((row) => (
+                {breakdowns.byDepartment.map((row) => (
                   <tr
                     key={row.label}
                     onClick={() => {
-                      setFilterDept(filterDept === row.label ? 'Todos' : (row.label as ProcuraDepartment));
+                      setFilterDept(filterDept === row.label ? 'Todos' : row.label);
                       setPage(1);
                     }}
                     className={`cursor-pointer hover:bg-sky-50/70 ${filterDept === row.label ? 'bg-sky-50 font-semibold' : ''}`}
                   >
                     <td className="px-3 py-1.5 font-semibold text-slate-800">{row.label}</td>
                     <td className="px-3 py-1.5 text-right font-mono font-bold tabular-nums">{row.count}</td>
+                    <td className="px-3 py-1.5 text-right font-mono tabular-nums text-slate-500">{row.pct.toFixed(1)}%</td>
                     <td className="px-3 py-1.5 text-right font-mono tabular-nums text-slate-700">{fmtUsd(row.totalUsd)}</td>
                   </tr>
                 ))}
@@ -521,15 +506,16 @@ export function ProcuraMasterKpisTab({
                 <tr>
                   <th className="px-3 py-2">Prioridad</th>
                   <th className="px-3 py-2 text-right">Ítems</th>
+                  <th className="px-3 py-2 text-right">%</th>
                   <th className="px-3 py-2 text-right">Monto Est. (USD)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {summaryByPriority.map((row) => (
+                {breakdowns.byPriority.map((row) => (
                   <tr
                     key={row.label}
                     onClick={() => {
-                      setFilterPriority(filterPriority === row.label ? 'Todas' : (row.label as ProcuraPriority));
+                      setFilterPriority(filterPriority === row.label ? 'Todas' : row.label);
                       setPage(1);
                     }}
                     className={`cursor-pointer hover:bg-sky-50/70 ${filterPriority === row.label ? 'bg-sky-50 font-semibold' : ''}`}
@@ -540,6 +526,7 @@ export function ProcuraMasterKpisTab({
                       </span>
                     </td>
                     <td className="px-3 py-1.5 text-right font-mono font-bold tabular-nums">{row.count}</td>
+                    <td className="px-3 py-1.5 text-right font-mono tabular-nums text-slate-500">{row.pct.toFixed(1)}%</td>
                     <td className="px-3 py-1.5 text-right font-mono tabular-nums text-slate-700">{fmtUsd(row.totalUsd)}</td>
                   </tr>
                 ))}
@@ -549,18 +536,18 @@ export function ProcuraMasterKpisTab({
         </div>
       </div>
 
-      {/* Subtable 4: Categoría Técnica / Rubro (13 rubros) */}
+      {/* Subtable 4: Categoría Técnica / Rubro */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wide text-slate-800">
-          4) Resumen por Categoría Técnica / Rubro (13 Rubros)
+          4) Resumen por Categoría Técnica / Rubro ({breakdowns.byCategory.length} Rubros)
         </div>
         <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {summaryByCategory.map((cat) => (
+          {breakdowns.byCategory.map((cat) => (
             <button
               key={cat.label}
               type="button"
               onClick={() => {
-                setFilterCategory(filterCategory === cat.label ? 'Todas' : (cat.label as ProcuraCategory));
+                setFilterCategory(filterCategory === cat.label ? 'Todas' : cat.label);
                 setPage(1);
               }}
               className={`rounded-lg border p-2.5 text-left transition-colors ${
@@ -569,7 +556,10 @@ export function ProcuraMasterKpisTab({
                   : 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
               }`}
             >
-              <div className="truncate text-[11px] font-bold text-slate-800">{cat.label}</div>
+              <div className="flex items-center justify-between gap-1">
+                <span className="truncate text-[11px] font-bold text-slate-800">{cat.label}</span>
+                <span className="shrink-0 font-mono text-[10px] font-semibold text-slate-500">{cat.pct.toFixed(1)}%</span>
+              </div>
               <div className="mt-1 flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums">
                 <span className="font-extrabold text-sky-800">{cat.count} ítems</span>
                 <span className="text-[11px] text-slate-600">{fmtUsd(cat.totalUsd)}</span>
@@ -620,7 +610,7 @@ export function ProcuraMasterKpisTab({
                 onChange={(e) => setDraft({ ...draft, department: e.target.value as ProcuraDepartment })}
                 className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                {PROCURA_DEPARTMENTS.map((d) => (
+                {catalogs.departments.map((d) => (
                   <option key={d} value={d}>{d}</option>
                 ))}
               </select>
@@ -633,7 +623,7 @@ export function ProcuraMasterKpisTab({
                 onChange={(e) => setDraft({ ...draft, category: e.target.value as ProcuraCategory })}
                 className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                {PROCURA_CATEGORIES.map((c) => (
+                {catalogs.categories.map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}
               </select>
@@ -646,7 +636,7 @@ export function ProcuraMasterKpisTab({
                 onChange={(e) => setDraft({ ...draft, priority: e.target.value as ProcuraPriority })}
                 className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               >
-                {PROCURA_PRIORITIES.map((p) => (
+                {catalogs.priorities.map((p) => (
                   <option key={p} value={p}>{p}</option>
                 ))}
               </select>
@@ -700,10 +690,16 @@ export function ProcuraMasterKpisTab({
                 <label className="mb-1 block text-[11px] font-bold text-slate-700">Und.</label>
                 <input
                   type="text"
+                  list="procura-master-units-list"
                   value={draft.unit}
                   onChange={(e) => setDraft({ ...draft, unit: e.target.value })}
                   className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
+                <datalist id="procura-master-units-list">
+                  {catalogs.units.map((u) => (
+                    <option key={u} value={u} />
+                  ))}
+                </datalist>
               </div>
             </div>
 
@@ -780,23 +776,38 @@ export function ProcuraMasterKpisTab({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setShowAddForm(false);
-                setEditingId(null);
-              }}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="rounded-md bg-sky-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-sky-800"
-            >
-              {editingId ? 'Guardar Cambios' : `Guardar Ítem #${nextItemNumber}`}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-white px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-4">
+              <span>
+                <strong className="text-slate-600">Tiempo Resp. Calculado:</strong>{' '}
+                <span className="font-mono font-bold text-slate-900">
+                  {draftPreviewDays !== null ? `${draftPreviewDays} días` : 'Pendiente por fecha de resp.'}
+                </span>
+              </span>
+              <span>
+                <strong className="text-slate-600">Total Estimado Calculado:</strong>{' '}
+                <span className="font-mono font-extrabold text-sky-800">{fmtUsd(draftPreviewTotal)}</span>
+              </span>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddForm(false);
+                  setEditingId(null);
+                }}
+                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="rounded-md bg-sky-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-sky-800"
+              >
+                {editingId ? 'Guardar Cambios' : `Guardar Ítem #${nextItemNumber}`}
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -837,13 +848,13 @@ export function ProcuraMasterKpisTab({
             aria-label="Filtrar por Departamento"
             value={filterDept}
             onChange={(e) => {
-              setFilterDept(e.target.value as 'Todos' | ProcuraDepartment);
+              setFilterDept(e.target.value);
               setPage(1);
             }}
             className="h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
           >
             <option value="Todos">Depto.: Todos</option>
-            {PROCURA_DEPARTMENTS.map((d) => (
+            {catalogs.departments.map((d) => (
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
@@ -867,13 +878,13 @@ export function ProcuraMasterKpisTab({
             aria-label="Filtrar por Prioridad"
             value={filterPriority}
             onChange={(e) => {
-              setFilterPriority(e.target.value as 'Todas' | ProcuraPriority);
+              setFilterPriority(e.target.value);
               setPage(1);
             }}
             className="h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
           >
             <option value="Todas">Prioridad: Todas</option>
-            {PROCURA_PRIORITIES.map((p) => (
+            {catalogs.priorities.map((p) => (
               <option key={p} value={p}>{p}</option>
             ))}
           </select>
