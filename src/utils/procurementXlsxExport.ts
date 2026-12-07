@@ -178,6 +178,9 @@ function getConsumableStatusLabel(item: EvaluatedConsumableStatus): {
   label: string;
   tone: 'danger' | 'warning' | 'success' | 'info';
 } {
+  if (!item.stockInitialized) {
+    return { label: 'POR INGRESAR (EN CERO)', tone: 'info' };
+  }
   if (item.isBelowReorderPoint) {
     return { label: 'BAJO PUNTO PEDIDO (CRÍTICO)', tone: 'danger' };
   }

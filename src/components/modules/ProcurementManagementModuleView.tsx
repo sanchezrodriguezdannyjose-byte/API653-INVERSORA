@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   BarChart3,
+  Boxes,
   Building2,
   CheckCircle2,
   ClipboardCheck,
@@ -44,12 +45,21 @@ import { ProcuraMasterKpisTab } from './ProcuraMasterKpisTab';
 import { ProcuraRequisitionTab } from './ProcuraRequisitionTab';
 import { ProcuraPurchaseOrderTab } from './ProcuraPurchaseOrderTab';
 import { ProcuraSuppliersTab } from './ProcuraSuppliersTab';
+import { ProcuraGeneralInventoryTab } from './ProcuraGeneralInventoryTab';
 import { OfficialLogo } from '../OfficialLogo';
+import {
+  GeneralInventoryItem,
+  loadGeneralInventory,
+  matchRequirementAgainstInventory,
+  saveGeneralInventory,
+} from '../../utils/generalInventoryStorage';
 
 export interface ProcurementManagementModuleViewProps {
   workOrders?: WorkOrder[];
   fieldStateMap?: FieldStateMap;
   inventoryEval?: ReturnType<typeof evaluateConsumablesInventory>;
+  generalInventory?: GeneralInventoryItem[];
+  onChangeGeneralInventory?: (next: GeneralInventoryItem[]) => void;
   tankApi653Evaluations?: TankApi653EvaluationsMap;
   programEpoch?: number;
   initialTab?: ProcuraSuiteTab;
@@ -59,9 +69,17 @@ export interface ProcurementManagementModuleViewProps {
   onLockModule?: () => void;
 }
 
-export type ProcuraSuiteTab = 'kpis' | 'requisiciones' | 'ordenes_compra' | 'proveedores';
+export type ProcuraSuiteTab =
+  | 'kpis'
+  | 'requisiciones'
+  | 'ordenes_compra'
+  | 'proveedores'
+  | 'inventario_general';
 
 export function ProcurementManagementModuleView({
+  inventoryEval,
+  generalInventory: externalGeneralInventory,
+  onChangeGeneralInventory,
   initialTab = 'kpis',
   onOpenPurchaseOrders,
   onLockModule,
@@ -72,6 +90,18 @@ export function ProcurementManagementModuleView({
   const [purchaseOrders, setPurchaseOrders] = useState<ProcuraPurchaseOrderDoc[]>(loadProcuraPurchaseOrders);
   const [suppliers, setSuppliers] = useState<ProcuraSupplierRecord[]>(loadProcuraSuppliers);
   const [catalogs, setCatalogs] = useState<ProcuraCatalogConfig>(loadProcuraCatalogs);
+  const [localGeneralInventory, setLocalGeneralInventory] = useState<GeneralInventoryItem[]>(
+    loadGeneralInventory
+  );
+  const resolvedGeneralInventory = externalGeneralInventory ?? localGeneralInventory;
+  const handleUpdateGeneralInventory = (next: GeneralInventoryItem[]) => {
+    if (onChangeGeneralInventory) {
+      onChangeGeneralInventory(next);
+    } else {
+      setLocalGeneralInventory(next);
+      saveGeneralInventory(next);
+    }
+  };
   const [selectedOcIdForJump, setSelectedOcIdForJump] = useState<string | null>(null);
   const [toast, setToast] = useState<{ tone: 'ok' | 'err'; message: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -334,6 +364,30 @@ export function ProcurementManagementModuleView({
       return;
     }
 
+    const linesToBuy = matchingLines
+      .map((l) => {
+        const match = matchRequirementAgainstInventory({
+          description: l.description,
+          partNumber: l.requisitionRef,
+          requiredQty: l.quantity,
+          generalItems: resolvedGeneralInventory,
+          criticalConsumables: inventoryEval?.items ?? [],
+        });
+        return { line: l, match };
+      })
+      .filter((entry) => entry.match.netToBuyQty > 0);
+
+    const skippedCoveredCount = matchingLines.length - linesToBuy.length;
+    const partialAdjustedCount = linesToBuy.filter((e) => e.match.coveredQty > 0).length;
+
+    if (linesToBuy.length === 0) {
+      notify(
+        'err',
+        `Compra bloqueada: todos los ítems adjudicados a ${supplierName} ya están cubiertos en existencia en el Inventario. Solo se compra lo que realmente falta.`
+      );
+      return;
+    }
+
     const sup = suppliers.find(
       (s) => s.businessName.toLowerCase() === supplierName.toLowerCase()
     );
@@ -364,13 +418,13 @@ export function ProcurementManagementModuleView({
       billingClause: `Facturación fiscal obligatoria a nombre de ${PROCURA_CORPORATE_META.empresa}, RIF ${PROCURA_CORPORATE_META.rif}, indicando el N° de OC (${nextCode}) y Contrato ${PROCURA_CORPORATE_META.contrato}.`,
       warrantyClause:
         'Garantía y verificación técnica conforme a especificaciones de la requisición al recibir en almacén Terrinca.',
-      lines: matchingLines.map((l, idx) => ({
+      lines: linesToBuy.map(({ line: l, match }, idx) => ({
         id: `oc-gen-${Date.now()}-${idx}`,
         itemNumber: idx + 1,
         partNumber: l.requisitionRef,
         description: l.description,
         equipmentApplication: `Tanques PD Guatire (${l.category})`,
-        quantity: l.quantity,
+        quantity: match.netToBuyQty,
         unit: l.unit,
         unitPriceUsd: computeRequisitionLineBestUnitUsd(l),
         discountPct: 0,
@@ -381,8 +435,8 @@ export function ProcurementManagementModuleView({
     handleChangePurchaseOrders(nextOcs);
 
     // Sync matching items in Control Maestro to "Aprobado / OC" & selected supplier
-    const matchedRefs = new Set(matchingLines.map((l) => l.requisitionRef.trim().toLowerCase()));
-    const matchedDescs = new Set(matchingLines.map((l) => l.description.trim().toLowerCase()));
+    const matchedRefs = new Set(linesToBuy.map((e) => e.line.requisitionRef.trim().toLowerCase()));
+    const matchedDescs = new Set(linesToBuy.map((e) => e.line.description.trim().toLowerCase()));
     const today = new Date().toISOString().slice(0, 10);
     let syncedMaster = 0;
     const updatedMaster = masterItems.map((it) => {
@@ -405,11 +459,15 @@ export function ProcurementManagementModuleView({
 
     setSelectedOcIdForJump(created.id);
     setActiveTab('ordenes_compra');
+    const stockNote =
+      skippedCoveredCount > 0 || partialAdjustedCount > 0
+        ? ` (Descontado inventario existente: ${skippedCoveredCount} omitido(s) por existencia completa, ${partialAdjustedCount} ajustado(s) a faltante neto)`
+        : '';
     notify(
       'ok',
-      `Orden de Compra ${nextCode} generada desde ${req.code} para ${supplierName}${
-        syncedMaster > 0 ? ` (${syncedMaster} ítems actualizados en Control Maestro)` : ''
-      }.`
+      `Orden de Compra ${nextCode} generada desde ${req.code} para ${supplierName}${stockNote}${
+        syncedMaster > 0 ? ` · ${syncedMaster} ítem(s) en Control Maestro.` : '.'
+      }`
     );
   };
 
@@ -576,6 +634,19 @@ export function ProcurementManagementModuleView({
             <Building2 className="h-4 w-4" />
             4. Proveedores y Catálogos ({suppliers.length})
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('inventario_general')}
+            className={`inline-flex items-center gap-2 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors ${
+              activeTab === 'inventario_general'
+                ? 'border-teal-700 bg-teal-700 text-white'
+                : 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            <Boxes className="h-4 w-4" />
+            5. Inventario General ({resolvedGeneralInventory.length})
+          </button>
         </div>
 
         {toast && (
@@ -597,6 +668,8 @@ export function ProcurementManagementModuleView({
           items={masterItems}
           suppliers={suppliers}
           catalogs={catalogs}
+          generalInventory={resolvedGeneralInventory}
+          criticalConsumables={inventoryEval?.items ?? []}
           onChangeItems={handleChangeMasterItems}
           onExportXlsx={handleExportFullXlsx}
           onNotify={notify}
@@ -609,6 +682,8 @@ export function ProcurementManagementModuleView({
           masterItems={masterItems}
           suppliers={suppliers}
           catalogs={catalogs}
+          generalInventory={resolvedGeneralInventory}
+          criticalConsumables={inventoryEval?.items ?? []}
           onChangeRequisitions={handleChangeRequisitions}
           onPushRequisitionToMaster={handlePushRequisitionToMaster}
           onGeneratePurchaseOrderFromReq={handleGeneratePurchaseOrderFromReq}
@@ -633,6 +708,14 @@ export function ProcurementManagementModuleView({
           catalogs={catalogs}
           onChangeSuppliers={handleChangeSuppliers}
           onChangeCatalogs={handleChangeCatalogs}
+          onNotify={notify}
+        />
+      )}
+
+      {activeTab === 'inventario_general' && (
+        <ProcuraGeneralInventoryTab
+          items={resolvedGeneralInventory}
+          onChangeItems={handleUpdateGeneralInventory}
           onNotify={notify}
         />
       )}

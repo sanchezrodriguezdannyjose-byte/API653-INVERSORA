@@ -14,6 +14,10 @@ import {
   evaluateConsumablesInventory,
 } from './consumablesInventory';
 import {
+  loadGeneralInventory,
+  matchRequirementAgainstInventory,
+} from './generalInventoryStorage';
+import {
   TankApi653EvaluationsMap,
   summarizeTankApi653Status,
 } from './api653SystemIntegration';
@@ -858,13 +862,28 @@ export function resolveNormativeItemSystemContext(params: {
     ? consumablesEval.items.find((c) => c.def.id === item.linkedConsumableId) ?? null
     : null;
 
+  const generalItems = loadGeneralInventory();
+  const invMatch = !linkedConsumable
+    ? matchRequirementAgainstInventory({
+        description: `${item.title} ${item.description}`,
+        partNumber: item.code,
+        requiredQty: item.quantity,
+        generalItems,
+        criticalConsumables: consumablesEval.items,
+      })
+    : null;
+
   const availableStock = linkedConsumable
     ? linkedConsumable.currentStock
-    : Math.max(0, Number(item.manualStockAvailable) || 0);
+    : invMatch && invMatch.matchedSource
+      ? Math.max(invMatch.availableStock, Number(item.manualStockAvailable) || 0)
+      : Math.max(0, Number(item.manualStockAvailable) || 0);
 
   const stockSourceLabel = linkedConsumable
     ? `Inventario Vivo (${linkedConsumable.def.code})`
-    : 'Existencia en Obra';
+    : invMatch && invMatch.matchedSource
+      ? `Inv. General (${invMatch.matchedItemCode})`
+      : 'Existencia en Obra';
 
   const netRequiredQty = Math.max(0, Math.round((item.quantity - availableStock) * 10) / 10);
   const hasStockDeficit =

@@ -208,6 +208,12 @@ import {
   saveConsumablesConfig,
   saveReplenishmentOrders,
 } from './utils/consumablesInventory';
+import {
+  GeneralInventoryItem,
+  loadGeneralInventory,
+  resetGeneralInventoryToZero,
+  saveGeneralInventory,
+} from './utils/generalInventoryStorage';
 import { ModuleTile3D } from './components/ModuleTile3D';
 import { InteractiveTutorialModal } from './components/InteractiveTutorialModal';
 import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleView';
@@ -435,6 +441,9 @@ function AppWorkspace() {
   const [consumablesConfig, setConsumablesConfig] = useState<
     Record<string, ConsumableInventoryOverride>
   >(loadConsumablesConfig);
+  const [generalInventory, setGeneralInventory] = useState<GeneralInventoryItem[]>(
+    loadGeneralInventory
+  );
   const [bitacoraLogs, setBitacoraLogs] = useState<DailyConsumptionLogEntry[]>(
     loadBitacoraConsumptionLogs
   );
@@ -1449,9 +1458,10 @@ function AppWorkspace() {
     (consumableId: string, nextReorderPoint: number) => {
       setConsumablesConfig((prev) => {
         const existing = prev[consumableId] ?? {
-          initialStock: 100,
+          initialStock: 0,
           reorderPoint: nextReorderPoint,
           receivedRestock: 0,
+          stockInitialized: false,
         };
         const next = {
           ...prev,
@@ -1467,20 +1477,58 @@ function AppWorkspace() {
     []
   );
 
+  const handleUpdateConsumableInitialStock = useCallback(
+    (consumableId: string, nextInitialStock: number, markInitialized = true) => {
+      setConsumablesConfig((prev) => {
+        const existing = prev[consumableId] ?? {
+          initialStock: 0,
+          reorderPoint: 50,
+          receivedRestock: 0,
+          stockInitialized: false,
+        };
+        const sanitized = Math.max(0, Math.round(nextInitialStock * 10) / 10);
+        const next = {
+          ...prev,
+          [consumableId]: {
+            ...existing,
+            initialStock: sanitized,
+            stockInitialized: markInitialized || sanitized > 0 || existing.receivedRestock > 0,
+          },
+        };
+        saveConsumablesConfig(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleResetConsumablesToZero = useCallback(() => {
+    const zeroConsumables = resetConsumablesStorageToZero();
+    setConsumablesConfig(zeroConsumables.config);
+    setBitacoraLogs(zeroConsumables.logs);
+  }, []);
+
+  const handleChangeGeneralInventory = useCallback((next: GeneralInventoryItem[]) => {
+    setGeneralInventory(next);
+    saveGeneralInventory(next);
+  }, []);
+
   const handleReceiveConsumableRestock = useCallback(
     (consumableId: string, addedQty: number) => {
       if (addedQty <= 0) return;
       setConsumablesConfig((prev) => {
         const existing = prev[consumableId] ?? {
-          initialStock: 100,
+          initialStock: 0,
           reorderPoint: 50,
           receivedRestock: 0,
+          stockInitialized: false,
         };
         const next = {
           ...prev,
           [consumableId]: {
             ...existing,
             receivedRestock: Math.round((existing.receivedRestock + addedQty) * 10) / 10,
+            stockInitialized: true,
           },
         };
         saveConsumablesConfig(next);
@@ -1734,10 +1782,11 @@ function AppWorkspace() {
     // 1. OT field state (pasos, firmas I-IV, HH ejecutadas, bitácoras, plan diario, revisión)
     resetFieldStateToZero();
 
-    // 2. Consumables & bitácora consumption logs
+    // 2. Consumables, bitácora consumption logs & general warehouse inventory
     const zeroConsumables = resetConsumablesStorageToZero();
     setConsumablesConfig(zeroConsumables.config);
     setBitacoraLogs(zeroConsumables.logs);
+    setGeneralInventory(resetGeneralInventoryToZero());
 
     // 3. SIAHO (incidentes, actos inseguros, inspecciones EPP)
     resetSiahoStorageToZero();
@@ -3525,12 +3574,16 @@ function AppWorkspace() {
               fieldStateMap={fieldStateMap}
               inventoryEval={consumablesEval}
               logEntries={bitacoraLogs}
+              generalInventory={generalInventory}
               programEpoch={programEpoch}
               initialSubView={procurementInitialTab}
               tankApi653Evaluations={tankApi653Evaluations}
               onLogConsumption={handleLogConsumableConsumption}
               onDeleteConsumptionLog={handleDeleteConsumptionLog}
               onUpdateReorderPoint={handleUpdateReorderPoint}
+              onUpdateInitialStock={handleUpdateConsumableInitialStock}
+              onResetConsumablesToZero={handleResetConsumablesToZero}
+              onChangeGeneralInventory={handleChangeGeneralInventory}
               onReceiveRestock={handleReceiveConsumableRestock}
               onLockModule={() => setProcuraAccessToken(null)}
             />
@@ -3546,6 +3599,8 @@ function AppWorkspace() {
               workOrders={allWorkOrders}
               fieldStateMap={fieldStateMap}
               inventoryEval={consumablesEval}
+              generalInventory={generalInventory}
+              onChangeGeneralInventory={handleChangeGeneralInventory}
               tankApi653Evaluations={tankApi653Evaluations}
               programEpoch={programEpoch}
               onReceiveRestock={handleReceiveConsumableRestock}

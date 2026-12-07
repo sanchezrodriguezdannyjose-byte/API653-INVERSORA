@@ -12,7 +12,9 @@ import {
   Package,
   Plus,
   Search,
+  ShieldCheck,
   Trash2,
+  Warehouse,
   X,
 } from 'lucide-react';
 import {
@@ -31,6 +33,12 @@ import {
   recalculateMasterItem,
 } from '../../utils/procuraMasterStorage';
 import {
+  GeneralInventoryItem,
+  InventoryCoverageMatch,
+  MatchableConsumableItem,
+  matchRequirementAgainstInventory,
+} from '../../utils/generalInventoryStorage';
+import {
   exportProcuraMasterDocx,
   exportProcuraMasterPdf,
 } from '../../utils/procuraExports';
@@ -39,6 +47,8 @@ interface ProcuraMasterKpisTabProps {
   items: ProcuraMasterItem[];
   suppliers: ProcuraSupplierRecord[];
   catalogs: ProcuraCatalogConfig;
+  generalInventory?: GeneralInventoryItem[];
+  criticalConsumables?: MatchableConsumableItem[];
   onChangeItems: (next: ProcuraMasterItem[]) => void;
   onExportXlsx: () => void;
   onNotify: (tone: 'ok' | 'err', message: string) => void;
@@ -88,6 +98,8 @@ export function ProcuraMasterKpisTab({
   items,
   suppliers,
   catalogs,
+  generalInventory = [],
+  criticalConsumables = [],
   onChangeItems,
   onExportXlsx,
   onNotify,
@@ -98,6 +110,7 @@ export function ProcuraMasterKpisTab({
   const [filterStatus, setFilterStatus] = useState<'Todos' | ProcuraProcessStatus>('Todos');
   const [filterPriority, setFilterPriority] = useState<'Todas' | string>('Todas');
   const [filterCategory, setFilterCategory] = useState<'Todas' | string>('Todas');
+  const [onlyNetNeeded, setOnlyNetNeeded] = useState(false);
   const [paperSize, setPaperSize] = useState<'letter' | 'legal'>('letter');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -148,6 +161,72 @@ export function ProcuraMasterKpisTab({
   const kpis = useMemo(() => computeProcuraMasterKpis(items), [items]);
   const breakdowns = useMemo(() => computeMasterBreakdowns(items, catalogs), [items, catalogs]);
 
+  const coverageByItemId = useMemo(() => {
+    const map = new Map<string, InventoryCoverageMatch>();
+    items.forEach((it) => {
+      map.set(
+        it.id,
+        matchRequirementAgainstInventory({
+          description: it.description,
+          partNumber: it.requisitionNumber,
+          requiredQty: it.quantity,
+          generalItems: generalInventory,
+          criticalConsumables,
+        })
+      );
+    });
+    return map;
+  }, [items, generalInventory, criticalConsumables]);
+
+  const inventoryAudit = useMemo(() => {
+    let coveredItems = 0;
+    let fullyCoveredItems = 0;
+    let avoidedSpendUsd = 0;
+    let netToBuyUsd = 0;
+    items.forEach((it) => {
+      if (it.status === 'Cancelado') return;
+      const cov = coverageByItemId.get(it.id);
+      const totalEst = it.totalEstimatedUsd > 0 ? it.totalEstimatedUsd : computeMasterBestTotalUsd(it);
+      const bestUnit = it.quantity > 0 ? totalEst / it.quantity : 0;
+      if (!cov) {
+        netToBuyUsd += bestUnit * it.quantity;
+        return;
+      }
+      if (cov.coveredQty > 0) {
+        coveredItems += 1;
+        avoidedSpendUsd += cov.coveredQty * bestUnit;
+        if (cov.netToBuyQty === 0) {
+          fullyCoveredItems += 1;
+        }
+      }
+      netToBuyUsd += cov.netToBuyQty * bestUnit;
+    });
+    return {
+      coveredItems,
+      fullyCoveredItems,
+      avoidedSpendUsd: Math.round(avoidedSpendUsd * 100) / 100,
+      netToBuyUsd: Math.round(netToBuyUsd * 100) / 100,
+    };
+  }, [items, coverageByItemId]);
+
+  const draftCoverage = useMemo(() => {
+    if (!draft.description.trim()) return null;
+    return matchRequirementAgainstInventory({
+      description: draft.description,
+      partNumber: draft.requisitionNumber,
+      requiredQty: draft.quantity,
+      generalItems: generalInventory,
+      criticalConsumables,
+    });
+  }, [draft.description, draft.requisitionNumber, draft.quantity, generalInventory, criticalConsumables]);
+
+  const hasAnyWarehouseStock = useMemo(
+    () =>
+      generalInventory.some((g) => g.currentStock > 0) ||
+      criticalConsumables.some((c) => c.stockInitialized !== false && c.currentStock > 0),
+    [generalInventory, criticalConsumables]
+  );
+
   const uniqueRequisitionsList = useMemo(() => {
     const set = new Set<string>();
     items.forEach((it) => {
@@ -164,6 +243,10 @@ export function ProcuraMasterKpisTab({
       if (filterStatus !== 'Todos' && it.status !== filterStatus) return false;
       if (filterPriority !== 'Todas' && it.priority !== filterPriority) return false;
       if (filterCategory !== 'Todas' && it.category !== filterCategory) return false;
+      if (onlyNetNeeded) {
+        const cov = coverageByItemId.get(it.id);
+        if (it.status === 'Cancelado' || (cov && cov.netToBuyQty <= 0)) return false;
+      }
       if (!q) return true;
       return (
         String(it.itemNumber).includes(q) ||
@@ -173,7 +256,7 @@ export function ProcuraMasterKpisTab({
         it.category.toLowerCase().includes(q)
       );
     });
-  }, [items, search, filterReq, filterDept, filterStatus, filterPriority, filterCategory]);
+  }, [items, search, filterReq, filterDept, filterStatus, filterPriority, filterCategory, onlyNetNeeded, coverageByItemId]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -267,6 +350,32 @@ export function ProcuraMasterKpisTab({
   const handleDeleteItem = (id: string, itemNum: number) => {
     onChangeItems(items.filter((it) => it.id !== id));
     onNotify('ok', `Ítem #${itemNum} eliminado del Control Maestro.`);
+  };
+
+  const handleAdjustItemToNetMissing = (it: ProcuraMasterItem, cov: InventoryCoverageMatch) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const next = items.map((row) => {
+      if (row.id !== it.id) return row;
+      if (cov.netToBuyQty <= 0) {
+        return recalculateMasterItem({
+          ...row,
+          status: 'Cancelado',
+          observations: `${row.observations ? `${row.observations} · ` : ''}Cubierto en almacén (${cov.matchedItemCode || 'Stock'}: ${cov.availableStock} disp.) [${today}]`,
+        });
+      }
+      return recalculateMasterItem({
+        ...row,
+        quantity: cov.netToBuyQty,
+        observations: `${row.observations ? `${row.observations} · ` : ''}Ajustado a faltante neto (${cov.netToBuyQty}) tras descontar ${cov.coveredQty} de ${cov.matchedItemCode || 'Almacén'}`,
+      });
+    });
+    onChangeItems(next);
+    onNotify(
+      'ok',
+      cov.netToBuyQty <= 0
+        ? `Ítem #${it.itemNumber} marcado como cubierto por inventario (no requiere compra).`
+        : `Ítem #${it.itemNumber} ajustado al faltante neto de ${cov.netToBuyQty} ${it.unit}.`
+    );
   };
 
   return (
@@ -652,6 +761,27 @@ export function ProcuraMasterKpisTab({
                 onChange={(e) => setDraft({ ...draft, description: e.target.value })}
                 className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               />
+              {draftCoverage && draftCoverage.availableStock > 0 && (
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-950">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <Warehouse className="h-3.5 w-3.5 text-emerald-700" />
+                    Existencia detectada en {draftCoverage.matchedItemCode || 'Almacén'}:{' '}
+                    <strong>{draftCoverage.availableStock}</strong> disp. ·{' '}
+                    {draftCoverage.netToBuyQty === 0
+                      ? 'Ítem cubierto al 100% (No hace falta comprar).'
+                      : `Solo faltante neto por comprar: ${draftCoverage.netToBuyQty}.`}
+                  </span>
+                  {draftCoverage.netToBuyQty > 0 && draftCoverage.netToBuyQty !== draft.quantity && (
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ ...draft, quantity: draftCoverage.netToBuyQty })}
+                      className="rounded border border-emerald-400 bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-900 hover:bg-emerald-100"
+                    >
+                      Ajustar a Faltante ({draftCoverage.netToBuyQty})
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -889,7 +1019,19 @@ export function ProcuraMasterKpisTab({
             ))}
           </select>
 
-          {(search || filterReq !== 'Todas' || filterDept !== 'Todos' || filterStatus !== 'Todos' || filterPriority !== 'Todas' || filterCategory !== 'Todas') && (
+          <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-900">
+            <input
+              type="checkbox"
+              checked={onlyNetNeeded}
+              onChange={(e) => {
+                setOnlyNetNeeded(e.target.checked);
+                setPage(1);
+              }}
+            />
+            Solo Faltantes por Comprar
+          </label>
+
+          {(search || filterReq !== 'Todas' || filterDept !== 'Todos' || filterStatus !== 'Todos' || filterPriority !== 'Todas' || filterCategory !== 'Todas' || onlyNetNeeded) && (
             <button
               type="button"
               onClick={() => {
@@ -899,6 +1041,7 @@ export function ProcuraMasterKpisTab({
                 setFilterStatus('Todos');
                 setFilterPriority('Todas');
                 setFilterCategory('Todas');
+                setOnlyNetNeeded(false);
                 setPage(1);
               }}
               className="h-9 rounded-md border border-slate-300 bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200"
@@ -906,6 +1049,38 @@ export function ProcuraMasterKpisTab({
               Limpiar Filtros
             </button>
           )}
+        </div>
+
+        {/* Anti-Duplicate Warehouse Coverage Bar */}
+        <div
+          className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+            inventoryAudit.coveredItems > 0
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+              : 'border-slate-200 bg-slate-50 text-slate-700'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            {inventoryAudit.coveredItems > 0 ? (
+              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+            ) : (
+              <Warehouse className="h-4 w-4 shrink-0 text-slate-500" />
+            )}
+            {inventoryAudit.coveredItems > 0 ? (
+              <span>
+                <strong>Cruce Anti-Duplicidad con Almacén:</strong>{' '}
+                {inventoryAudit.coveredItems} ítem(s) tienen existencia ({inventoryAudit.fullyCoveredItems} cubiertos al 100%) ·{' '}
+                Ahorro evitado: <strong className="font-mono">{fmtUsd(inventoryAudit.avoidedSpendUsd)}</strong> ·{' '}
+                Faltante neto estimado por comprar: <strong className="font-mono">{fmtUsd(inventoryAudit.netToBuyUsd)}</strong>.
+              </span>
+            ) : (
+              <span>
+                <strong>Cruce con Inventario General Activo:</strong>{' '}
+                {hasAnyWarehouseStock
+                  ? 'Ningún ítem de la base coincide actualmente con existencias positivas en almacén.'
+                  : 'Inventario General y Consumibles en cero (registros por ingresarse). Al cargar existencias, Procura evitará compras duplicadas automáticamente.'}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -939,7 +1114,7 @@ export function ProcuraMasterKpisTab({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1620px] border-collapse text-left text-[11px]">
+          <table className="w-full min-w-[1760px] border-collapse text-left text-[11px]">
             <thead className="bg-slate-800 text-[10px] font-bold uppercase tracking-wider text-white">
               <tr>
                 <th className="px-2 py-2.5 text-center">Ítem</th>
@@ -953,6 +1128,7 @@ export function ProcuraMasterKpisTab({
                 <th className="px-2 py-2.5 text-center">Días</th>
                 <th className="px-2 py-2.5 text-right">Cant.</th>
                 <th className="px-2 py-2.5 text-center">Und.</th>
+                <th className="px-2 py-2.5">Almacén / Faltante</th>
                 <th className="px-2 py-2.5 text-right">Cotiz. 1 ($)</th>
                 <th className="px-2 py-2.5 text-right">Cotiz. 2 ($)</th>
                 <th className="px-2 py-2.5 text-right">Cotiz. 3 ($)</th>
@@ -966,6 +1142,7 @@ export function ProcuraMasterKpisTab({
             <tbody className="divide-y divide-slate-100">
               {pagedItems.map((it, idx) => {
                 const days = computeResponseDays(it.requestDateYmd, it.responseDateYmd);
+                const cov = coverageByItemId.get(it.id);
                 return (
                   <tr key={it.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
                     <td className="px-2 py-2 text-center font-mono font-bold text-slate-900 tabular-nums">
@@ -995,6 +1172,41 @@ export function ProcuraMasterKpisTab({
                       {it.quantity}
                     </td>
                     <td className="px-2 py-2 text-center text-slate-600">{it.unit}</td>
+                    <td className="px-2 py-2 whitespace-nowrap">
+                      {cov && cov.coverageStatus === 'cubierto' ? (
+                        <div className="flex items-center gap-1">
+                          <span className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                            En Stock ({cov.availableStock}) · No Comprar
+                          </span>
+                          {it.status !== 'Cancelado' && (
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustItemToNetMissing(it, cov)}
+                              className="rounded border border-emerald-400 bg-white px-1.5 py-0.5 text-[10px] font-bold text-emerald-900 hover:bg-emerald-100"
+                            >
+                              Omitir
+                            </button>
+                          )}
+                        </div>
+                      ) : cov && cov.coverageStatus === 'parcial' ? (
+                        <div className="flex items-center gap-1">
+                          <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                            Disp: {cov.availableStock} · Falta: {cov.netToBuyQty}
+                          </span>
+                          {it.status !== 'Cancelado' && (
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustItemToNetMissing(it, cov)}
+                              className="rounded border border-amber-400 bg-white px-1.5 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100"
+                            >
+                              Usar {cov.netToBuyQty}
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-slate-400">Sin stock (0)</span>
+                      )}
+                    </td>
                     <td className="px-2 py-2 text-right font-mono tabular-nums text-slate-700">
                       {it.quote1Usd > 0 ? fmtUsd(it.quote1Usd) : '—'}
                     </td>

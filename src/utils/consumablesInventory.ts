@@ -26,6 +26,7 @@ export interface ConsumableInventoryOverride {
   reorderPoint: number;
   maxStock?: number;
   receivedRestock: number;
+  stockInitialized?: boolean;
 }
 
 export interface DailyConsumptionLogEntry {
@@ -72,6 +73,7 @@ export interface EvaluatedConsumableStatus {
   isBelowReorderPoint: boolean;
   isNearReorderPoint: boolean;
   isAboveMaxStock: boolean;
+  stockInitialized: boolean;
   excessAboveMaxQty: number;
   deficitQty: number;
   stockPctOfInitial: number;
@@ -94,7 +96,7 @@ export interface ReplenishmentOrderRecord {
   receivedAt?: string;
 }
 
-export const CONSUMABLES_CONFIG_STORAGE_KEY = 'sgm_api653_consumables_cfg_v1';
+export const CONSUMABLES_CONFIG_STORAGE_KEY = 'sgm_api653_consumables_cfg_v2';
 export const CONSUMABLES_LOGBOOK_STORAGE_KEY = 'sgm_api653_bitacora_consumo_v1';
 export const REPLENISHMENT_ORDERS_STORAGE_KEY = 'sgm_api653_replenishment_orders_v1';
 
@@ -108,7 +110,7 @@ export const CRITICAL_CONSUMABLES: CriticalConsumableDef[] = [
     linkedOcCode: 'OC-653-F03-M02',
     linkedOcItemId: 'OC-MAT-FASE_III-2',
     phases: ['FASE_III'],
-    defaultInitialStock: 260,
+    defaultInitialStock: 0,
     defaultReorderPoint: 120,
     defaultMaxStock: 380,
     recommendedOrderQty: 180,
@@ -125,7 +127,7 @@ export const CRITICAL_CONSUMABLES: CriticalConsumableDef[] = [
     linkedOcCode: 'OC-653-F03-M02',
     linkedOcItemId: 'OC-MAT-FASE_III-2',
     phases: ['FASE_III'],
-    defaultInitialStock: 150,
+    defaultInitialStock: 0,
     defaultReorderPoint: 75,
     defaultMaxStock: 220,
     recommendedOrderQty: 100,
@@ -142,7 +144,7 @@ export const CRITICAL_CONSUMABLES: CriticalConsumableDef[] = [
     linkedOcCode: 'OC-653-F03-M03',
     linkedOcItemId: 'OC-MAT-FASE_III-3',
     phases: ['FASE_III', 'FASE_II'],
-    defaultInitialStock: 210,
+    defaultInitialStock: 0,
     defaultReorderPoint: 95,
     defaultMaxStock: 310,
     recommendedOrderQty: 150,
@@ -159,7 +161,7 @@ export const CRITICAL_CONSUMABLES: CriticalConsumableDef[] = [
     linkedOcCode: 'OC-653-F03-M03',
     linkedOcItemId: 'OC-MAT-FASE_III-3',
     phases: ['FASE_III', 'FASE_II'],
-    defaultInitialStock: 180,
+    defaultInitialStock: 0,
     defaultReorderPoint: 80,
     defaultMaxStock: 260,
     recommendedOrderQty: 120,
@@ -176,7 +178,7 @@ export const CRITICAL_CONSUMABLES: CriticalConsumableDef[] = [
     linkedOcCode: 'OC-653-F01-M04',
     linkedOcItemId: 'OC-MAT-FASE_I-4',
     phases: ['FASE_I', 'FASE_VI'],
-    defaultInitialStock: 280,
+    defaultInitialStock: 0,
     defaultReorderPoint: 130,
     defaultMaxStock: 420,
     recommendedOrderQty: 200,
@@ -193,7 +195,7 @@ export const CRITICAL_CONSUMABLES: CriticalConsumableDef[] = [
     linkedOcCode: 'OC-653-F02-M03',
     linkedOcItemId: 'OC-MAT-FASE_II-3',
     phases: ['FASE_II'],
-    defaultInitialStock: 32,
+    defaultInitialStock: 0,
     defaultReorderPoint: 14,
     defaultMaxStock: 48,
     recommendedOrderQty: 20,
@@ -210,7 +212,7 @@ export const CRITICAL_CONSUMABLES: CriticalConsumableDef[] = [
     linkedOcCode: 'OC-653-F05-M02',
     linkedOcItemId: 'OC-MAT-FASE_V-2',
     phases: ['FASE_V'],
-    defaultInitialStock: 160,
+    defaultInitialStock: 0,
     defaultReorderPoint: 75,
     defaultMaxStock: 240,
     recommendedOrderQty: 100,
@@ -227,7 +229,7 @@ export const CRITICAL_CONSUMABLES: CriticalConsumableDef[] = [
     linkedOcCode: 'OC-653-F05-M04',
     linkedOcItemId: 'OC-MAT-FASE_V-4',
     phases: ['FASE_V'],
-    defaultInitialStock: 260,
+    defaultInitialStock: 0,
     defaultReorderPoint: 120,
     defaultMaxStock: 380,
     recommendedOrderQty: 160,
@@ -270,10 +272,11 @@ export function createDefaultConsumablesConfig(): Record<string, ConsumableInven
   const cfg: Record<string, ConsumableInventoryOverride> = {};
   CRITICAL_CONSUMABLES.forEach((item) => {
     cfg[item.id] = {
-      initialStock: item.defaultInitialStock,
+      initialStock: 0,
       reorderPoint: item.defaultReorderPoint,
       maxStock: item.defaultMaxStock,
       receivedRestock: 0,
+      stockInitialized: false,
     };
   });
   return cfg;
@@ -330,19 +333,25 @@ export function loadConsumablesConfig(): Record<string, ConsumableInventoryOverr
     for (const item of CRITICAL_CONSUMABLES) {
       const ov = parsed?.[item.id];
       if (ov) {
+        const initVal = Number.isFinite(Number(ov.initialStock))
+          ? Math.max(0, Number(ov.initialStock))
+          : 0;
+        const restockVal = Number.isFinite(Number(ov.receivedRestock))
+          ? Math.max(0, Number(ov.receivedRestock))
+          : 0;
         merged[item.id] = {
-          initialStock: Number.isFinite(Number(ov.initialStock))
-            ? Math.max(0, Number(ov.initialStock))
-            : item.defaultInitialStock,
+          initialStock: initVal,
           reorderPoint: Number.isFinite(Number(ov.reorderPoint))
             ? Math.max(0, Number(ov.reorderPoint))
             : item.defaultReorderPoint,
           maxStock: Number.isFinite(Number(ov.maxStock))
             ? Math.max(1, Number(ov.maxStock))
             : item.defaultMaxStock,
-          receivedRestock: Number.isFinite(Number(ov.receivedRestock))
-            ? Math.max(0, Number(ov.receivedRestock))
-            : 0,
+          receivedRestock: restockVal,
+          stockInitialized:
+            typeof ov.stockInitialized === 'boolean'
+              ? ov.stockInitialized
+              : initVal > 0 || restockVal > 0,
         };
       }
     }
@@ -481,6 +490,7 @@ export function evaluateConsumablesInventory(params: {
   belowReorderItems: EvaluatedConsumableStatus[];
   nearReorderItems: EvaluatedConsumableStatus[];
   aboveMaxItems: EvaluatedConsumableStatus[];
+  uninitializedItems: EvaluatedConsumableStatus[];
   belowByOcItemId: Map<string, EvaluatedConsumableStatus[]>;
 } {
   const { configMap, logEntries, workOrders, fieldStateMap, todayYmd = getLocalYmdWithOffset(0) } =
@@ -491,10 +501,11 @@ export function evaluateConsumablesInventory(params: {
 
   const items: EvaluatedConsumableStatus[] = CRITICAL_CONSUMABLES.map((def) => {
     const cfg = configMap[def.id] ?? {
-      initialStock: def.defaultInitialStock,
+      initialStock: 0,
       reorderPoint: def.defaultReorderPoint,
       maxStock: def.defaultMaxStock,
       receivedRestock: 0,
+      stockInitialized: false,
     };
     const resolvedMaxStock =
       typeof cfg.maxStock === 'number' && Number.isFinite(cfg.maxStock) && cfg.maxStock > 0
@@ -511,6 +522,12 @@ export function evaluateConsumablesInventory(params: {
       0,
       Math.round((cfg.initialStock + cfg.receivedRestock - totalConsumed) * 10) / 10
     );
+
+    const stockInitialized =
+      Boolean(cfg.stockInitialized) ||
+      cfg.initialStock > 0 ||
+      cfg.receivedRestock > 0 ||
+      totalConsumed > 0;
 
     const uniqueDates = new Set(itemLogs.map((l) => l.dateYmd));
     const avgDailyBurn =
@@ -558,11 +575,14 @@ export function evaluateConsumablesInventory(params: {
 
     const effectiveDailyBurn = avgDailyBurn > 0 ? avgDailyBurn : def.dailyBurnHint;
     const daysOfCover =
-      effectiveDailyBurn > 0 ? Math.round((currentStock / effectiveDailyBurn) * 10) / 10 : null;
+      stockInitialized && effectiveDailyBurn > 0
+        ? Math.round((currentStock / effectiveDailyBurn) * 10) / 10
+        : null;
 
-    const isBelowReorderPoint = currentStock <= cfg.reorderPoint;
-    const isNearReorderPoint = !isBelowReorderPoint && currentStock <= cfg.reorderPoint * 1.25;
-    const isAboveMaxStock = currentStock > resolvedMaxStock;
+    const isBelowReorderPoint = stockInitialized && currentStock <= cfg.reorderPoint;
+    const isNearReorderPoint =
+      stockInitialized && !isBelowReorderPoint && currentStock <= cfg.reorderPoint * 1.25;
+    const isAboveMaxStock = stockInitialized && currentStock > resolvedMaxStock;
     const excessAboveMaxQty = isAboveMaxStock
       ? Math.round((currentStock - resolvedMaxStock) * 10) / 10
       : 0;
@@ -648,6 +668,7 @@ export function evaluateConsumablesInventory(params: {
       isBelowReorderPoint,
       isNearReorderPoint,
       isAboveMaxStock,
+      stockInitialized,
       excessAboveMaxQty,
       deficitQty,
       stockPctOfInitial,
@@ -658,6 +679,7 @@ export function evaluateConsumablesInventory(params: {
   const belowReorderItems = items.filter((i) => i.isBelowReorderPoint);
   const nearReorderItems = items.filter((i) => i.isNearReorderPoint);
   const aboveMaxItems = items.filter((i) => i.isAboveMaxStock);
+  const uninitializedItems = items.filter((i) => !i.stockInitialized);
 
   const belowByOcItemId = new Map<string, EvaluatedConsumableStatus[]>();
   belowReorderItems.forEach((entry) => {
@@ -671,6 +693,7 @@ export function evaluateConsumablesInventory(params: {
     belowReorderItems,
     nearReorderItems,
     aboveMaxItems,
+    uninitializedItems,
     belowByOcItemId,
   };
 }

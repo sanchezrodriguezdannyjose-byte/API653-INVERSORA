@@ -6,8 +6,10 @@ import {
   Import,
   Plus,
   RefreshCw,
+  ShieldCheck,
   ShoppingCart,
   Trash2,
+  Warehouse,
 } from 'lucide-react';
 import { OfficialLogo } from '../OfficialLogo';
 import {
@@ -26,6 +28,12 @@ import {
   formatNextRequisitionCode,
 } from '../../utils/procuraMasterStorage';
 import {
+  GeneralInventoryItem,
+  InventoryCoverageMatch,
+  MatchableConsumableItem,
+  matchRequirementAgainstInventory,
+} from '../../utils/generalInventoryStorage';
+import {
   exportProcuraRequisitionDocx,
   exportProcuraRequisitionPdf,
 } from '../../utils/procuraExports';
@@ -35,6 +43,8 @@ interface ProcuraRequisitionTabProps {
   masterItems: ProcuraMasterItem[];
   suppliers: ProcuraSupplierRecord[];
   catalogs: ProcuraCatalogConfig;
+  generalInventory?: GeneralInventoryItem[];
+  criticalConsumables?: MatchableConsumableItem[];
   onChangeRequisitions: (next: ProcuraRequisitionDoc[]) => void;
   onPushRequisitionToMaster?: (req: ProcuraRequisitionDoc) => void;
   onGeneratePurchaseOrderFromReq: (req: ProcuraRequisitionDoc, supplierName: string) => void;
@@ -53,6 +63,8 @@ export function ProcuraRequisitionTab({
   masterItems,
   suppliers,
   catalogs,
+  generalInventory = [],
+  criticalConsumables = [],
   onChangeRequisitions,
   onPushRequisitionToMaster,
   onGeneratePurchaseOrderFromReq,
@@ -73,6 +85,54 @@ export function ProcuraRequisitionTab({
   const totals = useMemo(
     () => (activeReq ? computeRequisitionTotals(activeReq) : null),
     [activeReq]
+  );
+
+  const coverageByLineId = useMemo(() => {
+    const map = new Map<string, InventoryCoverageMatch>();
+    if (!activeReq) return map;
+    activeReq.lines.forEach((line) => {
+      map.set(
+        line.id,
+        matchRequirementAgainstInventory({
+          description: line.description,
+          partNumber: line.requisitionRef,
+          requiredQty: line.quantity,
+          generalItems: generalInventory,
+          criticalConsumables,
+        })
+      );
+    });
+    return map;
+  }, [activeReq, generalInventory, criticalConsumables]);
+
+  const inventoryAudit = useMemo(() => {
+    if (!activeReq) {
+      return { linesWithStock: 0, fullyCoveredLines: 0, avoidedCostUsd: 0 };
+    }
+    let linesWithStock = 0;
+    let fullyCoveredLines = 0;
+    let avoidedCostUsd = 0;
+    activeReq.lines.forEach((l) => {
+      if (l.status === 'Cancelado') return;
+      const cov = coverageByLineId.get(l.id);
+      if (cov && cov.coveredQty > 0) {
+        linesWithStock += 1;
+        if (cov.netToBuyQty === 0) fullyCoveredLines += 1;
+        avoidedCostUsd += cov.coveredQty * computeRequisitionLineBestUnitUsd(l);
+      }
+    });
+    return {
+      linesWithStock,
+      fullyCoveredLines,
+      avoidedCostUsd: Math.round(avoidedCostUsd * 100) / 100,
+    };
+  }, [activeReq, coverageByLineId]);
+
+  const hasAnyWarehouseStock = useMemo(
+    () =>
+      generalInventory.some((g) => g.currentStock > 0) ||
+      criticalConsumables.some((c) => c.stockInitialized !== false && c.currentStock > 0),
+    [generalInventory, criticalConsumables]
   );
 
   const awardedSuppliersInReq = useMemo(() => {
@@ -143,6 +203,43 @@ export function ProcuraRequisitionTab({
     });
     updateActiveReq({ lines: nextLines });
     onNotify('ok', `${updatedCount} renglón(es) adjudicados automáticamente al menor precio.`);
+  };
+
+  const handleApplyNetMissingQuantities = () => {
+    if (!activeReq) return;
+    let adjustedCount = 0;
+    let cancelledCount = 0;
+    const nextLines = activeReq.lines.map((l) => {
+      if (l.status === 'Cancelado') return l;
+      const cov = coverageByLineId.get(l.id);
+      if (!cov || cov.coveredQty <= 0) return l;
+      if (cov.netToBuyQty <= 0) {
+        cancelledCount += 1;
+        return {
+          ...l,
+          status: 'Cancelado' as const,
+        };
+      }
+      if (cov.netToBuyQty < l.quantity) {
+        adjustedCount += 1;
+        return {
+          ...l,
+          quantity: cov.netToBuyQty,
+        };
+      }
+      return l;
+    });
+
+    if (adjustedCount === 0 && cancelledCount === 0) {
+      onNotify('ok', 'Todos los renglones ya reflejan el faltante neto por comprar.');
+      return;
+    }
+
+    updateActiveReq({ lines: nextLines });
+    onNotify(
+      'ok',
+      `Stock descontado: ${cancelledCount} ítem(s) cubiertos omitidos y ${adjustedCount} ajustados al faltante neto.`
+    );
   };
 
   const handleCreateNewRequisition = () => {
@@ -494,6 +591,46 @@ export function ProcuraRequisitionTab({
           </div>
         </div>
 
+        {/* Anti-Duplicate Warehouse Coverage Alert Strip */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs ${
+            inventoryAudit.linesWithStock > 0
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+              : 'border-slate-200 bg-white text-slate-600'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {inventoryAudit.linesWithStock > 0 ? (
+              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+            ) : (
+              <Warehouse className="h-4 w-4 shrink-0 text-slate-400" />
+            )}
+            {inventoryAudit.linesWithStock > 0 ? (
+              <span>
+                <strong>Control Anti-Duplicidad de Compras:</strong>{' '}
+                {inventoryAudit.linesWithStock} renglón(es) con existencia en almacén ({inventoryAudit.fullyCoveredLines} cubierto(s) al 100%) — Ahorro evitado estimado:{' '}
+                <strong className="font-mono">{fmtUsd(inventoryAudit.avoidedCostUsd)}</strong>.
+              </span>
+            ) : (
+              <span>
+                <strong>Cruce con Almacén:</strong>{' '}
+                {hasAnyWarehouseStock
+                  ? 'Sin coincidencias en existencia para los renglones actuales.'
+                  : 'Inventario General y Consumibles en cero (registros por ingresarse).'}
+              </span>
+            )}
+          </div>
+          {inventoryAudit.linesWithStock > 0 && (
+            <button
+              type="button"
+              onClick={handleApplyNetMissingQuantities}
+              className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-800"
+            >
+              Aplicar Faltante Neto (Solo lo que Falta)
+            </button>
+          )}
+        </div>
+
         {/* Import Picker Drawer */}
         {showImportMaster && (
           <div className="border-b border-sky-200 bg-sky-50/70 p-4">
@@ -540,9 +677,9 @@ export function ProcuraRequisitionTab({
           </div>
         )}
 
-        {/* 16-Column 2-Tier Grouped Header Table */}
+        {/* 18-Column 2-Tier Grouped Header Table */}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1720px] border-collapse text-left text-[11px]">
+          <table className="w-full min-w-[1860px] border-collapse text-left text-[11px]">
             <thead>
               <tr className="text-[10px] font-bold uppercase tracking-wider text-white">
                 <th colSpan={6} className="border border-slate-400/40 bg-[#1B365D] px-2 py-1.5 text-center">
@@ -557,7 +694,7 @@ export function ProcuraRequisitionTab({
                 <th colSpan={2} className="border border-slate-400/40 bg-[#2B4C7E] px-2 py-1.5 text-center">
                   COTIZACIÓN 3
                 </th>
-                <th colSpan={5} className="border border-slate-400/40 bg-[#1B365D] px-2 py-1.5 text-center">
+                <th colSpan={6} className="border border-slate-400/40 bg-[#1B365D] px-2 py-1.5 text-center">
                   ADJUDICACIÓN Y CONTROL DE PROCURA
                 </th>
               </tr>
@@ -576,6 +713,7 @@ export function ProcuraRequisitionTab({
                 <th className="border border-slate-400/40 px-2 py-2 text-right">Cotiz. 3 (Unit. $)</th>
                 <th className="border border-slate-400/40 px-2 py-2 text-right">Mejor Precio Unit. ($)</th>
                 <th className="border border-slate-400/40 px-2 py-2 text-right">Total Estimado ($)</th>
+                <th className="border border-slate-400/40 px-2 py-2 text-center">Existencia / Comprar</th>
                 <th className="border border-slate-400/40 px-2 py-2 text-center">Proveedor Adjudicado</th>
                 <th className="border border-slate-400/40 px-2 py-2 text-center">Estatus</th>
                 <th className="border border-slate-400/40 px-2 py-2 text-center">Acción</th>
@@ -586,6 +724,7 @@ export function ProcuraRequisitionTab({
                 const best = computeRequisitionLineBestUnitUsd(l);
                 const rowTotal = l.status === 'Cancelado' ? 0 : Math.round(best * l.quantity * 100) / 100;
                 const isWin = (q: number) => q > 0 && best > 0 && Math.abs(q - best) < 0.005;
+                const cov = coverageByLineId.get(l.id);
                 return (
                   <tr key={l.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
                     <td className="border border-slate-200 px-2 py-1.5 text-center font-mono font-bold text-slate-900">
@@ -711,6 +850,43 @@ export function ProcuraRequisitionTab({
                     </td>
                     <td className="border border-slate-200 px-2 py-1.5 text-right font-mono font-extrabold tabular-nums text-[#1B365D]">
                       {rowTotal > 0 ? fmtUsd(rowTotal) : l.status === 'Cancelado' ? '$0.00' : '—'}
+                    </td>
+                    <td className="border border-slate-200 px-1.5 py-1.5 whitespace-nowrap">
+                      {cov && cov.coverageStatus === 'cubierto' ? (
+                        <div className="flex items-center gap-1">
+                          <span className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
+                            En Stock ({cov.availableStock}) · Comprar 0
+                          </span>
+                          {l.status !== 'Cancelado' && (
+                            <button
+                              type="button"
+                              onClick={() => updateLine(l.id, { status: 'Cancelado' })}
+                              className="rounded border border-emerald-400 bg-white px-1.5 py-0.5 text-[10px] font-bold text-emerald-900 hover:bg-emerald-100"
+                            >
+                              Omitir
+                            </button>
+                          )}
+                        </div>
+                      ) : cov && cov.coverageStatus === 'parcial' ? (
+                        <div className="flex items-center gap-1">
+                          <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                            Disp: {cov.availableStock} · Falta: {cov.netToBuyQty}
+                          </span>
+                          {l.status !== 'Cancelado' && (
+                            <button
+                              type="button"
+                              onClick={() => updateLine(l.id, { quantity: cov.netToBuyQty })}
+                              className="rounded border border-amber-400 bg-white px-1.5 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100"
+                            >
+                              Solo {cov.netToBuyQty}
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-slate-400">
+                          0 disp. · Comprar {l.quantity}
+                        </span>
+                      )}
                     </td>
                     <td className="border border-slate-200 px-1.5 py-1.5">
                       <input

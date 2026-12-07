@@ -92,6 +92,13 @@ import {
   saveMaterialReceiptLogs,
   saveReplenishmentOrders,
 } from '../../utils/consumablesInventory';
+import {
+  GeneralInventoryItem,
+  loadGeneralInventory,
+  matchRequirementAgainstInventory,
+  saveGeneralInventory,
+} from '../../utils/generalInventoryStorage';
+import { ProcuraGeneralInventoryTab } from './ProcuraGeneralInventoryTab';
 import { TankCircularProgress } from '../TankCircularProgress';
 import {
   MM001_SYSTEM_LABELS,
@@ -778,12 +785,20 @@ export interface ProcurementModuleViewProps {
   fieldStateMap?: FieldStateMap;
   inventoryEval?: ReturnType<typeof evaluateConsumablesInventory>;
   logEntries?: DailyConsumptionLogEntry[];
+  generalInventory?: GeneralInventoryItem[];
   programEpoch?: number;
   initialSubView?: ProcurementSubTab;
   tankApi653Evaluations?: TankApi653EvaluationsMap;
   onLogConsumption?: (entry: Omit<DailyConsumptionLogEntry, 'id' | 'createdAt'>) => void;
   onDeleteConsumptionLog?: (id: string) => void;
   onUpdateReorderPoint?: (consumableId: string, nextReorderPoint: number) => void;
+  onUpdateInitialStock?: (
+    consumableId: string,
+    nextInitialStock: number,
+    markInitialized?: boolean
+  ) => void;
+  onResetConsumablesToZero?: () => void;
+  onChangeGeneralInventory?: (next: GeneralInventoryItem[]) => void;
   onReceiveRestock?: (consumableId: string, addedQty: number) => void;
   onLockModule?: () => void;
 }
@@ -793,17 +808,36 @@ export function ProcurementModuleView({
   fieldStateMap = {},
   inventoryEval: externalInventoryEval,
   logEntries: externalLogEntries,
+  generalInventory: externalGeneralInventory,
   programEpoch = 0,
   initialSubView,
   tankApi653Evaluations,
   onLogConsumption,
   onDeleteConsumptionLog,
   onUpdateReorderPoint,
+  onUpdateInitialStock,
+  onResetConsumablesToZero,
+  onChangeGeneralInventory,
   onReceiveRestock,
   onLockModule,
 }: ProcurementModuleViewProps = {}) {
   const [activeSubView, setActiveSubView] = useState<ProcurementSubTab>(
     initialSubView ?? 'inventario'
+  );
+  const [localGeneralInventory, setLocalGeneralInventory] = useState<GeneralInventoryItem[]>(
+    loadGeneralInventory
+  );
+  const resolvedGeneralInventory = externalGeneralInventory ?? localGeneralInventory;
+  const handleUpdateGeneralInventory = useCallback(
+    (next: GeneralInventoryItem[]) => {
+      if (onChangeGeneralInventory) {
+        onChangeGeneralInventory(next);
+      } else {
+        setLocalGeneralInventory(next);
+        saveGeneralInventory(next);
+      }
+    },
+    [onChangeGeneralInventory]
   );
   const [phaseFilter, setPhaseFilter] = useState<'Todas' | PhaseId>('Todas');
   const [query, setQuery] = useState<string>('');
@@ -1550,6 +1584,8 @@ export function ProcurementModuleView({
   const procuredCount = procurementItems.filter((i) => procuredMap[i.id]).length;
   const criticalCount = fallbackEval.belowReorderItems.length;
   const overMaxCount = fallbackEval.aboveMaxItems.length;
+  const uninitializedCount = fallbackEval.uninitializedItems.length;
+  const initializedCount = fallbackEval.items.length - uninitializedCount;
 
   const urgentSuggestionsCount = useMemo(
     () =>
@@ -2155,6 +2191,16 @@ export function ProcurementModuleView({
                   <AlertTriangle className="h-3 w-3" />
                   {overMaxCount} Sobrestock
                 </span>
+              ) : uninitializedCount === fallbackEval.items.length ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-slate-800">
+                  <ClipboardEdit className="h-3 w-3" />
+                  Inventario en Cero · Registros por Ingresar
+                </span>
+              ) : uninitializedCount > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-900">
+                  <ClipboardEdit className="h-3 w-3" />
+                  Inventario Parcial · {initializedCount}/{fallbackEval.items.length} Ingresados
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-emerald-900">
                   <Check className="h-3 w-3" />
@@ -2163,8 +2209,7 @@ export function ProcurementModuleView({
               )}
             </div>
             <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
-              Control en tiempo real contra consumibles críticos (mínimo punto de pedido y stock
-              máximo) ·{' '}
+              Control en tiempo real contra consumibles críticos e inventario general (desde cero, solo comprar faltantes) ·{' '}
               <span className="font-semibold text-emerald-700">
                 {procuredCount} / {procurementItems.length} requisiciones OC validadas
               </span>
@@ -3710,16 +3755,17 @@ export function ProcurementModuleView({
           )}
         </div>
       ) : activeSubView === 'inventario' ? (
+        <div className="space-y-4">
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           {/* Left 8 cols: Critical Consumables Reorder Table */}
           <section className="sgm-card overflow-hidden xl:col-span-8">
-            <div className="sgm-section-header">
+            <div className="sgm-section-header flex-wrap gap-2">
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wide text-slate-900">
-                  Stock Crítico vs Punto de Pedido (Descuento por Bitácora)
+                  Consumibles Críticos vs Punto de Pedido (Inicio desde Cero)
                 </h4>
                 <p className="text-[11px] text-slate-500">
-                  Cuando el inventario cae por debajo del punto de pedido se activa el badge rojo de reposición urgente.
+                  Ingrese la existencia inicial real en almacén (o confirme 0 si no hay stock) para evaluar Rango Óptimo y evitar compras duplicadas.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -3737,18 +3783,36 @@ export function ProcurementModuleView({
                     {cat}
                   </button>
                 ))}
+                {onResetConsumablesToZero && (
+                  <button
+                    type="button"
+                    onClick={onResetConsumablesToZero}
+                    title="Reiniciar inventario inicial y registros de consumibles a cero"
+                    className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Poner en Cero
+                  </button>
+                )}
               </div>
             </div>
 
+            {uninitializedCount > 0 && (
+              <div className="border-b border-amber-200 bg-amber-50/70 px-4 py-2 text-[11.5px] font-semibold text-amber-950">
+                {uninitializedCount} de {fallbackEval.items.length} consumibles están en cero por ingresar. Registre la existencia física real en la columna &ldquo;Existencia Inicial&rdquo; o pulse &ldquo;Confirmar 0&rdquo; si requiere compra.
+              </div>
+            )}
+
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+              <table className="w-full min-w-[880px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="sgm-table-head">
                     <th className="px-3.5 py-2.5">Consumible Crítico</th>
-                    <th className="px-3.5 py-2.5 text-right">Cons. Bitácora</th>
-                    <th className="px-3.5 py-2.5 text-right">Stock Actual</th>
-                    <th className="px-3.5 py-2.5 text-right">Punto Pedido</th>
-                    <th className="px-3.5 py-2.5 text-center">Estado Alerta</th>
+                    <th className="px-3 py-2.5 text-right">Existencia Inicial</th>
+                    <th className="px-3 py-2.5 text-right">Cons. Bitácora</th>
+                    <th className="px-3 py-2.5 text-right">Stock Actual</th>
+                    <th className="px-3 py-2.5 text-right">Punto Pedido</th>
+                    <th className="px-3 py-2.5 text-center">Estado Alerta</th>
                     <th className="px-3.5 py-2.5 text-right">Acciones</th>
                   </tr>
                 </thead>
@@ -3757,11 +3821,13 @@ export function ProcurementModuleView({
                     <tr
                       key={item.def.id}
                       className={
-                        item.isBelowReorderPoint
-                          ? 'bg-rose-50/70'
-                          : item.isNearReorderPoint
-                            ? 'bg-amber-50/40'
-                            : 'hover:bg-slate-50'
+                        !item.stockInitialized
+                          ? 'bg-slate-50/60 hover:bg-slate-100/70'
+                          : item.isBelowReorderPoint
+                            ? 'bg-rose-50/70'
+                            : item.isNearReorderPoint
+                              ? 'bg-amber-50/40'
+                              : 'hover:bg-slate-50'
                       }
                     >
                       <td className="px-3.5 py-2.5">
@@ -3787,7 +3853,34 @@ export function ProcurementModuleView({
                         </div>
                       </td>
 
-                      <td className="whitespace-nowrap px-3.5 py-2.5 text-right font-mono tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums">
+                        {onUpdateInitialStock ? (
+                          <div className="inline-flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={item.initialStock}
+                              onChange={(e) =>
+                                onUpdateInitialStock(
+                                  item.def.id,
+                                  Math.max(0, Number(e.target.value) || 0),
+                                  true
+                                )
+                              }
+                              aria-label={`Existencia inicial para ${item.def.name}`}
+                              className="w-16 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs font-bold text-slate-900 focus:border-sky-600 focus:outline-none"
+                            />
+                            <span className="text-[10.5px] text-slate-500">{item.def.unit}</span>
+                          </div>
+                        ) : (
+                          <span>
+                            {item.initialStock} {item.def.unit}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums">
                         <div className="font-bold text-slate-900">
                           {item.totalConsumed} {item.def.unit}
                         </div>
@@ -3796,16 +3889,18 @@ export function ProcurementModuleView({
                         </div>
                       </td>
 
-                      <td className="whitespace-nowrap px-3.5 py-2.5 text-right font-mono tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums">
                         <div
                           className={`text-sm font-bold ${
-                            item.isBelowReorderPoint
-                              ? 'text-rose-700'
-                              : item.isAboveMaxStock
-                                ? 'text-amber-700'
-                                : item.isNearReorderPoint
+                            !item.stockInitialized
+                              ? 'text-slate-600'
+                              : item.isBelowReorderPoint
+                                ? 'text-rose-700'
+                                : item.isAboveMaxStock
                                   ? 'text-amber-700'
-                                  : 'text-emerald-700'
+                                  : item.isNearReorderPoint
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
                           }`}
                         >
                           {item.currentStock} / {item.maxStock} {item.def.unit}
@@ -3813,20 +3908,22 @@ export function ProcurementModuleView({
                         <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-slate-200 ml-auto">
                           <div
                             className={`h-full ${
-                              item.isBelowReorderPoint
-                                ? 'bg-rose-600'
-                                : item.isAboveMaxStock
-                                  ? 'bg-amber-600'
-                                  : item.isNearReorderPoint
-                                    ? 'bg-amber-500'
-                                    : 'bg-emerald-600'
+                              !item.stockInitialized
+                                ? 'bg-slate-400'
+                                : item.isBelowReorderPoint
+                                  ? 'bg-rose-600'
+                                  : item.isAboveMaxStock
+                                    ? 'bg-amber-600'
+                                    : item.isNearReorderPoint
+                                      ? 'bg-amber-500'
+                                      : 'bg-emerald-600'
                             }`}
                             style={{ width: `${item.stockPctOfInitial}%` }}
                           />
                         </div>
                       </td>
 
-                      <td className="whitespace-nowrap px-3.5 py-2.5 text-right font-mono tabular-nums">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums">
                         {onUpdateReorderPoint ? (
                           <div className="inline-flex items-center gap-1">
                             <input
@@ -3852,8 +3949,12 @@ export function ProcurementModuleView({
                         )}
                       </td>
 
-                      <td className="whitespace-nowrap px-3.5 py-2.5 text-center">
-                        {item.isBelowReorderPoint ? (
+                      <td className="whitespace-nowrap px-3 py-2.5 text-center">
+                        {!item.stockInitialized ? (
+                          <span className="inline-flex items-center rounded border border-slate-300 bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                            POR INGRESAR (0)
+                          </span>
+                        ) : item.isBelowReorderPoint ? (
                           <span className="inline-flex items-center gap-1 rounded bg-rose-600 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
                             <AlertTriangle className="h-3 w-3" />
                             BAJO PUNTO PEDIDO
@@ -3876,6 +3977,16 @@ export function ProcurementModuleView({
 
                       <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {!item.stockInitialized && onUpdateInitialStock && (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateInitialStock(item.def.id, 0, true)}
+                              title="Confirmar que actualmente hay 0 existencias en almacén"
+                              className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10.5px] font-bold text-amber-900 hover:bg-amber-100"
+                            >
+                              Confirmar 0
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleOpenQuickConsumption(item)}
@@ -4076,6 +4187,14 @@ export function ProcurementModuleView({
               </div>
             </div>
           </section>
+        </div>
+
+          {/* Inventario General de Almacén (Desde Cero) */}
+          <ProcuraGeneralInventoryTab
+            items={resolvedGeneralInventory}
+            onChangeItems={handleUpdateGeneralInventory}
+            compactHeader
+          />
         </div>
       ) : activeSubView === 'qr_recepcion' ? (
         <div className="space-y-4">
@@ -4812,6 +4931,13 @@ export function ProcurementModuleView({
                 {filtered.map((item) => {
                   const isDone = Boolean(procuredMap[item.id]);
                   const linkedAlerts = fallbackEval.belowByOcItemId.get(item.id) ?? [];
+                  const invMatch = matchRequirementAgainstInventory({
+                    description: item.description,
+                    partNumber: item.ocCode,
+                    requiredQty: 1,
+                    generalItems: resolvedGeneralInventory,
+                    criticalConsumables: fallbackEval.items,
+                  });
                   return (
                     <tr
                       key={item.id}
@@ -4842,6 +4968,11 @@ export function ProcurementModuleView({
                       </td>
                       <td className="px-4 py-3 leading-relaxed text-slate-900">
                         <div>{item.description}</div>
+                        {invMatch.availableStock > 0 && (
+                          <div className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-900">
+                            En Inventario ({invMatch.matchedItemCode}): {invMatch.availableStock} en existencia — Verificar antes de comprar
+                          </div>
+                        )}
                         {linkedAlerts.length > 0 && (
                           <div className="mt-1 text-[11px] font-semibold text-rose-700">
                             Alerta Stock: {linkedAlerts.map((a) => `${a.def.name} (${a.currentStock}/${a.reorderPoint} ${a.def.unit})`).join(' · ')}
