@@ -906,7 +906,7 @@ export function ProcurementManagementModuleView({
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100"
               >
                 <Globe2 className="h-3.5 w-3.5" />
-                Conectar en Línea (Google)
+                Conectar en Línea
               </button>
             )}
 
