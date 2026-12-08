@@ -1,0 +1,699 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Global Security & Identity Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailStr(val) {
+      return val is string && val.size() >= 3 && val.size() <= 160 && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNonNegNum(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'sanchezrodriguezdannyjose@gmail.com';
+    }
+
+    function hasActiveMemberDoc() {
+      return exists(/databases/$(database)/documents/procura_members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/procura_members/$(request.auth.uid)).data.active == true;
+    }
+
+    function memberRole() {
+      return get(/databases/$(database)/documents/procura_members/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrapAdmin() ||
+        (hasActiveMemberDoc() && memberRole() == 'admin')
+      );
+    }
+
+    function isAuthorizedProcuraReader() {
+      return isVerifiedUser() && (
+        isBootstrapAdmin() ||
+        hasActiveMemberDoc()
+      );
+    }
+
+    function isAuthorizedProcuraWriter() {
+      return isVerifiedUser() && (
+        isBootstrapAdmin() ||
+        (hasActiveMemberDoc() && (memberRole() == 'admin' || memberRole() == 'editor'))
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Phase 4)
+    // -------------------------------------------------------------------------
+    function isValidProcuraMember(data) {
+      return data.keys().hasAll([
+          'uid', 'emailLower', 'fullName', 'roleTitle', 'role',
+          'active', 'inviteId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'emailLower', 'fullName', 'roleTitle', 'role',
+          'active', 'inviteId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidEmailStr(data.emailLower) &&
+        isValidStr(data.fullName, 1, 120) &&
+        isValidStr(data.roleTitle, 1, 120) &&
+        data.role in ['admin', 'editor', 'viewer'] &&
+        data.active is bool &&
+        isValidStr(data.inviteId, 0, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProcuraInvite(data) {
+      return data.keys().hasAll([
+          'inviteId', 'emailLower', 'fullName', 'roleTitle', 'role',
+          'active', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'inviteId', 'emailLower', 'fullName', 'roleTitle', 'role',
+          'active', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.inviteId) &&
+        isValidEmailStr(data.emailLower) &&
+        isValidStr(data.fullName, 1, 120) &&
+        isValidStr(data.roleTitle, 1, 120) &&
+        data.role in ['admin', 'editor', 'viewer'] &&
+        data.active is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProcuraMasterItem(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'itemNumber', 'requisitionNumber', 'department',
+          'category', 'description', 'priority', 'requestDateYmd', 'responseDateYmd',
+          'quantity', 'unit', 'quote1Usd', 'quote2Usd', 'quote3Usd',
+          'totalEstimatedUsd', 'status', 'selectedSupplier', 'observations',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'itemNumber', 'requisitionNumber', 'department',
+          'category', 'description', 'priority', 'requestDateYmd', 'responseDateYmd',
+          'quantity', 'unit', 'quote1Usd', 'quote2Usd', 'quote3Usd',
+          'totalEstimatedUsd', 'status', 'selectedSupplier', 'observations',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidNonNegNum(data.itemNumber) &&
+        isValidStr(data.requisitionNumber, 0, 64) &&
+        isValidStr(data.department, 0, 80) &&
+        isValidStr(data.category, 0, 80) &&
+        isValidStr(data.description, 0, 1000) &&
+        isValidStr(data.priority, 0, 48) &&
+        isValidStr(data.requestDateYmd, 0, 20) &&
+        isValidStr(data.responseDateYmd, 0, 20) &&
+        isValidNonNegNum(data.quantity) &&
+        isValidStr(data.unit, 0, 32) &&
+        isValidNonNegNum(data.quote1Usd) &&
+        isValidNonNegNum(data.quote2Usd) &&
+        isValidNonNegNum(data.quote3Usd) &&
+        isValidNonNegNum(data.totalEstimatedUsd) &&
+        isValidStr(data.status, 0, 48) &&
+        isValidStr(data.selectedSupplier, 0, 200) &&
+        isValidStr(data.observations, 0, 1500) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSignatoriesMap(sig) {
+      return sig is map &&
+        sig.keys().hasAll([
+          'solicitadoNombre', 'solicitadoCargo', 'elaboradoNombre', 'elaboradoCargo',
+          'verificadoNombre', 'verificadoCargo', 'aprobadoNombre', 'aprobadoCargo'
+        ]) &&
+        sig.keys().hasOnly([
+          'solicitadoNombre', 'solicitadoCargo', 'elaboradoNombre', 'elaboradoCargo',
+          'verificadoNombre', 'verificadoCargo', 'aprobadoNombre', 'aprobadoCargo'
+        ]) &&
+        isValidStr(sig.solicitadoNombre, 0, 120) &&
+        isValidStr(sig.solicitadoCargo, 0, 120) &&
+        isValidStr(sig.elaboradoNombre, 0, 120) &&
+        isValidStr(sig.elaboradoCargo, 0, 120) &&
+        isValidStr(sig.verificadoNombre, 0, 120) &&
+        isValidStr(sig.verificadoCargo, 0, 120) &&
+        isValidStr(sig.aprobadoNombre, 0, 120) &&
+        isValidStr(sig.aprobadoCargo, 0, 120);
+    }
+
+    function isValidProcuraRequisition(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'issueDateYmd', 'executionWeek',
+          'requestingArea', 'priority', 'currency', 'applyIva', 'technicalNotes',
+          'lines', 'signatories', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'issueDateYmd', 'executionWeek',
+          'requestingArea', 'priority', 'currency', 'applyIva', 'technicalNotes',
+          'lines', 'signatories', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 1, 64) &&
+        isValidStr(data.issueDateYmd, 0, 20) &&
+        isValidStr(data.executionWeek, 0, 64) &&
+        isValidStr(data.requestingArea, 0, 80) &&
+        isValidStr(data.priority, 0, 48) &&
+        isValidStr(data.currency, 0, 32) &&
+        data.applyIva is bool &&
+        isValidStr(data.technicalNotes, 0, 2000) &&
+        data.lines is list &&
+        data.lines.size() <= 150 &&
+        (data.lines.size() == 0 || (data.lines[0] is map && data.lines[0].id is string && data.lines[0].id.size() <= 128)) &&
+        isValidSignatoriesMap(data.signatories) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProcuraPurchaseOrder(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ocNumber', 'requisitionCode', 'supplierId',
+          'supplierName', 'supplierRif', 'supplierFiscalAddress', 'supplierContact',
+          'supplierPhoneEmail', 'paymentCondition', 'deliveryAddress', 'companyReceiver',
+          'issueDateYmd', 'bankAccountToTransfer', 'bankHolderOrMobilePay', 'supplierQuoteRef',
+          'currency', 'bcvRateVes', 'bcvRateDateYmd', 'autoSyncBcv', 'status',
+          'deliveryDeadline', 'freightUsd', 'applyIva', 'billingClause', 'warrantyClause',
+          'lines', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ocNumber', 'requisitionCode', 'supplierId',
+          'supplierName', 'supplierRif', 'supplierFiscalAddress', 'supplierContact',
+          'supplierPhoneEmail', 'paymentCondition', 'deliveryAddress', 'companyReceiver',
+          'issueDateYmd', 'bankAccountToTransfer', 'bankHolderOrMobilePay', 'supplierQuoteRef',
+          'currency', 'bcvRateVes', 'bcvRateDateYmd', 'autoSyncBcv', 'status',
+          'deliveryDeadline', 'freightUsd', 'applyIva', 'billingClause', 'warrantyClause',
+          'lines', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.ocNumber, 1, 64) &&
+        isValidStr(data.requisitionCode, 0, 64) &&
+        isValidStr(data.supplierId, 0, 128) &&
+        isValidStr(data.supplierName, 0, 200) &&
+        isValidStr(data.supplierRif, 0, 40) &&
+        isValidStr(data.supplierFiscalAddress, 0, 400) &&
+        isValidStr(data.supplierContact, 0, 120) &&
+        isValidStr(data.supplierPhoneEmail, 0, 200) &&
+        isValidStr(data.paymentCondition, 0, 160) &&
+        isValidStr(data.deliveryAddress, 0, 400) &&
+        isValidStr(data.companyReceiver, 0, 200) &&
+        isValidStr(data.issueDateYmd, 0, 20) &&
+        isValidStr(data.bankAccountToTransfer, 0, 200) &&
+        isValidStr(data.bankHolderOrMobilePay, 0, 200) &&
+        isValidStr(data.supplierQuoteRef, 0, 120) &&
+        isValidStr(data.currency, 0, 32) &&
+        isValidNonNegNum(data.bcvRateVes) &&
+        isValidStr(data.bcvRateDateYmd, 0, 20) &&
+        data.autoSyncBcv is bool &&
+        data.status in ['Emitida', 'Aprobada', 'Entregada', 'Cerrada', 'Anulada'] &&
+        isValidStr(data.deliveryDeadline, 0, 120) &&
+        isValidNonNegNum(data.freightUsd) &&
+        data.applyIva is bool &&
+        isValidStr(data.billingClause, 0, 1000) &&
+        isValidStr(data.warrantyClause, 0, 1000) &&
+        data.lines is list &&
+        data.lines.size() <= 150 &&
+        (data.lines.size() == 0 || (data.lines[0] is map && data.lines[0].id is string && data.lines[0].id.size() <= 128)) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProcuraSupplier(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'businessName', 'rif', 'category',
+          'contactName', 'phone', 'email', 'fiscalAddress', 'bankName',
+          'bankAccount', 'mobilePayInfo', 'paymentTerms', 'approved', 'notes',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'businessName', 'rif', 'category',
+          'contactName', 'phone', 'email', 'fiscalAddress', 'bankName',
+          'bankAccount', 'mobilePayInfo', 'paymentTerms', 'approved', 'notes',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 1, 40) &&
+        isValidStr(data.businessName, 0, 200) &&
+        isValidStr(data.rif, 0, 40) &&
+        isValidStr(data.category, 0, 80) &&
+        isValidStr(data.contactName, 0, 120) &&
+        isValidStr(data.phone, 0, 80) &&
+        isValidStr(data.email, 0, 160) &&
+        isValidStr(data.fiscalAddress, 0, 400) &&
+        isValidStr(data.bankName, 0, 120) &&
+        isValidStr(data.bankAccount, 0, 120) &&
+        isValidStr(data.mobilePayInfo, 0, 200) &&
+        isValidStr(data.paymentTerms, 0, 160) &&
+        data.approved is bool &&
+        isValidStr(data.notes, 0, 1000) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGeneralInventoryItem(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'description', 'category', 'unit',
+          'currentStock', 'minStock', 'location', 'condition', 'lastCountDateYmd',
+          'notes', 'updatedAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'description', 'category', 'unit',
+          'currentStock', 'minStock', 'location', 'condition', 'lastCountDateYmd',
+          'notes', 'updatedAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 1, 40) &&
+        isValidStr(data.description, 0, 500) &&
+        isValidStr(data.category, 0, 80) &&
+        isValidStr(data.unit, 0, 32) &&
+        isValidNonNegNum(data.currentStock) &&
+        isValidNonNegNum(data.minStock) &&
+        isValidStr(data.location, 0, 160) &&
+        data.condition in ['Nuevo', 'Operativo', 'En Revisión'] &&
+        isValidStr(data.lastCountDateYmd, 0, 20) &&
+        isValidStr(data.notes, 0, 1000) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProcuraCatalogConfig(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'departments', 'categories', 'priorities', 'units',
+          'defaultBcvRateVes', 'defaultBcvDateYmd', 'defaultPaymentTerms',
+          'defaultDeliveryDeadline', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'departments', 'categories', 'priorities', 'units',
+          'defaultBcvRateVes', 'defaultBcvDateYmd', 'defaultPaymentTerms',
+          'defaultDeliveryDeadline', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        data.departments is list && data.departments.size() <= 40 &&
+        (data.departments.size() == 0 || (data.departments[0] is string && data.departments[0].size() <= 80)) &&
+        data.categories is list && data.categories.size() <= 50 &&
+        (data.categories.size() == 0 || (data.categories[0] is string && data.categories[0].size() <= 80)) &&
+        data.priorities is list && data.priorities.size() <= 20 &&
+        (data.priorities.size() == 0 || (data.priorities[0] is string && data.priorities[0].size() <= 48)) &&
+        data.units is list && data.units.size() <= 50 &&
+        (data.units.size() == 0 || (data.units[0] is string && data.units[0].size() <= 32)) &&
+        isValidNonNegNum(data.defaultBcvRateVes) &&
+        isValidStr(data.defaultBcvDateYmd, 0, 20) &&
+        isValidStr(data.defaultPaymentTerms, 0, 160) &&
+        isValidStr(data.defaultDeliveryDeadline, 0, 160) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProcuraOcSequence(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'lastSeq', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'lastSeq', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        (data.lastSeq is int || data.lastSeq is float) &&
+        data.lastSeq >= 1 &&
+        data.lastSeq <= 99999999 &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProcuraConsumableState(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'initialStock', 'reorderPoint', 'maxStock',
+          'receivedRestock', 'stockInitialized', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'initialStock', 'reorderPoint', 'maxStock',
+          'receivedRestock', 'stockInitialized', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidNonNegNum(data.initialStock) &&
+        isValidNonNegNum(data.reorderPoint) &&
+        isValidNonNegNum(data.maxStock) &&
+        isValidNonNegNum(data.receivedRestock) &&
+        data.stockInitialized is bool &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    match /procura_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerifiedUser() && (
+        isAdmin() ||
+        existing().emailLower == request.auth.token.email.lower()
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        existing().emailLower == request.auth.token.email.lower()
+      );
+      allow create: if isValidId(inviteId) &&
+        isAdmin() &&
+        isValidProcuraInvite(incoming()) &&
+        incoming().inviteId == inviteId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId) &&
+        isAdmin() &&
+        isValidProcuraInvite(incoming()) &&
+        incoming().inviteId == existing().inviteId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'emailLower', 'fullName', 'roleTitle', 'role', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(inviteId) && isAdmin();
+    }
+
+    match /procura_members/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (
+        isOwner(userId) || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        isAdmin() ||
+        existing().uid == request.auth.uid
+      );
+      allow create: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidProcuraMember(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            (userId != request.auth.uid || incoming().emailLower == request.auth.token.email.lower())
+          ) ||
+          (
+            isOwner(userId) &&
+            isBootstrapAdmin() &&
+            incoming().emailLower == request.auth.token.email.lower() &&
+            incoming().role == 'admin' &&
+            incoming().active == true
+          ) ||
+          (
+            isOwner(userId) &&
+            incoming().emailLower == request.auth.token.email.lower() &&
+            incoming().active == true &&
+            isValidId(incoming().inviteId) &&
+            exists(/databases/$(database)/documents/procura_invites/$(incoming().inviteId)) &&
+            get(/databases/$(database)/documents/procura_invites/$(incoming().inviteId)).data.active == true &&
+            get(/databases/$(database)/documents/procura_invites/$(incoming().inviteId)).data.emailLower == request.auth.token.email.lower() &&
+            incoming().role == get(/databases/$(database)/documents/procura_invites/$(incoming().inviteId)).data.role
+          )
+        );
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidProcuraMember(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().emailLower == existing().emailLower &&
+        incoming().inviteId == existing().inviteId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'roleTitle', 'role', 'active', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            existing().active == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'roleTitle', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /procura_master_items/{itemId} {
+      allow get: if isValidId(itemId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(itemId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraMasterItem(incoming()) &&
+        incoming().id == itemId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraMasterItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'itemNumber', 'requisitionNumber', 'department', 'category', 'description',
+          'priority', 'requestDateYmd', 'responseDateYmd', 'quantity', 'unit',
+          'quote1Usd', 'quote2Usd', 'quote3Usd', 'totalEstimatedUsd', 'status',
+          'selectedSupplier', 'observations', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(itemId) && isAuthorizedProcuraWriter();
+    }
+
+    match /procura_requisitions/{reqId} {
+      allow get: if isValidId(reqId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(reqId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraRequisition(incoming()) &&
+        incoming().id == reqId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reqId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraRequisition(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'issueDateYmd', 'executionWeek', 'requestingArea', 'priority',
+          'currency', 'applyIva', 'technicalNotes', 'lines', 'signatories',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(reqId) && isAuthorizedProcuraWriter();
+    }
+
+    match /procura_purchase_orders/{ocId} {
+      allow get: if isValidId(ocId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(ocId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraPurchaseOrder(incoming()) &&
+        incoming().id == ocId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(ocId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraPurchaseOrder(incoming()) &&
+        (isAdmin() || existing().status != 'Anulada') &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'ocNumber', 'requisitionCode', 'supplierId', 'supplierName', 'supplierRif',
+          'supplierFiscalAddress', 'supplierContact', 'supplierPhoneEmail',
+          'paymentCondition', 'deliveryAddress', 'companyReceiver', 'issueDateYmd',
+          'bankAccountToTransfer', 'bankHolderOrMobilePay', 'supplierQuoteRef',
+          'currency', 'bcvRateVes', 'bcvRateDateYmd', 'autoSyncBcv', 'status',
+          'deliveryDeadline', 'freightUsd', 'applyIva', 'billingClause',
+          'warrantyClause', 'lines', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(ocId) && isAuthorizedProcuraWriter();
+    }
+
+    match /procura_suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(supplierId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraSupplier(incoming()) &&
+        incoming().id == supplierId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(supplierId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraSupplier(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'businessName', 'rif', 'category', 'contactName', 'phone',
+          'email', 'fiscalAddress', 'bankName', 'bankAccount', 'mobilePayInfo',
+          'paymentTerms', 'approved', 'notes', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(supplierId) && isAuthorizedProcuraWriter();
+    }
+
+    match /procura_general_inventory/{invId} {
+      allow get: if isValidId(invId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(invId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidGeneralInventoryItem(incoming()) &&
+        incoming().id == invId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(invId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidGeneralInventoryItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'description', 'category', 'unit', 'currentStock', 'minStock',
+          'location', 'condition', 'lastCountDateYmd', 'notes', 'updatedAtIso',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(invId) && isAuthorizedProcuraWriter();
+    }
+
+    match /procura_catalogs/{catalogId} {
+      allow get: if isValidId(catalogId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(catalogId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraCatalogConfig(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(catalogId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraCatalogConfig(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'departments', 'categories', 'priorities', 'units', 'defaultBcvRateVes',
+          'defaultBcvDateYmd', 'defaultPaymentTerms', 'defaultDeliveryDeadline',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(catalogId) && isAdmin();
+    }
+
+    match /procura_oc_sequence/{seqId} {
+      allow get: if isValidId(seqId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(seqId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraOcSequence(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(seqId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraOcSequence(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().lastSeq >= existing().lastSeq &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastSeq', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /procura_consumables/{consumableId} {
+      allow get: if isValidId(consumableId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(consumableId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraConsumableState(incoming()) &&
+        incoming().id == consumableId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(consumableId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidProcuraConsumableState(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'initialStock', 'reorderPoint', 'maxStock', 'receivedRestock',
+          'stockInitialized', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(consumableId) && isAdmin();
+    }
+  }
+}

@@ -40,6 +40,7 @@ interface ProcuraPurchaseOrderTabProps {
   liveBcvRate?: BcvRateSnapshot | null;
   bcvRefreshing?: boolean;
   onRefreshBcvRate?: (force?: boolean, silent?: boolean) => Promise<BcvRateSnapshot | null>;
+  onAllocateOcCode?: () => Promise<{ code: string; seq: number }>;
   onChangePurchaseOrders: (next: ProcuraPurchaseOrderDoc[]) => void;
   onNotify: (tone: 'ok' | 'err', message: string) => void;
 }
@@ -80,10 +81,12 @@ export function ProcuraPurchaseOrderTab({
   liveBcvRate,
   bcvRefreshing = false,
   onRefreshBcvRate,
+  onAllocateOcCode,
   onChangePurchaseOrders,
   onNotify,
 }: ProcuraPurchaseOrderTabProps) {
   const [subMode, setSubMode] = useState<'editor' | 'control'>('editor');
+  const [creatingOc, setCreatingOc] = useState(false);
   const [selectedOcId, setSelectedOcId] = useState<string>(
     purchaseOrders[0]?.id ?? ''
   );
@@ -167,62 +170,75 @@ export function ProcuraPurchaseOrderTab({
     });
   };
 
-  const handleCreateNewOc = () => {
-    const { code: nextCode, seq } = allocateNextPurchaseOrderCode(purchaseOrders);
-    void syncServerOcCorrelative('allocate', seq);
-    const todayYmd = getCaracasTodayYmd();
-    const activeBcvVes = liveBcvRate?.rateVes ?? catalogs.defaultBcvRateVes;
-    const activeBcvDate = liveBcvRate?.effectiveDateYmd ?? catalogs.defaultBcvDateYmd ?? todayYmd;
-    const defaultSup = suppliers[0];
-    const created: ProcuraPurchaseOrderDoc = {
-      id: `oc-${Date.now()}`,
-      ocNumber: nextCode,
-      requisitionCode: 'COT-2026-EXP-00001',
-      supplierId: defaultSup?.id ?? '',
-      supplierName: defaultSup?.businessName ?? 'Proveedor por Definir',
-      supplierRif: defaultSup?.rif ?? '',
-      supplierFiscalAddress: defaultSup?.fiscalAddress ?? '',
-      supplierContact: defaultSup?.contactName ?? '',
-      supplierPhoneEmail: defaultSup ? `${defaultSup.phone} / ${defaultSup.email}` : '',
-      paymentCondition: defaultSup?.paymentTerms ?? catalogs.defaultPaymentTerms,
-      deliveryAddress: PROCURA_CORPORATE_META.lugarEntrega,
-      companyReceiver: PROCURA_CORPORATE_META.receptorEmpresa,
-      issueDateYmd: todayYmd,
-      bankAccountToTransfer: defaultSup ? `${defaultSup.bankName} ${defaultSup.bankAccount}` : '',
-      bankHolderOrMobilePay: defaultSup?.mobilePayInfo ?? '',
-      supplierQuoteRef: '',
-      currency: 'USD ($)',
-      bcvRateVes: activeBcvVes,
-      bcvRateDateYmd: activeBcvDate,
-      autoSyncBcv: true,
-      status: 'Emitida',
-      deliveryDeadline: catalogs.defaultDeliveryDeadline,
-      freightUsd: 0,
-      applyIva: true,
-      billingClause: `Facturación fiscal obligatoria a nombre de ${PROCURA_CORPORATE_META.empresa}, RIF ${PROCURA_CORPORATE_META.rif}, indicando el N° de OC (${nextCode}) y Contrato ${PROCURA_CORPORATE_META.contrato}.`,
-      warrantyClause:
-        'Garantía contra defectos de fabricación y verificación técnica conforme al recibir en almacén Terrinca.',
-      lines: [
-        {
-          id: `ocl-${Date.now()}`,
-          itemNumber: 1,
-          partNumber: 'PART-001',
-          description: 'Descripción técnica del suministro o servicio',
-          equipmentApplication: 'Tanques PD Guatire',
-          quantity: 1,
-          unit: catalogs.units[0] ?? 'Pza',
-          unitPriceUsd: 0,
-          discountPct: 0,
-        },
-      ],
-    };
-    onChangePurchaseOrders([...purchaseOrders, created]);
-    setSelectedOcId(created.id);
-    setSubMode('editor');
-    if (onRefreshBcvRate && !liveBcvRate) {
-      void onRefreshBcvRate(false, true);
+  const handleCreateNewOc = async () => {
+    if (creatingOc) return;
+    setCreatingOc(true);
+    try {
+      let nextCode: string;
+      if (onAllocateOcCode) {
+        const allocated = await onAllocateOcCode();
+        nextCode = allocated.code;
+      } else {
+        const localAllocated = allocateNextPurchaseOrderCode(purchaseOrders);
+        nextCode = localAllocated.code;
+        void syncServerOcCorrelative('allocate', localAllocated.seq);
+      }
+      const todayYmd = getCaracasTodayYmd();
+      const activeBcvVes = liveBcvRate?.rateVes ?? catalogs.defaultBcvRateVes;
+      const activeBcvDate = liveBcvRate?.effectiveDateYmd ?? catalogs.defaultBcvDateYmd ?? todayYmd;
+      const defaultSup = suppliers[0];
+      const created: ProcuraPurchaseOrderDoc = {
+        id: `oc-${Date.now()}`,
+        ocNumber: nextCode,
+        requisitionCode: 'COT-2026-EXP-00001',
+        supplierId: defaultSup?.id ?? '',
+        supplierName: defaultSup?.businessName ?? 'Proveedor por Definir',
+        supplierRif: defaultSup?.rif ?? '',
+        supplierFiscalAddress: defaultSup?.fiscalAddress ?? '',
+        supplierContact: defaultSup?.contactName ?? '',
+        supplierPhoneEmail: defaultSup ? `${defaultSup.phone} / ${defaultSup.email}` : '',
+        paymentCondition: defaultSup?.paymentTerms ?? catalogs.defaultPaymentTerms,
+        deliveryAddress: PROCURA_CORPORATE_META.lugarEntrega,
+        companyReceiver: PROCURA_CORPORATE_META.receptorEmpresa,
+        issueDateYmd: todayYmd,
+        bankAccountToTransfer: defaultSup ? `${defaultSup.bankName} ${defaultSup.bankAccount}` : '',
+        bankHolderOrMobilePay: defaultSup?.mobilePayInfo ?? '',
+        supplierQuoteRef: '',
+        currency: 'USD ($)',
+        bcvRateVes: activeBcvVes,
+        bcvRateDateYmd: activeBcvDate,
+        autoSyncBcv: true,
+        status: 'Emitida',
+        deliveryDeadline: catalogs.defaultDeliveryDeadline,
+        freightUsd: 0,
+        applyIva: true,
+        billingClause: `Facturación fiscal obligatoria a nombre de ${PROCURA_CORPORATE_META.empresa}, RIF ${PROCURA_CORPORATE_META.rif}, indicando el N° de OC (${nextCode}) y Contrato ${PROCURA_CORPORATE_META.contrato}.`,
+        warrantyClause:
+          'Garantía contra defectos de fabricación y verificación técnica conforme al recibir en almacén Terrinca.',
+        lines: [
+          {
+            id: `ocl-${Date.now()}`,
+            itemNumber: 1,
+            partNumber: 'PART-001',
+            description: 'Descripción técnica del suministro o servicio',
+            equipmentApplication: 'Tanques PD Guatire',
+            quantity: 1,
+            unit: catalogs.units[0] ?? 'Pza',
+            unitPriceUsd: 0,
+            discountPct: 0,
+          },
+        ],
+      };
+      onChangePurchaseOrders([...purchaseOrders, created]);
+      setSelectedOcId(created.id);
+      setSubMode('editor');
+      if (onRefreshBcvRate && !liveBcvRate) {
+        void onRefreshBcvRate(false, true);
+      }
+      onNotify('ok', `Orden de Compra ${nextCode} guardada con correlativo consecutivo.`);
+    } finally {
+      setCreatingOc(false);
     }
-    onNotify('ok', `Orden de Compra ${nextCode} guardada con correlativo consecutivo.`);
   };
 
   const handleAddLine = () => {
@@ -309,11 +325,14 @@ export function ProcuraPurchaseOrderTab({
 
           <button
             type="button"
-            onClick={handleCreateNewOc}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800"
+            disabled={creatingOc}
+            onClick={() => void handleCreateNewOc()}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
           >
             <Plus className="h-3.5 w-3.5" />
-            Nueva OC ({formatNextPurchaseOrderCode(purchaseOrders)})
+            {creatingOc
+              ? 'Generando OC...'
+              : `Nueva OC (${formatNextPurchaseOrderCode(purchaseOrders)})`}
           </button>
 
           <select

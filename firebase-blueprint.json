@@ -1,0 +1,515 @@
+{
+  "entities": {
+    "ProcuraMember": {
+      "title": "ProcuraMember",
+      "description": "Usuario autorizado autenticado con Google para operar en el módulo de Procura.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "emailLower": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "roleTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "editor", "viewer"],
+          "maxLength": 16
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "emailLower",
+        "fullName",
+        "roleTitle",
+        "role",
+        "active",
+        "inviteId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcuraInvite": {
+      "title": "ProcuraInvite",
+      "description": "Autorización previa emitida por el administrador para incorporar correos autorizados a Procura.",
+      "type": "object",
+      "properties": {
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "emailLower": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "roleTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "editor", "viewer"],
+          "maxLength": 16
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "inviteId",
+        "emailLower",
+        "fullName",
+        "roleTitle",
+        "role",
+        "active",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcuraMasterItem": {
+      "title": "ProcuraMasterItem",
+      "description": "Ítem del Control Maestro de Procura e Indicadores KPIs.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemNumber": { "type": "number" },
+        "requisitionNumber": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "priority": { "type": "string", "maxLength": 48 },
+        "requestDateYmd": { "type": "string", "maxLength": 20 },
+        "responseDateYmd": { "type": "string", "maxLength": 20 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "quote1Usd": { "type": "number" },
+        "quote2Usd": { "type": "number" },
+        "quote3Usd": { "type": "number" },
+        "totalEstimatedUsd": { "type": "number" },
+        "status": { "type": "string", "maxLength": 48 },
+        "selectedSupplier": { "type": "string", "maxLength": 200 },
+        "observations": { "type": "string", "maxLength": 1500 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "itemNumber",
+        "requisitionNumber",
+        "department",
+        "category",
+        "description",
+        "priority",
+        "requestDateYmd",
+        "responseDateYmd",
+        "quantity",
+        "unit",
+        "quote1Usd",
+        "quote2Usd",
+        "quote3Usd",
+        "totalEstimatedUsd",
+        "status",
+        "selectedSupplier",
+        "observations",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcuraRequisitionDoc": {
+      "title": "ProcuraRequisitionDoc",
+      "description": "Documento de Requisición de Procura (COT) con líneas comparativas y firmas.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "issueDateYmd": { "type": "string", "maxLength": 20 },
+        "executionWeek": { "type": "string", "maxLength": 64 },
+        "requestingArea": { "type": "string", "maxLength": 80 },
+        "priority": { "type": "string", "maxLength": 48 },
+        "currency": { "type": "string", "maxLength": 32 },
+        "applyIva": { "type": "boolean" },
+        "technicalNotes": { "type": "string", "maxLength": 2000 },
+        "lines": { "type": "array" },
+        "signatories": { "type": "object" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "code",
+        "issueDateYmd",
+        "executionWeek",
+        "requestingArea",
+        "priority",
+        "currency",
+        "applyIva",
+        "technicalNotes",
+        "lines",
+        "signatories",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcuraPurchaseOrderDoc": {
+      "title": "ProcuraPurchaseOrderDoc",
+      "description": "Orden de Compra / Servicio correlativa con tasa BCV y líneas de ítem.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ocNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "requisitionCode": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "supplierRif": { "type": "string", "maxLength": 40 },
+        "supplierFiscalAddress": { "type": "string", "maxLength": 400 },
+        "supplierContact": { "type": "string", "maxLength": 120 },
+        "supplierPhoneEmail": { "type": "string", "maxLength": 200 },
+        "paymentCondition": { "type": "string", "maxLength": 160 },
+        "deliveryAddress": { "type": "string", "maxLength": 400 },
+        "companyReceiver": { "type": "string", "maxLength": 200 },
+        "issueDateYmd": { "type": "string", "maxLength": 20 },
+        "bankAccountToTransfer": { "type": "string", "maxLength": 200 },
+        "bankHolderOrMobilePay": { "type": "string", "maxLength": 200 },
+        "supplierQuoteRef": { "type": "string", "maxLength": 120 },
+        "currency": { "type": "string", "maxLength": 32 },
+        "bcvRateVes": { "type": "number" },
+        "bcvRateDateYmd": { "type": "string", "maxLength": 20 },
+        "autoSyncBcv": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["Emitida", "Aprobada", "Entregada", "Cerrada", "Anulada"],
+          "maxLength": 24
+        },
+        "deliveryDeadline": { "type": "string", "maxLength": 120 },
+        "freightUsd": { "type": "number" },
+        "applyIva": { "type": "boolean" },
+        "billingClause": { "type": "string", "maxLength": 1000 },
+        "warrantyClause": { "type": "string", "maxLength": 1000 },
+        "lines": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "ocNumber",
+        "requisitionCode",
+        "supplierId",
+        "supplierName",
+        "supplierRif",
+        "supplierFiscalAddress",
+        "supplierContact",
+        "supplierPhoneEmail",
+        "paymentCondition",
+        "deliveryAddress",
+        "companyReceiver",
+        "issueDateYmd",
+        "bankAccountToTransfer",
+        "bankHolderOrMobilePay",
+        "supplierQuoteRef",
+        "currency",
+        "bcvRateVes",
+        "bcvRateDateYmd",
+        "autoSyncBcv",
+        "status",
+        "deliveryDeadline",
+        "freightUsd",
+        "applyIva",
+        "billingClause",
+        "warrantyClause",
+        "lines",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcuraSupplierRecord": {
+      "title": "ProcuraSupplierRecord",
+      "description": "Registro de proveedor homologado de Procura.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "rif": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 80 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 160 },
+        "fiscalAddress": { "type": "string", "maxLength": 400 },
+        "bankName": { "type": "string", "maxLength": 120 },
+        "bankAccount": { "type": "string", "maxLength": 120 },
+        "mobilePayInfo": { "type": "string", "maxLength": 200 },
+        "paymentTerms": { "type": "string", "maxLength": 160 },
+        "approved": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "code",
+        "businessName",
+        "rif",
+        "category",
+        "contactName",
+        "phone",
+        "email",
+        "fiscalAddress",
+        "bankName",
+        "bankAccount",
+        "mobilePayInfo",
+        "paymentTerms",
+        "approved",
+        "notes",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GeneralInventoryItem": {
+      "title": "GeneralInventoryItem",
+      "description": "Ítem de Inventario General de Planta para control de existencias y anti-duplicidad.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "category": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 32 },
+        "currentStock": { "type": "number" },
+        "minStock": { "type": "number" },
+        "location": { "type": "string", "maxLength": 160 },
+        "condition": { "type": "string", "enum": ["Nuevo", "Operativo", "En Revisión"], "maxLength": 24 },
+        "lastCountDateYmd": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "code",
+        "description",
+        "category",
+        "unit",
+        "currentStock",
+        "minStock",
+        "location",
+        "condition",
+        "lastCountDateYmd",
+        "notes",
+        "updatedAtIso",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcuraCatalogConfigDoc": {
+      "title": "ProcuraCatalogConfigDoc",
+      "description": "Catálogos maestros y parámetros BCV del módulo de Procura.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "departments": { "type": "array" },
+        "categories": { "type": "array" },
+        "priorities": { "type": "array" },
+        "units": { "type": "array" },
+        "defaultBcvRateVes": { "type": "number" },
+        "defaultBcvDateYmd": { "type": "string", "maxLength": 20 },
+        "defaultPaymentTerms": { "type": "string", "maxLength": 160 },
+        "defaultDeliveryDeadline": { "type": "string", "maxLength": 160 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "departments",
+        "categories",
+        "priorities",
+        "units",
+        "defaultBcvRateVes",
+        "defaultBcvDateYmd",
+        "defaultPaymentTerms",
+        "defaultDeliveryDeadline",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcuraOcSequenceDoc": {
+      "title": "ProcuraOcSequenceDoc",
+      "description": "Contador correlativo monótono para N° Orden de Compra.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "lastSeq": { "type": "number" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "lastSeq",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcuraConsumableStateDoc": {
+      "title": "ProcuraConsumableStateDoc",
+      "description": "Estado sincronizado por consumible crítico de soldadura/abrasivos/químicos.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "initialStock": { "type": "number" },
+        "reorderPoint": { "type": "number" },
+        "maxStock": { "type": "number" },
+        "receivedRestock": { "type": "number" },
+        "stockInitialized": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "initialStock",
+        "reorderPoint",
+        "maxStock",
+        "receivedRestock",
+        "stockInitialized",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/procura_members/{userId}": {
+      "schema": { "$ref": "#/entities/ProcuraMember" },
+      "description": "Perfiles RBAC de usuarios autorizados a operar en Procura."
+    },
+    "/procura_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/ProcuraInvite" },
+      "description": "Invitaciones emitidas por el administrador para correos autorizados."
+    },
+    "/procura_master_items/{itemId}": {
+      "schema": { "$ref": "#/entities/ProcuraMasterItem" },
+      "description": "Ítems del Control Maestro KPIs de Procura sincronizados en tiempo real."
+    },
+    "/procura_requisitions/{reqId}": {
+      "schema": { "$ref": "#/entities/ProcuraRequisitionDoc" },
+      "description": "Requisiciones de Procura (COT) sincronizadas en tiempo real."
+    },
+    "/procura_purchase_orders/{ocId}": {
+      "schema": { "$ref": "#/entities/ProcuraPurchaseOrderDoc" },
+      "description": "Órdenes de Compra / Servicio sincronizadas en tiempo real."
+    },
+    "/procura_suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/ProcuraSupplierRecord" },
+      "description": "Catálogo de proveedores homologados."
+    },
+    "/procura_general_inventory/{invId}": {
+      "schema": { "$ref": "#/entities/GeneralInventoryItem" },
+      "description": "Inventario general en existencia en almacén/planta."
+    },
+    "/procura_catalogs/{catalogId}": {
+      "schema": { "$ref": "#/entities/ProcuraCatalogConfigDoc" },
+      "description": "Configuración maestra de catálogos y tasa BCV."
+    },
+    "/procura_oc_sequence/{seqId}": {
+      "schema": { "$ref": "#/entities/ProcuraOcSequenceDoc" },
+      "description": "Secuencia correlativa global de N° Orden de Compra."
+    },
+    "/procura_consumables/{consumableId}": {
+      "schema": { "$ref": "#/entities/ProcuraConsumableStateDoc" },
+      "description": "Configuración y existencias de consumibles críticos sincronizados."
+    }
+  }
+}

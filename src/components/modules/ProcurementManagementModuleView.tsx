@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Boxes,
   Building2,
   CheckCircle2,
   ClipboardCheck,
+  Cloud,
+  CloudUpload,
   FileSpreadsheet,
+  Globe2,
   Lock,
+  LogOut,
   PackageCheck,
   ShoppingCart,
   Upload,
+  Users,
 } from 'lucide-react';
 import { WorkOrder } from '../../data/activitiesData';
 import { FieldStateMap } from '../../types/fieldState';
@@ -38,6 +43,7 @@ import {
   loadProcuraSuppliers,
   loadSavedOcCorrelative,
   recalculateMasterItem,
+  saveOcCorrelative,
   saveProcuraCatalogs,
   saveProcuraMasterItems,
   saveProcuraPurchaseOrders,
@@ -58,9 +64,25 @@ import { OfficialLogo } from '../OfficialLogo';
 import {
   GeneralInventoryItem,
   loadGeneralInventory,
-  matchRequirementAgainstInventory,
   saveGeneralInventory,
+  matchRequirementAgainstInventory,
 } from '../../utils/generalInventoryStorage';
+import { useProcuraCloud } from '../../context/ProcuraCloudContext';
+import { ProcuraAuthorizedUsersModal } from './ProcuraAuthorizedUsersModal';
+import {
+  TrackedCollectionState,
+  allocateCloudOcSequence,
+  createEmptyTrackedState,
+  pushLocalSnapshotToCloud,
+  saveCatalogConfigToFirestore,
+  subscribeCatalogConfig,
+  subscribeCloudOcSequence,
+  subscribeWorkspaceCollection,
+  syncMasterItemsToFirestore,
+  syncPurchaseOrdersToFirestore,
+  syncRequisitionsToFirestore,
+  syncSuppliersToFirestore,
+} from '../../utils/firebaseProcuraSync';
 
 export interface ProcurementManagementModuleViewProps {
   workOrders?: WorkOrder[];
@@ -92,6 +114,17 @@ export function ProcurementManagementModuleView({
   onOpenPurchaseOrders,
   onLockModule,
 }: ProcurementManagementModuleViewProps) {
+  const {
+    authReady,
+    member,
+    actor,
+    isAuthorizedOnline,
+    canWriteOnline,
+    isAdminOnline,
+    signInWithGoogle,
+    signOutGoogle,
+  } = useProcuraCloud();
+
   const [activeTab, setActiveTab] = useState<ProcuraSuiteTab>(initialTab);
   const [masterItems, setMasterItems] = useState<ProcuraMasterItem[]>(loadProcuraMasterItems);
   const [requisitions, setRequisitions] = useState<ProcuraRequisitionDoc[]>(loadProcuraRequisitions);
@@ -103,6 +136,10 @@ export function ProcurementManagementModuleView({
   );
   const resolvedGeneralInventory = externalGeneralInventory ?? localGeneralInventory;
   const handleUpdateGeneralInventory = (next: GeneralInventoryItem[]) => {
+    if (isAuthorizedOnline && !canWriteOnline) {
+      notify('err', 'Tu usuario tiene acceso de Solo Lectura; no puede modificar el inventario.');
+      return;
+    }
     if (onChangeGeneralInventory) {
       onChangeGeneralInventory(next);
     } else {
@@ -114,7 +151,39 @@ export function ProcurementManagementModuleView({
   const [liveBcvRate, setLiveBcvRate] = useState<BcvRateSnapshot | null>(loadCachedBcvRate);
   const [bcvRefreshing, setBcvRefreshing] = useState(false);
   const [toast, setToast] = useState<{ tone: 'ok' | 'err'; message: string } | null>(null);
+  const [usersModalOpen, setUsersModalOpen] = useState(false);
+  const [cloudSyncedOnce, setCloudSyncedOnce] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [lastRemoteEditor, setLastRemoteEditor] = useState<string | null>(null);
+  const [cloudHasMasterDocs, setCloudHasMasterDocs] = useState(true);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Tracked remote cloud state (used to compute minimal diff writes and avoid write-back loops)
+  const trackedMasterRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
+  const trackedReqRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
+  const trackedOcRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
+  const trackedSupRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
+  const catalogExistsInCloudRef = useRef<boolean>(false);
+
+  const syncTimersRef = useRef<Record<string, number>>({});
+
+  const scheduleCloudSync = useCallback((key: string, fn: () => Promise<void>) => {
+    const existingTimer = syncTimersRef.current[key];
+    if (existingTimer) {
+      window.clearTimeout(existingTimer);
+    }
+    syncTimersRef.current[key] = window.setTimeout(() => {
+      delete syncTimersRef.current[key];
+      setCloudSyncing(true);
+      void fn()
+        .catch((err) => {
+          console.error(`Cloud sync error (${key}):`, err);
+        })
+        .finally(() => {
+          setCloudSyncing(false);
+        });
+    }, 1000);
+  }, []);
 
   const kpis = computeProcuraMasterKpis(masterItems);
 
@@ -205,6 +274,110 @@ export function ProcurementManagementModuleView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Real-time Firestore subscriptions for global multi-device sync
+  useEffect(() => {
+    if (!authReady || !isAuthorizedOnline || !member?.uid) {
+      setCloudSyncedOnce(false);
+      return;
+    }
+
+    let hadRemoteMaster = false;
+    let hadRemoteReqs = false;
+    let hadRemoteOcs = false;
+    let hadRemoteSups = false;
+
+    const unsubMaster = subscribeWorkspaceCollection<ProcuraMasterItem>({
+      collectionName: 'procura_master_items',
+      tracked: trackedMasterRef.current,
+      onData: (remoteItems, meta) => {
+        setCloudSyncedOnce(true);
+        setCloudHasMasterDocs(remoteItems.length > 0);
+        if (meta.lastEditorName) setLastRemoteEditor(meta.lastEditorName);
+        if (remoteItems.length > 0 || hadRemoteMaster) {
+          if (remoteItems.length > 0) hadRemoteMaster = true;
+          const sorted = [...remoteItems]
+            .map(recalculateMasterItem)
+            .sort((a, b) => a.itemNumber - b.itemNumber);
+          setMasterItems(sorted);
+          saveProcuraMasterItems(sorted);
+        }
+      },
+    });
+
+    const unsubReqs = subscribeWorkspaceCollection<ProcuraRequisitionDoc>({
+      collectionName: 'procura_requisitions',
+      tracked: trackedReqRef.current,
+      onData: (remoteReqs, meta) => {
+        setCloudSyncedOnce(true);
+        if (meta.lastEditorName) setLastRemoteEditor(meta.lastEditorName);
+        if (remoteReqs.length > 0 || hadRemoteReqs) {
+          if (remoteReqs.length > 0) hadRemoteReqs = true;
+          const sorted = [...remoteReqs].sort((a, b) => a.code.localeCompare(b.code));
+          setRequisitions(sorted);
+          saveProcuraRequisitions(sorted);
+        }
+      },
+    });
+
+    const unsubOcs = subscribeWorkspaceCollection<ProcuraPurchaseOrderDoc>({
+      collectionName: 'procura_purchase_orders',
+      tracked: trackedOcRef.current,
+      onData: (remoteOcs, meta) => {
+        setCloudSyncedOnce(true);
+        if (meta.lastEditorName) setLastRemoteEditor(meta.lastEditorName);
+        if (remoteOcs.length > 0 || hadRemoteOcs) {
+          if (remoteOcs.length > 0) hadRemoteOcs = true;
+          const sorted = [...remoteOcs].sort((a, b) => a.ocNumber.localeCompare(b.ocNumber));
+          setPurchaseOrders(sorted);
+          saveProcuraPurchaseOrders(sorted);
+        }
+      },
+    });
+
+    const unsubSups = subscribeWorkspaceCollection<ProcuraSupplierRecord>({
+      collectionName: 'procura_suppliers',
+      tracked: trackedSupRef.current,
+      onData: (remoteSups, meta) => {
+        setCloudSyncedOnce(true);
+        if (meta.lastEditorName) setLastRemoteEditor(meta.lastEditorName);
+        if (remoteSups.length > 0 || hadRemoteSups) {
+          if (remoteSups.length > 0) hadRemoteSups = true;
+          const sorted = [...remoteSups].sort((a, b) => a.code.localeCompare(b.code));
+          setSuppliers(sorted);
+          saveProcuraSuppliers(sorted);
+        }
+      },
+    });
+
+    const unsubCat = subscribeCatalogConfig({
+      onExistsChange: (exists) => {
+        catalogExistsInCloudRef.current = exists;
+      },
+      onData: (remoteCat) => {
+        setCatalogs(remoteCat);
+        saveProcuraCatalogs(remoteCat);
+      },
+    });
+
+    const unsubSeq = subscribeCloudOcSequence({
+      onSeq: (remoteSeq) => {
+        saveOcCorrelative(remoteSeq);
+        setOcSeqVersion((v) => v + 1);
+      },
+    });
+
+    return () => {
+      unsubMaster();
+      unsubReqs();
+      unsubOcs();
+      unsubSups();
+      unsubCat();
+      unsubSeq();
+      Object.values(syncTimersRef.current).forEach((t) => window.clearTimeout(t));
+      syncTimersRef.current = {};
+    };
+  }, [authReady, isAuthorizedOnline, member?.uid]);
+
   useEffect(() => {
     if (activeTab !== 'ordenes_compra' && activeTab !== 'proveedores') return;
     const todayYmd = getCaracasTodayYmd();
@@ -215,8 +388,18 @@ export function ProcurementManagementModuleView({
   }, [activeTab]);
 
   const handleChangeMasterItems = (next: ProcuraMasterItem[]) => {
+    if (isAuthorizedOnline && !canWriteOnline) {
+      notify('err', 'Tu cuenta es de Solo Lectura. No puedes editar Control Maestro.');
+      return;
+    }
     setMasterItems(next);
     saveProcuraMasterItems(next);
+    if (isAuthorizedOnline && canWriteOnline && actor) {
+      const currentActor = actor;
+      scheduleCloudSync('master', () =>
+        syncMasterItemsToFirestore(next, trackedMasterRef.current, currentActor)
+      );
+    }
   };
 
   const mapReqStatusToMaster = (
@@ -241,8 +424,18 @@ export function ProcurementManagementModuleView({
   };
 
   const handleChangeRequisitions = (next: ProcuraRequisitionDoc[]) => {
+    if (isAuthorizedOnline && !canWriteOnline) {
+      notify('err', 'Tu cuenta es de Solo Lectura. No puedes editar Requisiciones.');
+      return;
+    }
     setRequisitions(next);
     saveProcuraRequisitions(next);
+    if (isAuthorizedOnline && canWriteOnline && actor) {
+      const currentActor = actor;
+      scheduleCloudSync('requisitions', () =>
+        syncRequisitionsToFirestore(next, trackedReqRef.current, currentActor)
+      );
+    }
 
     // Real-time sync of matching Control Maestro items with updated quotes, quantities, units, suppliers & status
     const today = new Date().toISOString().slice(0, 10);
@@ -355,8 +548,18 @@ export function ProcurementManagementModuleView({
   };
 
   const handleChangePurchaseOrders = (next: ProcuraPurchaseOrderDoc[]) => {
+    if (isAuthorizedOnline && !canWriteOnline) {
+      notify('err', 'Tu cuenta es de Solo Lectura. No puedes editar Órdenes de Compra.');
+      return;
+    }
     setPurchaseOrders(next);
     saveProcuraPurchaseOrders(next);
+    if (isAuthorizedOnline && canWriteOnline && actor) {
+      const currentActor = actor;
+      scheduleCloudSync('purchase_orders', () =>
+        syncPurchaseOrdersToFirestore(next, trackedOcRef.current, currentActor)
+      );
+    }
 
     // Sync OC status back to matching items in Control Maestro
     const today = new Date().toISOString().slice(0, 10);
@@ -402,8 +605,18 @@ export function ProcurementManagementModuleView({
   };
 
   const handleChangeSuppliers = (next: ProcuraSupplierRecord[]) => {
+    if (isAuthorizedOnline && !canWriteOnline) {
+      notify('err', 'Tu cuenta es de Solo Lectura. No puedes editar Proveedores.');
+      return;
+    }
     setSuppliers(next);
     saveProcuraSuppliers(next);
+    if (isAuthorizedOnline && canWriteOnline && actor) {
+      const currentActor = actor;
+      scheduleCloudSync('suppliers', () =>
+        syncSuppliersToFirestore(next, trackedSupRef.current, currentActor)
+      );
+    }
 
     // Keep linked open Purchase Orders updated when supplier profile details change
     const byId = new Map(next.map((s) => [s.id, s]));
@@ -443,18 +656,51 @@ export function ProcurementManagementModuleView({
     if (ocChanged) {
       setPurchaseOrders(nextOcs);
       saveProcuraPurchaseOrders(nextOcs);
+      if (isAuthorizedOnline && canWriteOnline && actor) {
+        const currentActor = actor;
+        scheduleCloudSync('purchase_orders', () =>
+          syncPurchaseOrdersToFirestore(nextOcs, trackedOcRef.current, currentActor)
+        );
+      }
     }
   };
 
   const handleChangeCatalogs = (next: ProcuraCatalogConfig) => {
+    if (isAuthorizedOnline && !canWriteOnline) {
+      notify('err', 'Tu cuenta es de Solo Lectura. No puedes editar Catálogos.');
+      return;
+    }
     setCatalogs(next);
     saveProcuraCatalogs(next);
+    if (isAuthorizedOnline && canWriteOnline && actor) {
+      const currentActor = actor;
+      scheduleCloudSync('catalogs', () =>
+        saveCatalogConfigToFirestore(next, catalogExistsInCloudRef.current, currentActor)
+      );
+    }
   };
 
-  const handleGeneratePurchaseOrderFromReq = (
+  const handleAllocateGlobalOcCode = async (): Promise<{ code: string; seq: number }> => {
+    const floorSeq = loadSavedOcCorrelative(purchaseOrders);
+    if (isAuthorizedOnline && canWriteOnline && actor) {
+      const allocated = await allocateCloudOcSequence(floorSeq, actor);
+      saveOcCorrelative(allocated.seq);
+      void syncServerOcCorrelative('allocate', allocated.seq);
+      return allocated;
+    }
+    const localAllocated = allocateNextPurchaseOrderCode(purchaseOrders);
+    void syncServerOcCorrelative('allocate', localAllocated.seq);
+    return localAllocated;
+  };
+
+  const handleGeneratePurchaseOrderFromReq = async (
     req: ProcuraRequisitionDoc,
     supplierName: string
   ) => {
+    if (isAuthorizedOnline && !canWriteOnline) {
+      notify('err', 'Tu cuenta es de Solo Lectura. No puedes emitir Órdenes de Compra.');
+      return;
+    }
     const matchingLines = req.lines.filter(
       (l) => l.status !== 'Cancelado' && l.awardedSupplier.toLowerCase() === supplierName.toLowerCase()
     );
@@ -490,8 +736,7 @@ export function ProcurementManagementModuleView({
     const sup = suppliers.find(
       (s) => s.businessName.toLowerCase() === supplierName.toLowerCase()
     );
-    const { code: nextCode, seq } = allocateNextPurchaseOrderCode(purchaseOrders);
-    void syncServerOcCorrelative('allocate', seq);
+    const { code: nextCode } = await handleAllocateGlobalOcCode();
     const todayYmd = getCaracasTodayYmd();
     const activeBcvVes = liveBcvRate?.rateVes ?? catalogs.defaultBcvRateVes;
     const activeBcvDate = liveBcvRate?.effectiveDateYmd ?? catalogs.defaultBcvDateYmd ?? todayYmd;
@@ -644,6 +889,92 @@ export function ProcurementManagementModuleView({
               className="hidden"
             />
 
+            {isAuthorizedOnline && member ? (
+              <div className="inline-flex h-9 items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-900">
+                <Cloud className="h-3.5 w-3.5 text-emerald-700" />
+                <span>
+                  {member.fullName} ({member.role === 'admin' ? 'Admin' : member.role === 'editor' ? 'Editor' : 'Lectura'})
+                </span>
+                <span className="text-[10px] font-semibold text-emerald-700">
+                  {cloudSyncing ? '· Guardando en línea...' : '· En línea'}
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 hover:bg-amber-100"
+              >
+                <Globe2 className="h-3.5 w-3.5" />
+                Conectar en Línea (Google)
+              </button>
+            )}
+
+            {isAdminOnline && (
+              <button
+                type="button"
+                onClick={() => setUsersModalOpen(true)}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-700 bg-sky-700 px-3 text-xs font-bold text-white hover:bg-sky-800"
+              >
+                <Users className="h-3.5 w-3.5" />
+                Usuarios Autorizados
+              </button>
+            )}
+
+            {isAuthorizedOnline &&
+              canWriteOnline &&
+              cloudSyncedOnce &&
+              !cloudHasMasterDocs &&
+              (masterItems.length > 0 ||
+                purchaseOrders.length > 0 ||
+                requisitions.length > 0 ||
+                suppliers.length > 0 ||
+                resolvedGeneralInventory.length > 0) && (
+                <button
+                  type="button"
+                  disabled={cloudSyncing}
+                  onClick={() => {
+                    if (!actor) return;
+                    setCloudSyncing(true);
+                    void pushLocalSnapshotToCloud({
+                      masterItems,
+                      requisitions,
+                      purchaseOrders,
+                      suppliers,
+                      generalInventory: resolvedGeneralInventory,
+                      catalogs,
+                      ocSeqFloor: loadSavedOcCorrelative(purchaseOrders),
+                      actor,
+                      tracked: {
+                        master: trackedMasterRef.current,
+                        req: trackedReqRef.current,
+                        oc: trackedOcRef.current,
+                        sup: trackedSupRef.current,
+                        inv: createEmptyTrackedState(),
+                      },
+                    })
+                      .then((count) => {
+                        setCloudHasMasterDocs(true);
+                        notify(
+                          'ok',
+                          `${count} registro(s) publicados en la nube y visibles desde cualquier dispositivo.`
+                        );
+                      })
+                      .catch((err) => {
+                        notify(
+                          'err',
+                          err instanceof Error ? err.message : 'No se pudo subir el respaldo inicial.'
+                        );
+                      })
+                      .finally(() => setCloudSyncing(false));
+                  }}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-indigo-700 px-3 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-60"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  Publicar Locales en Nube
+                </button>
+              )}
+
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -673,19 +1004,37 @@ export function ProcurementManagementModuleView({
               </button>
             )}
 
-            {onLockModule && (
+            {(onLockModule || isAuthorizedOnline) && (
               <button
                 type="button"
-                onClick={onLockModule}
-                title="Bloquear módulo de Procura y requerir clave nuevamente"
+                onClick={() => {
+                  if (isAuthorizedOnline) {
+                    void signOutGoogle();
+                  }
+                  onLockModule?.();
+                }}
+                title="Cerrar sesión y bloquear módulo de Procura"
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-800"
               >
-                <Lock className="h-3.5 w-3.5" />
-                Bloquear
+                {isAuthorizedOnline ? <LogOut className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                {isAuthorizedOnline ? 'Salir' : 'Bloquear'}
               </button>
             )}
           </div>
         </div>
+
+        {isAuthorizedOnline && lastRemoteEditor && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-[11px] text-emerald-900">
+            <span>
+              Sincronización mundial activa · Última modificación en línea por: <strong>{lastRemoteEditor}</strong>
+            </span>
+            {!canWriteOnline && (
+              <span className="font-bold text-amber-800">
+                Modo Solo Lectura (consulta y descargas habilitadas)
+              </span>
+            )}
+          </div>
+        )}
 
         {/* 4-Module Switcher */}
         <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-200 pt-3">
@@ -792,7 +1141,7 @@ export function ProcurementManagementModuleView({
           criticalConsumables={inventoryEval?.items ?? []}
           onChangeRequisitions={handleChangeRequisitions}
           onPushRequisitionToMaster={handlePushRequisitionToMaster}
-          onGeneratePurchaseOrderFromReq={handleGeneratePurchaseOrderFromReq}
+          onGeneratePurchaseOrderFromReq={(req, sup) => void handleGeneratePurchaseOrderFromReq(req, sup)}
           onNotify={notify}
         />
       )}
@@ -806,6 +1155,7 @@ export function ProcurementManagementModuleView({
           liveBcvRate={liveBcvRate}
           bcvRefreshing={bcvRefreshing}
           onRefreshBcvRate={handleRefreshBcvRate}
+          onAllocateOcCode={handleAllocateGlobalOcCode}
           onChangePurchaseOrders={handleChangePurchaseOrders}
           onNotify={notify}
         />
@@ -828,6 +1178,15 @@ export function ProcurementManagementModuleView({
         <ProcuraGeneralInventoryTab
           items={resolvedGeneralInventory}
           onChangeItems={handleUpdateGeneralInventory}
+          onNotify={notify}
+        />
+      )}
+
+      {isAdminOnline && member && (
+        <ProcuraAuthorizedUsersModal
+          open={usersModalOpen}
+          onClose={() => setUsersModalOpen(false)}
+          currentUserUid={member.uid}
           onNotify={notify}
         />
       )}

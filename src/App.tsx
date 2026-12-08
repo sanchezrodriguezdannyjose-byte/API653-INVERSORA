@@ -220,6 +220,14 @@ import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleVie
 import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
 import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
 import { ProcuraAccessGate } from './components/modules/ProcuraAccessGate';
+import { ProcuraCloudProvider, useProcuraCloud } from './context/ProcuraCloudContext';
+import {
+  TrackedCollectionState,
+  createEmptyTrackedState,
+  subscribeWorkspaceCollection,
+  syncConsumablesMapToFirestore,
+  syncGeneralInventoryToFirestore,
+} from './utils/firebaseProcuraSync';
 import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
@@ -371,13 +379,22 @@ interface MenuTileConfig {
 
 export default function App() {
   return (
-    <SgmWorkspaceProvider>
-      <AppWorkspace />
-    </SgmWorkspaceProvider>
+    <ProcuraCloudProvider>
+      <SgmWorkspaceProvider>
+        <AppWorkspace />
+      </SgmWorkspaceProvider>
+    </ProcuraCloudProvider>
   );
 }
 
 function AppWorkspace() {
+  const {
+    authReady: procuraCloudAuthReady,
+    isAuthorizedOnline: isProcuraOnline,
+    canWriteOnline: canWriteProcuraOnline,
+    actor: procuraCloudActor,
+    member: procuraCloudMember,
+  } = useProcuraCloud();
   const {
     fieldStateMap,
     syncMeta,
@@ -470,6 +487,69 @@ function AppWorkspace() {
   >('correctivo');
   const [areaAuthSession, setAreaAuthSession] = useState<AreaAuthSession | null>(null);
   const [procuraAccessToken, setProcuraAccessToken] = useState<string | null>(null);
+  const trackedGenInvRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
+  const trackedConsumablesRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
+  const procuraGenInvTimerRef = useRef<number | null>(null);
+  const procuraConsTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!procuraCloudAuthReady || !isProcuraOnline || !procuraCloudMember?.uid) {
+      return;
+    }
+
+    let hadRemoteGenInv = false;
+    const unsubGenInv = subscribeWorkspaceCollection<GeneralInventoryItem>({
+      collectionName: 'procura_general_inventory',
+      tracked: trackedGenInvRef.current,
+      onData: (remoteItems) => {
+        if (remoteItems.length > 0 || hadRemoteGenInv) {
+          if (remoteItems.length > 0) hadRemoteGenInv = true;
+          const sorted = [...remoteItems].sort((a, b) => a.code.localeCompare(b.code));
+          setGeneralInventory(sorted);
+          saveGeneralInventory(sorted);
+        }
+      },
+    });
+
+    const unsubCons = subscribeWorkspaceCollection<
+      ConsumableInventoryOverride & { id: string }
+    >({
+      collectionName: 'procura_consumables',
+      tracked: trackedConsumablesRef.current,
+      onData: (remoteEntries) => {
+        if (remoteEntries.length === 0) return;
+        setConsumablesConfig((prev) => {
+          const next = { ...prev };
+          remoteEntries.forEach((entry) => {
+            if (!entry.id) return;
+            next[entry.id] = {
+              initialStock: Number(entry.initialStock) || 0,
+              reorderPoint: Number(entry.reorderPoint) || 0,
+              maxStock: Number(entry.maxStock) || undefined,
+              receivedRestock: Number(entry.receivedRestock) || 0,
+              stockInitialized: Boolean(entry.stockInitialized),
+            };
+          });
+          saveConsumablesConfig(next);
+          return next;
+        });
+      },
+    });
+
+    return () => {
+      unsubGenInv();
+      unsubCons();
+      if (procuraGenInvTimerRef.current) {
+        window.clearTimeout(procuraGenInvTimerRef.current);
+        procuraGenInvTimerRef.current = null;
+      }
+      if (procuraConsTimerRef.current) {
+        window.clearTimeout(procuraConsTimerRef.current);
+        procuraConsTimerRef.current = null;
+      }
+    };
+  }, [procuraCloudAuthReady, isProcuraOnline, procuraCloudMember?.uid]);
+
   const [deployPreflightMeta, setDeployPreflightMeta] =
     useState<DeployPreflightResponse | null>(null);
   const [dismissedPreflightBanner, setDismissedPreflightBanner] = useState(false);
@@ -1454,8 +1534,28 @@ function AppWorkspace() {
     });
   }, []);
 
+  const scheduleCloudConsumablesSync = useCallback(
+    (nextConfig: Record<string, ConsumableInventoryOverride>) => {
+      if (!isProcuraOnline || !canWriteProcuraOnline || !procuraCloudActor) return;
+      const actor = procuraCloudActor;
+      if (procuraConsTimerRef.current) {
+        window.clearTimeout(procuraConsTimerRef.current);
+      }
+      procuraConsTimerRef.current = window.setTimeout(() => {
+        procuraConsTimerRef.current = null;
+        void syncConsumablesMapToFirestore(
+          nextConfig,
+          trackedConsumablesRef.current,
+          actor
+        ).catch((err) => console.error('Cloud consumables sync error:', err));
+      }, 1000);
+    },
+    [isProcuraOnline, canWriteProcuraOnline, procuraCloudActor]
+  );
+
   const handleUpdateReorderPoint = useCallback(
     (consumableId: string, nextReorderPoint: number) => {
+      if (isProcuraOnline && !canWriteProcuraOnline) return;
       setConsumablesConfig((prev) => {
         const existing = prev[consumableId] ?? {
           initialStock: 0,
@@ -1471,14 +1571,16 @@ function AppWorkspace() {
           },
         };
         saveConsumablesConfig(next);
+        scheduleCloudConsumablesSync(next);
         return next;
       });
     },
-    []
+    [isProcuraOnline, canWriteProcuraOnline, scheduleCloudConsumablesSync]
   );
 
   const handleUpdateConsumableInitialStock = useCallback(
     (consumableId: string, nextInitialStock: number, markInitialized = true) => {
+      if (isProcuraOnline && !canWriteProcuraOnline) return;
       setConsumablesConfig((prev) => {
         const existing = prev[consumableId] ?? {
           initialStock: 0,
@@ -1496,26 +1598,48 @@ function AppWorkspace() {
           },
         };
         saveConsumablesConfig(next);
+        scheduleCloudConsumablesSync(next);
         return next;
       });
     },
-    []
+    [isProcuraOnline, canWriteProcuraOnline, scheduleCloudConsumablesSync]
   );
 
   const handleResetConsumablesToZero = useCallback(() => {
+    if (isProcuraOnline && !canWriteProcuraOnline) return;
     const zeroConsumables = resetConsumablesStorageToZero();
     setConsumablesConfig(zeroConsumables.config);
     setBitacoraLogs(zeroConsumables.logs);
-  }, []);
+    scheduleCloudConsumablesSync(zeroConsumables.config);
+  }, [isProcuraOnline, canWriteProcuraOnline, scheduleCloudConsumablesSync]);
 
-  const handleChangeGeneralInventory = useCallback((next: GeneralInventoryItem[]) => {
-    setGeneralInventory(next);
-    saveGeneralInventory(next);
-  }, []);
+  const handleChangeGeneralInventory = useCallback(
+    (next: GeneralInventoryItem[]) => {
+      if (isProcuraOnline && !canWriteProcuraOnline) return;
+      setGeneralInventory(next);
+      saveGeneralInventory(next);
+      if (isProcuraOnline && canWriteProcuraOnline && procuraCloudActor) {
+        const actor = procuraCloudActor;
+        if (procuraGenInvTimerRef.current) {
+          window.clearTimeout(procuraGenInvTimerRef.current);
+        }
+        procuraGenInvTimerRef.current = window.setTimeout(() => {
+          procuraGenInvTimerRef.current = null;
+          void syncGeneralInventoryToFirestore(
+            next,
+            trackedGenInvRef.current,
+            actor
+          ).catch((err) => console.error('Cloud general inventory sync error:', err));
+        }, 1000);
+      }
+    },
+    [isProcuraOnline, canWriteProcuraOnline, procuraCloudActor]
+  );
 
   const handleReceiveConsumableRestock = useCallback(
     (consumableId: string, addedQty: number) => {
       if (addedQty <= 0) return;
+      if (isProcuraOnline && !canWriteProcuraOnline) return;
       setConsumablesConfig((prev) => {
         const existing = prev[consumableId] ?? {
           initialStock: 0,
@@ -1532,10 +1656,11 @@ function AppWorkspace() {
           },
         };
         saveConsumablesConfig(next);
+        scheduleCloudConsumablesSync(next);
         return next;
       });
     },
-    []
+    [isProcuraOnline, canWriteProcuraOnline, scheduleCloudConsumablesSync]
   );
 
   const handleRegisterQrAttendance = useCallback(
