@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Boxes,
@@ -16,26 +16,34 @@ import { FieldStateMap } from '../../types/fieldState';
 import { evaluateConsumablesInventory } from '../../utils/consumablesInventory';
 import { TankApi653EvaluationsMap } from '../../utils/api653SystemIntegration';
 import {
+  BcvRateSnapshot,
+  fetchLiveBcvRate,
+  getCaracasTodayYmd,
+  loadCachedBcvRate,
+} from '../../utils/bcvRateService';
+import {
   PROCURA_CORPORATE_META,
   ProcuraCatalogConfig,
   ProcuraMasterItem,
   ProcuraPurchaseOrderDoc,
   ProcuraRequisitionDoc,
   ProcuraSupplierRecord,
+  allocateNextPurchaseOrderCode,
   computeProcuraMasterKpis,
   computeRequisitionLineBestUnitUsd,
-  formatNextPurchaseOrderCode,
   loadProcuraCatalogs,
   loadProcuraMasterItems,
   loadProcuraPurchaseOrders,
   loadProcuraRequisitions,
   loadProcuraSuppliers,
+  loadSavedOcCorrelative,
   recalculateMasterItem,
   saveProcuraCatalogs,
   saveProcuraMasterItems,
   saveProcuraPurchaseOrders,
   saveProcuraRequisitions,
   saveProcuraSuppliers,
+  syncServerOcCorrelative,
 } from '../../utils/procuraMasterStorage';
 import {
   exportProcuraSuiteXlsx,
@@ -103,6 +111,8 @@ export function ProcurementManagementModuleView({
     }
   };
   const [selectedOcIdForJump, setSelectedOcIdForJump] = useState<string | null>(null);
+  const [liveBcvRate, setLiveBcvRate] = useState<BcvRateSnapshot | null>(loadCachedBcvRate);
+  const [bcvRefreshing, setBcvRefreshing] = useState(false);
   const [toast, setToast] = useState<{ tone: 'ok' | 'err'; message: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -114,6 +124,95 @@ export function ProcurementManagementModuleView({
       setToast((curr) => (curr?.message === message ? null : curr));
     }, 5000);
   };
+
+  const applyBcvSnapshotToModule = (snap: BcvRateSnapshot) => {
+    setLiveBcvRate(snap);
+    setCatalogs((prevCat) => {
+      const nextCat: ProcuraCatalogConfig = {
+        ...prevCat,
+        defaultBcvRateVes: snap.rateVes,
+        defaultBcvDateYmd: snap.effectiveDateYmd,
+      };
+      saveProcuraCatalogs(nextCat);
+      return nextCat;
+    });
+    setPurchaseOrders((prevOcs) => {
+      let changed = false;
+      const nextOcs = prevOcs.map((oc) => {
+        const autoSync = oc.autoSyncBcv !== false;
+        const isActiveStatus = oc.status === 'Emitida' || oc.status === 'Aprobada';
+        if (!autoSync || !isActiveStatus) return oc;
+        if (oc.bcvRateVes === snap.rateVes && oc.bcvRateDateYmd === snap.effectiveDateYmd) {
+          return oc;
+        }
+        changed = true;
+        return {
+          ...oc,
+          autoSyncBcv: true,
+          bcvRateVes: snap.rateVes,
+          bcvRateDateYmd: snap.effectiveDateYmd,
+        };
+      });
+      if (changed) {
+        saveProcuraPurchaseOrders(nextOcs);
+      }
+      return changed ? nextOcs : prevOcs;
+    });
+  };
+
+  const handleRefreshBcvRate = async (
+    force = true,
+    silent = false
+  ): Promise<BcvRateSnapshot | null> => {
+    setBcvRefreshing(true);
+    try {
+      const snap = await fetchLiveBcvRate(force);
+      if (snap) {
+        applyBcvSnapshotToModule(snap);
+        if (!silent) {
+          notify(
+            'ok',
+            `Tasa BCV actualizada al ${snap.effectiveDateYmd}: ${snap.rateVes.toFixed(2)} Bs/$.`
+          );
+        }
+        return snap;
+      }
+      if (!silent) {
+        notify('err', 'No se pudo consultar la tasa BCV en línea; se mantiene el último valor.');
+      }
+      return null;
+    } finally {
+      setBcvRefreshing(false);
+    }
+  };
+
+  const [, setOcSeqVersion] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void fetchLiveBcvRate(false).then((snap) => {
+      if (active && snap) {
+        applyBcvSnapshotToModule(snap);
+      }
+    });
+    void syncServerOcCorrelative('sync', loadSavedOcCorrelative(purchaseOrders)).then(() => {
+      if (active) setOcSeqVersion((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+    // Run once on mount to keep BCV rate and OC correlative synced to current date
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'ordenes_compra' && activeTab !== 'proveedores') return;
+    const todayYmd = getCaracasTodayYmd();
+    if (!liveBcvRate || liveBcvRate.effectiveDateYmd !== todayYmd) {
+      void handleRefreshBcvRate(false, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   const handleChangeMasterItems = (next: ProcuraMasterItem[]) => {
     setMasterItems(next);
@@ -391,7 +490,12 @@ export function ProcurementManagementModuleView({
     const sup = suppliers.find(
       (s) => s.businessName.toLowerCase() === supplierName.toLowerCase()
     );
-    const nextCode = formatNextPurchaseOrderCode(purchaseOrders);
+    const { code: nextCode, seq } = allocateNextPurchaseOrderCode(purchaseOrders);
+    void syncServerOcCorrelative('allocate', seq);
+    const todayYmd = getCaracasTodayYmd();
+    const activeBcvVes = liveBcvRate?.rateVes ?? catalogs.defaultBcvRateVes;
+    const activeBcvDate = liveBcvRate?.effectiveDateYmd ?? catalogs.defaultBcvDateYmd ?? todayYmd;
+
     const created: ProcuraPurchaseOrderDoc = {
       id: `oc-${Date.now()}`,
       ocNumber: nextCode,
@@ -405,12 +509,14 @@ export function ProcurementManagementModuleView({
       paymentCondition: sup?.paymentTerms ?? catalogs.defaultPaymentTerms,
       deliveryAddress: PROCURA_CORPORATE_META.lugarEntrega,
       companyReceiver: PROCURA_CORPORATE_META.receptorEmpresa,
-      issueDateYmd: new Date().toISOString().slice(0, 10),
+      issueDateYmd: todayYmd,
       bankAccountToTransfer: sup ? `${sup.bankName} ${sup.bankAccount}` : 'Por Confirmar',
       bankHolderOrMobilePay: sup?.mobilePayInfo ?? '',
       supplierQuoteRef: req.code,
       currency: req.currency || 'USD ($)',
-      bcvRateVes: catalogs.defaultBcvRateVes,
+      bcvRateVes: activeBcvVes,
+      bcvRateDateYmd: activeBcvDate,
+      autoSyncBcv: true,
       status: 'Emitida',
       deliveryDeadline: catalogs.defaultDeliveryDeadline,
       freightUsd: 0,
@@ -697,6 +803,9 @@ export function ProcurementManagementModuleView({
           suppliers={suppliers}
           catalogs={catalogs}
           activeOrderIdFromParent={selectedOcIdForJump}
+          liveBcvRate={liveBcvRate}
+          bcvRefreshing={bcvRefreshing}
+          onRefreshBcvRate={handleRefreshBcvRate}
           onChangePurchaseOrders={handleChangePurchaseOrders}
           onNotify={notify}
         />
@@ -706,6 +815,9 @@ export function ProcurementManagementModuleView({
         <ProcuraSuppliersTab
           suppliers={suppliers}
           catalogs={catalogs}
+          liveBcvRate={liveBcvRate}
+          bcvRefreshing={bcvRefreshing}
+          onRefreshBcvRate={handleRefreshBcvRate}
           onChangeSuppliers={handleChangeSuppliers}
           onChangeCatalogs={handleChangeCatalogs}
           onNotify={notify}

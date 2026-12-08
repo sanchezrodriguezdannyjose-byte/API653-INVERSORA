@@ -912,7 +912,11 @@ export function exportProcuraPurchaseOrderPdf(
         oc.supplierPhoneEmail,
         { content: '', styles: { lineWidth: 0 } },
         'Moneda / Tasa Ref.:',
-        `${oc.currency}   |   Tasa Ref.: ${hasBcv ? `${oc.bcvRateVes.toFixed(2)} Bs/$` : '—'}`,
+        `${oc.currency}   |   Tasa Ref.: ${
+          hasBcv
+            ? `${oc.bcvRateVes.toFixed(2)} Bs/$ (BCV ${fmtDateDdMmYyyy(oc.bcvRateDateYmd || oc.issueDateYmd)})`
+            : '—'
+        }`,
       ],
       [
         'Condición de Pago:',
@@ -1785,11 +1789,18 @@ export async function exportProcuraPurchaseOrderDocx(oc: ProcuraPurchaseOrderDoc
           docxCell(oc.supplierPhoneEmail, { fill: 'FFFFFF', sizePt: 7 }),
           docxCell('', { noBorders: true, fill: 'FFFFFF', sizePt: 6 }),
           docxCell('Moneda / Tasa Ref.:', { bold: true, fill: 'F1F5F9', sizePt: 7 }),
-          docxCell(`${oc.currency}  |  Tasa Ref.: ${hasBcv ? `${oc.bcvRateVes.toFixed(2)} Bs/$` : '—'}`, {
-            fill: 'FFFFFF',
-            align: AlignmentType.CENTER,
-            sizePt: 7,
-          }),
+          docxCell(
+            `${oc.currency}  |  Tasa Ref.: ${
+              hasBcv
+                ? `${oc.bcvRateVes.toFixed(2)} Bs/$ (BCV ${fmtDateDdMmYyyy(oc.bcvRateDateYmd || oc.issueDateYmd)})`
+                : '—'
+            }`,
+            {
+              fill: 'FFFFFF',
+              align: AlignmentType.CENTER,
+              sizePt: 7,
+            }
+          ),
         ],
       }),
       new TableRow({

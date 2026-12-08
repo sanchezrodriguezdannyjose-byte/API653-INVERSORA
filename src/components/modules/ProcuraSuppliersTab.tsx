@@ -6,12 +6,14 @@ import {
   Landmark,
   Phone,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
+import { BcvRateSnapshot } from '../../utils/bcvRateService';
 import {
   ProcuraCatalogConfig,
   ProcuraSupplierRecord,
@@ -21,6 +23,9 @@ import {
 interface ProcuraSuppliersTabProps {
   suppliers: ProcuraSupplierRecord[];
   catalogs: ProcuraCatalogConfig;
+  liveBcvRate?: BcvRateSnapshot | null;
+  bcvRefreshing?: boolean;
+  onRefreshBcvRate?: (force?: boolean, silent?: boolean) => Promise<BcvRateSnapshot | null>;
   onChangeSuppliers: (next: ProcuraSupplierRecord[]) => void;
   onChangeCatalogs: (next: ProcuraCatalogConfig) => void;
   onNotify: (tone: 'ok' | 'err', message: string) => void;
@@ -31,6 +36,9 @@ type CatalogListKey = 'departments' | 'categories' | 'priorities' | 'units';
 export function ProcuraSuppliersTab({
   suppliers,
   catalogs,
+  liveBcvRate,
+  bcvRefreshing = false,
+  onRefreshBcvRate,
   onChangeSuppliers,
   onChangeCatalogs,
   onNotify,
@@ -262,21 +270,36 @@ export function ProcuraSuppliersTab({
                 <label className="mb-1 block text-[11px] font-bold text-slate-700">
                   Tasa BCV Referencial por Defecto (Bs / USD)
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={catalogs.defaultBcvRateVes}
-                  onChange={(e) =>
-                    onChangeCatalogs({
-                      ...catalogs,
-                      defaultBcvRateVes: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                  className="w-full rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 font-mono text-xs font-bold text-sky-950"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={catalogs.defaultBcvRateVes}
+                    onChange={(e) =>
+                      onChangeCatalogs({
+                        ...catalogs,
+                        defaultBcvRateVes: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 font-mono text-xs font-bold text-sky-950"
+                  />
+                  {onRefreshBcvRate && (
+                    <button
+                      type="button"
+                      disabled={bcvRefreshing}
+                      onClick={() => void onRefreshBcvRate(true, false)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-sky-300 bg-sky-100 px-2.5 py-1.5 text-[11px] font-bold text-sky-900 hover:bg-sky-200 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${bcvRefreshing ? 'animate-spin' : ''}`} />
+                      BCV Hoy
+                    </button>
+                  )}
+                </div>
                 <p className="mt-1 text-[10px] text-slate-500">
-                  Coloca 0 si deseas emitir nuevas OC sin tasa BCV asignada inicialmente.
+                  {liveBcvRate
+                    ? `BCV actualizado al ${liveBcvRate.effectiveDateYmd}: ${liveBcvRate.rateVes.toFixed(2)} Bs/$ (${liveBcvRate.source}).`
+                    : 'Se sincroniza automáticamente con la tasa oficial del BCV a la fecha actual.'}
                 </p>
               </div>
               <div>

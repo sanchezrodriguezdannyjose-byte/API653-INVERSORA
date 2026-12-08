@@ -5,10 +5,15 @@ import {
   FileText,
   Landmark,
   Plus,
+  RefreshCw,
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
 import { OfficialLogo } from '../OfficialLogo';
+import {
+  BcvRateSnapshot,
+  getCaracasTodayYmd,
+} from '../../utils/bcvRateService';
 import {
   PROCURA_CORPORATE_META,
   ProcuraCatalogConfig,
@@ -16,8 +21,11 @@ import {
   ProcuraPurchaseOrderLine,
   ProcuraSupplierRecord,
   PurchaseOrderStatus,
+  allocateNextPurchaseOrderCode,
   computePurchaseOrderTotals,
   formatNextPurchaseOrderCode,
+  loadSavedOcCorrelative,
+  syncServerOcCorrelative,
 } from '../../utils/procuraMasterStorage';
 import {
   exportProcuraPurchaseOrderDocx,
@@ -29,6 +37,9 @@ interface ProcuraPurchaseOrderTabProps {
   suppliers: ProcuraSupplierRecord[];
   catalogs: ProcuraCatalogConfig;
   activeOrderIdFromParent?: string | null;
+  liveBcvRate?: BcvRateSnapshot | null;
+  bcvRefreshing?: boolean;
+  onRefreshBcvRate?: (force?: boolean, silent?: boolean) => Promise<BcvRateSnapshot | null>;
   onChangePurchaseOrders: (next: ProcuraPurchaseOrderDoc[]) => void;
   onNotify: (tone: 'ok' | 'err', message: string) => void;
 }
@@ -66,6 +77,9 @@ export function ProcuraPurchaseOrderTab({
   suppliers,
   catalogs,
   activeOrderIdFromParent,
+  liveBcvRate,
+  bcvRefreshing = false,
+  onRefreshBcvRate,
   onChangePurchaseOrders,
   onNotify,
 }: ProcuraPurchaseOrderTabProps) {
@@ -154,7 +168,11 @@ export function ProcuraPurchaseOrderTab({
   };
 
   const handleCreateNewOc = () => {
-    const nextCode = formatNextPurchaseOrderCode(purchaseOrders);
+    const { code: nextCode, seq } = allocateNextPurchaseOrderCode(purchaseOrders);
+    void syncServerOcCorrelative('allocate', seq);
+    const todayYmd = getCaracasTodayYmd();
+    const activeBcvVes = liveBcvRate?.rateVes ?? catalogs.defaultBcvRateVes;
+    const activeBcvDate = liveBcvRate?.effectiveDateYmd ?? catalogs.defaultBcvDateYmd ?? todayYmd;
     const defaultSup = suppliers[0];
     const created: ProcuraPurchaseOrderDoc = {
       id: `oc-${Date.now()}`,
@@ -169,12 +187,14 @@ export function ProcuraPurchaseOrderTab({
       paymentCondition: defaultSup?.paymentTerms ?? catalogs.defaultPaymentTerms,
       deliveryAddress: PROCURA_CORPORATE_META.lugarEntrega,
       companyReceiver: PROCURA_CORPORATE_META.receptorEmpresa,
-      issueDateYmd: new Date().toISOString().slice(0, 10),
+      issueDateYmd: todayYmd,
       bankAccountToTransfer: defaultSup ? `${defaultSup.bankName} ${defaultSup.bankAccount}` : '',
       bankHolderOrMobilePay: defaultSup?.mobilePayInfo ?? '',
       supplierQuoteRef: '',
       currency: 'USD ($)',
-      bcvRateVes: catalogs.defaultBcvRateVes,
+      bcvRateVes: activeBcvVes,
+      bcvRateDateYmd: activeBcvDate,
+      autoSyncBcv: true,
       status: 'Emitida',
       deliveryDeadline: catalogs.defaultDeliveryDeadline,
       freightUsd: 0,
@@ -199,7 +219,10 @@ export function ProcuraPurchaseOrderTab({
     onChangePurchaseOrders([...purchaseOrders, created]);
     setSelectedOcId(created.id);
     setSubMode('editor');
-    onNotify('ok', `Orden de Compra ${nextCode} creada.`);
+    if (onRefreshBcvRate && !liveBcvRate) {
+      void onRefreshBcvRate(false, true);
+    }
+    onNotify('ok', `Orden de Compra ${nextCode} guardada con correlativo consecutivo.`);
   };
 
   const handleAddLine = () => {
@@ -347,10 +370,13 @@ export function ProcuraPurchaseOrderTab({
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-bold uppercase text-slate-500">Próximo Correlativo Disponible</div>
+              <div className="text-[11px] font-bold uppercase text-slate-500">Próximo Correlativo Guardado</div>
               <div className="mt-1 font-mono text-xl font-extrabold text-emerald-700">
                 {formatNextPurchaseOrderCode(purchaseOrders)}
               </div>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Último emitido guardado: #{String(loadSavedOcCorrelative(purchaseOrders)).padStart(5, '0')}
+              </p>
             </div>
           </div>
 
@@ -625,23 +651,79 @@ export function ProcuraPurchaseOrderTab({
                   </div>
                 </div>
                 <div className="grid grid-cols-12">
-                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">Moneda / Tasa BCV:</div>
-                  <div className="col-span-8 grid grid-cols-2 gap-1.5 p-1">
-                    <input
-                      type="text"
-                      value={activeOc.currency}
-                      onChange={(e) => updateActiveOc({ currency: e.target.value })}
-                      className="w-full rounded border border-slate-200 px-2 py-0.5 text-center font-semibold"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder="Tasa Bs/$"
-                      value={activeOc.bcvRateVes}
-                      onChange={(e) => updateActiveOc({ bcvRateVes: Number(e.target.value) || 0 })}
-                      className="w-full rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-center font-mono font-bold text-sky-950"
-                    />
+                  <div className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-700">
+                    Moneda / Tasa Ref.:
+                  </div>
+                  <div className="col-span-8 space-y-1 p-1">
+                    <div className="grid grid-cols-12 gap-1.5">
+                      <input
+                        type="text"
+                        value={activeOc.currency}
+                        onChange={(e) => updateActiveOc({ currency: e.target.value })}
+                        className="col-span-4 rounded border border-slate-200 px-2 py-0.5 text-center font-semibold"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        placeholder="Tasa BCV Bs/$"
+                        value={activeOc.bcvRateVes}
+                        onChange={(e) =>
+                          updateActiveOc({
+                            bcvRateVes: Number(e.target.value) || 0,
+                            autoSyncBcv: false,
+                          })
+                        }
+                        className="col-span-5 rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-center font-mono font-bold text-sky-950"
+                      />
+                      <button
+                        type="button"
+                        disabled={bcvRefreshing}
+                        onClick={() => {
+                          if (onRefreshBcvRate) {
+                            void onRefreshBcvRate(true, false).then((snap) => {
+                              if (snap) {
+                                updateActiveOc({
+                                  bcvRateVes: snap.rateVes,
+                                  bcvRateDateYmd: snap.effectiveDateYmd,
+                                  autoSyncBcv: true,
+                                });
+                              }
+                            });
+                          }
+                        }}
+                        title="Actualizar a tasa oficial BCV de hoy"
+                        className="col-span-3 inline-flex items-center justify-center gap-1 rounded border border-sky-300 bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-900 hover:bg-sky-200 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${bcvRefreshing ? 'animate-spin' : ''}`} />
+                        BCV
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 px-0.5 text-[10px]">
+                      <span className="font-mono font-semibold text-sky-800">
+                        Tasa Ref. BCV ({activeOc.bcvRateDateYmd || liveBcvRate?.effectiveDateYmd || getCaracasTodayYmd()}):{' '}
+                        {activeOc.bcvRateVes > 0 ? `${activeOc.bcvRateVes.toFixed(2)} Bs/$` : 'Sin sincronizar'}
+                      </span>
+                      <label className="inline-flex cursor-pointer items-center gap-1 font-semibold text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={activeOc.autoSyncBcv !== false}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            updateActiveOc({
+                              autoSyncBcv: checked,
+                              ...(checked && liveBcvRate
+                                ? {
+                                    bcvRateVes: liveBcvRate.rateVes,
+                                    bcvRateDateYmd: liveBcvRate.effectiveDateYmd,
+                                  }
+                                : {}),
+                            });
+                          }}
+                        />
+                        Auto BCV Hoy
+                      </label>
+                    </div>
                   </div>
                 </div>
                 <div className="grid grid-cols-12">

@@ -2588,6 +2588,187 @@ async function startServer(): Promise<void> {
     res.status(200).json({ ok: true });
   });
 
+  // Live BCV Official Exchange Rate (Bs / USD) with in-memory cache + current date tracking
+  interface CachedBcvRate {
+    rateVes: number;
+    effectiveDateYmd: string;
+    source: string;
+    fetchedAtIso: string;
+    fetchedAtMs: number;
+  }
+  let cachedBcvRate: CachedBcvRate | null = null;
+  const BCV_CACHE_TTL_MS = 10 * 60 * 1000;
+
+  function getCaracasYmd(): string {
+    try {
+      const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Caracas',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      const ymd = fmt.format(new Date());
+      if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd;
+    } catch {
+      // Fallback below
+    }
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  async function fetchLiveBcvFromProviders(): Promise<CachedBcvRate | null> {
+    const todayYmd = getCaracasYmd();
+    try {
+      const r = await fetch('https://ve.dolarapi.com/v1/dolares/oficial', {
+        signal: AbortSignal.timeout(6000),
+      });
+      if (r.ok) {
+        const data = (await r.json()) as {
+          promedio?: number;
+          venta?: number;
+          fechaActualizacion?: string;
+        };
+        const rawRate = Number(data.promedio || data.venta || 0);
+        if (Number.isFinite(rawRate) && rawRate > 0) {
+          const rawDate =
+            typeof data.fechaActualizacion === 'string' &&
+            /^\d{4}-\d{2}-\d{2}/.test(data.fechaActualizacion)
+              ? data.fechaActualizacion.slice(0, 10)
+              : todayYmd;
+          return {
+            rateVes: Math.round(rawRate * 10000) / 10000,
+            effectiveDateYmd: todayYmd >= rawDate ? todayYmd : rawDate,
+            source: 'BCV Oficial (ve.dolarapi.com)',
+            fetchedAtIso: new Date().toISOString(),
+            fetchedAtMs: Date.now(),
+          };
+        }
+      }
+    } catch {
+      // Fall through to secondary provider
+    }
+
+    try {
+      const r2 = await fetch('https://open.er-api.com/v6/latest/USD', {
+        signal: AbortSignal.timeout(6000),
+      });
+      if (r2.ok) {
+        const data2 = (await r2.json()) as { rates?: { VES?: number } };
+        const ves = Number(data2?.rates?.VES || 0);
+        if (Number.isFinite(ves) && ves > 0) {
+          return {
+            rateVes: Math.round(ves * 10000) / 10000,
+            effectiveDateYmd: todayYmd,
+            source: 'Referencia VES (open.er-api)',
+            fetchedAtIso: new Date().toISOString(),
+            fetchedAtMs: Date.now(),
+          };
+        }
+      }
+    } catch {
+      // Ignore secondary failure
+    }
+    return null;
+  }
+
+  app.get('/api/bcv-rate', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const force = req.query.refresh === '1' || req.query.force === '1';
+    const todayYmd = getCaracasYmd();
+    if (
+      !force &&
+      cachedBcvRate &&
+      Date.now() - cachedBcvRate.fetchedAtMs < BCV_CACHE_TTL_MS &&
+      cachedBcvRate.effectiveDateYmd === todayYmd
+    ) {
+      res.status(200).json({ ok: true, ...cachedBcvRate, cached: true });
+      return;
+    }
+
+    const fresh = await fetchLiveBcvFromProviders();
+    if (fresh) {
+      cachedBcvRate = fresh;
+      res.status(200).json({ ok: true, ...fresh, cached: false });
+      return;
+    }
+
+    if (cachedBcvRate) {
+      res.status(200).json({
+        ok: true,
+        ...cachedBcvRate,
+        effectiveDateYmd: todayYmd,
+        cached: true,
+        stale: true,
+      });
+      return;
+    }
+
+    res.status(503).json({
+      ok: false,
+      error: 'No se pudo consultar la tasa BCV en línea en este momento.',
+    });
+  });
+
+  // Persisted Monotonic Correlative Sequence for N° ORDEN DE COMPRA
+  const OC_CORRELATIVE_FILE = path.resolve(os.tmpdir(), 'sgm_api653_oc_correlative.json');
+  function readServerOcCorrelative(): number {
+    try {
+      if (fs.existsSync(OC_CORRELATIVE_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(OC_CORRELATIVE_FILE, 'utf8')) as {
+          lastSeq?: number;
+        };
+        if (typeof parsed.lastSeq === 'number' && Number.isFinite(parsed.lastSeq) && parsed.lastSeq >= 1) {
+          return Math.floor(parsed.lastSeq);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return 1;
+  }
+  function writeServerOcCorrelative(seq: number): number {
+    const clean = Math.max(1, Math.floor(seq));
+    try {
+      fs.writeFileSync(
+        OC_CORRELATIVE_FILE,
+        JSON.stringify({ lastSeq: clean, updatedAtIso: new Date().toISOString() }),
+        { mode: 0o600 }
+      );
+    } catch {
+      // ignore
+    }
+    return clean;
+  }
+
+  app.get('/api/procura/oc-correlative', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const lastSeq = readServerOcCorrelative();
+    const year = Number(getCaracasYmd().slice(0, 4)) || 2026;
+    res.status(200).json({
+      ok: true,
+      lastSeq,
+      nextSeq: lastSeq + 1,
+      nextCode: `OC-${year}-${String(lastSeq + 1).padStart(5, '0')}`,
+    });
+  });
+
+  app.post('/api/procura/oc-correlative', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const action = req.body?.action === 'allocate' ? 'allocate' : 'sync';
+    const clientSeqRaw = Number(req.body?.seq || 0);
+    const clientSeq = Number.isFinite(clientSeqRaw) && clientSeqRaw > 0 ? Math.floor(clientSeqRaw) : 1;
+    const current = readServerOcCorrelative();
+    const base = Math.max(current, clientSeq);
+    const nextSeq = action === 'allocate' ? base + 1 : base;
+    const savedSeq = writeServerOcCorrelative(nextSeq);
+    const year = Number(getCaracasYmd().slice(0, 4)) || 2026;
+    res.status(200).json({
+      ok: true,
+      lastSeq: savedSeq,
+      code: `OC-${year}-${String(savedSeq).padStart(5, '0')}`,
+      nextCode: `OC-${year}-${String(savedSeq + 1).padStart(5, '0')}`,
+    });
+  });
+
   app.get('/api/export-project-manifest', (req: Request, res: Response) => {
     const token = extractBearerToken(req);
     if (!verifyDeploySessionToken(token)) {

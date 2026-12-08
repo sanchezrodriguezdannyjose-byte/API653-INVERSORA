@@ -1,3 +1,8 @@
+import {
+  getCaracasTodayYmd,
+  loadCachedBcvRate,
+} from './bcvRateService';
+
 export type ProcuraDepartment =
   | 'Operaciones'
   | 'Mantenimiento'
@@ -199,6 +204,8 @@ export interface ProcuraPurchaseOrderDoc {
   supplierQuoteRef: string;
   currency: string;
   bcvRateVes: number;
+  bcvRateDateYmd?: string;
+  autoSyncBcv?: boolean;
   status: PurchaseOrderStatus;
   deliveryDeadline: string;
   freightUsd: number;
@@ -232,6 +239,7 @@ export interface ProcuraCatalogConfig {
   priorities: string[];
   units: string[];
   defaultBcvRateVes: number;
+  defaultBcvDateYmd?: string;
   defaultPaymentTerms: string;
   defaultDeliveryDeadline: string;
 }
@@ -253,16 +261,19 @@ export interface ProcuraBackupSnapshot {
 const MASTER_ITEMS_KEY = 'ile_procura_master_items_v1';
 const REQUISITIONS_KEY = 'ile_procura_requisitions_v1';
 const PURCHASE_ORDERS_KEY = 'ile_procura_purchase_orders_v1';
+const OC_CORRELATIVE_KEY = 'ile_procura_oc_last_correlative_v1';
 const SUPPLIERS_KEY = 'ile_procura_suppliers_v1';
 const CATALOGS_KEY = 'ile_procura_catalogs_v1';
 
 export function buildDefaultCatalogs(): ProcuraCatalogConfig {
+  const cachedBcv = loadCachedBcvRate();
   return {
     departments: [...PROCURA_DEPARTMENTS],
     categories: [...PROCURA_CATEGORIES],
     priorities: [...PROCURA_PRIORITIES],
     units: ['Pza', 'Jgo', 'Kit', 'Gal', 'Caja', 'Lote', 'Serv', 'Par', 'Tramo', 'Tamb', 'Paila', 'Eq', 'Viaje', 'Paca', 'Mtr', 'Kg'],
-    defaultBcvRateVes: 64.5,
+    defaultBcvRateVes: cachedBcv?.rateVes ?? 0,
+    defaultBcvDateYmd: cachedBcv?.effectiveDateYmd ?? getCaracasTodayYmd(),
     defaultPaymentTerms: 'Contado / Transferencia',
     defaultDeliveryDeadline: '48 horas en Terrinca',
   };
@@ -299,6 +310,10 @@ export function loadProcuraCatalogs(): ProcuraCatalogConfig {
         typeof parsed.defaultBcvRateVes === 'number' && parsed.defaultBcvRateVes >= 0
           ? parsed.defaultBcvRateVes
           : defaults.defaultBcvRateVes,
+      defaultBcvDateYmd:
+        typeof parsed.defaultBcvDateYmd === 'string' && parsed.defaultBcvDateYmd.trim()
+          ? parsed.defaultBcvDateYmd
+          : defaults.defaultBcvDateYmd,
       defaultPaymentTerms:
         typeof parsed.defaultPaymentTerms === 'string' && parsed.defaultPaymentTerms.trim()
           ? parsed.defaultPaymentTerms
@@ -850,7 +865,9 @@ export function buildDefaultPurchaseOrders(): ProcuraPurchaseOrderDoc[] {
         'EMPRENDIMIENTO ROLMAN PEREZ (RIF J-508862732) / Pago Móvil 0412-5584190',
       supplierQuoteRef: 'COT-01-BATERIA Y ACCESORIO R.K',
       currency: 'USD ($)',
-      bcvRateVes: 64.5,
+      bcvRateVes: loadCachedBcvRate()?.rateVes ?? 0,
+      bcvRateDateYmd: loadCachedBcvRate()?.effectiveDateYmd ?? getCaracasTodayYmd(),
+      autoSyncBcv: true,
       status: 'Aprobada',
       deliveryDeadline: 'Inmediata (24 horas en Terrinca)',
       freightUsd: 0,
@@ -1205,18 +1222,43 @@ export function saveProcuraRequisitions(reqs: ProcuraRequisitionDoc[]): void {
 }
 
 export function loadProcuraPurchaseOrders(): ProcuraPurchaseOrderDoc[] {
-  if (typeof window === 'undefined') return buildDefaultPurchaseOrders();
+  const cachedBcv = loadCachedBcvRate();
+  const hydrateOrder = (oc: ProcuraPurchaseOrderDoc): ProcuraPurchaseOrderDoc => {
+    const autoSync = oc.autoSyncBcv !== false;
+    const isEditableBcv = oc.status === 'Emitida' || oc.status === 'Aprobada';
+    if (cachedBcv && autoSync && isEditableBcv) {
+      return {
+        ...oc,
+        autoSyncBcv: true,
+        bcvRateVes: cachedBcv.rateVes,
+        bcvRateDateYmd: cachedBcv.effectiveDateYmd,
+      };
+    }
+    return {
+      ...oc,
+      autoSyncBcv: oc.autoSyncBcv !== false,
+    };
+  };
+
+  if (typeof window === 'undefined') return buildDefaultPurchaseOrders().map(hydrateOrder);
   try {
     const raw = window.localStorage.getItem(PURCHASE_ORDERS_KEY);
     if (!raw) {
-      const defaults = buildDefaultPurchaseOrders();
+      const defaults = buildDefaultPurchaseOrders().map(hydrateOrder);
       window.localStorage.setItem(PURCHASE_ORDERS_KEY, JSON.stringify(defaults));
+      saveOcCorrelative(getMaxOcSequenceFromList(defaults));
       return defaults;
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : buildDefaultPurchaseOrders();
+    const list: ProcuraPurchaseOrderDoc[] =
+      Array.isArray(parsed) && parsed.length > 0
+        ? (parsed as ProcuraPurchaseOrderDoc[]).map(hydrateOrder)
+        : buildDefaultPurchaseOrders().map(hydrateOrder);
+    const maxSeq = getMaxOcSequenceFromList(list);
+    saveOcCorrelative(Math.max(loadSavedOcCorrelative(list), maxSeq));
+    return list;
   } catch {
-    return buildDefaultPurchaseOrders();
+    return buildDefaultPurchaseOrders().map(hydrateOrder);
   }
 }
 
@@ -1224,6 +1266,8 @@ export function saveProcuraPurchaseOrders(ocs: ProcuraPurchaseOrderDoc[]): void 
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(PURCHASE_ORDERS_KEY, JSON.stringify(ocs));
+    const maxSeq = getMaxOcSequenceFromList(ocs);
+    saveOcCorrelative(Math.max(loadSavedOcCorrelative(ocs), maxSeq));
   } catch {
     // ignore
   }
@@ -1318,13 +1362,91 @@ export function formatNextRequisitionCode(reqs: ProcuraRequisitionDoc[]): string
   return `COT-2026-EXP-${String(maxNum + 1).padStart(5, '0')}`;
 }
 
-export function formatNextPurchaseOrderCode(ocs: ProcuraPurchaseOrderDoc[]): string {
+export function parseOcSequenceNumber(ocNumber: string): number {
+  const m = String(ocNumber || '').match(/(\d+)$/);
+  return m ? Math.max(0, Number(m[1]) || 0) : 0;
+}
+
+export function getMaxOcSequenceFromList(ocs: ProcuraPurchaseOrderDoc[]): number {
   let maxNum = 0;
   ocs.forEach((o) => {
-    const m = o.ocNumber.match(/(\d+)$/);
-    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+    maxNum = Math.max(maxNum, parseOcSequenceNumber(o.ocNumber));
   });
-  return `OC-2026-${String(maxNum + 1).padStart(5, '0')}`;
+  return maxNum;
+}
+
+export function loadSavedOcCorrelative(ocs: ProcuraPurchaseOrderDoc[] = []): number {
+  const listMax = getMaxOcSequenceFromList(ocs);
+  if (typeof window === 'undefined') return Math.max(1, listMax);
+  try {
+    const raw = window.localStorage.getItem(OC_CORRELATIVE_KEY);
+    const parsed = raw ? Number(raw) : 0;
+    const best = Math.max(1, Number.isFinite(parsed) ? Math.floor(parsed) : 0, listMax);
+    return best;
+  } catch {
+    return Math.max(1, listMax);
+  }
+}
+
+export function saveOcCorrelative(seq: number): number {
+  const clean = Math.max(1, Math.floor(Number(seq) || 1));
+  if (typeof window !== 'undefined') {
+    try {
+      const existingRaw = window.localStorage.getItem(OC_CORRELATIVE_KEY);
+      const existingNum = existingRaw ? Math.floor(Number(existingRaw) || 0) : 0;
+      const monotonic = Math.max(existingNum, clean);
+      window.localStorage.setItem(OC_CORRELATIVE_KEY, String(monotonic));
+      return monotonic;
+    } catch {
+      // ignore
+    }
+  }
+  return clean;
+}
+
+export function formatOcCodeFromSequence(seq: number): string {
+  const year = Number(getCaracasTodayYmd().slice(0, 4)) || 2026;
+  return `OC-${year}-${String(Math.max(1, Math.floor(seq))).padStart(5, '0')}`;
+}
+
+export function formatNextPurchaseOrderCode(ocs: ProcuraPurchaseOrderDoc[]): string {
+  const currentMax = Math.max(loadSavedOcCorrelative(ocs), getMaxOcSequenceFromList(ocs));
+  return formatOcCodeFromSequence(currentMax + 1);
+}
+
+export function allocateNextPurchaseOrderCode(ocs: ProcuraPurchaseOrderDoc[]): {
+  code: string;
+  seq: number;
+} {
+  const currentMax = Math.max(loadSavedOcCorrelative(ocs), getMaxOcSequenceFromList(ocs));
+  const nextSeq = currentMax + 1;
+  const savedSeq = saveOcCorrelative(nextSeq);
+  return {
+    code: formatOcCodeFromSequence(savedSeq),
+    seq: savedSeq,
+  };
+}
+
+export async function syncServerOcCorrelative(
+  action: 'sync' | 'allocate',
+  clientSeq: number
+): Promise<number> {
+  try {
+    const res = await fetch('/api/procura/oc-correlative', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, seq: Math.max(1, Math.floor(clientSeq)) }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { ok?: boolean; lastSeq?: number };
+      if (data.ok && typeof data.lastSeq === 'number' && Number.isFinite(data.lastSeq)) {
+        return saveOcCorrelative(data.lastSeq);
+      }
+    }
+  } catch {
+    // Offline fallback stays in localStorage
+  }
+  return saveOcCorrelative(clientSeq);
 }
 
 export interface ProcuraBreakdownRow {
