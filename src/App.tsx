@@ -3730,7 +3730,7 @@ function AppWorkspace() {
               programEpoch={programEpoch}
               onReceiveRestock={handleReceiveConsumableRestock}
               onUpdateReorderPoint={handleUpdateReorderPoint}
-              onOpenPurchaseOrders={() => setActiveModule('ordenes_compra', undefined, 'ordenes')}
+              onOpenPurchaseOrders={() => setActiveModule('ordenes_compra', undefined, 'inventario')}
               onLockModule={() => setProcuraAccessToken(null)}
             />
           </ProcuraAccessGate>

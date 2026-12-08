@@ -27,6 +27,7 @@ interface ProcuraGeneralInventoryTabProps {
   onChangeItems: (next: GeneralInventoryItem[]) => void;
   onNotify?: (tone: 'ok' | 'err', message: string) => void;
   compactHeader?: boolean;
+  readOnly?: boolean;
 }
 
 export function ProcuraGeneralInventoryTab({
@@ -34,6 +35,7 @@ export function ProcuraGeneralInventoryTab({
   onChangeItems,
   onNotify,
   compactHeader = false,
+  readOnly = false,
 }: ProcuraGeneralInventoryTabProps) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('Todas');
@@ -93,6 +95,10 @@ export function ProcuraGeneralInventoryTab({
   }, [items, search, categoryFilter, onlyInStock]);
 
   const openCreateForm = () => {
+    if (readOnly) {
+      onNotify?.('err', 'Tu cuenta es de Solo Lectura. No puedes ingresar existencias en Almacén.');
+      return;
+    }
     setEditingId(null);
     setDraft({
       code: formatNextGeneralInventoryCode(items),
@@ -110,6 +116,10 @@ export function ProcuraGeneralInventoryTab({
   };
 
   const openEditForm = (item: GeneralInventoryItem) => {
+    if (readOnly) {
+      onNotify?.('err', 'Tu cuenta es de Solo Lectura. No puedes editar existencias en Almacén.');
+      return;
+    }
     setEditingId(item.id);
     setDraft({
       code: item.code,
@@ -128,6 +138,10 @@ export function ProcuraGeneralInventoryTab({
 
   const handleSaveItem = (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) {
+      onNotify?.('err', 'Tu cuenta es de Solo Lectura. No puedes modificar el Almacén.');
+      return;
+    }
     if (!draft.description.trim()) {
       onNotify?.('err', 'Ingresa la descripción técnica del material o equipo.');
       return;
@@ -185,6 +199,7 @@ export function ProcuraGeneralInventoryTab({
   };
 
   const handleAdjustStock = (itemId: string, nextStock: number) => {
+    if (readOnly) return;
     const clamped = Math.max(0, Math.round(nextStock * 100) / 100);
     const nowIso = new Date().toISOString();
     onChangeItems(
@@ -197,15 +212,17 @@ export function ProcuraGeneralInventoryTab({
   };
 
   const handleDeleteItem = (itemId: string) => {
+    if (readOnly) return;
     onChangeItems(items.filter((it) => it.id !== itemId));
     onNotify?.('ok', 'Registro eliminado del Inventario General.');
   };
 
   const handleResetToZero = () => {
+    if (readOnly) return;
     onChangeItems([]);
     setConfirmClearZero(false);
     setShowForm(false);
-    onNotify?.('ok', 'Inventario General reiniciado a cero (0 registros por ingresar).');
+    onNotify?.('ok', 'Almacén reiniciado a cero (0 registros por ingresar).');
   };
 
   const handleExportXlsx = async () => {
@@ -318,7 +335,7 @@ export function ProcuraGeneralInventoryTab({
           <div className="flex flex-wrap items-center gap-2">
             <Boxes className="h-4 w-4 shrink-0 text-sky-700" />
             <h4 className={compactHeader ? 'text-xs font-extrabold uppercase tracking-wide text-slate-900 sm:text-sm' : 'text-sm font-extrabold uppercase tracking-wide text-slate-900'}>
-              Inventario General de Almacén — Control Anti-Duplicidad de Compras
+              Almacén e Inventario General — Inicio desde Cero
             </h4>
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold ${
@@ -328,13 +345,13 @@ export function ProcuraGeneralInventoryTab({
               }`}
             >
               {items.length === 0
-                ? 'En Cero · Registros por Ingresar'
+                ? 'Almacén en Cero · Registros por Ingresar'
                 : `${items.length} Registrados · ${stats.withStock} Con Existencia`}
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-600">
-            Todo registro ingresado con existencia física aquí se cruza automáticamente con{' '}
-            <strong>Control Maestro, Requisiciones COT, Órdenes de Compra y Procura Normativa</strong> para evitar comprar materiales que ya están en almacén (solo comprar el faltante real).
+            Ingrese aquí lo que existe físicamente en almacén. Todo registro con stock se cruza automáticamente con{' '}
+            <strong>Control Maestro, Requisiciones COT, Órdenes de Compra y Procura Normativa</strong> para evitar compras duplicadas (solo comprar el faltante real).
           </p>
         </div>
 
@@ -346,22 +363,26 @@ export function ProcuraGeneralInventoryTab({
             onChange={(e) => void handleImportXlsx(e)}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={openCreateForm}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Ingresar Existencia al Inventario
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
-          >
-            <Upload className="h-3.5 w-3.5 text-sky-700" />
-            Importar Excel
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-800"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Ingresar lo que hay en Almacén
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+            >
+              <Upload className="h-3.5 w-3.5 text-sky-700" />
+              Importar Excel
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleExportXlsx()}
@@ -372,7 +393,8 @@ export function ProcuraGeneralInventoryTab({
             Exportar Excel
           </button>
 
-          {items.length > 0 &&
+          {!readOnly &&
+            items.length > 0 &&
             (confirmClearZero ? (
               <div className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2 py-1">
                 <span className="text-[11px] font-bold text-rose-900">¿Vaciar?</span>
@@ -628,19 +650,21 @@ export function ProcuraGeneralInventoryTab({
         <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-6 py-8 text-center">
           <ShieldCheck className="mx-auto h-8 w-8 text-slate-400" />
           <div className="mt-2 text-xs font-bold text-slate-800 sm:text-sm">
-            Inventario General en Cero (0 registros ingresados)
+            Almacén en Cero (0 registros ingresados)
           </div>
           <p className="mx-auto mt-1 max-w-xl text-xs text-slate-600">
-            Todos los registros están por ingresarse. Cargue aquí los materiales, filtros, repuestos, herramientas o insumos que ya posee en existencia física en almacén para bloquear compras duplicadas en Procura y calcular solo el faltante real.
+            El apartado de almacén comienza desde cero. Ingrese aquí los materiales, filtros, repuestos, herramientas o insumos disponibles físicamente en almacén para evitar compras duplicadas en Procura y calcular solo el faltante real.
           </p>
-          <button
-            type="button"
-            onClick={openCreateForm}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[#1B365D] px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Registrar Primer Ítem en Existencia
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[#1B365D] px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Ingresar Primer Material en Almacén
+            </button>
+          )}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-200">
@@ -673,32 +697,37 @@ export function ProcuraGeneralInventoryTab({
                     <td className="px-3 py-2 text-slate-600">{it.location}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums">
                       <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          title="Descontar 1"
-                          onClick={() => handleAdjustStock(it.id, it.currentStock - 1)}
-                          className="rounded border border-slate-300 bg-white p-1 text-slate-600 hover:bg-slate-100"
-                        >
-                          <PackageMinus className="h-3 w-3" />
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            title="Descontar 1"
+                            onClick={() => handleAdjustStock(it.id, it.currentStock - 1)}
+                            className="rounded border border-slate-300 bg-white p-1 text-slate-600 hover:bg-slate-100"
+                          >
+                            <PackageMinus className="h-3 w-3" />
+                          </button>
+                        )}
                         <input
                           type="number"
                           min={0}
                           step="any"
+                          disabled={readOnly}
                           aria-label={`Existencia ${it.code}`}
                           value={it.currentStock}
                           onChange={(e) => handleAdjustStock(it.id, Number(e.target.value) || 0)}
-                          className="w-16 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs font-extrabold text-slate-900"
+                          className="w-16 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-xs font-extrabold text-slate-900 disabled:bg-slate-100"
                         />
                         <span className="text-[11px] text-slate-500">{it.unit}</span>
-                        <button
-                          type="button"
-                          title="Sumar 1"
-                          onClick={() => handleAdjustStock(it.id, it.currentStock + 1)}
-                          className="rounded border border-emerald-300 bg-emerald-50 p-1 text-emerald-700 hover:bg-emerald-100"
-                        >
-                          <PackagePlus className="h-3 w-3" />
-                        </button>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            title="Sumar 1"
+                            onClick={() => handleAdjustStock(it.id, it.currentStock + 1)}
+                            className="rounded border border-emerald-300 bg-emerald-50 p-1 text-emerald-700 hover:bg-emerald-100"
+                          >
+                            <PackagePlus className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-slate-600 tabular-nums">
@@ -720,22 +749,28 @@ export function ProcuraGeneralInventoryTab({
                       )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-center">
-                      <button
-                        type="button"
-                        onClick={() => openEditForm(it)}
-                        className="mr-1 rounded border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-100"
-                        title="Editar"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteItem(it.id)}
-                        className="rounded border border-slate-300 bg-white p-1 text-rose-600 hover:bg-rose-50"
-                        title="Eliminar"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {!readOnly ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(it)}
+                            className="mr-1 rounded border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-100"
+                            title="Editar"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteItem(it.id)}
+                            className="rounded border border-slate-300 bg-white p-1 text-rose-600 hover:bg-rose-50"
+                            title="Eliminar"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[10px] text-slate-400">Solo lectura</span>
+                      )}
                     </td>
                   </tr>
                 );

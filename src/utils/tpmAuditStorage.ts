@@ -480,7 +480,7 @@ export function createInitialTpmAuditState(roster: PersonnelMember[]): TpmAuditS
     standardRef: 'IATF 16949 Cláusula 8.5.1.5 (TPM) · ISO 9001:2015 · API 653',
     lastAutoSyncIso: new Date().toISOString(),
     criticalEquipment: buildSeedCriticalEquipment(today),
-    extraSpares: buildSeedExtraSpares(today),
+    extraSpares: [],
     sparePhysicalCounts: {},
     trainingRecords: buildSeedTrainingFromRoster(roster, today),
     tools: buildSeedTools(today),

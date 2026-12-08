@@ -29,6 +29,7 @@ import {
   Layers,
   Loader2,
   Lock,
+  LogOut,
   PackageCheck,
   PackagePlus,
   Plus,
@@ -135,6 +136,7 @@ import {
 import { ComputosMetricosSection } from './ComputosMetricosSection';
 import { resetComputosPricingToZero } from '../../data/computosMetricosData';
 import { OfficialLogo } from '../OfficialLogo';
+import { useProcuraCloud } from '../../context/ProcuraCloudContext';
 
 /* ============================================================================
  * 1. TANKS MODULE VIEW
@@ -821,6 +823,8 @@ export function ProcurementModuleView({
   onReceiveRestock,
   onLockModule,
 }: ProcurementModuleViewProps = {}) {
+  const { isAuthorizedOnline, canWriteOnline, signOutGoogle, member } = useProcuraCloud();
+  const isWarehouseReadOnly = isAuthorizedOnline && !canWriteOnline;
   const [activeSubView, setActiveSubView] = useState<ProcurementSubTab>(
     initialSubView ?? 'inventario'
   );
@@ -830,6 +834,7 @@ export function ProcurementModuleView({
   const resolvedGeneralInventory = externalGeneralInventory ?? localGeneralInventory;
   const handleUpdateGeneralInventory = useCallback(
     (next: GeneralInventoryItem[]) => {
+      if (isWarehouseReadOnly) return;
       if (onChangeGeneralInventory) {
         onChangeGeneralInventory(next);
       } else {
@@ -837,7 +842,7 @@ export function ProcurementModuleView({
         saveGeneralInventory(next);
       }
     },
-    [onChangeGeneralInventory]
+    [isWarehouseReadOnly, onChangeGeneralInventory]
   );
   const [phaseFilter, setPhaseFilter] = useState<'Todas' | PhaseId>('Todas');
   const [query, setQuery] = useState<string>('');
@@ -2029,6 +2034,7 @@ export function ProcurementModuleView({
 
   const handleSubmitConsumption = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isWarehouseReadOnly) return;
     const qty = Number(logQuantity);
     if (!Number.isFinite(qty) || qty <= 0 || !onLogConsumption) return;
     const def = CRITICAL_CONSUMABLES.find((c) => c.id === logConsumableId);
@@ -2248,7 +2254,18 @@ export function ProcurementModuleView({
                     : 'text-slate-700 hover:text-slate-900'
                 }`}
               >
-                <span>Inventario &amp; Alertas</span>
+                <span>Almacén e Inventario</span>
+                {resolvedGeneralInventory.length > 0 && (
+                  <span
+                    className={`inline-flex h-4 min-w-4 items-center justify-center rounded px-1 font-mono text-[10px] font-bold tabular-nums ${
+                      activeSubView === 'inventario'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-sky-100 text-sky-900'
+                    }`}
+                  >
+                    {resolvedGeneralInventory.length}
+                  </span>
+                )}
                 {criticalCount > 0 && (
                   <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-rose-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
                     {criticalCount}
@@ -2313,19 +2330,41 @@ export function ProcurementModuleView({
               />
             </div>
 
-            {onLockModule && (
+            {(onLockModule || isAuthorizedOnline) && (
               <button
                 type="button"
-                onClick={onLockModule}
-                title="Bloquear Procura y requerir clave nuevamente"
+                onClick={() => {
+                  if (isAuthorizedOnline) {
+                    void signOutGoogle();
+                  }
+                  onLockModule?.();
+                }}
+                title={
+                  isAuthorizedOnline
+                    ? `Cerrar sesión (${member?.emailLower ?? ''}) y bloquear Procura`
+                    : 'Bloquear Procura y requerir clave nuevamente'
+                }
                 className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-800"
               >
-                <Lock className="h-3.5 w-3.5" />
-                <span>Bloquear</span>
+                {isAuthorizedOnline ? <LogOut className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                <span>{isAuthorizedOnline ? 'Salir' : 'Bloquear'}</span>
               </button>
             )}
           </div>
         </div>
+        {isAuthorizedOnline && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-[11px] text-emerald-900">
+            <span>
+              Sincronización en línea activa · Usuario:{' '}
+              <strong>{member?.fullName || member?.emailLower || ''}</strong>
+            </span>
+            {isWarehouseReadOnly && (
+              <span className="font-bold text-amber-800">
+                Modo Solo Lectura (consulta y descargas habilitadas)
+              </span>
+            )}
+          </div>
+        )}
       </section>
 
       {activeSubView === 'procura_normativa' ? (
@@ -3756,6 +3795,14 @@ export function ProcurementModuleView({
         </div>
       ) : activeSubView === 'inventario' ? (
         <div className="space-y-4">
+          {/* Almacén e Inventario General (Comienza desde Cero) */}
+          <ProcuraGeneralInventoryTab
+            items={resolvedGeneralInventory}
+            onChangeItems={handleUpdateGeneralInventory}
+            compactHeader
+            readOnly={isWarehouseReadOnly}
+          />
+
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           {/* Left 8 cols: Critical Consumables Reorder Table */}
           <section className="sgm-card overflow-hidden xl:col-span-8">
@@ -4188,13 +4235,6 @@ export function ProcurementModuleView({
             </div>
           </section>
         </div>
-
-          {/* Inventario General de Almacén (Desde Cero) */}
-          <ProcuraGeneralInventoryTab
-            items={resolvedGeneralInventory}
-            onChangeItems={handleUpdateGeneralInventory}
-            compactHeader
-          />
         </div>
       ) : activeSubView === 'qr_recepcion' ? (
         <div className="space-y-4">

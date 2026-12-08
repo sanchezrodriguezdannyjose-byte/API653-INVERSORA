@@ -1100,7 +1100,7 @@ export function ProcurementManagementModuleView({
             }`}
           >
             <Boxes className="h-4 w-4" />
-            5. Inventario General ({resolvedGeneralInventory.length})
+            5. Almacén e Inventario ({resolvedGeneralInventory.length})
           </button>
         </div>
 
@@ -1179,6 +1179,7 @@ export function ProcurementManagementModuleView({
           items={resolvedGeneralInventory}
           onChangeItems={handleUpdateGeneralInventory}
           onNotify={notify}
+          readOnly={isAuthorizedOnline && !canWriteOnline}
         />
       )}
 
