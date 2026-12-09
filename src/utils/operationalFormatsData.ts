@@ -64,7 +64,7 @@ export const FORMAT_CATEGORIES: FormatCategoryMeta[] = [
     id: 'mantenimiento',
     label: 'Mantenimiento (SAP PM / Cierre)',
     shortLabel: 'Mantenimiento',
-    norma: 'SAP PM / ISO 9001 / API 653 PSSR',
+    norma: 'SAP PM / API 653 / PSSR',
     formatIds: ['SAP-PM', 'PSSR'],
   },
 ];
@@ -140,7 +140,7 @@ export const OPERATIONAL_FORMATS_META: Record<OperationalFormatId, OperationalFo
     code: 'SAP PM',
     title: 'Aviso y Orden de Trabajo (SAP PM)',
     shortTitle: 'Aviso / OT SAP PM',
-    norma: 'SAP PM / ISO 9001 Cl. 8.5',
+    norma: 'SAP PM / Control Operacional API 653',
   },
   PSSR: {
     id: 'PSSR',
@@ -1181,44 +1181,22 @@ export async function buildOperationalFormatPdfBlob(
     format: 'letter',
   });
 
-  // Institutional header band with official company logo + normative reference
-  doc.setFillColor(185, 28, 28); // Institutional Accent Bar
-  doc.rect(12, 10, 192, 14, 'F');
-  doc.setFillColor(15, 23, 42); // Technical Slate Strip
-  doc.rect(12, 24, 192, 8, 'F');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 12;
+  const contentW = pageWidth - marginX * 2;
+  const headerTop = 10;
+  const headerH = 22;
+  const tableMargin = { top: 36, left: marginX, right: marginX, bottom: 16 };
 
-  drawOfficialLogoInPdf(doc, 182.5, 10.9, 18.5, 12.2);
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.8);
-  doc.text(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} (${INSTITUTIONAL_META.rif})  |  SGM API 653`,
-    16,
-    16.2,
-    { maxWidth: 160 }
-  );
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(
-    `FORMATO NORMATIVO ${meta.code} (${meta.norma})  |  PDVSA / ISO 9001 / COVENIN 3049-93`,
-    16,
-    21.6,
-    { maxWidth: 160 }
-  );
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.text(`${meta.title.toUpperCase()}`, 16, 29.2);
-  doc.text(`ACTIVO: ${pkg.tank}  |  PAQUETE: ${pkg.correlative}`, 199, 29.2, { align: 'right' });
-
-  // Metadata control box
+  // 1. Metadata & Asset Traceability Control Section
   autoTable(doc, {
-    startY: 35,
-    margin: { left: 12, right: 12 },
+    startY: 36,
+    margin: tableMargin,
     theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2.2, textColor: [15, 23, 42] },
-    headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
+    styles: { fontSize: 7.8, cellPadding: 2.1, textColor: [15, 23, 42] },
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
+    head: [['1. CONTROL DOCUMENTAL, TRAZABILIDAD DEL ACTIVO Y OBJETO', '', '']],
     body: [
       [
         `Equipo Activo: ${pkg.tank}`,
@@ -1230,40 +1208,50 @@ export async function buildOperationalFormatPdfBlob(
         `Estado Paquete: ${packageStatus}`,
         `Actualizado: ${pkg.updatedAt.slice(0, 16).replace('T', ' ')}`,
       ],
+      [
+        `Planificación: ${pkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador}`,
+        `Responsable Campo: ${pkg.irS04.ejecutorNombre || 'Supervisor de Frente'}`,
+        `Ubicación: Planta Distribución Guatire`,
+      ],
     ],
+    didParseCell: (data) => {
+      if (data.section === 'head' && data.column.index === 0) {
+        data.cell.colSpan = 3;
+      }
+    },
   });
 
-  const afterMetaY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 55;
+  const afterMetaY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 60;
 
-  // Section verification summary
+  // 2. Section verification summary
   autoTable(doc, {
     startY: afterMetaY + 4,
-    margin: { left: 12, right: 12 },
+    margin: tableMargin,
     theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2.2 },
-    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
-    head: [['Sección del Formato', 'Estado', 'Resumen Técnico']],
+    styles: { fontSize: 7.8, cellPadding: 2.1, textColor: [15, 23, 42] },
+    headStyles: { fillColor: [3, 105, 161], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
+    head: [['2. VERIFICACIÓN POR SECCIONES DEL FORMATO', 'Estado', 'Criterio / Resumen Técnico']],
     body: sections.map((s) => [s.title, s.state.toUpperCase(), s.summary]),
   });
 
-  const afterSecY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 90;
+  const afterSecY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 95;
 
-  // Detailed field capture table
+  // 3. Detailed field capture table
   autoTable(doc, {
     startY: afterSecY + 4,
-    margin: { left: 12, right: 12 },
-    theme: 'striped',
-    styles: { fontSize: 8, cellPadding: 2.5, overflow: 'linebreak' },
-    headStyles: { fillColor: [185, 28, 28], textColor: [255, 255, 255], fontStyle: 'bold' },
+    margin: tableMargin,
+    theme: 'grid',
+    styles: { fontSize: 7.8, cellPadding: 2.2, overflow: 'linebreak', textColor: [15, 23, 42] },
+    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
     columnStyles: {
-      0: { cellWidth: 58, fontStyle: 'bold', textColor: [30, 41, 59] },
-      1: { cellWidth: 134, textColor: [15, 23, 42] },
+      0: { cellWidth: 56, fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [30, 41, 59] },
+      1: { cellWidth: contentW - 56, textColor: [15, 23, 42] },
     },
-    head: [['Campo / Criterio Normativo', 'Valor Registrado / Cálculo']],
+    head: [['3. PARÁMETRO DE CAMPO / CRITERIO TÉCNICO', 'VALOR REGISTRADO / CÁLCULO / OBSERVACIÓN']],
     body: rows,
   });
 
-  // Attach field evidence photos captured directly for this format or linked OT
+  // 4. Attach field evidence photos captured directly for this format or linked OT
   const formatEvidenceKey = `FMT-${pkg.correlative}-${formatId}`;
   const fmtPhotos = await loadOtPhotoEvidencesForPdf(formatEvidenceKey);
   const otPhotos = fmtPhotos.length === 0 ? await loadOtPhotoEvidencesForPdf(pkg.linkedOtCode) : [];
@@ -1272,24 +1260,24 @@ export async function buildOperationalFormatPdfBlob(
   if (photos.length > 0) {
     doc.addPage();
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
+    doc.setFontSize(9.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(`REGISTRO FOTOGRÁFICO DE CAMPO — ${meta.code} (${pkg.tank})`, 14, 18);
-    let yCursor = 26;
+    doc.text(`4. REGISTRO FOTOGRÁFICO DE CAMPO — ${meta.code} (${pkg.tank})`, marginX, 40);
+    let yCursor = 46;
     for (const p of photos.slice(0, 4)) {
       if (yCursor > 210) {
         doc.addPage();
-        yCursor = 20;
+        yCursor = 40;
       }
-      doc.setFontSize(8.5);
+      doc.setFontSize(8.2);
       doc.setFont('helvetica', 'bold');
-      doc.text(`${p.title} (${p.createdAt.slice(0, 16).replace('T', ' ')})`, 14, yCursor);
+      doc.text(`${p.title} (${p.createdAt.slice(0, 16).replace('T', ' ')})`, marginX, yCursor);
       yCursor += 4;
       try {
         const aspect = p.width > 0 && p.height > 0 ? p.height / p.width : 0.75;
         const imgW = 90;
-        const imgH = Math.min(62, imgW * aspect);
-        doc.addImage(p.dataUrl, 'JPEG', 14, yCursor, imgW, imgH);
+        const imgH = Math.min(60, imgW * aspect);
+        doc.addImage(p.dataUrl, 'JPEG', marginX, yCursor, imgW, imgH);
         yCursor += imgH + 8;
       } catch {
         yCursor += 8;
@@ -1297,26 +1285,107 @@ export async function buildOperationalFormatPdfBlob(
     }
   }
 
-  // Attribution footer on every page
+  // 5. Verification & Approval Signatures Section
+  const lastTableY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 180;
+  const sigStartY = photos.length > 0 ? Math.max(46, Math.min(lastTableY + 8, pageHeight - 54)) : lastTableY + 6;
+  autoTable(doc, {
+    startY: sigStartY > pageHeight - 48 ? undefined : sigStartY,
+    margin: tableMargin,
+    theme: 'grid',
+    styles: { fontSize: 7.4, cellPadding: 2.2, textColor: [15, 23, 42], minCellHeight: 16 },
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.8 },
+    head: [[
+      '5. ELABORÓ / EJECUTOR EN CAMPO',
+      'REVISÓ / QA-QC & SIHO-A',
+      'APROBÓ / GERENCIA TÉCNICA',
+    ]],
+    body: [[
+      `Nombre: ${pkg.irS04.ejecutorNombre || 'Supervisor de Frente'}\nFirma: _______________________\nFecha / Sello:`,
+      `Nombre: ${pkg.irS04.custodioSiahoNombre || 'Inspector QA-QC / SIHO-A'}\nFirma: _______________________\nFecha / Sello:`,
+      `Nombre: ${pkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador}\nFirma: _______________________\nFecha / Sello:`,
+    ]],
+  });
+
+  // Draw uniform Quality Control Header with Official Logo & Footer on every page
   const pageCount = doc.getNumberOfPages();
+  const logoColW = 36;
+  const rightColW = 54;
+  const centerColW = contentW - logoColW - rightColW;
+
   for (let i = 1; i <= pageCount; i += 1) {
     doc.setPage(i);
-    doc.setDrawColor(203, 213, 225);
-    doc.line(12, 265, 204, 265);
+
+    // Outer 3-column Document Control Box
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.3);
+    doc.rect(marginX, headerTop, contentW, headerH, 'FD');
+
+    // Column dividers
+    doc.line(marginX + logoColW, headerTop, marginX + logoColW, headerTop + headerH);
+    doc.line(marginX + logoColW + centerColW, headerTop, marginX + logoColW + centerColW, headerTop + headerH);
+
+    // Left cell: official logo neatly centered
+    drawOfficialLogoInPdf(doc, marginX + 2.5, headerTop + 2, logoColW - 5, headerH - 4, false);
+
+    // Center cell: enterprise, RIF, format title & normative alignment
+    const centerX = marginX + logoColW + centerColW / 2;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(8.8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(INSTITUTIONAL_META.empresa.toUpperCase(), centerX, headerTop + 5.2, { align: 'center' });
+
+    doc.setFontSize(7.1);
+    doc.setTextColor(3, 105, 161);
+    doc.text(`RIF: ${INSTITUTIONAL_META.rif}  ·  SGM API 653`, centerX, headerTop + 9.4, { align: 'center' });
+
+    doc.setFontSize(7.8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(meta.title.toUpperCase(), centerX, headerTop + 14.3, {
+      align: 'center',
+      maxWidth: centerColW - 4,
+    });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
     doc.setTextColor(71, 85, 105);
-    doc.text('Sistema diseñado por: Ing. Danny José Sánchez Rodríguez', 12, 270);
+    doc.text(`Norma: ${meta.norma} · PDVSA / COVENIN 3049-93`, centerX, headerTop + 19.6, {
+      align: 'center',
+      maxWidth: centerColW - 4,
+    });
+
+    // Right cell: 4-row document control grid
+    const rightX = marginX + logoColW + centerColW;
+    const rowH = headerH / 4;
+    for (let r = 1; r <= 3; r += 1) {
+      doc.line(rightX, headerTop + rowH * r, marginX + contentW, headerTop + rowH * r);
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`Código: ${meta.code}`, rightX + 2, headerTop + 3.8);
+    doc.text(`Revisión: 04 · ${pkg.correlative}`, rightX + 2, headerTop + 9.3);
+    doc.text(`Activo / OT: ${pkg.tank} · ${pkg.linkedOtCode}`, rightX + 2, headerTop + 14.8);
+    doc.text(`Página: ${i} de ${pageCount}`, rightX + 2, headerTop + 20.3);
+
+    // Footer
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, pageHeight - 13, pageWidth - marginX, pageHeight - 13);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(71, 85, 105);
+    doc.text('Sistema diseñado por: Ing. Danny José Sánchez Rodríguez', marginX, pageHeight - 8.5);
     doc.setFont('helvetica', 'normal');
     doc.text(
-      `${meta.code} | ${pkg.tank} | ${pkg.correlative} | Pág. ${i}/${pageCount}`,
-      204,
-      270,
+      `${INSTITUTIONAL_META.empresa} · ${meta.code} · ${pkg.tank} · Pág. ${i}/${pageCount}`,
+      pageWidth - marginX,
+      pageHeight - 8.5,
       { align: 'right' }
     );
   }
 
   const blob = doc.output('blob');
-  const fileName = `PDVSA_${meta.id}_${pkg.tank}_${pkg.correlative}.pdf`;
+  const fileName = `SGM_${meta.id}_${pkg.tank}_${pkg.correlative}.pdf`;
   return { blob, fileName };
 }

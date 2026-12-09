@@ -1284,7 +1284,8 @@ export function buildCorrectiveReportPresetFromGtec(
 
 /**
  * Generates an automatic consolidated PDF Packet containing the GTEC-IM-ET-2023-009 Rev. 4
- * Partida Technical Sheet, Plan de Inspección y Ensayo (PIE), and all linked Operational Formats.
+ * structured Technical Record, Responsibilities, SIHO-A Controls, PIE Plan, Operational Formats,
+ * and Formal Approval Signatures, with the official company logo aligned in a controlled header.
  */
 export function buildGtecPartidaFormatPacketPdfBlob(input: {
   tank: TankId;
@@ -1312,79 +1313,130 @@ export function buildGtecPartidaFormatPacketPdfBlob(input: {
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
   const marginX = 14;
   const contentW = pageWidth - marginX * 2;
+  const headerTop = 10;
+  const headerH = 22;
+  const tableMargin = { top: 36, left: marginX, right: marginX, bottom: 16 };
+  const safeCode = (item?.codigo ?? profile.capituloCodigo).replace(/[^a-zA-Z0-9.-]/g, '_');
+  const today = new Date().toISOString().slice(0, 10);
+  const tankInfo = TANK_INFO[tank];
 
-  drawOfficialLogoInPdf(doc, marginX, 10, 32, 12, true);
+  const getLastY = (fallback: number) =>
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? fallback;
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(
-    `PAQUETE DE FORMATOS Y PLAN DE INSPECCIÓN (GTEC-IM-ET-2023-009 Rev. 4)`,
-    marginX + 36,
-    14
-  );
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(51, 65, 85);
-  doc.text(
-    `${INSTITUTIONAL_META.empresa} (${INSTITUTIONAL_META.rif}) · ${tank} · ${item ? `Partida ${item.codigo}` : `Capítulo ${profile.capituloCodigo}`}`,
-    marginX + 36,
-    19
-  );
-  doc.text(
-    `Fecha: ${new Date().toISOString().slice(0, 10)} · OT Ref.: ${resolvedPkg.linkedOtCode} · Planificadora: ${INSTITUTIONAL_META.planificador}`,
-    marginX + 36,
-    23.5
-  );
-
-  let y = 29;
-  doc.setDrawColor(14, 116, 144);
-  doc.setLineWidth(0.4);
-  doc.line(marginX, y, pageWidth - marginX, y);
-  y += 4;
-
-  // Block 1: Ficha Técnica de Actividad / Partida
+  // 1. Objeto, Alcance y Control de Identificación
   autoTable(doc, {
-    startY: y,
-    margin: { left: marginX, right: marginX, bottom: 16 },
+    startY: 36,
+    margin: tableMargin,
     theme: 'grid',
-    head: [['1. IDENTIFICACIÓN TÉCNICA DE LA ACTIVIDAD (GTEC-IM-ET-2023-009 REV. 4)', 'ESPECIFICACIÓN']],
-    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8.2, fontStyle: 'bold' },
-    styles: { fontSize: 7.8, cellPadding: 2, textColor: [15, 23, 42], overflow: 'linebreak' },
+    head: [['1. OBJETO, ALCANCE Y CONTROL DE IDENTIFICACIÓN', 'ESPECIFICACIÓN TÉCNICA']],
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8.1, fontStyle: 'bold' },
+    styles: { fontSize: 7.7, cellPadding: 2, textColor: [15, 23, 42], overflow: 'linebreak' },
     columnStyles: {
-      0: { cellWidth: 46, fontStyle: 'bold', fillColor: [248, 250, 252] },
-      1: { cellWidth: contentW - 46 },
+      0: { cellWidth: 48, fontStyle: 'bold', fillColor: [248, 250, 252] },
+      1: { cellWidth: contentW - 48 },
     },
     body: [
-      ['Capítulo', `${profile.capituloCodigo} — ${chapter?.titulo ?? profile.tituloCorto}`],
+      ['Capítulo GTEC', `${profile.capituloCodigo} — ${chapter?.titulo ?? profile.tituloCorto}`],
       [
-        'Partida Seleccionada',
+        'Partida / Ítem',
         item
           ? `${item.codigo} · ${item.descripcion} (${item.cantidad.toLocaleString('es-VE')} ${item.unidad})`
-          : `Todas las partidas del capítulo ${profile.capituloCodigo} (${chapter?.items.length ?? 0} partidas)`,
+          : `Alcance integral del capítulo ${profile.capituloCodigo} (${chapter?.items.length ?? 0} partidas)`,
       ],
-      ['Alcance Técnico', item?.alcanceTecnico || chapter?.descripcionCapitulo || profile.tituloCorto],
-      ['Normativa Aplicable', profile.normasAplicables],
-      ['Controles SIHO-A', profile.controlesSihoAmbiente],
-      ['Sistema Pintura / END', `${profile.coatingSystem} · END: ${profile.ndtMetodo ?? 'Según alcance'}`],
-      ['Formatos Vinculados', profile.linkedFormatIds.join(' · ')],
-      ['Formatos FMT-SGM', profile.linkedFmtSgmCodes.join(' · ')],
-      ...(item?.formaPagoNota ? [['Medición / Forma de Pago', item.formaPagoNota]] : []),
+      [
+        'Activo / Tanque',
+        `${tank} — ${tankInfo.fuelType} (Ø ${tankInfo.diameterM} m × H ${tankInfo.heightM} m · PD Guatire, Edo. Miranda)`,
+      ],
+      [
+        'Objeto y Alcance',
+        item?.alcanceTecnico || chapter?.descripcionCapitulo || profile.tituloCorto,
+      ],
+      ...(item?.formaPagoNota || chapter?.notaCapitulo
+        ? [['Medición y Pago', item?.formaPagoNota || chapter?.notaCapitulo || '']]
+        : []),
     ],
   });
 
-  y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 30) + 5;
-
-  // Block 2: Plan de Inspección y Ensayo (PIE) & Criterios de Aceptación
+  // 2. Responsabilidades, Roles y Trazabilidad del Personal
   autoTable(doc, {
-    startY: y,
-    margin: { left: marginX, right: marginX, bottom: 16 },
+    startY: getLastY(75) + 4,
+    margin: tableMargin,
     theme: 'grid',
-    head: [['Código PIE', 'Etapa', 'Parámetro / Ensayo', 'Criterio de Aceptación', 'Frecuencia', 'Norma / Equipo']],
-    headStyles: { fillColor: [3, 105, 161], textColor: 255, fontSize: 7.8, fontStyle: 'bold' },
-    styles: { fontSize: 7.4, cellPadding: 1.8, textColor: [15, 23, 42], overflow: 'linebreak' },
+    head: [['2. RESPONSABILIDAD / ROL TÉCNICO', 'ASIGNACIÓN Y TRAZABILIDAD']],
+    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+    styles: { fontSize: 7.6, cellPadding: 1.9, textColor: [15, 23, 42], overflow: 'linebreak' },
+    columnStyles: {
+      0: { cellWidth: 48, fontStyle: 'bold', fillColor: [248, 250, 252] },
+      1: { cellWidth: contentW - 48 },
+    },
+    body: [
+      ['Elaboración / Ingeniería', `${COMPUTOS_DOCUMENT_META.elaboradoPor} · Revisó: ${COMPUTOS_DOCUMENT_META.revisadoPor}`],
+      ['Aprobación Técnica', COMPUTOS_DOCUMENT_META.aprobadoPor],
+      ['Planificación y Control', `${INSTITUTIONAL_META.planificador} · Correlativo: ${resolvedPkg.correlative}`],
+      ['Ejecución y OT Ref.', `OT ${resolvedPkg.linkedOtCode} · Responsable Frente: ${resolvedPkg.irS04.ejecutorNombre || resolvedPkg.sapPm.planificadorNombre || 'Supervisor de Campo'}`],
+    ],
+  });
+
+  // 3. Especificaciones Técnicas, Normativa y Secuencia Ejecutiva
+  autoTable(doc, {
+    startY: getLastY(110) + 4,
+    margin: tableMargin,
+    theme: 'grid',
+    head: [['3. ESPECIFICACIONES TÉCNICAS, NORMATIVA Y PROCEDIMIENTO', 'CRITERIO / DESCRIPCIÓN']],
+    headStyles: { fillColor: [3, 105, 161], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+    styles: { fontSize: 7.6, cellPadding: 1.9, textColor: [15, 23, 42], overflow: 'linebreak' },
+    columnStyles: {
+      0: { cellWidth: 48, fontStyle: 'bold', fillColor: [248, 250, 252] },
+      1: { cellWidth: contentW - 48 },
+    },
+    body: [
+      ['Normativa Aplicable', profile.normasAplicables],
+      ['Recubrimiento y END', `${profile.coatingSystem} · Ensayo No Destructivo: ${profile.ndtMetodo ?? 'Según alcance'}`],
+      ['Materiales y Equipos', profile.materialesEquiposBase],
+      [
+        'Secuencia Ejecutiva',
+        profile.stepsPreview.map((s, idx) => `${idx + 1}. ${s}`).join('\n'),
+      ],
+      [
+        'Criterios QC / Medición',
+        profile.criteriosQcPie.map((c, idx) => `• (${idx + 1}) ${c}`).join('\n'),
+      ],
+    ],
+  });
+
+  // 4. Controles Operacionales SIHO-A, Permisología y Ambiente
+  autoTable(doc, {
+    startY: getLastY(140) + 4,
+    margin: tableMargin,
+    theme: 'grid',
+    head: [['4. CONTROLES OPERACIONALES SIHO-A, PERMISOS Y AMBIENTE', 'REQUISITO OBLIGATORIO']],
+    headStyles: { fillColor: [180, 83, 9], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+    styles: { fontSize: 7.6, cellPadding: 1.9, textColor: [15, 23, 42], overflow: 'linebreak' },
+    columnStyles: {
+      0: { cellWidth: 48, fontStyle: 'bold', fillColor: [255, 251, 235] },
+      1: { cellWidth: contentW - 48 },
+    },
+    body: [
+      ['Tipo de Permiso', `${profile.permitType} · Formatos: ${profile.linkedFormatIds.join(' · ')}`],
+      ['Controles SIHO-A / Atmosf.', profile.controlesSihoAmbiente],
+      ['Trazabilidad SGM', profile.linkedFmtSgmCodes.join(' · ')],
+    ],
+  });
+
+  // 5. Plan de Inspección y Ensayo (PIE) & Criterios de Aceptación
+  autoTable(doc, {
+    startY: getLastY(170) + 4,
+    margin: tableMargin,
+    theme: 'grid',
+    head: [['5. Código PIE', 'Etapa', 'Parámetro / Ensayo', 'Criterio de Aceptación', 'Frecuencia', 'Norma / Equipo', 'C / NC']],
+    headStyles: { fillColor: [3, 105, 161], textColor: 255, fontSize: 7.5, fontStyle: 'bold' },
+    styles: { fontSize: 7.2, cellPadding: 1.7, textColor: [15, 23, 42], overflow: 'linebreak' },
+    columnStyles: {
+      6: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
+    },
     body: profile.pieMatrix.map((row) => [
       row.code,
       row.stage,
@@ -1392,10 +1444,11 @@ export function buildGtecPartidaFormatPacketPdfBlob(input: {
       row.acceptanceCriteria,
       row.frequency,
       row.instrumentOrStandard,
+      '[ ] C  [ ] NC',
     ]),
   });
 
-  // Block 3: Auto-generated Operational Formats from linkedFormatIds (+ IR-S-04, IR-S-17, SAP-PM, PSSR)
+  // 6. Auto-generated Operational Formats from linkedFormatIds (+ IR-S-04, IR-S-17, SAP-PM, PSSR)
   const formatQueue = Array.from(
     new Set<OperationalFormatId>([
       ...profile.linkedFormatIds,
@@ -1406,48 +1459,143 @@ export function buildGtecPartidaFormatPacketPdfBlob(input: {
     ])
   );
 
-  for (const fmtId of formatQueue) {
+  for (let idx = 0; idx < formatQueue.length; idx += 1) {
+    const fmtId = formatQueue[idx];
     const meta = OPERATIONAL_FORMATS_META[fmtId];
     const rows = buildFormatSummaryLines(resolvedPkg, fmtId);
-    y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 30) + 5;
-    if (y > doc.internal.pageSize.getHeight() - 48) {
+    let nextY = getLastY(180) + 5;
+    if (nextY > pageHeight - 52) {
       doc.addPage();
-      y = 16;
+      nextY = 36;
     }
 
     autoTable(doc, {
-      startY: y,
-      margin: { left: marginX, right: marginX, bottom: 16 },
+      startY: nextY,
+      margin: tableMargin,
       theme: 'grid',
-      head: [[`FORMATO AUTO-GENERADO: ${meta.code} — ${meta.title}`, `Norma: ${meta.norma}`]],
-      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 7.8, fontStyle: 'bold' },
-      styles: { fontSize: 7.5, cellPadding: 1.8, textColor: [15, 23, 42], overflow: 'linebreak' },
+      head: [[`6.${idx + 1} FORMATO OPERATIVO: ${meta.code} — ${meta.title}`, `Referencia: ${meta.norma}`]],
+      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 7.7, fontStyle: 'bold' },
+      styles: { fontSize: 7.4, cellPadding: 1.8, textColor: [15, 23, 42], overflow: 'linebreak' },
       columnStyles: {
-        0: { cellWidth: 48, fontStyle: 'bold', fillColor: [248, 250, 252] },
-        1: { cellWidth: contentW - 48 },
+        0: { cellWidth: 50, fontStyle: 'bold', fillColor: [248, 250, 252] },
+        1: { cellWidth: contentW - 50 },
       },
       body: rows,
     });
   }
 
+  // 7. Verificación Final, Revisión y Firmas de Aprobación
+  let sigY = getLastY(200) + 6;
+  if (sigY > pageHeight - 48) {
+    doc.addPage();
+    sigY = 36;
+  }
+
+  autoTable(doc, {
+    startY: sigY,
+    margin: tableMargin,
+    theme: 'grid',
+    styles: { fontSize: 7.4, cellPadding: 2.2, textColor: [15, 23, 42], minCellHeight: 17 },
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.8, fontStyle: 'bold' },
+    head: [[
+      '7. EJECUTOR / CONTRATISTA',
+      'INSPECTOR QA/QC & SIHO-A',
+      'GERENCIA TÉCNICA / APROBACIÓN',
+    ]],
+    body: [[
+      `Nombre: ${resolvedPkg.irS04.ejecutorNombre || 'Supervisor de Frente'}\nC.I. / CIV: ____________________\nFirma y Sello: _________________\nFecha: ${today}`,
+      `Nombre: ${resolvedPkg.irS04.custodioSiahoNombre || 'Inspector QA-QC / SIHO-A'}\nC.I. / CIV: ____________________\nFirma y Sello: _________________\nFecha: ${today}`,
+      `Nombre: ${resolvedPkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador}\nC.I. / CIV: ____________________\nFirma y Sello: _________________\nFecha: ${today}`,
+    ]],
+  });
+
+  // Stamp structured Document Control Header with official company logo + Footer on every page
   const pageCount = doc.getNumberOfPages();
+  const logoColW = 36;
+  const rightColW = 54;
+  const centerColW = contentW - logoColW - rightColW;
+
   for (let p = 1; p <= pageCount; p += 1) {
     doc.setPage(p);
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.3);
+    doc.rect(marginX, headerTop, contentW, headerH, 'FD');
+
+    doc.line(marginX + logoColW, headerTop, marginX + logoColW, headerTop + headerH);
+    doc.line(
+      marginX + logoColW + centerColW,
+      headerTop,
+      marginX + logoColW + centerColW,
+      headerTop + headerH
+    );
+
+    // Official Logo cleanly centered inside left cell
+    drawOfficialLogoInPdf(doc, marginX + 2.5, headerTop + 2, logoColW - 5, headerH - 4, false);
+
+    // Center institutional title block
+    const centerX = marginX + logoColW + centerColW / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(INSTITUTIONAL_META.empresa.toUpperCase(), centerX, headerTop + 5.2, { align: 'center' });
+
+    doc.setFontSize(7.1);
+    doc.setTextColor(3, 105, 161);
+    doc.text(`RIF: ${INSTITUTIONAL_META.rif}  ·  SGM API 653`, centerX, headerTop + 9.4, {
+      align: 'center',
+    });
+
+    doc.setFontSize(7.8);
+    doc.setTextColor(15, 23, 42);
+    doc.text('EXPEDIENTE DE MANTENIMIENTO CORRECTIVO Y FORMATOS PIE', centerX, headerTop + 14.3, {
+      align: 'center',
+      maxWidth: centerColW - 4,
+    });
+
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.2);
+    doc.setFontSize(6.8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      `${COMPUTOS_DOCUMENT_META.codigoDocumento} (${COMPUTOS_DOCUMENT_META.revision}) · Cap. ${profile.capituloCodigo}`,
+      centerX,
+      headerTop + 19.6,
+      { align: 'center', maxWidth: centerColW - 4 }
+    );
+
+    // Right Document Control Grid
+    const rightX = marginX + logoColW + centerColW;
+    const rowH = headerH / 4;
+    for (let r = 1; r <= 3; r += 1) {
+      doc.line(rightX, headerTop + rowH * r, marginX + contentW, headerTop + rowH * r);
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.7);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`Código: GTEC-${safeCode}`, rightX + 2, headerTop + 3.8);
+    doc.text(`Rev.: 04 (${COMPUTOS_DOCUMENT_META.fechaEmision})`, rightX + 2, headerTop + 9.3);
+    doc.text(`Activo / OT: ${tank} · ${resolvedPkg.linkedOtCode}`, rightX + 2, headerTop + 14.8);
+    doc.text(`Página: ${p} de ${pageCount}`, rightX + 2, headerTop + 20.3);
+
+    // Footer
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, pageHeight - 13, pageWidth - marginX, pageHeight - 13);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.1);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      `${INSTITUTIONAL_META.empresa} · Paquete GTEC ${item?.codigo ?? profile.capituloCodigo} · ${tank} · Sistema diseñado por: Ingeniero Sánchez Danny`,
+      `${INSTITUTIONAL_META.empresa} · Expediente GTEC ${item?.codigo ?? profile.capituloCodigo} · ${tank} · Sistema diseñado por: Ing. Danny José Sánchez Rodríguez`,
       marginX,
-      doc.internal.pageSize.getHeight() - 7
+      pageHeight - 8.5
     );
-    doc.text(`Pág. ${p} de ${pageCount}`, pageWidth - marginX, doc.internal.pageSize.getHeight() - 7, {
+    doc.text(`Pág. ${p} de ${pageCount}`, pageWidth - marginX, pageHeight - 8.5, {
       align: 'right',
     });
   }
 
-  const safeCode = (item?.codigo ?? profile.capituloCodigo).replace(/[^a-zA-Z0-9.-]/g, '_');
-  const fileName = `Paquete_Formatos_GTEC_${safeCode}_${tank}.pdf`;
+  const fileName = `Formato_GTEC_${safeCode}_${tank}.pdf`;
   return {
     blob: doc.output('blob'),
     fileName,

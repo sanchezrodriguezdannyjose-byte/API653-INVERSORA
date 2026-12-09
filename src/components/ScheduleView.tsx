@@ -183,6 +183,57 @@ export function ScheduleView({
     return { prev, corr, pred };
   }, [workOrders]);
 
+  const tankOrderCounts = useMemo(() => {
+    const counts = {} as Record<TankId, number>;
+    INSTITUTIONAL_META.tanques.forEach((t) => {
+      counts[t] = 0;
+    });
+    const q = query.trim().toLowerCase();
+    workOrders.forEach((wo) => {
+      if (phaseFilter !== 'Todas' && wo.phaseId !== phaseFilter) return;
+      if (modalityFilter !== 'Todas' && wo.modality !== modalityFilter) return;
+      const mm = resolveMm001Binding(wo.archetypeCode, {
+        phaseId: wo.phaseId,
+        modality: wo.modality,
+        name: wo.name,
+        mmSystemGroup: wo.mmSystemGroup,
+        mmProgramCodes: wo.mmProgramCodes,
+        mmFrequencyCode: wo.mmFrequencyCode,
+      });
+      if (systemFilter !== 'Todos' && mm.mmSystemGroup !== systemFilter) return;
+      if (mmProgramFilter !== 'Todos' && !mm.mmProgramCodes.includes(mmProgramFilter)) return;
+      const status = getOrderStatus(fieldStateMap[wo.otCode]);
+      if (statusFilter !== 'Todos' && status !== statusFilter) return;
+      if (
+        q &&
+        !(
+          wo.otCode.toLowerCase().includes(q) ||
+          wo.name.toLowerCase().includes(q) ||
+          wo.permisoSiaho.toLowerCase().includes(q) ||
+          wo.norma.toLowerCase().includes(q) ||
+          wo.edt.toLowerCase().includes(q) ||
+          wo.tank.toLowerCase().includes(q) ||
+          mm.mmProgramCodes.some((c) => c.toLowerCase().includes(q)) ||
+          mm.mmSopSection.toLowerCase().includes(q) ||
+          mm.mmSystemGroup.toLowerCase().includes(q)
+        )
+      ) {
+        return;
+      }
+      counts[wo.tank] = (counts[wo.tank] ?? 0) + 1;
+    });
+    return counts;
+  }, [
+    workOrders,
+    phaseFilter,
+    modalityFilter,
+    systemFilter,
+    mmProgramFilter,
+    statusFilter,
+    query,
+    fieldStateMap,
+  ]);
+
   return (
     <div className="min-w-0 space-y-4">
       {/* Control Header */}
@@ -589,6 +640,72 @@ export function ScheduleView({
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm bg-emerald-600" /> Completada
               </span>
+            </div>
+          </div>
+
+          {/* Quick Tank Isolation Selector for Gantt */}
+          <div className="no-print flex flex-col gap-2 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                Filtro Rápido por Tanque (Gantt)
+              </span>
+              {tankFilter !== 'Todos' && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-sky-900 tabular-nums">
+                  <span className="font-semibold">
+                    Tanque aislado: <span className="font-mono font-bold">{tankFilter}</span> · Ventana:{' '}
+                    {tankWindows[tankFilter].ventanaInicio} → {tankWindows[tankFilter].ventanaFin} (+
+                    {tankWindows[tankFilter].desfaseDias}d) · {filteredOrders.length} OT ·{' '}
+                    {totalFilteredHh.toLocaleString('es-VE')} HH
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTankFilter('Todos')}
+                    className="whitespace-nowrap rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 transition-colors hover:bg-sky-100"
+                  >
+                    Ver todos
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Selector rápido de tanque en cronograma Gantt"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <button
+                type="button"
+                onClick={() => setTankFilter('Todos')}
+                aria-pressed={tankFilter === 'Todos'}
+                className={`whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors tabular-nums ${
+                  tankFilter === 'Todos'
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-sky-600 hover:text-sky-800'
+                }`}
+              >
+                Todos (
+                {INSTITUTIONAL_META.tanques.reduce((acc, t) => acc + (tankOrderCounts[t] ?? 0), 0)})
+              </button>
+              {INSTITUTIONAL_META.tanques.map((t) => {
+                const active = tankFilter === t;
+                const count = tankOrderCounts[t] ?? 0;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTankFilter(active ? 'Todos' : t)}
+                    aria-pressed={active}
+                    title={`Aislar actividades de ${t} (${tankWindows[t].ventanaInicio} → ${tankWindows[t].ventanaFin})`}
+                    className={`whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors tabular-nums ${
+                      active
+                        ? 'border-sky-700 bg-sky-700 text-white shadow-sm'
+                        : 'border-slate-300 bg-white text-slate-700 hover:border-sky-600 hover:bg-sky-50 hover:text-sky-800'
+                    }`}
+                  >
+                    {t} ({count})
+                  </button>
+                );
+              })}
             </div>
           </div>
 

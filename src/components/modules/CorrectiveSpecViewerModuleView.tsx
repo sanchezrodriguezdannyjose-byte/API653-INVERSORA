@@ -43,6 +43,7 @@ import {
   createDefaultPackage,
   loadOperationalPackages,
 } from '../../utils/operationalFormatsData';
+import { GtecAdvancedSearchModal } from './GtecAdvancedSearchModal';
 
 type ViewerSubTab = 'catalogo_detalle' | 'matriz_pie' | 'pdf_fuente';
 type PermitFilter = 'Todos' | 'Frío' | 'Caliente' | 'Espacio Confinado';
@@ -120,6 +121,7 @@ export function CorrectiveSpecViewerModuleView({
     ALL_COMPUTOS_METRICOS_ITEMS[0]?.codigo ?? '6.1.1'
   );
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [isAdvancedSearchOpen, setIsAdvancedSearchOpen] = useState<boolean>(false);
 
   const uniqueUnits = useMemo(() => {
     const set = new Set<string>();
@@ -345,6 +347,15 @@ export function CorrectiveSpecViewerModuleView({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsAdvancedSearchOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600"
+            >
+              <Search className="h-3.5 w-3.5" />
+              Búsqueda Avanzada (Todo el Documento)
+            </button>
+
             <button
               type="button"
               onClick={onOpenPdfDocs}
@@ -1004,7 +1015,7 @@ export function CorrectiveSpecViewerModuleView({
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
               >
                 <Download className="h-3.5 w-3.5" />
-                {downloadingKey ? 'Generando PDF...' : 'Paquete PIE PDF'}
+                {downloadingKey ? 'Generando PDF...' : 'Formato Estructurado PDF'}
               </button>
 
               <button
@@ -1202,6 +1213,32 @@ export function CorrectiveSpecViewerModuleView({
           </aside>
         </div>
       )}
+
+      <GtecAdvancedSearchModal
+        isOpen={isAdvancedSearchOpen}
+        initialQuery={searchQuery}
+        selectedTank={selectedTank}
+        onChangeTank={setSelectedTank}
+        onClose={() => setIsAdvancedSearchOpen(false)}
+        onSelectInViewer={(chapterCode, partidaCode) => {
+          setSubTab('catalogo_detalle');
+          setChapterFilter(chapterCode);
+          setSearchQuery('');
+          setCollapsedChapters((prev) => ({ ...prev, [chapterCode]: false }));
+          if (partidaCode) {
+            setSelectedPartidaCode(partidaCode);
+          } else {
+            const firstItem = COMPUTOS_METRICOS_CHAPTERS.find((c) => c.codigo === chapterCode)?.items[0];
+            if (firstItem) setSelectedPartidaCode(firstItem.codigo);
+          }
+        }}
+        onDownloadStructuredPdf={(chapterCode, partidaCode) => {
+          handleDownloadPiePacket(chapterCode, partidaCode);
+        }}
+        onLaunchFormats={(target) => onLaunchFormats(target)}
+        onOpenApi653Calculator={onOpenApi653Calculator}
+        onOpenPdfDocs={onOpenPdfDocs}
+      />
     </div>
   );
 }
