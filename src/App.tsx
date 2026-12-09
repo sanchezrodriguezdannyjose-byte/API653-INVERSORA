@@ -1,12 +1,10 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   ArrowUpRight,
   Award,
   BarChart2,
   BarChart3,
-  Bell,
   BellRing,
   BookOpen,
   BookOpenCheck,
@@ -15,30 +13,25 @@ import {
   CalendarCheck2,
   CalendarRange,
   Camera,
-  CheckCircle2,
   Clapperboard,
-  Cloud,
   Cpu,
   Database,
   FileText,
   FolderOpen,
   Gauge,
   GitCompare,
-  HardDriveDownload,
   HelpCircle,
   History,
   Kanban,
   KeyRound,
   Layers,
   ListChecks,
-  Lock,
   MessageSquare,
   PackageCheck,
   Play,
   Presentation,
   Printer,
   QrCode,
-  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -46,7 +39,6 @@ import {
   TrendingUp,
   UserCheck,
   Users,
-  WifiOff,
 } from 'lucide-react';
 import {
   ACTIVITY_ARCHETYPES,
@@ -146,18 +138,11 @@ import {
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { IosSafariInstallModal } from './components/IosSafariInstallModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   COMPLEMENTARY_MAINTENANCE_TASKS,
   SYSTEM_COMPONENTS,
 } from './data/iso9001MaintenanceData';
-import {
-  OFFICIAL_PDF_PATHS,
-  OfflineCacheStatus,
-  inspectOfflineCacheStatus,
-  subscribeOfflineState,
-  warmOfflineAssetsAndPdfs,
-} from './utils/offlineCache';
+import { warmOfflineAssetsAndPdfs } from './utils/offlineCache';
 import {
   buildWeeklyReportSummary,
   formatMonthKeyLabel,
@@ -175,17 +160,14 @@ import {
   generateWeeklyReportPdfBlob,
   generateWeeklyReportPrintHtml,
 } from './utils/mobilePrint';
-import { formatSyncTimestampLabel } from './utils/fieldStateStorage';
 
 import {
   InAppPushNotification,
   UserModuleSeenMap,
   buildUserDirectory,
   dispatchSystemPushNotification,
-  getBrowserPushPermission,
   loadActiveUserId,
   loadUserModuleSeenMap,
-  requestBrowserPushPermission,
   saveActiveUserId,
   saveUserModuleSeenMap,
 } from './utils/userNotifications';
@@ -237,11 +219,6 @@ import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import { AreaPortalModuleView } from './components/modules/AreaPortalModuleView';
 import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
-import { GitHubDeployAssistantModal } from './components/GitHubDeployAssistantModal';
-import {
-  CloudRunPreflightModal,
-  DeployPreflightResponse,
-} from './components/CloudRunPreflightModal';
 import {
   EppInspectionRecord,
   SiahoIncidentRecord,
@@ -472,7 +449,6 @@ function AppWorkspace() {
   } = useProcuraCloud();
   const {
     fieldStateMap,
-    syncMeta,
     syncClockNow,
     getLatestOrderState,
     patchOrderState,
@@ -485,7 +461,6 @@ function AppWorkspace() {
     mergeFieldStateMap,
     replaceFieldStateMap,
     resetFieldStateToZero,
-    manualSyncVerify,
     modal,
     isAnyModalOpen,
     innerPopupOpen,
@@ -525,9 +500,6 @@ function AppWorkspace() {
   const [activeUserId, setActiveUserId] = useState<string>(loadActiveUserId);
   const [userModuleSeenMap, setUserModuleSeenMap] =
     useState<UserModuleSeenMap>(loadUserModuleSeenMap);
-  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(
-    getBrowserPushPermission
-  );
   const [pushToasts, setPushToasts] = useState<InAppPushNotification[]>([]);
   const [consumablesConfig, setConsumablesConfig] = useState<
     Record<string, ConsumableInventoryOverride>
@@ -624,30 +596,7 @@ function AppWorkspace() {
     };
   }, [procuraCloudAuthReady, isProcuraOnline, procuraCloudMember?.uid]);
 
-  const [deployPreflightMeta, setDeployPreflightMeta] =
-    useState<DeployPreflightResponse | null>(null);
   const [pdfDocsInitialTab, setPdfDocsInitialTab] = useState<PdfDocTab>('ordenes');
-
-  useEffect(() => {
-    let mounted = true;
-    fetch('/api/deploy-preflight', { cache: 'no-store' })
-      .then(async (res) => {
-        const ct = res.headers.get('content-type') || '';
-        if (!res.ok || !ct.includes('application/json')) return null;
-        return (await res.json()) as DeployPreflightResponse;
-      })
-      .then((data) => {
-        if (mounted && data?.ok) {
-          setDeployPreflightMeta(data);
-        }
-      })
-      .catch(() => {
-        // Non-fatal on static deployments
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -671,62 +620,18 @@ function AppWorkspace() {
       [otCode]: photoCount,
     }));
   }, []);
-  const isOnline = useOnlineStatus();
-  const [offlineStatus, setOfflineStatus] = useState<OfflineCacheStatus>({
-    swRegistered: false,
-    swActive: false,
-    offlineReady: false,
-    cachedPdfCount: 0,
-    totalPdfCount: OFFICIAL_PDF_PATHS.length,
-    isWarming: false,
-    lastWarmedAt: null,
-  });
-
-  const refreshOfflineStatus = useCallback(async () => {
-    const inspected = await inspectOfflineCacheStatus();
-    setOfflineStatus((prev) => ({
-      ...prev,
-      ...inspected,
-    }));
-  }, []);
-
-  const handlePrepareOfflineCache = useCallback(async (force = false) => {
-    setOfflineStatus((prev) => ({ ...prev, isWarming: true }));
-    try {
-      await warmOfflineAssetsAndPdfs(force);
-      const inspected = await inspectOfflineCacheStatus();
-      setOfflineStatus((prev) => ({
-        ...prev,
-        ...inspected,
-        isWarming: false,
-        lastWarmedAt: new Date().toISOString(),
-      }));
-    } catch {
-      setOfflineStatus((prev) => ({ ...prev, isWarming: false }));
-    }
-  }, []);
 
   useEffect(() => {
-    let active = true;
-    void refreshOfflineStatus();
-    const unsubscribe = subscribeOfflineState(() => {
-      if (active) void refreshOfflineStatus();
-    });
-
     const warmTimer = window.setTimeout(() => {
-      if (active && navigator.onLine) {
-        void handlePrepareOfflineCache(false);
+      if (navigator.onLine) {
+        void warmOfflineAssetsAndPdfs(false);
       }
     }, 800);
 
     return () => {
-      active = false;
-      unsubscribe();
       window.clearTimeout(warmTimer);
     };
-  }, [refreshOfflineStatus, handlePrepareOfflineCache]);
-
-  const handleManualSyncVerify = manualSyncVerify;
+  }, []);
 
   useEffect(() => {
     try {
@@ -949,11 +854,6 @@ function AppWorkspace() {
     },
     [activeUserId]
   );
-
-  const handleRequestPushNotifications = async () => {
-    const res = await requestBrowserPushPermission();
-    setPushPermission(res);
-  };
 
   const userModuleUpdatesMap = useMemo(() => {
     const result = {} as Record<
@@ -2371,11 +2271,6 @@ function AppWorkspace() {
         ? `Día ${currentCampaignDay}/${totalCampaignDays} · Activo`
         : `Ciclo ${totalCampaignDays}d completado`;
 
-  const preflightWarningCount =
-    deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
-      ? deployPreflightMeta.avisos.filter((a) => a.severity !== 'ok').length || 1
-      : 0;
-
   const menuTiles: MenuTileConfig[] = [
     {
       id: 'tablero_ejecutivo',
@@ -2415,24 +2310,6 @@ function AppWorkspace() {
       windowIcon: <UserCheck className="h-5 w-5" />,
       windowSubtitle:
         'Selección de usuario activo en campo y bandeja de notificaciones de órdenes de trabajo actualizadas',
-    },
-    {
-      id: 'respaldo_sistema',
-      group: 'mando',
-      title: 'Respaldo, Push y Nube',
-      subtitle: !isOnline ? 'Modo Offline · Caché PDF' : 'Sync Local · Push · Cloud/GitHub',
-      meta: !isOnline
-        ? `Offline · ${offlineStatus.cachedPdfCount}/${offlineStatus.totalPdfCount} PDFs`
-        : `${syncMeta.persistedOrders} OT · ${offlineStatus.cachedPdfCount}/${offlineStatus.totalPdfCount} PDFs`,
-      badgeCount: preflightWarningCount,
-      badgeLabel:
-        preflightWarningCount > 0
-          ? `${preflightWarningCount} aviso(s) preventivo(s) de publicación Cloud Run`
-          : undefined,
-      icon: !isOnline ? <WifiOff className="h-7 w-7" /> : <Cloud className="h-7 w-7" />,
-      windowIcon: !isOnline ? <WifiOff className="h-5 w-5" /> : <Cloud className="h-5 w-5" />,
-      windowSubtitle:
-        'Respaldo atómico local, caché offline de PDFs, notificaciones Push del navegador, preflight Cloud Run y despliegue GitHub Pages',
     },
     {
       id: 'tanques',
@@ -2767,7 +2644,6 @@ function AppWorkspace() {
       const isSiahoAlert = tile.id === 'siaho' && baseBadge > 0;
       const isCommandCustomBadge =
         tile.id === 'usuario_notificaciones' ||
-        tile.id === 'respaldo_sistema' ||
         tile.id === 'alertas_48h';
       const combinedCount = isCommandCustomBadge
         ? baseBadge
@@ -2936,7 +2812,7 @@ function AppWorkspace() {
     },
     {
       id: 'ayuda_tutorial',
-      group: 'ingenieria',
+      group: 'mando',
       title: 'Ayuda / Tutorial',
       subtitle: 'Guía Interactiva del Sistema',
       meta: 'Flujo Operativo SGM',
@@ -3665,150 +3541,6 @@ function AppWorkspace() {
           </div>
         )}
 
-        {activeModule === 'respaldo_sistema' && (
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-            {deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok' && (
-              <div
-                role="alert"
-                className="flex flex-col justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center"
-              >
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                  <div>
-                    <span className="font-bold">Aviso Preventivo de Publicación Cloud Run: </span>
-                    <span>
-                      {deployPreflightMeta.avisos.find((a) => a.severity !== 'ok')?.title ??
-                        'Revise el tamaño del paquete y estado antes de publicar.'}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openSimpleModal('cloudrun_preflight')}
-                  className="shrink-0 rounded-md bg-amber-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-800"
-                >
-                  Ver Avisos Cloud Run
-                </button>
-              </div>
-            )}
-
-            {(() => {
-              const syncLabel = formatSyncTimestampLabel(syncMeta.lastSyncedAt, syncClockNow);
-              return (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                    <div>
-                      <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-                        Respaldo Local, Caché Offline, Notificaciones Push y Nube
-                      </h2>
-                      <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
-                        {syncMeta.status === 'error'
-                          ? syncMeta.errorMessage ?? 'Error de almacenamiento local'
-                          : `Última copia: ${syncLabel.shortTime}${
-                              syncLabel.relative ? ` (${syncLabel.relative})` : ''
-                            } · ${syncMeta.persistedOrders} OT respaldadas`}
-                      </p>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-slate-700">
-                      {!isOnline ? (
-                        <WifiOff className="h-4 w-4 text-amber-600" />
-                      ) : (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      )}
-                      {!isOnline ? 'Modo Offline Activo' : 'En Línea'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    <button
-                      type="button"
-                      onClick={handleManualSyncVerify}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50"
-                    >
-                      <span>Sincronizar respaldo ahora</span>
-                      <RefreshCw
-                        className={`h-4 w-4 text-sky-700 ${
-                          syncMeta.status === 'syncing' ? 'animate-spin' : ''
-                        }`}
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => void handlePrepareOfflineCache(true)}
-                      disabled={offlineStatus.isWarming || !isOnline}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 disabled:opacity-60"
-                    >
-                      <span>
-                        {offlineStatus.isWarming
-                          ? 'Descargando PDFs...'
-                          : `Caché Offline (${offlineStatus.cachedPdfCount}/${offlineStatus.totalPdfCount} PDFs)`}
-                      </span>
-                      <HardDriveDownload className="h-4 w-4 text-emerald-700" />
-                    </button>
-
-                    {pushPermission !== 'unsupported' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleRequestPushNotifications()}
-                        disabled={pushPermission === 'granted'}
-                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 disabled:opacity-75"
-                      >
-                        <span>
-                          {pushPermission === 'granted'
-                            ? 'Push del Navegador Activo'
-                            : pushPermission === 'denied'
-                              ? 'Push Bloqueado en Navegador'
-                              : 'Activar Notificaciones Push'}
-                        </span>
-                        {pushPermission === 'granted' ? (
-                          <BellRing className="h-4 w-4 text-emerald-700" />
-                        ) : (
-                          <Bell className="h-4 w-4 text-sky-700" />
-                        )}
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => openSimpleModal('cloudrun_preflight')}
-                      className={`flex items-center justify-between rounded-lg border px-4 py-3 text-xs font-semibold ${
-                        deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
-                          ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-sky-600 hover:bg-sky-50'
-                      }`}
-                    >
-                      <span>
-                        Avisos Cloud Run (
-                        {deployPreflightMeta
-                          ? `${(deployPreflightMeta.sourceBundleBytes / (1024 * 1024)).toFixed(1)} / 250 MB`
-                          : 'Preflight'}
-                        )
-                      </span>
-                      <Cloud
-                        className={`h-4 w-4 ${
-                          deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
-                            ? 'text-amber-700'
-                            : 'text-sky-700'
-                        }`}
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => openSimpleModal('github_deploy')}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-slate-500 hover:bg-slate-100"
-                    >
-                      <span>Actualizar Sistema en GitHub Pages</span>
-                      <Lock className="h-4 w-4 text-slate-600" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        )}
-
         {activeModule === 'alertas_48h' && (
           <ExpiringOrdersAlertsPanel
             expiring48hAlerts={expiring48hAlerts}
@@ -4412,19 +4144,6 @@ function AppWorkspace() {
         onDismissToast={(id) =>
           setPushToasts((prev) => prev.filter((item) => item.id !== id))
         }
-      />
-
-      {/* Protected GitHub Pages Deployment & Update Assistant Modal (Key: 11488417) */}
-      <GitHubDeployAssistantModal
-        isOpen={modal.kind === 'github_deploy'}
-        onClose={closeModal}
-      />
-
-      {/* Cloud Run / AI Studio Publish Preflight & Preventive Warnings Modal */}
-      <CloudRunPreflightModal
-        isOpen={modal.kind === 'cloudrun_preflight'}
-        onClose={closeModal}
-        onOpenGitHubDeploy={() => openSimpleModal('github_deploy')}
       />
 
       {/* Auto-Detected iOS Safari Install Guide Modal */}

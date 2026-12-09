@@ -38,7 +38,6 @@ export type ModuleId =
   | 'tablero_ejecutivo'
   | 'buscador_global'
   | 'usuario_notificaciones'
-  | 'respaldo_sistema'
   | 'alertas_48h'
   | 'progreso_tanques'
   | 'telemetria_horizontes'
@@ -71,7 +70,6 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'tablero_ejecutivo',
   'buscador_global',
   'usuario_notificaciones',
-  'respaldo_sistema',
   'alertas_48h',
   'progreso_tanques',
   'telemetria_horizontes',
@@ -124,9 +122,7 @@ export type SimpleSecondaryModalKind =
   | 'pdf_docs'
   | 'printable_status'
   | 'tutorial'
-  | 'api653_calculator'
-  | 'github_deploy'
-  | 'cloudrun_preflight';
+  | 'api653_calculator';
 
 export type SecondaryModalState =
   | { kind: 'none' }
