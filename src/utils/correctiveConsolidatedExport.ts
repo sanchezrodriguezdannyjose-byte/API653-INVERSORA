@@ -35,6 +35,9 @@ import {
   CorrectivePhotoWitness,
   formatM3,
   formatPctVe,
+  formatYmdToSpanishWithWeekday,
+  getResolvedChronologicalRows,
+  getResolvedKpiHighlights,
 } from './correctiveReportsHistory';
 import { listAllEvidences, optimizeCapturedImage } from './evidenceStorage';
 import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
@@ -894,12 +897,127 @@ export async function generateCorrectiveSingleDocxBlob(
     ),
   ];
 
-  const headerBanner = await buildDocxHeaderBanner(
-    `REPORTE DIARIO DE MANTENIMIENTO CORRECTIVO — ${report.code} (REV. ${report.revision})`,
-    `Activo: ${report.asset} · Fecha: ${report.executionDateLong} · Planificadora Principal: ${
-      report.plannerCoord || INSTITUTIONAL_META.planificador
-    }`
-  );
+  const companyFull = (report.contractor || 'INVERSORA LA EXPERTA B.G., C.A.').toUpperCase();
+  const activeFronts = report.activeFrontsLabel || report.asset;
+  const weekdayLongDate = formatYmdToSpanishWithWeekday(report.dateYmd);
+  const bannerTitle = report.reportTitle || 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO';
+
+  const logoUrl = getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath;
+  const logoBytes = logoUrl ? await rasterizeImageUrlToPngBytes(logoUrl) : null;
+
+  const officialHeaderTable = new Table({
+    width: { size: 9720, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: 2420, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: DOCX_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 80, bottom: 80, left: 80, right: 80 },
+            children: logoBytes
+              ? [
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    children: [
+                      new ImageRun({
+                        type: 'png',
+                        data: logoBytes.bytes,
+                        transformation: { width: 120, height: 78 },
+                      }),
+                    ],
+                  }),
+                ]
+              : [
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    children: [
+                      new TextRun({
+                        text: `${companyFull}\n${INSTITUTIONAL_META.rif}`,
+                        font: 'Calibri',
+                        size: 16,
+                        bold: true,
+                        color: '0F172A',
+                      }),
+                    ],
+                  }),
+                ],
+          }),
+          new TableCell({
+            width: { size: 7300, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: DOCX_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 100, bottom: 100, left: 150, right: 120 },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 40 },
+                children: [
+                  new TextRun({
+                    text: `${companyFull} | ${INSTITUTIONAL_META.rif}`,
+                    font: 'Calibri',
+                    size: 19,
+                    bold: true,
+                    color: 'B91C1C',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 50 },
+                children: [
+                  new TextRun({
+                    text: bannerTitle,
+                    font: 'Calibri',
+                    size: 26,
+                    bold: true,
+                    color: '0F172A',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 0 },
+                children: [
+                  new TextRun({
+                    text: `Frentes Activos: ${activeFronts}  |  Fecha: ${weekdayLongDate}`,
+                    font: 'Calibri',
+                    size: 18,
+                    color: '475569',
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  const makeOfficialSectionHeading = (title: string): Paragraph =>
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 220, after: 90 },
+      border: {
+        bottom: { style: BorderStyle.SINGLE, size: 6, color: '94A3B8' },
+      },
+      children: [
+        new TextRun({
+          text: title,
+          font: 'Calibri',
+          size: 22,
+          bold: true,
+          color: '0F172A',
+        }),
+      ],
+    });
+
+  const installArea = report.installationArea || report.fieldEvidence.front || report.asset;
+  const planningSiho = report.planningSihoLabel || report.plannerCoord || INSTITUTIONAL_META.planificador;
+  const weather = report.weatherCondition || 'Operación diurna en sitio';
+  const keyProgLabel = report.keyProgressLabel || 'Actividad Principal:';
+  const keyProgValue = report.keyProgressValue || report.activityMain;
 
   const infoTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
@@ -907,133 +1025,419 @@ export async function generateCorrectiveSingleDocxBlob(
     rows: [
       new TableRow({
         children: [
-          makeCell({ text: 'Empresa Contratista', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
+          makeCell({ text: 'Empresa Ejecutora:', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
           makeCell({ text: report.contractor, widthDxa: 2760 }),
-          makeCell({ text: 'Fecha de Ejecución', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
+          makeCell({ text: 'Fecha de Jornada:', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
           makeCell({ text: report.executionDateLong, widthDxa: 2760 }),
         ],
       }),
       new TableRow({
         children: [
-          makeCell({ text: 'Equipo / Activo', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
-          makeCell({ text: report.asset, bold: true, widthDxa: 2760 }),
-          makeCell({ text: 'Actividad Principal', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
-          makeCell({ text: report.activityMain, widthDxa: 2760 }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          makeCell({ text: 'Residencia Técnica', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
+          makeCell({ text: 'Instalación / Área:', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
+          makeCell({ text: installArea, widthDxa: 2760 }),
+          makeCell({ text: 'Ing. Residente:', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
           makeCell({ text: report.technicalResidency, widthDxa: 2760 }),
-          makeCell({ text: 'Gerencia / Coordinación', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
+        ],
+      }),
+      new TableRow({
+        children: [
+          makeCell({ text: 'Gerencia Operaciones:', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
           makeCell({ text: report.managementCoord, widthDxa: 2760 }),
+          makeCell({ text: 'Planificación / SIHO:', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
+          makeCell({ text: planningSiho, widthDxa: 2760 }),
         ],
       }),
       new TableRow({
         children: [
-          makeCell({ text: 'Planificadora Principal', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
-          makeCell({ text: report.plannerCoord || INSTITUTIONAL_META.planificador, bold: true, widthDxa: 2760 }),
-          makeCell({ text: 'Documento Maestro', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
-          makeCell({ text: INSTITUTIONAL_META.documentoMaster, widthDxa: 2760 }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          makeCell({ text: 'Objeto del Reporte', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
-          makeCell({ text: report.objective, colSpan: 3, widthDxa: 7620 }),
+          makeCell({ text: 'Condición Climática:', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
+          makeCell({ text: weather, widthDxa: 2760 }),
+          makeCell({ text: keyProgLabel, bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
+          makeCell({ text: keyProgValue, bold: true, widthDxa: 2760 }),
         ],
       }),
     ],
   });
 
-  const activitiesTable = new Table({
+  const synthesisParagraph = new Paragraph({
+    spacing: { before: 120, after: 120, line: 260 },
+    children: [
+      new TextRun({
+        text: 'Síntesis Operativa: ',
+        font: 'Calibri',
+        size: 19,
+        bold: true,
+        color: '0F172A',
+      }),
+      new TextRun({
+        text: report.operationalSynthesis || report.objective,
+        font: 'Calibri',
+        size: 19,
+        color: '1E293B',
+      }),
+    ],
+  });
+
+  const kpiCards = getResolvedKpiHighlights(report);
+  const kpiStripTable = new Table({
+    width: { size: 9720, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [0, 1, 2].map((idx) => {
+          const card = kpiCards[idx];
+          const valColor =
+            card?.tone === 'alert' ? 'B91C1C' : card?.tone === 'ok' ? '047857' : '0F172A';
+          return new TableCell({
+            width: { size: 3240, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: DOCX_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
+            margins: { top: 90, bottom: 90, left: 90, right: 90 },
+            children: card
+              ? [
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: 30 },
+                    children: [
+                      new TextRun({
+                        text: card.value,
+                        font: 'Calibri',
+                        size: 26,
+                        bold: true,
+                        color: valColor,
+                      }),
+                    ],
+                  }),
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: 20 },
+                    children: [
+                      new TextRun({
+                        text: card.title,
+                        font: 'Calibri',
+                        size: 17,
+                        bold: true,
+                        color: '1E293B',
+                      }),
+                    ],
+                  }),
+                  new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: 0 },
+                    children: [
+                      new TextRun({
+                        text: card.subtitle,
+                        font: 'Calibri',
+                        size: 15,
+                        color: '64748B',
+                      }),
+                    ],
+                  }),
+                ]
+              : [new Paragraph({ children: [] })],
+          });
+        }),
+      }),
+    ],
+  });
+
+  const chronoRows = getResolvedChronologicalRows(report);
+  const chronologicalTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
     rows: [
       new TableRow({
         tableHeader: true,
         children: [
-          makeCell({ text: 'Ítem', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 800 }),
-          makeCell({ text: 'Actividad Ejecutada', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 2300 }),
-          makeCell({ text: 'Descripción Técnica y Control Operativo', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 4420 }),
-          makeCell({ text: 'Estatus / Avance', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 2200 }),
+          makeCell({ text: 'Hora', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1350 }),
+          makeCell({ text: 'Frente / Equipo', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1700 }),
+          makeCell({ text: 'Descripción de la Actividad Ejecutada', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', widthDxa: 4920 }),
+          makeCell({ text: 'Status / Avance', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1750 }),
         ],
       }),
-      ...report.activities.map(
-        (act) =>
+      ...chronoRows.map(
+        (row) =>
           new TableRow({
             cantSplit: true,
             children: [
-              makeCell({ text: act.item, bold: true, align: AlignmentType.CENTER, widthDxa: 800 }),
-              makeCell({ text: act.activity, bold: true, widthDxa: 2300 }),
-              makeCell({ text: act.description, widthDxa: 4420 }),
-              makeCell({ text: act.statusLabel, bold: true, widthDxa: 2200 }),
+              makeCell({ text: row.timeRange, bold: true, align: AlignmentType.CENTER, widthDxa: 1350 }),
+              makeCell({ text: row.frontEquipment, align: AlignmentType.CENTER, widthDxa: 1700 }),
+              makeCell({ text: row.description, widthDxa: 4920 }),
+              makeCell({
+                text: row.statusAdvance,
+                bold: true,
+                align: AlignmentType.CENTER,
+                textHex: row.statusTone === 'alert' ? 'B91C1C' : '0F172A',
+                widthDxa: 1750,
+              }),
             ],
           })
       ),
     ],
   });
 
-  const sludgeTable = new Table({
+  const envNoteText =
+    report.environmentalContinuityNote ||
+    `Condiciones SIHO-A y continuidad operativa: ${report.fieldEvidence.sihoConditions}`;
+
+  const amberNoteTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
     rows: [
       new TableRow({
-        tableHeader: true,
+        cantSplit: true,
         children: [
-          makeCell({ text: 'Concepto de Movimiento de Lodos', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 4320 }),
-          makeCell({ text: 'Volumen (m³)', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', align: AlignmentType.RIGHT, widthDxa: 1500 }),
-          makeCell({ text: 'Porcentaje', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', align: AlignmentType.RIGHT, widthDxa: 1400 }),
-          makeCell({ text: 'Destino / Ubicación', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 2500 }),
+          new TableCell({
+            width: { size: 9720, type: WidthType.DXA },
+            borders: {
+              top: { style: BorderStyle.SINGLE, size: 8, color: 'D97706' },
+              bottom: { style: BorderStyle.SINGLE, size: 8, color: 'D97706' },
+              left: { style: BorderStyle.SINGLE, size: 8, color: 'D97706' },
+              right: { style: BorderStyle.SINGLE, size: 8, color: 'D97706' },
+            },
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFBEB' },
+            margins: { top: 90, bottom: 90, left: 120, right: 120 },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 0, line: 240 },
+                children: [
+                  new TextRun({
+                    text: 'Nota de Control Ambiental y Continuidad Operativa: ',
+                    font: 'Calibri',
+                    size: 18,
+                    bold: true,
+                    color: '92400E',
+                  }),
+                  new TextRun({
+                    text: envNoteText,
+                    font: 'Calibri',
+                    size: 18,
+                    color: '451A03',
+                  }),
+                ],
+              }),
+            ],
+          }),
         ],
       }),
-      ...report.sludgeMovements.map(
-        (s) =>
-          new TableRow({
-            cantSplit: true,
+    ],
+  });
+
+  // 2-Column Photo Grid matching exact official format (Foto N — Frente (Hora) + Corporate Stamp in trailing empty cell)
+  const photoRows: TableRow[] = [];
+  if (reportPhotos.length === 0) {
+    photoRows.push(
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: 4860, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: DOCX_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
+            margins: { top: 120, bottom: 120, left: 120, right: 120 },
             children: [
-              makeCell({ text: s.concept, widthDxa: 4320 }),
-              makeCell({ text: formatM3(s.volumeM3), bold: true, align: AlignmentType.RIGHT, widthDxa: 1500 }),
-              makeCell({ text: formatPctVe(s.percentagePct), align: AlignmentType.RIGHT, widthDxa: 1400 }),
-              makeCell({ text: s.destination, bold: true, widthDxa: 2500 }),
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    text: `Frente observado: ${report.fieldEvidence.front}`,
+                    font: 'Calibri',
+                    size: 18,
+                    bold: true,
+                    color: '0F172A',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 40, after: 0 },
+                children: [
+                  new TextRun({
+                    text: report.fieldEvidence.observedActivity || 'Sin testigos fotográficos adjuntos en esta emisión.',
+                    font: 'Calibri',
+                    size: 17,
+                    color: '334155',
+                  }),
+                ],
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: 4860, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: DOCX_BORDERS,
+            margins: { top: 140, bottom: 140, left: 100, right: 100 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: `${companyFull}\n${INSTITUTIONAL_META.rif}\n${report.executionDateLong}`,
+                    font: 'Calibri',
+                    size: 18,
+                    color: '64748B',
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      })
+    );
+  } else {
+    for (let i = 0; i < reportPhotos.length; i += 2) {
+      const pair = [reportPhotos[i], reportPhotos[i + 1]];
+      const cells: TableCell[] = [];
+      for (let c = 0; c < 2; c += 1) {
+        const item = pair[c];
+        if (!item) {
+          cells.push(
+            new TableCell({
+              width: { size: 4860, type: WidthType.DXA },
+              verticalAlign: VerticalAlign.CENTER,
+              borders: DOCX_BORDERS,
+              margins: { top: 120, bottom: 120, left: 100, right: 100 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  children: [
+                    new TextRun({
+                      text: `${companyFull}\n${INSTITUTIONAL_META.rif}\n${report.executionDateLong}`,
+                      font: 'Calibri',
+                      size: 18,
+                      color: '64748B',
+                    }),
+                  ],
+                }),
+              ],
+            })
+          );
+          continue;
+        }
+
+        const cellChildren: Paragraph[] = [];
+        try {
+          const rawBytes = dataUrlToUint8Array(item.dataUrl);
+          const maxW = 290;
+          const maxH = 200;
+          const ratio = Math.min(maxW / (item.width || 960), maxH / (item.height || 720));
+          const imgW = Math.max(80, Math.round((item.width || 960) * ratio));
+          const imgH = Math.max(60, Math.round((item.height || 720) * ratio));
+          const imgType = item.dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
+          cellChildren.push(
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 30, after: 60 },
+              children: [
+                new ImageRun({
+                  type: imgType,
+                  data: rawBytes,
+                  transformation: { width: imgW, height: imgH },
+                }),
+              ],
+            })
+          );
+        } catch {
+          // Ignore broken image gracefully
+        }
+
+        const photoNum = i + c + 1;
+        const labelLoc = item.location || item.title || report.asset;
+        const timeStr = item.capturedAt ? ` (${item.capturedAt})` : '';
+        cellChildren.push(
+          new Paragraph({
+            spacing: { before: 20, after: 25 },
+            children: [
+              new TextRun({
+                text: `Foto ${photoNum} — ${labelLoc}${timeStr}`,
+                font: 'Calibri',
+                size: 18,
+                bold: true,
+                color: '0F172A',
+              }),
+            ],
+          }),
+          new Paragraph({
+            spacing: { before: 0, after: 30 },
+            children: [
+              new TextRun({
+                text: item.description || 'Registro de actividad en campo.',
+                font: 'Calibri',
+                size: 17,
+                color: '334155',
+              }),
             ],
           })
-      ),
-    ],
-  });
+        );
 
-  const evidenceSummaryTable = new Table({
+        cells.push(
+          new TableCell({
+            width: { size: 4860, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: DOCX_BORDERS,
+            margins: { top: 80, bottom: 80, left: 100, right: 100 },
+            children: cellChildren,
+          })
+        );
+      }
+      photoRows.push(new TableRow({ cantSplit: true, children: cells }));
+    }
+  }
+
+  const photosTableDocx = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
-    rows: [
-      new TableRow({
-        children: [
-          makeCell({ text: 'Frente de Trabajo', bold: true, fillHex: 'F1F5F9', widthDxa: 2400 }),
-          makeCell({ text: report.fieldEvidence.front, widthDxa: 7320 }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          makeCell({ text: 'Actividad Observada', bold: true, fillHex: 'F1F5F9', widthDxa: 2400 }),
-          makeCell({ text: report.fieldEvidence.observedActivity, widthDxa: 7320 }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          makeCell({ text: 'Condiciones SIHO-A', bold: true, fillHex: 'F1F5F9', widthDxa: 2400 }),
-          makeCell({ text: report.fieldEvidence.sihoConditions, widthDxa: 7320 }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          makeCell({ text: 'Fecha de Registro', bold: true, fillHex: 'F1F5F9', widthDxa: 2400 }),
-          makeCell({ text: report.fieldEvidence.recordDateLabel, widthDxa: 7320 }),
-        ],
-      }),
-    ],
+    rows: photoRows,
   });
 
-  const photosBlock = await buildPhotoGridTableDocx(reportPhotos);
+  const children: Array<Paragraph | Table> = [
+    officialHeaderTable,
+    makeOfficialSectionHeading('1. DATOS GENERALES Y RESUMEN EJECUTIVO'),
+    infoTable,
+    synthesisParagraph,
+    kpiStripTable,
+    makeOfficialSectionHeading('2. DESGLOSE CRONOLÓGICO DE ACTIVIDADES Y AVANCES'),
+    chronologicalTable,
+    new Paragraph({ spacing: { before: 100, after: 40 }, children: [] }),
+    amberNoteTable,
+    makeOfficialSectionHeading('3. REGISTRO FOTOGRÁFICO DE ACTIVIDADES'),
+    photosTableDocx,
+  ];
+
+  const hasSludgeData = report.sludgeMovements.some((s) => s.volumeM3 > 0);
+  if (hasSludgeData) {
+    const sludgeTable = new Table({
+      width: { size: 9720, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      rows: [
+        new TableRow({
+          tableHeader: true,
+          children: [
+            makeCell({ text: 'Concepto de Movimiento de Lodos', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', widthDxa: 4320 }),
+            makeCell({ text: 'Volumen (m³)', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.RIGHT, widthDxa: 1500 }),
+            makeCell({ text: 'Porcentaje', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.RIGHT, widthDxa: 1400 }),
+            makeCell({ text: 'Destino / Ubicación', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', widthDxa: 2500 }),
+          ],
+        }),
+        ...report.sludgeMovements.map(
+          (s) =>
+            new TableRow({
+              cantSplit: true,
+              children: [
+                makeCell({ text: s.concept, widthDxa: 4320 }),
+                makeCell({ text: formatM3(s.volumeM3), bold: true, align: AlignmentType.RIGHT, widthDxa: 1500 }),
+                makeCell({ text: formatPctVe(s.percentagePct), align: AlignmentType.RIGHT, widthDxa: 1400 }),
+                makeCell({ text: s.destination, bold: true, widthDxa: 2500 }),
+              ],
+            })
+        ),
+      ],
+    });
+    children.push(
+      makeOfficialSectionHeading('4. BALANCE VOLUMÉTRICO DE MOVIMIENTO DE LODOS'),
+      sludgeTable
+    );
+  }
 
   const doc = new Document({
     sections: [
@@ -1043,21 +1447,7 @@ export async function generateCorrectiveSingleDocxBlob(
             margin: { top: 720, right: 720, bottom: 720, left: 720 },
           },
         },
-        children: [
-          headerBanner,
-          makeSectionHeading('1. IDENTIFICACIÓN OPERATIVA'),
-          infoTable,
-          makeSectionHeading('2. ACTIVIDADES DE MANTENIMIENTO Y CONTROL SIHO-A'),
-          activitiesTable,
-          makeSectionHeading('3. REPORTE DE MOVIMIENTO DE LODOS'),
-          sludgeTable,
-          makeSectionHeading('4. EVIDENCIA FOTOGRÁFICA Y TESTIGOS DE CAMPO'),
-          evidenceSummaryTable,
-          new Paragraph({ spacing: { before: 120, after: 60 }, children: [] }),
-          photosBlock,
-          makeSectionHeading('5. VALIDACIÓN Y FIRMAS DE CONTROL'),
-          buildDocxSignaturesTable(),
-        ],
+        children,
       },
     ],
   });

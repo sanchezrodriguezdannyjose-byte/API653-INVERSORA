@@ -16,12 +16,12 @@ import {
   History,
   Loader2,
   Maximize2,
+  Pencil,
   Plus,
   Search,
   Sparkles,
   Trash2,
   Upload,
-  Wrench,
   X,
   ZoomIn,
   ZoomOut,
@@ -41,15 +41,20 @@ import {
 import { buildCorrectiveReportPresetFromGtec } from '../../data/gtecCorrectiveIntegration';
 import { FieldStateMap } from '../../types/fieldState';
 import {
+  ChronologicalDailyActivityRow,
   CorrectiveActivityItem,
   CorrectiveMaintenanceReportRecord,
   CorrectivePhotoWitness,
+  DailyKpiHighlightCard,
   SludgeMovementRow,
   formatM3,
   formatPctVe,
   formatYmdToSlashDate,
   formatYmdToSpanishLong,
+  formatYmdToSpanishWithWeekday,
   generateCorrectiveReportPdfBlob,
+  getResolvedChronologicalRows,
+  getResolvedKpiHighlights,
   loadCorrectiveReportsHistory,
   saveCorrectiveReportsHistory,
 } from '../../utils/correctiveReportsHistory';
@@ -139,33 +144,40 @@ export function CorrectiveReportsHistoryView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [stageWidth, setStageWidth] = useState<number>(0);
 
-  // New Corrective Report Form States
-  const [formCode, setFormCode] = useState<string>('REP-TK2301-031');
+  // Official Daily Activity Report Form States (Create / Edit)
+  const [editingReportId, setEditingReportId] = useState<string | null>(null);
+  const [formCode, setFormCode] = useState<string>('REP-DIARIO-20261209');
   const [formRevision, setFormRevision] = useState<string>('01');
-  const [formDateYmd, setFormDateYmd] = useState<string>('2026-12-01');
-  const [formAsset, setFormAsset] = useState<string>('Tanque 23-01');
+  const [formDateYmd, setFormDateYmd] = useState<string>(
+    () => new Date().toISOString().slice(0, 10)
+  );
+  const [formContractor, setFormContractor] = useState<string>('Inversora La Experta B.G., C.A.');
+  const [formAsset, setFormAsset] = useState<string>('Tanque T23-01 y Tanque T23-07');
+  const [formInstallationArea, setFormInstallationArea] = useState<string>(
+    'Patio de Tanques (T23-01 / T23-07)'
+  );
   const [formActivityMain, setFormActivityMain] = useState<string>(
-    'Mantenimiento Correctivo / Saneamiento'
+    'Mantenimiento Correctivo y Actividades Diarias'
   );
-  const [formResidency, setFormResidency] = useState<string>(activeUserName);
+  const [formResidency, setFormResidency] = useState<string>('Ing. Danny Sánchez');
   const [formCoord, setFormCoord] = useState<string>('Ing. Samuel Gill');
-  const [formPlannerCoord, setFormPlannerCoord] = useState<string>(INSTITUTIONAL_META.planificador);
-  const [formObjective, setFormObjective] = useState<string>(
-    'Consolidar actividades SIHO-A, avance de saneamiento y balance de movimiento de lodos.'
+  const [formPlanningSiho, setFormPlanningSiho] = useState<string>(
+    'Ing. Yrania Blanco / Juan Álvarez'
   );
+  const [formWeather, setFormWeather] = useState<string>('Despejado / Operativo');
+  const [formKeyProgLabel, setFormKeyProgLabel] = useState<string>('Avance Clave:');
+  const [formKeyProgValue, setFormKeyProgValue] = useState<string>('En ejecución');
+  const [formSynthesis, setFormSynthesis] = useState<string>('');
+  const [formKpiCards, setFormKpiCards] = useState<DailyKpiHighlightCard[]>([
+    { value: '100%', title: 'Permisología y Charla SIHO', subtitle: 'Apertura segura de frentes', tone: 'ok' },
+    { value: 'En Progreso', title: 'Actividad Principal', subtitle: 'Ejecución en frente operativo', tone: 'neutral' },
+    { value: '0 m³', title: 'Control Ambiental / Lodos', subtitle: 'Disposición y acopio en orden', tone: 'neutral' },
+  ]);
+  const [formChronoRows, setFormChronoRows] = useState<ChronologicalDailyActivityRow[]>([]);
+  const [formEnvironmentalNote, setFormEnvironmentalNote] = useState<string>('');
   const [formExtractedM3, setFormExtractedM3] = useState<string>('0');
   const [formDisposedM3, setFormDisposedM3] = useState<string>('0');
   const [formDestination, setFormDestination] = useState<string>('Palmoriche (Evacuado)');
-  const [formActivityTitle, setFormActivityTitle] = useState<string>(
-    'Saneamiento y Limpieza Mecánica'
-  );
-  const [formActivityDesc, setFormActivityDesc] = useState<string>('');
-  const [formActivityPct, setFormActivityPct] = useState<string>('100');
-  const [formEvidenceFront, setFormEvidenceFront] = useState<string>('Interior del Tanque 23-01.');
-  const [formEvidenceObserved, setFormEvidenceObserved] = useState<string>('');
-  const [formEvidenceSiho, setFormEvidenceSiho] = useState<string>(
-    'Permiso de trabajo vigente, ventilación forzada activa y EPP completo.'
-  );
   const [formPhotoWitnesses, setFormPhotoWitnesses] = useState<CorrectivePhotoWitness[]>([]);
   const [formAttachedPdfName, setFormAttachedPdfName] = useState<string>('');
   const [formAttachedPdfDataUrl, setFormAttachedPdfDataUrl] = useState<string>('');
@@ -185,12 +197,18 @@ export function CorrectiveReportsHistoryView({
       formAsset
     );
     setFormActivityMain(preset.activityMain);
-    setFormObjective(preset.objective);
-    setFormActivityTitle(preset.activityTitle);
-    setFormActivityDesc(preset.activityDesc);
-    setFormEvidenceFront(preset.evidenceFront);
-    setFormEvidenceObserved(preset.evidenceObserved);
-    setFormEvidenceSiho(preset.evidenceSiho);
+    if (!formSynthesis.trim()) {
+      setFormSynthesis(preset.objective);
+    }
+    const newRow: ChronologicalDailyActivityRow = {
+      id: `chr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timeRange: new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' }),
+      frontEquipment: `${formAsset.trim() || 'Tanque'}\n${preset.activityTitle}`,
+      description: preset.activityDesc,
+      statusAdvance: 'En proceso',
+      statusTone: 'progress',
+    };
+    setFormChronoRows((prev) => [...prev, newRow]);
   };
 
   useEffect(() => {
@@ -215,11 +233,18 @@ export function CorrectiveReportsHistoryView({
       return (
         rep.code.toLowerCase().includes(q) ||
         rep.asset.toLowerCase().includes(q) ||
+        (rep.activeFrontsLabel ?? '').toLowerCase().includes(q) ||
         rep.activityMain.toLowerCase().includes(q) ||
         rep.technicalResidency.toLowerCase().includes(q) ||
         rep.managementCoord.toLowerCase().includes(q) ||
         rep.dateLabel.toLowerCase().includes(q) ||
-        rep.objective.toLowerCase().includes(q) ||
+        (rep.operationalSynthesis ?? rep.objective).toLowerCase().includes(q) ||
+        (rep.chronologicalActivities ?? []).some(
+          (c) =>
+            c.frontEquipment.toLowerCase().includes(q) ||
+            c.description.toLowerCase().includes(q) ||
+            c.statusAdvance.toLowerCase().includes(q)
+        ) ||
         rep.activities.some(
           (a) =>
             a.activity.toLowerCase().includes(q) || a.description.toLowerCase().includes(q)
@@ -241,7 +266,7 @@ export function CorrectiveReportsHistoryView({
     let totalActivities = 0;
 
     reports.forEach((rep) => {
-      totalActivities += rep.activities.length;
+      totalActivities += rep.chronologicalActivities?.length ?? rep.activities.length;
       rep.sludgeMovements.forEach((s) => {
         if (s.kind === 'extracted') extractedM3 += s.volumeM3;
         else if (s.kind === 'disposed') disposedM3 += s.volumeM3;
@@ -729,8 +754,8 @@ export function CorrectiveReportsHistoryView({
       for (const file of files) {
         const w = await fileToCorrectivePhotoWitness(file, {
           title: file.name.replace(/\.[^.]+$/, ''),
-          description: formEvidenceObserved.trim() || `Testigo de campo — ${formAsset.trim()}`,
-          location: formEvidenceFront.trim() || formAsset.trim(),
+          description: 'Registro fotográfico de actividad ejecutada en frente de obra.',
+          location: formAsset.trim() || 'Tanque T23-01',
         });
         if (w) convertedList.push(w);
       }
@@ -740,33 +765,71 @@ export function CorrectiveReportsHistoryView({
     };
 
     const handleOpenNewModal = () => {
-    const nextNum = reports.length + 30;
-    setFormCode(`REP-TK2301-0${nextNum}`);
+    const today = new Date().toISOString().slice(0, 10);
+    const compactDate = today.replace(/-/g, '');
+    setEditingReportId(null);
+    setFormCode(`REP-DIARIO-${compactDate}`);
     setFormRevision('01');
-    setFormDateYmd(new Date().toISOString().slice(0, 10));
-    setFormAsset('Tanque 23-01');
-    setFormActivityMain('Mantenimiento Correctivo / Saneamiento');
-    setFormResidency(activeUserName);
+    setFormDateYmd(today);
+    setFormContractor('Inversora La Experta B.G., C.A.');
+    setFormAsset('Tanque T23-01 y Tanque T23-07');
+    setFormInstallationArea('Patio de Tanques (T23-01 / T23-07)');
+    setFormActivityMain('Mantenimiento Correctivo y Actividades Diarias');
+    setFormResidency('Ing. Danny Sánchez');
     setFormCoord('Ing. Samuel Gill');
-    setFormPlannerCoord(INSTITUTIONAL_META.planificador);
-    setFormObjective(
-      'Consolidar actividades de seguridad industrial (SIHO-A), avance de saneamiento y balance volumétrico de movimiento de lodos.'
+    setFormPlanningSiho('Ing. Yrania Blanco / Juan Álvarez');
+    setFormWeather('Despejado / Operativo');
+    setFormKeyProgLabel('Avance Clave:');
+    setFormKeyProgValue('En ejecución');
+    setFormSynthesis(
+      `Durante la jornada del ${formatYmdToSpanishWithWeekday(today).toLowerCase()} se ejecutaron actividades de mantenimiento e inspección en los frentes operativos activos bajo control SIHO.`
+    );
+    setFormKpiCards([
+      {
+        value: '100%',
+        title: 'Permisología y Charla SIHO',
+        subtitle: 'Apertura de jornada y EPP completo',
+        tone: 'ok',
+      },
+      {
+        value: 'En Proceso',
+        title: 'Ejecución Mecánica / Saneamiento',
+        subtitle: 'Frentes de trabajo activos',
+        tone: 'neutral',
+      },
+      {
+        value: '0 m³ / 0 m³',
+        title: 'Control de Lodos y Ambiente',
+        subtitle: 'Disposición y acopio verificado',
+        tone: 'neutral',
+      },
+    ]);
+    setFormChronoRows([
+      {
+        id: `chr-${Date.now()}-1`,
+        timeRange: '07:40 a. m.',
+        frontEquipment: 'General / SIHO',
+        description:
+          'Apertura de permisos de trabajo y charla diaria de Seguridad y Salud Laboral enfocada en prevención de accidentes en obra y condiciones seguras de trabajo.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: `chr-${Date.now()}-2`,
+        timeRange: '09:00 a. m.\n11:30 a. m.',
+        frontEquipment: 'Tanque T23-01\nFrente Operativo',
+        description:
+          'Ejecución de actividades programadas en frente de obra con verificación de supervisión técnica.',
+        statusAdvance: 'En proceso',
+        statusTone: 'progress',
+      },
+    ]);
+    setFormEnvironmentalNote(
+      'Se mantiene el acopio ordenado de materiales y residuos, cumpliendo los lineamientos de Ambiente y SIHO para la continuidad operativa de la próxima jornada.'
     );
     setFormExtractedM3('0');
     setFormDisposedM3('0');
     setFormDestination('Palmoriche (Evacuado)');
-    setFormActivityTitle('Saneamiento y Limpieza Mecánica');
-    setFormActivityDesc(
-      'Continuación de labores correctivas, saneamiento interior y control atmosférico.'
-    );
-    setFormActivityPct('100');
-    setFormEvidenceFront('Interior del Tanque 23-01.');
-    setFormEvidenceObserved(
-      'Cuadrilla ejecutando actividades correctivas conforme al permiso de trabajo vigente.'
-    );
-    setFormEvidenceSiho(
-      'Operación ejecutada bajo permiso de trabajo vigente, ventilación forzada activa y EPP completo.'
-    );
     setFormPhotoWitnesses([]);
     setFormAttachedPdfName('');
     setFormAttachedPdfDataUrl('');
@@ -774,105 +837,214 @@ export function CorrectiveReportsHistoryView({
     setIsNewModalOpen(true);
   };
 
-  const handleCreateReportSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleOpenEditModal = (report: CorrectiveMaintenanceReportRecord) => {
+    setEditingReportId(report.id);
+    setFormCode(report.code);
+    setFormRevision(report.revision);
+    setFormDateYmd(report.dateYmd);
+    setFormContractor(report.contractor || 'Inversora La Experta B.G., C.A.');
+    setFormAsset(report.activeFrontsLabel || report.asset);
+    setFormInstallationArea(report.installationArea || report.fieldEvidence.front || report.asset);
+    setFormActivityMain(report.activityMain);
+    setFormResidency(report.technicalResidency);
+    setFormCoord(report.managementCoord);
+    setFormPlanningSiho(report.planningSihoLabel || report.plannerCoord || 'Ing. Yrania Blanco / Juan Álvarez');
+    setFormWeather(report.weatherCondition || 'Despejado / Operativo');
+    setFormKeyProgLabel(report.keyProgressLabel || 'Avance Clave:');
+    setFormKeyProgValue(report.keyProgressValue || report.activityMain);
+    setFormSynthesis(report.operationalSynthesis || report.objective);
+    const resolvedKpis = getResolvedKpiHighlights(report);
+    setFormKpiCards([
+      resolvedKpis[0] ?? { value: '-', title: 'Indicador 1', subtitle: '', tone: 'neutral' },
+      resolvedKpis[1] ?? { value: '-', title: 'Indicador 2', subtitle: '', tone: 'neutral' },
+      resolvedKpis[2] ?? { value: '-', title: 'Indicador 3', subtitle: '', tone: 'neutral' },
+    ]);
+    setFormChronoRows(getResolvedChronologicalRows(report));
+    setFormEnvironmentalNote(
+      report.environmentalContinuityNote || report.fieldEvidence.sihoConditions || ''
+    );
+    const ext = report.sludgeMovements.find((s) => s.kind === 'extracted')?.volumeM3 ?? 0;
+    const disp = report.sludgeMovements.find((s) => s.kind === 'disposed')?.volumeM3 ?? 0;
+    const dest = report.sludgeMovements.find((s) => s.kind === 'disposed')?.destination ?? 'Palmoriche (Evacuado)';
+    setFormExtractedM3(String(ext));
+    setFormDisposedM3(String(disp));
+    setFormDestination(dest);
+    setFormPhotoWitnesses(report.photoWitnesses ?? []);
+    setFormAttachedPdfName(report.pdfDataUrl ? report.pdfFilename ?? '' : '');
+    setFormAttachedPdfDataUrl(report.pdfDataUrl ?? '');
+    setFormError(null);
+    setIsNewModalOpen(true);
+  };
+
+  const handleAddChronoRow = () => {
+    setFormChronoRows((prev) => [
+      ...prev,
+      {
+        id: `chr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timeRange: '08:00 a. m.',
+        frontEquipment: formAsset.trim() || 'Tanque T23-01',
+        description: '',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+    ]);
+  };
+
+  const handleUpdateChronoRow = (
+    rowId: string,
+    patch: Partial<ChronologicalDailyActivityRow>
+  ) => {
+    setFormChronoRows((prev) =>
+      prev.map((row) => (row.id === rowId ? { ...row, ...patch } : row))
+    );
+  };
+
+  const handleRemoveChronoRow = (rowId: string) => {
+    setFormChronoRows((prev) => prev.filter((row) => row.id !== rowId));
+  };
+
+  const buildReportFromForm = (): CorrectiveMaintenanceReportRecord | null => {
     if (!formCode.trim() || !formAsset.trim()) {
-      setFormError('Ingrese al menos el código del reporte y el equipo / activo.');
-      return;
+      setFormError('Ingrese al menos el código del reporte y los frentes activos.');
+      return null;
     }
+    const cleanChronoRows = formChronoRows.filter(
+      (r) => r.timeRange.trim() || r.frontEquipment.trim() || r.description.trim()
+    );
+    if (cleanChronoRows.length === 0) {
+      setFormError('Agregue al menos una fila en el desglose cronológico de actividades.');
+      return null;
+    }
+
     const ext = Math.max(0, Number.parseFloat(formExtractedM3) || 0);
-    const disp = Math.max(0, Math.min(ext > 0 ? ext : Number.MAX_SAFE_INTEGER, Number.parseFloat(formDisposedM3) || 0));
+    const disp = Math.max(
+      0,
+      Math.min(ext > 0 ? ext : Number.MAX_SAFE_INTEGER, Number.parseFloat(formDisposedM3) || 0)
+    );
     const rem = Math.max(0, Math.round((ext - disp) * 100) / 100);
     const dispPct = ext > 0 ? Math.round((disp / ext) * 10000) / 100 : 0;
     const remPct = ext > 0 ? Math.round((rem / ext) * 10000) / 100 : 0;
-    const actPct = Math.max(0, Math.min(100, Number.parseInt(formActivityPct, 10) || 0));
 
-    const activities: CorrectiveActivityItem[] = [
-      {
-        item: '01',
-        activity: 'Permisología de Trabajo y Charla SIHO-A',
-        description:
-          'Apertura formal de permisos de trabajo y charla diaria de seguridad en espacios confinados.',
-        statusLabel: 'Completado (100%)',
-        progressPct: 100,
-      },
-      {
-        item: '02',
-        activity: formActivityTitle.trim() || 'Actividad Correctiva de Campo',
-        description:
-          formActivityDesc.trim() || 'Ejecución de mantenimiento correctivo en frente de obra.',
-        statusLabel:
-          actPct === 100
-            ? 'Completado (100%)'
-            : `${actPct}% Ejecutado (${100 - actPct}% Pendiente)`,
-        progressPct: actPct,
-      },
-    ];
+    const derivedActivities: CorrectiveActivityItem[] = cleanChronoRows.map((row, idx) => {
+      const pctMatch = row.statusAdvance.match(/(\d{1,3})\s*%/);
+      const parsedPct = pctMatch ? Math.min(100, Number.parseInt(pctMatch[1], 10)) : null;
+      const isComplete = row.statusAdvance.toLowerCase().includes('complet');
+      return {
+        item: String(idx + 1).padStart(2, '0'),
+        activity: `${row.frontEquipment.replace(/\n/g, ' · ')} (${row.timeRange.replace(/\n/g, ' - ')})`,
+        description: row.description,
+        statusLabel: row.statusAdvance,
+        progressPct: parsedPct ?? (isComplete ? 100 : 75),
+      };
+    });
 
-    const sludgeMovements: SludgeMovementRow[] = [
-      {
-        concept: `Total de lodos extraídos de ${formAsset.trim()} y drenados a la fosa`,
-        volumeM3: ext,
-        percentagePct: ext > 0 ? 100 : 0,
-        destination: 'Fosa de Contención (Total Extraído)',
-        kind: 'extracted',
-      },
-      {
-        concept: 'Total de lodos enviados a disposición final',
-        volumeM3: disp,
-        percentagePct: dispPct,
-        destination: formDestination.trim() || 'Palmoriche (Evacuado)',
-        kind: 'disposed',
-      },
-      {
-        concept: 'Total de lodos remanentes por transportar a disposición final',
-        volumeM3: rem,
-        percentagePct: remPct,
-        destination: 'En Fosa (Pendiente de Traslado)',
-        kind: 'remaining',
-      },
-    ];
+    const sludgeMovements: SludgeMovementRow[] =
+      ext > 0 || disp > 0
+        ? [
+            {
+              concept: `Total de lodos extraídos de ${formAsset.trim()} y drenados a la fosa`,
+              volumeM3: ext,
+              percentagePct: ext > 0 ? 100 : 0,
+              destination: 'Fosa de Contención (Total Extraído)',
+              kind: 'extracted',
+            },
+            {
+              concept: 'Total de lodos enviados a disposición final',
+              volumeM3: disp,
+              percentagePct: dispPct,
+              destination: formDestination.trim() || 'Palmoriche (Evacuado)',
+              kind: 'disposed',
+            },
+            {
+              concept: 'Total de lodos remanentes por transportar a disposición final',
+              volumeM3: rem,
+              percentagePct: remPct,
+              destination: 'En Fosa (Pendiente de Traslado)',
+              kind: 'remaining',
+            },
+          ]
+        : [];
 
     const slashDate = formatYmdToSlashDate(formDateYmd);
+    const longDate = formatYmdToSpanishLong(formDateYmd);
     const nowIso = new Date().toISOString();
-    const created: CorrectiveMaintenanceReportRecord = {
-      id: `rep-custom-${Date.now()}`,
+    const existing = editingReportId ? reports.find((r) => r.id === editingReportId) : undefined;
+
+    return {
+      id: existing?.id ?? `rep-daily-${Date.now()}`,
       code: formCode.trim().toUpperCase(),
       revision: formRevision.trim() || '01',
       dateYmd: formDateYmd,
       dateLabel: slashDate,
-      executionDateLong: formatYmdToSpanishLong(formDateYmd),
+      executionDateLong: longDate,
       asset: formAsset.trim(),
-      contractor: 'Inversora La Experta B.G',
-      activityMain: formActivityMain.trim() || 'Mantenimiento Correctivo',
+      contractor: formContractor.trim() || 'Inversora La Experta B.G., C.A.',
+      activityMain: formActivityMain.trim() || 'Mantenimiento Correctivo y Actividades Diarias',
       technicalResidency: formResidency.trim() || activeUserName,
       managementCoord: formCoord.trim() || 'Ing. Samuel Gill',
-      plannerCoord: formPlannerCoord.trim() || INSTITUTIONAL_META.planificador,
-      objective: formObjective.trim(),
-      activities,
+      plannerCoord: INSTITUTIONAL_META.planificador,
+      objective: formSynthesis.trim() || 'Reporte diario de actividades de mantenimiento.',
+      useOfficialDailyFormat: true,
+      reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
+      activeFrontsLabel: formAsset.trim(),
+      installationArea: formInstallationArea.trim() || formAsset.trim(),
+      planningSihoLabel: formPlanningSiho.trim() || INSTITUTIONAL_META.planificador,
+      weatherCondition: formWeather.trim() || 'Operación en sitio',
+      keyProgressLabel: formKeyProgLabel.trim() || 'Avance Clave:',
+      keyProgressValue: formKeyProgValue.trim() || 'En ejecución',
+      operationalSynthesis: formSynthesis.trim(),
+      kpiHighlights: formKpiCards.slice(0, 3),
+      chronologicalActivities: cleanChronoRows,
+      environmentalContinuityNote: formEnvironmentalNote.trim(),
+      referencePdfPath: existing?.referencePdfPath,
+      activities: derivedActivities,
       sludgeMovements,
       fieldEvidence: {
-        front: formEvidenceFront.trim() || `Interior de ${formAsset.trim()}`,
-        observedActivity: formEvidenceObserved.trim() || formActivityDesc.trim(),
-        sihoConditions: formEvidenceSiho.trim(),
+        front: formInstallationArea.trim() || formAsset.trim(),
+        observedActivity:
+          cleanChronoRows[cleanChronoRows.length - 1]?.description || formSynthesis.trim(),
+        sihoConditions: formEnvironmentalNote.trim() || 'Permisos de trabajo y charla SIHO vigentes.',
         recordDateLabel: slashDate,
-        caption: `Registro de campo — ${formAsset.trim()} (${slashDate})`,
+        caption: `Reporte Diario — ${formAsset.trim()} (${slashDate})`,
       },
       photoWitnesses: formPhotoWitnesses,
       pdfDataUrl: formAttachedPdfDataUrl || undefined,
       pdfFilename:
-        formAttachedPdfName || `${formCode.trim()}-${formAsset.trim().replace(/\s+/g, '_')}.pdf`,
-      isOfficialSeed: false,
-      createdAt: nowIso,
+        formAttachedPdfName ||
+        `${formCode.trim()}-${formAsset.trim().replace(/[^A-Za-z0-9_-]+/g, '_')}.pdf`,
+      isOfficialSeed: existing?.isOfficialSeed ?? false,
+      createdAt: existing?.createdAt ?? nowIso,
       updatedAt: nowIso,
     };
+  };
 
-    const next = [created, ...reports];
+  const handleSaveReportRecord = async (afterSave?: 'pdf' | 'docx') => {
+    const built = buildReportFromForm();
+    if (!built) return;
+
+    const next = editingReportId
+      ? reports.map((r) => (r.id === built.id ? built : r))
+      : [built, ...reports];
     setReports(next);
     saveCorrectiveReportsHistory(next);
-    setSelectedId(created.id);
+    setSelectedId(built.id);
     setIsNewModalOpen(false);
-    setFeedbackMsg(`Reporte ${created.code} anexado al historial de mantenimiento correctivo.`);
+    setFeedbackMsg(
+      editingReportId
+        ? `Reporte diario ${built.code} actualizado en el historial.`
+        : `Reporte diario ${built.code} registrado y guardado en el historial oficial.`
+    );
+
+    if (afterSave === 'pdf') {
+      handleDownloadReportPdf(built);
+    } else if (afterSave === 'docx') {
+      await handleDownloadReportWord(built);
+    }
+  };
+
+  const handleCreateReportSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void handleSaveReportRecord();
   };
 
   const handleDeleteCustomReport = (id: string) => {
@@ -968,7 +1140,7 @@ export function CorrectiveReportsHistoryView({
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-700 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-800"
             >
               <Plus className="h-3.5 w-3.5" />
-              Anexar Reporte Correctivo
+              Nuevo Reporte Diario Oficial
             </button>
           </div>
         </div>
@@ -1275,14 +1447,24 @@ export function CorrectiveReportsHistoryView({
                       </span>
                     </div>
                     <h3 className="text-base font-bold text-slate-900">
-                      Reporte Diario de Mantenimiento y Movimiento de Lodos
+                      {selectedReport.reportTitle || 'Reporte Diario de Actividades de Mantenimiento'}
                     </h3>
                     <p className="text-xs leading-relaxed text-slate-600">
-                      <strong className="text-slate-800">Objeto:</strong> {selectedReport.objective}
+                      <strong className="text-slate-800">Frentes Activos:</strong>{' '}
+                      {selectedReport.activeFrontsLabel || selectedReport.asset} ·{' '}
+                      {formatYmdToSpanishWithWeekday(selectedReport.dateYmd)}
                     </p>
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditModal(selectedReport)}
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-sky-700" />
+                      Editar Campos
+                    </button>
                     {pdfBlobUrl && (
                       <a
                         href={pdfBlobUrl}
@@ -1328,7 +1510,7 @@ export function CorrectiveReportsHistoryView({
                   </div>
                 </div>
 
-                {/* View Mode Tabs: Structured Summary vs Original Embedded PDF */}
+                {/* View Mode Tabs: Structured Official Format vs PDF */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                   <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
                     <button
@@ -1341,7 +1523,7 @@ export function CorrectiveReportsHistoryView({
                       }`}
                     >
                       <ClipboardCheck className="h-3.5 w-3.5 text-sky-700" />
-                      Resumen Técnico y Lodos
+                      Formato Oficial Estructurado
                     </button>
                     <button
                       type="button"
@@ -1353,202 +1535,204 @@ export function CorrectiveReportsHistoryView({
                       }`}
                     >
                       <FileText className="h-3.5 w-3.5 text-sky-700" />
-                      Documento PDF Original {pdfNumPages > 0 ? `(${pdfNumPages} págs.)` : ''}
+                      Vista Previa PDF {pdfNumPages > 0 ? `(${pdfNumPages} págs.)` : ''}
                     </button>
                   </div>
 
-                  <span className="text-[11px] font-medium text-slate-500">
-                    {selectedReport.isOfficialSeed
-                      ? 'Documento oficial anexado en campo'
-                      : 'Registro complementario guardado localmente'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {selectedReport.referencePdfPath && (
+                      <a
+                        href={selectedReport.referencePdfPath}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Ver PDF Base Anexado
+                      </a>
+                    )}
+                    <span className="text-[11px] font-medium text-slate-500">
+                      {selectedReport.isOfficialSeed
+                        ? 'Formato oficial de jornada diaria'
+                        : 'Registro diario guardado localmente'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
               {detailTab === 'resumen' ? (
                 <div className="space-y-6 p-4 sm:p-6">
-                  {/* Section 1: Identificación Operativa */}
-                  <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      1. Identificación Operativa
+                  {/* Institutional Document Header matching Official PDF */}
+                  <div className="overflow-hidden rounded border border-slate-300 bg-white">
+                    <div className="grid grid-cols-1 divide-y divide-slate-300 sm:grid-cols-12 sm:divide-x sm:divide-y-0">
+                      <div className="flex items-center justify-center bg-white p-3 sm:col-span-3">
+                        <OfficialLogo className="h-14 w-auto" frameClassName="border-0 p-0" />
+                      </div>
+                      <div className="flex flex-col justify-center px-4 py-3 sm:col-span-9">
+                        <div className="text-[11px] font-extrabold uppercase tracking-wide text-red-700">
+                          {(selectedReport.contractor || 'INVERSORA LA EXPERTA B.G., C.A.').toUpperCase()} |{' '}
+                          {INSTITUTIONAL_META.rif}
+                        </div>
+                        <div className="mt-0.5 text-sm font-extrabold uppercase text-slate-950 sm:text-base">
+                          {selectedReport.reportTitle || 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO'}
+                        </div>
+                        <div className="mt-1 text-xs text-slate-600">
+                          Frentes Activos:{' '}
+                          <strong className="font-semibold text-slate-800">
+                            {selectedReport.activeFrontsLabel || selectedReport.asset}
+                          </strong>{' '}
+                          | Fecha:{' '}
+                          <strong className="font-semibold text-slate-800">
+                            {formatYmdToSpanishWithWeekday(selectedReport.dateYmd)}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 1: 1. DATOS GENERALES Y RESUMEN EJECUTIVO */}
+                  <div className="space-y-4">
+                    <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                      1. DATOS GENERALES Y RESUMEN EJECUTIVO
                     </h4>
-                    <div className="mt-2.5 overflow-x-auto rounded-lg border border-slate-200">
-                      <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+
+                    <div className="overflow-x-auto rounded border border-slate-300">
+                      <table className="w-full min-w-[560px] border-collapse text-left text-xs">
                         <tbody className="divide-y divide-slate-200">
                           <tr>
-                            <th className="w-40 bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
-                              Empresa Contratista
+                            <th className="w-40 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                              Empresa Ejecutora:
                             </th>
-                            <td className="px-3.5 py-2 text-slate-900">
+                            <td className="px-3 py-2 text-slate-900">
                               {selectedReport.contractor}
                             </td>
-                            <th className="w-40 bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
-                              Fecha de Ejecución
+                            <th className="w-40 border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                              Fecha de Jornada:
                             </th>
-                            <td className="px-3.5 py-2 text-slate-900">
+                            <td className="px-3 py-2 text-slate-900">
                               {selectedReport.executionDateLong}
                             </td>
                           </tr>
                           <tr>
-                            <th className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
-                              Equipo / Activo
+                            <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                              Instalación / Área:
                             </th>
-                            <td className="px-3.5 py-2 font-semibold text-slate-900">
-                              {selectedReport.asset}
+                            <td className="px-3 py-2 text-slate-900">
+                              {selectedReport.installationArea ||
+                                selectedReport.fieldEvidence.front ||
+                                selectedReport.asset}
                             </td>
-                            <th className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
-                              Actividad Principal
+                            <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                              Ing. Residente:
                             </th>
-                            <td className="px-3.5 py-2 text-slate-900">
-                              {selectedReport.activityMain}
-                            </td>
-                          </tr>
-                          <tr>
-                            <th className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
-                              Residencia Técnica
-                            </th>
-                            <td className="px-3.5 py-2 text-slate-900">
+                            <td className="px-3 py-2 text-slate-900">
                               {selectedReport.technicalResidency}
                             </td>
-                            <th className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
-                              Gerencia / Coordinación
+                          </tr>
+                          <tr>
+                            <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                              Gerencia Operaciones:
                             </th>
-                            <td className="px-3.5 py-2 text-slate-900">
+                            <td className="px-3 py-2 text-slate-900">
                               {selectedReport.managementCoord}
+                            </td>
+                            <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                              Planificación / SIHO:
+                            </th>
+                            <td className="px-3 py-2 text-slate-900">
+                              {selectedReport.planningSihoLabel ||
+                                selectedReport.plannerCoord ||
+                                INSTITUTIONAL_META.planificador}
                             </td>
                           </tr>
                           <tr>
-                            <th className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
-                              Planificadora Principal
+                            <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                              Condición Climática:
                             </th>
-                            <td className="px-3.5 py-2 font-semibold text-slate-900">
-                              {selectedReport.plannerCoord || INSTITUTIONAL_META.planificador}
+                            <td className="px-3 py-2 text-slate-900">
+                              {selectedReport.weatherCondition || 'Operación diurna en sitio'}
                             </td>
-                            <th className="bg-slate-50 px-3.5 py-2 font-semibold text-slate-700">
-                              Documento Maestro
+                            <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                              {selectedReport.keyProgressLabel || 'Actividad Principal:'}
                             </th>
-                            <td className="px-3.5 py-2 font-mono text-slate-800">
-                              {INSTITUTIONAL_META.documentoMaster}
+                            <td className="px-3 py-2 font-semibold text-slate-900">
+                              {selectedReport.keyProgressValue || selectedReport.activityMain}
                             </td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
+
+                    <p className="text-xs leading-relaxed text-slate-800">
+                      <strong className="font-bold text-slate-950">Síntesis Operativa:</strong>{' '}
+                      {selectedReport.operationalSynthesis || selectedReport.objective}
+                    </p>
+
+                    <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                      {getResolvedKpiHighlights(selectedReport).map((card, idx) => (
+                        <div key={`${card.title}-${idx}`} className="px-4 py-3 text-center">
+                          <div
+                            className={`text-lg font-extrabold tabular-nums ${
+                              card.tone === 'alert'
+                                ? 'text-red-700'
+                                : card.tone === 'ok'
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-900'
+                            }`}
+                          >
+                            {card.value}
+                          </div>
+                          <div className="mt-0.5 text-xs font-bold text-slate-800">{card.title}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">{card.subtitle}</div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
-                  {/* Section 2: Actividades de Mantenimiento y Control SIHO-A */}
-                  <div>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      2. Actividades de Mantenimiento y Control SIHO-A
+                  {/* Section 2: 2. DESGLOSE CRONOLÓGICO DE ACTIVIDADES Y AVANCES */}
+                  <div className="space-y-3">
+                    <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                      2. DESGLOSE CRONOLÓGICO DE ACTIVIDADES Y AVANCES
                     </h4>
-                    <div className="mt-2.5 overflow-x-auto rounded-lg border border-slate-200">
-                      <table className="w-full min-w-[600px] border-collapse text-left text-xs">
+
+                    <div className="overflow-x-auto rounded border border-slate-300">
+                      <table className="w-full min-w-[620px] border-collapse text-left text-xs">
                         <thead>
-                          <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                            <th className="w-14 px-3.5 py-2.5 text-center">Ítem</th>
-                            <th className="w-44 px-3.5 py-2.5">Actividad Ejecutada</th>
-                            <th className="px-3.5 py-2.5">Descripción Técnica y Control Operativo</th>
-                            <th className="w-48 px-3.5 py-2.5">Estatus / Avance</th>
+                          <tr className="bg-neutral-900 text-[11px] font-bold text-white">
+                            <th className="w-28 border-r border-neutral-700 px-3 py-2.5 text-center">
+                              Hora
+                            </th>
+                            <th className="w-36 border-r border-neutral-700 px-3 py-2.5 text-center">
+                              Frente / Equipo
+                            </th>
+                            <th className="border-r border-neutral-700 px-3 py-2.5">
+                              Descripción de la Actividad Ejecutada
+                            </th>
+                            <th className="w-36 px-3 py-2.5 text-center">Status / Avance</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {selectedReport.activities.map((act) => (
-                            <tr key={`${act.item}-${act.activity}`}>
-                              <td className="px-3.5 py-2.5 text-center font-mono font-semibold text-slate-700 tabular-nums">
-                                {act.item}
+                        <tbody className="divide-y divide-slate-200 bg-white">
+                          {getResolvedChronologicalRows(selectedReport).map((row) => (
+                            <tr key={row.id}>
+                              <td className="whitespace-pre-line border-r border-slate-200 px-3 py-2.5 text-center font-mono text-[11px] font-bold text-slate-900 tabular-nums">
+                                {row.timeRange}
                               </td>
-                              <td className="px-3.5 py-2.5 font-semibold text-slate-900">
-                                {act.activity}
+                              <td className="whitespace-pre-line border-r border-slate-200 px-3 py-2.5 text-center text-[11px] font-medium text-slate-800">
+                                {row.frontEquipment}
                               </td>
-                              <td className="px-3.5 py-2.5 leading-relaxed text-slate-700">
-                                {act.description}
-                              </td>
-                              <td className="px-3.5 py-2.5">
-                                <div
-                                  className={`font-semibold ${
-                                    act.progressPct === 100
-                                      ? 'text-emerald-700'
-                                      : act.progressPct !== null
-                                        ? 'text-amber-700'
-                                        : 'text-sky-700'
-                                  }`}
-                                >
-                                  {act.statusLabel}
-                                </div>
-                                {act.progressPct !== null && (
-                                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                                    <div
-                                      className={`h-full ${
-                                        act.progressPct === 100
-                                          ? 'bg-emerald-600'
-                                          : 'bg-amber-600'
-                                      }`}
-                                      style={{ width: `${act.progressPct}%` }}
-                                    />
-                                  </div>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* Section 3: Reporte de Movimiento de Lodos */}
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        3. Reporte de Movimiento de Lodos
-                      </h4>
-                      {(() => {
-                        const ext =
-                          selectedReport.sludgeMovements.find((s) => s.kind === 'extracted')
-                            ?.volumeM3 ?? 0;
-                        const disp =
-                          selectedReport.sludgeMovements.find((s) => s.kind === 'disposed')
-                            ?.volumeM3 ?? 0;
-                        const pct = ext > 0 ? Math.round((disp / ext) * 10000) / 100 : 0;
-                        return (
-                          <span className="font-mono text-[11px] font-semibold text-slate-600 tabular-nums">
-                            Balance Evacuado: {formatPctVe(pct)}
-                          </span>
-                        );
-                      })()}
-                    </div>
-
-                    <div className="mt-2.5 overflow-x-auto rounded-lg border border-slate-200">
-                      <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                            <th className="px-3.5 py-2.5">Concepto de Movimiento de Lodos</th>
-                            <th className="w-28 px-3.5 py-2.5 text-right">Volumen (m³)</th>
-                            <th className="w-28 px-3.5 py-2.5 text-right">Porcentaje</th>
-                            <th className="w-56 px-3.5 py-2.5">Destino / Ubicación Actual</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {selectedReport.sludgeMovements.map((row) => (
-                            <tr key={row.concept}>
-                              <td className="px-3.5 py-2.5 font-medium text-slate-900">
-                                {row.concept}
-                              </td>
-                              <td className="px-3.5 py-2.5 text-right font-mono font-bold text-slate-900 tabular-nums">
-                                {formatM3(row.volumeM3)}
-                              </td>
-                              <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-slate-700 tabular-nums">
-                                {formatPctVe(row.percentagePct)}
+                              <td className="border-r border-slate-200 px-3 py-2.5 leading-relaxed text-slate-800">
+                                {row.description}
                               </td>
                               <td
-                                className={`px-3.5 py-2.5 font-semibold ${
-                                  row.kind === 'disposed'
-                                    ? 'text-emerald-700'
-                                    : row.kind === 'remaining'
-                                      ? 'text-amber-700'
-                                      : 'text-slate-800'
+                                className={`whitespace-pre-line px-3 py-2.5 text-center text-xs font-bold ${
+                                  row.statusTone === 'alert'
+                                    ? 'text-red-700'
+                                    : row.statusTone === 'progress'
+                                      ? 'text-amber-800'
+                                      : 'text-slate-900'
                                 }`}
                               >
-                                {row.destination}
+                                {row.statusAdvance}
                               </td>
                             </tr>
                           ))}
@@ -1556,51 +1740,23 @@ export function CorrectiveReportsHistoryView({
                       </table>
                     </div>
 
-                    {/* Visual Volumetric Split Bar */}
-                    {(() => {
-                      const dispRow = selectedReport.sludgeMovements.find(
-                        (s) => s.kind === 'disposed'
-                      );
-                      const remRow = selectedReport.sludgeMovements.find(
-                        (s) => s.kind === 'remaining'
-                      );
-                      if (!dispRow && !remRow) return null;
-                      const dispPct = dispRow?.percentagePct ?? 0;
-                      const remPct = remRow?.percentagePct ?? 0;
-                      return (
-                        <div className="mt-2.5 space-y-1">
-                          <div className="flex h-2.5 w-full overflow-hidden rounded-sm bg-slate-200">
-                            <div
-                              className="h-full bg-emerald-600"
-                              style={{ width: `${Math.min(100, Math.max(0, dispPct))}%` }}
-                              title={`Evacuado a disposición final: ${formatPctVe(dispPct)}`}
-                            />
-                            <div
-                              className="h-full bg-amber-500"
-                              style={{ width: `${Math.min(100, Math.max(0, remPct))}%` }}
-                              title={`Remanente en fosa: ${formatPctVe(remPct)}`}
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-600 tabular-nums">
-                            <span>
-                              Evacuado a disposición final: {formatM3(dispRow?.volumeM3 ?? 0)} (
-                              {formatPctVe(dispPct)})
-                            </span>
-                            <span>
-                              Pendiente en fosa: {formatM3(remRow?.volumeM3 ?? 0)} (
-                              {formatPctVe(remPct)})
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })()}
+                    {(selectedReport.environmentalContinuityNote ||
+                      selectedReport.fieldEvidence.sihoConditions) && (
+                      <div className="rounded border border-amber-600 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
+                        <strong className="font-bold text-amber-900">
+                          Nota de Control Ambiental y Continuidad Operativa:
+                        </strong>{' '}
+                        {selectedReport.environmentalContinuityNote ||
+                          selectedReport.fieldEvidence.sihoConditions}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Section 4: Evidencia Fotográfica y Condiciones en Campo */}
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        4. Evidencia Fotográfica de Actividades en Campo
+                  {/* Section 3: 3. REGISTRO FOTOGRÁFICO DE ACTIVIDADES */}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                        3. REGISTRO FOTOGRÁFICO DE ACTIVIDADES
                       </h4>
                       <div className="flex flex-wrap items-center gap-3">
                         <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline">
@@ -1625,82 +1781,152 @@ export function CorrectiveReportsHistoryView({
                           className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline"
                         >
                           <FileText className="h-3.5 w-3.5" />
-                          Ver registro fotográfico en PDF (Pág. {pdfNumPages >= 2 ? 2 : 1})
+                          Ver PDF Generado ({pdfNumPages || 1} págs.)
                         </button>
                       </div>
                     </div>
 
-                    <div className="mt-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-4 text-xs">
-                      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <dt className="font-semibold text-slate-700">Frente de Trabajo</dt>
-                          <dd className="mt-0.5 text-slate-900">
-                            {selectedReport.fieldEvidence.front}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="font-semibold text-slate-700">Fecha de Registro</dt>
-                          <dd className="mt-0.5 font-mono text-slate-900 tabular-nums">
-                            {selectedReport.fieldEvidence.recordDateLabel}
-                          </dd>
-                        </div>
-                        <div className="sm:col-span-2">
-                          <dt className="font-semibold text-slate-700">Actividad Observada</dt>
-                          <dd className="mt-0.5 leading-relaxed text-slate-900">
-                            {selectedReport.fieldEvidence.observedActivity}
-                          </dd>
-                        </div>
-                        <div className="sm:col-span-2">
-                          <dt className="font-semibold text-slate-700">Condiciones SIHO-A</dt>
-                          <dd className="mt-0.5 leading-relaxed text-slate-900">
-                            {selectedReport.fieldEvidence.sihoConditions}
-                          </dd>
-                        </div>
-                      </dl>
-
-                      {(selectedReport.photoWitnesses?.length ?? 0) > 0 && (
-                        <div className="mt-4 border-t border-slate-200 pt-3">
-                          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-700">
-                            Testigos Fotográficos Adjuntos ({selectedReport.photoWitnesses!.length})
+                    {(() => {
+                      const witnesses = selectedReport.photoWitnesses ?? [];
+                      if (witnesses.length === 0) {
+                        return (
+                          <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+                            <div className="bg-slate-50/70 p-4 text-xs text-slate-700">
+                              <div className="font-bold text-slate-900">
+                                Frente: {selectedReport.fieldEvidence.front}
+                              </div>
+                              <p className="mt-1 leading-relaxed">
+                                {selectedReport.fieldEvidence.observedActivity}
+                              </p>
+                              <p className="mt-2 text-[11px] text-slate-500">
+                                Utilice &ldquo;Adjuntar foto testigo&rdquo; o &ldquo;Editar Campos&rdquo; para incorporar las fotografías de la jornada al registro y a las descargas PDF / Word.
+                              </p>
+                            </div>
+                            <div className="flex flex-col items-center justify-center bg-white p-6 text-center text-xs text-slate-500">
+                              <div className="font-semibold">
+                                {(selectedReport.contractor || 'INVERSORA LA EXPERTA B.G., C.A.').toUpperCase()}
+                              </div>
+                              <div>{INSTITUTIONAL_META.rif}</div>
+                              <div>{selectedReport.executionDateLong}</div>
+                            </div>
                           </div>
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            {selectedReport.photoWitnesses!.map((w) => (
-                              <div
-                                key={w.id}
-                                className="overflow-hidden rounded-md border border-slate-200 bg-white"
-                              >
+                        );
+                      }
+
+                      return (
+                        <div className="grid grid-cols-1 border-l border-t border-slate-300 sm:grid-cols-2">
+                          {witnesses.map((w, idx) => (
+                            <div
+                              key={w.id}
+                              className="flex flex-col justify-between border-b border-r border-slate-300 bg-white p-3"
+                            >
+                              <div>
                                 <img
                                   src={w.dataUrl}
                                   alt={w.title}
-                                  className="h-40 w-full object-cover"
+                                  className="h-48 w-full rounded-sm object-cover"
                                 />
-                                <div className="flex items-start justify-between gap-2 p-2.5">
+                                <div className="mt-2.5 flex items-start justify-between gap-2">
                                   <div className="min-w-0">
-                                    <div className="truncate text-xs font-bold text-slate-900">
-                                      {w.otCode ? `[${w.otCode}] ` : ''}
-                                      {w.title}
+                                    <div className="text-xs font-bold text-slate-950">
+                                      Foto {idx + 1} — {w.location || w.title || selectedReport.asset}
+                                      {w.capturedAt ? ` (${w.capturedAt})` : ''}
                                     </div>
-                                    <div className="text-[10px] text-sky-700">
-                                      {w.location} · {w.capturedAt}
-                                    </div>
-                                    <p className="mt-0.5 text-[11px] text-slate-600">{w.description}</p>
+                                    <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                                      {w.description}
+                                    </p>
                                   </div>
                                   <button
                                     type="button"
-                                    onClick={() => handleRemovePhotoFromReport(selectedReport.id, w.id)}
+                                    onClick={() =>
+                                      handleRemovePhotoFromReport(selectedReport.id, w.id)
+                                    }
                                     title="Eliminar testigo fotográfico"
-                                    className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                                    className="shrink-0 rounded p-1 text-rose-600 hover:bg-rose-50"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
                                 </div>
                               </div>
-                            ))}
-                          </div>
+                            </div>
+                          ))}
+                          {witnesses.length % 2 === 1 && (
+                            <div className="flex min-h-[180px] flex-col items-center justify-center border-b border-r border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+                              <div className="font-semibold">
+                                {(selectedReport.contractor || 'INVERSORA LA EXPERTA B.G., C.A.').toUpperCase()}
+                              </div>
+                              <div>{INSTITUTIONAL_META.rif}</div>
+                              <div>{selectedReport.executionDateLong}</div>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()}
                   </div>
+
+                  {/* Optional Section 4: Balance Volumétrico de Lodos (only when report contains sludge records) */}
+                  {selectedReport.sludgeMovements.some((s) => s.volumeM3 > 0) && (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                          4. Balance Volumétrico de Movimiento de Lodos
+                        </h4>
+                        {(() => {
+                          const ext =
+                            selectedReport.sludgeMovements.find((s) => s.kind === 'extracted')
+                              ?.volumeM3 ?? 0;
+                          const disp =
+                            selectedReport.sludgeMovements.find((s) => s.kind === 'disposed')
+                              ?.volumeM3 ?? 0;
+                          const pct = ext > 0 ? Math.round((disp / ext) * 10000) / 100 : 0;
+                          return (
+                            <span className="font-mono text-[11px] font-semibold text-slate-600 tabular-nums">
+                              Balance Evacuado: {formatPctVe(pct)}
+                            </span>
+                          );
+                        })()}
+                      </div>
+
+                      <div className="overflow-x-auto rounded border border-slate-300">
+                        <table className="w-full min-w-[600px] border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="bg-slate-800 text-[11px] font-bold text-white">
+                              <th className="px-3.5 py-2.5">Concepto de Movimiento de Lodos</th>
+                              <th className="w-28 px-3.5 py-2.5 text-right">Volumen (m³)</th>
+                              <th className="w-28 px-3.5 py-2.5 text-right">Porcentaje</th>
+                              <th className="w-56 px-3.5 py-2.5">Destino / Ubicación Actual</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {selectedReport.sludgeMovements.map((row) => (
+                              <tr key={row.concept}>
+                                <td className="px-3.5 py-2.5 font-medium text-slate-900">
+                                  {row.concept}
+                                </td>
+                                <td className="px-3.5 py-2.5 text-right font-mono font-bold text-slate-900 tabular-nums">
+                                  {formatM3(row.volumeM3)}
+                                </td>
+                                <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-slate-700 tabular-nums">
+                                  {formatPctVe(row.percentagePct)}
+                                </td>
+                                <td
+                                  className={`px-3.5 py-2.5 font-semibold ${
+                                    row.kind === 'disposed'
+                                      ? 'text-emerald-700'
+                                      : row.kind === 'remaining'
+                                        ? 'text-amber-700'
+                                        : 'text-slate-800'
+                                  }`}
+                                >
+                                  {row.destination}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 /* Embedded PDF.js Canvas Viewer */
@@ -1820,20 +2046,22 @@ export function CorrectiveReportsHistoryView({
         </section>
       </div>
 
-      {/* Modal: Attach / Register New Corrective Maintenance Report */}
+      {/* Modal: Register / Edit Official Daily Activity Report */}
       {isNewModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Anexar Reporte de Mantenimiento Correctivo"
+          aria-label="Registrar Reporte Diario Oficial de Actividades"
         >
-          <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+          <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-2">
                 <FilePlus2 className="h-4 w-4 shrink-0 text-sky-700" />
                 <h3 className="truncate text-sm font-bold text-slate-900">
-                  Anexar Reporte Diario de Mantenimiento Correctivo
+                  {editingReportId
+                    ? `Editar Reporte Diario Oficial — ${formCode}`
+                    : 'Registrar Reporte Diario Oficial de Actividades de Mantenimiento'}
                 </h3>
               </div>
               <button
@@ -1846,261 +2074,424 @@ export function CorrectiveReportsHistoryView({
               </button>
             </div>
 
-            <form onSubmit={handleCreateReportSubmit} className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+            <form onSubmit={handleCreateReportSubmit} className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
               {formError && (
                 <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
                   {formError}
                 </div>
               )}
 
-              <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-bold text-sky-950">
-                    <Sparkles className="h-3.5 w-3.5 text-sky-700" />
-                    <span>Cargar Actividad desde GTEC-IM-ET-2023-009 (Cap. 6.1–6.20)</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleApplyGtecPresetToReport}
-                    className="rounded-md bg-sky-700 px-3 py-1 text-[11px] font-bold text-white hover:bg-sky-800"
-                  >
-                    Auto-llenar Reporte
-                  </button>
-                </div>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <select
-                    value={gtecPresetChapter}
-                    onChange={(e) => {
-                      setGtecPresetChapter(e.target.value);
-                      setGtecPresetPartida('');
-                    }}
-                    aria-label="Capítulo GTEC para reporte correctivo"
-                    className="w-full rounded border border-sky-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
-                  >
-                    {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
-                      <option key={ch.codigo} value={ch.codigo}>
-                        {ch.codigo} — {ch.titulo} ({ch.items.length})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={gtecPresetPartida}
-                    onChange={(e) => setGtecPresetPartida(e.target.value)}
-                    aria-label="Partida GTEC para reporte correctivo"
-                    className="w-full rounded border border-sky-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
-                  >
-                    <option value="">Todo el Capítulo {gtecPresetChapter}</option>
-                    {gtecPresetItems.map((it) => (
-                      <option key={it.codigo} value={it.codigo}>
-                        {it.codigo} — {it.descripcion.slice(0, 72)} ({it.unidad})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Código del Reporte</span>
-                  <input
-                    type="text"
-                    required
-                    value={formCode}
-                    onChange={(e) => setFormCode(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Revisión</span>
-                  <input
-                    type="text"
-                    value={formRevision}
-                    onChange={(e) => setFormRevision(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Fecha de Ejecución</span>
-                  <input
-                    type="date"
-                    required
-                    value={formDateYmd}
-                    onChange={(e) => setFormDateYmd(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Equipo / Activo</span>
-                  <input
-                    type="text"
-                    required
-                    value={formAsset}
-                    onChange={(e) => setFormAsset(e.target.value)}
-                    placeholder="Ej. T-23-01, T-23-03, T-23-08"
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Actividad Principal</span>
-                  <input
-                    type="text"
-                    value={formActivityMain}
-                    onChange={(e) => setFormActivityMain(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Residencia Técnica</span>
-                  <input
-                    type="text"
-                    value={formResidency}
-                    onChange={(e) => setFormResidency(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Gerencia / Coordinación</span>
-                  <input
-                    type="text"
-                    value={formCoord}
-                    onChange={(e) => setFormCoord(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs sm:col-span-2">
-                  <span className="font-semibold text-slate-700">Planificadora Principal</span>
-                  <input
-                    type="text"
-                    value={formPlannerCoord}
-                    onChange={(e) => setFormPlannerCoord(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <label className="block text-xs">
-                <span className="font-semibold text-slate-700">Objeto del Reporte</span>
-                <textarea
-                  rows={2}
-                  value={formObjective}
-                  onChange={(e) => setFormObjective(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                />
-              </label>
-
-              <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                  <Wrench className="h-3.5 w-3.5 text-sky-700" />
-                  Actividad Correctiva y Movimiento de Lodos
+              {/* 1. Datos Generales */}
+              <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/50 p-3.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                  1. Datos Generales y Resumen Ejecutivo
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <label className="block text-xs sm:col-span-2">
-                    <span className="font-semibold text-slate-700">Actividad Correctiva Clave</span>
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Código del Reporte</span>
                     <input
                       type="text"
-                      value={formActivityTitle}
-                      onChange={(e) => setFormActivityTitle(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                      required
+                      value={formCode}
+                      onChange={(e) => setFormCode(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
                     />
                   </label>
                   <label className="block text-xs">
-                    <span className="font-semibold text-slate-700">Avance (%)</span>
+                    <span className="font-semibold text-slate-700">Revisión</span>
                     <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={formActivityPct}
-                      onChange={(e) => setFormActivityPct(e.target.value)}
+                      type="text"
+                      value={formRevision}
+                      onChange={(e) => setFormRevision(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Fecha de Jornada</span>
+                    <input
+                      type="date"
+                      required
+                      value={formDateYmd}
+                      onChange={(e) => setFormDateYmd(e.target.value)}
                       className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
                     />
                   </label>
                 </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Empresa Ejecutora</span>
+                    <input
+                      type="text"
+                      value={formContractor}
+                      onChange={(e) => setFormContractor(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Frentes Activos (Encabezado)</span>
+                    <input
+                      type="text"
+                      required
+                      value={formAsset}
+                      onChange={(e) => setFormAsset(e.target.value)}
+                      placeholder="Ej. Tanque T23-01 y Tanque T23-07"
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Instalación / Área</span>
+                    <input
+                      type="text"
+                      value={formInstallationArea}
+                      onChange={(e) => setFormInstallationArea(e.target.value)}
+                      placeholder="Ej. Patio de Tanques (T23-01 / T23-07)"
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Ing. Residente</span>
+                    <input
+                      type="text"
+                      value={formResidency}
+                      onChange={(e) => setFormResidency(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Gerencia Operaciones</span>
+                    <input
+                      type="text"
+                      value={formCoord}
+                      onChange={(e) => setFormCoord(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Planificación / SIHO</span>
+                    <input
+                      type="text"
+                      value={formPlanningSiho}
+                      onChange={(e) => setFormPlanningSiho(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-semibold text-slate-700">Condición Climática</span>
+                    <input
+                      type="text"
+                      value={formWeather}
+                      onChange={(e) => setFormWeather(e.target.value)}
+                      placeholder="Ej. Lluvia matutina; despejado tarde"
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block text-xs">
+                      <span className="font-semibold text-slate-700">Etiqueta Indicador</span>
+                      <input
+                        type="text"
+                        value={formKeyProgLabel}
+                        onChange={(e) => setFormKeyProgLabel(e.target.value)}
+                        placeholder="Ej. Avance Fibra T23-01:"
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                      />
+                    </label>
+                    <label className="block text-xs">
+                      <span className="font-semibold text-slate-700">Valor Indicador</span>
+                      <input
+                        type="text"
+                        value={formKeyProgValue}
+                        onChange={(e) => setFormKeyProgValue(e.target.value)}
+                        placeholder="Ej. 73% Ejecutado"
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                      />
+                    </label>
+                  </div>
+                </div>
+
                 <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Descripción Técnica</span>
+                  <span className="font-semibold text-slate-700">Síntesis Operativa</span>
                   <textarea
-                    rows={2}
-                    value={formActivityDesc}
-                    onChange={(e) => setFormActivityDesc(e.target.value)}
+                    rows={3}
+                    value={formSynthesis}
+                    onChange={(e) => setFormSynthesis(e.target.value)}
+                    placeholder="Describa las labores simultáneas ejecutadas durante la jornada en cada frente..."
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
                   />
                 </label>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <label className="block text-xs">
-                    <span className="font-semibold text-slate-700">Lodos Extraídos (m³)</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      value={formExtractedM3}
-                      onChange={(e) => setFormExtractedM3(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                    />
-                  </label>
-                  <label className="block text-xs">
-                    <span className="font-semibold text-slate-700">Lodos Evacuados (m³)</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      value={formDisposedM3}
-                      onChange={(e) => setFormDisposedM3(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                    />
-                  </label>
-                  <label className="block text-xs">
-                    <span className="font-semibold text-slate-700">Destino Disposición Final</span>
-                    <input
-                      type="text"
-                      value={formDestination}
-                      onChange={(e) => setFormDestination(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                    />
-                  </label>
+                <div className="space-y-2 pt-1">
+                  <div className="text-[11px] font-bold text-slate-700">
+                    Tarjetas Resumen Ejecutivo (3 Bloques Superiores)
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    {formKpiCards.map((card, idx) => (
+                      <div
+                        key={idx}
+                        className="space-y-1.5 rounded-md border border-slate-200 bg-white p-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-bold text-slate-500">
+                            BLOQUE #{idx + 1}
+                          </span>
+                          <select
+                            value={card.tone ?? 'neutral'}
+                            onChange={(e) =>
+                              setFormKpiCards((prev) =>
+                                prev.map((item, cIdx) =>
+                                  cIdx === idx
+                                    ? {
+                                        ...item,
+                                        tone: e.target.value as DailyKpiHighlightCard['tone'],
+                                      }
+                                    : item
+                                )
+                              )
+                            }
+                            className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700"
+                          >
+                            <option value="neutral">Oscuro</option>
+                            <option value="alert">Destacado Rojo</option>
+                            <option value="ok">Verde</option>
+                          </select>
+                        </div>
+                        <input
+                          type="text"
+                          value={card.value}
+                          onChange={(e) =>
+                            setFormKpiCards((prev) =>
+                              prev.map((item, cIdx) =>
+                                cIdx === idx ? { ...item, value: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Valor (Ej. 73%)"
+                          className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-bold text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={card.title}
+                          onChange={(e) =>
+                            setFormKpiCards((prev) =>
+                              prev.map((item, cIdx) =>
+                                cIdx === idx ? { ...item, title: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Título de actividad"
+                          className="w-full rounded border border-slate-300 px-2 py-1 text-[11px] font-semibold text-slate-800"
+                        />
+                        <input
+                          type="text"
+                          value={card.subtitle}
+                          onChange={(e) =>
+                            setFormKpiCards((prev) =>
+                              prev.map((item, cIdx) =>
+                                cIdx === idx ? { ...item, subtitle: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Subtítulo breve"
+                          className="w-full rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-600"
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* 2. Desglose Cronológico de Actividades y Avances (Last Column: Status / Avance) */}
+              <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                      2. Desglose Cronológico de Actividades y Avances
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Registre cada hora o bloque de trabajo con su Frente / Equipo, Descripción y{' '}
+                      <strong className="text-slate-800">Status / Avance</strong> en la última columna.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddChronoRow}
+                    className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Agregar Fila Cronológica
+                  </button>
+                </div>
+
+                {/* Optional Quick Insert from GTEC */}
+                <div className="rounded-md border border-sky-200 bg-sky-50/70 p-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-sky-950">
+                      <Sparkles className="h-3.5 w-3.5 text-sky-700" />
+                      <span>Insertar fila desde GTEC-IM-ET-2023-009 (Cap. 6.1–6.20)</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleApplyGtecPresetToReport}
+                      className="rounded bg-sky-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-800"
+                    >
+                      + Insertar Actividad GTEC
+                    </button>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <select
+                      value={gtecPresetChapter}
+                      onChange={(e) => {
+                        setGtecPresetChapter(e.target.value);
+                        setGtecPresetPartida('');
+                      }}
+                      aria-label="Capítulo GTEC para reporte diario"
+                      className="w-full rounded border border-sky-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
+                    >
+                      {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+                        <option key={ch.codigo} value={ch.codigo}>
+                          {ch.codigo} — {ch.titulo} ({ch.items.length})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={gtecPresetPartida}
+                      onChange={(e) => setGtecPresetPartida(e.target.value)}
+                      aria-label="Partida GTEC para reporte diario"
+                      className="w-full rounded border border-sky-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                    >
+                      <option value="">Todo el Capítulo {gtecPresetChapter}</option>
+                      {gtecPresetItems.map((it) => (
+                        <option key={it.codigo} value={it.codigo}>
+                          {it.codigo} — {it.descripcion.slice(0, 68)} ({it.unidad})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {formChronoRows.map((row, rIdx) => (
+                    <div
+                      key={row.id}
+                      className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5 text-xs"
+                    >
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold text-slate-500">
+                          ACTIVIDAD #{rIdx + 1}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={row.statusTone ?? 'ok'}
+                            onChange={(e) =>
+                              handleUpdateChronoRow(row.id, {
+                                statusTone: e.target.value as ChronologicalDailyActivityRow['statusTone'],
+                              })
+                            }
+                            aria-label="Color de Status / Avance"
+                            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                          >
+                            <option value="ok">Normal (Completado)</option>
+                            <option value="progress">En Proceso (Ámbar)</option>
+                            <option value="alert">Destacado (Rojo %)</option>
+                          </select>
+                          {formChronoRows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveChronoRow(row.id)}
+                              className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                              title="Eliminar fila"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[10px] font-bold text-slate-600">
+                            Hora
+                            <textarea
+                              rows={2}
+                              value={row.timeRange}
+                              onChange={(e) =>
+                                handleUpdateChronoRow(row.id, { timeRange: e.target.value })
+                              }
+                              placeholder="07:40 a. m."
+                              className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-900"
+                            />
+                          </label>
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-[10px] font-bold text-slate-600">
+                            Frente / Equipo
+                            <textarea
+                              rows={2}
+                              value={row.frontEquipment}
+                              onChange={(e) =>
+                                handleUpdateChronoRow(row.id, { frontEquipment: e.target.value })
+                              }
+                              placeholder="Tanque T23-07&#10;Sumidero"
+                              className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900"
+                            />
+                          </label>
+                        </div>
+                        <div className="sm:col-span-5">
+                          <label className="block text-[10px] font-bold text-slate-600">
+                            Descripción de la Actividad Ejecutada
+                            <textarea
+                              rows={2}
+                              value={row.description}
+                              onChange={(e) =>
+                                handleUpdateChronoRow(row.id, { description: e.target.value })
+                              }
+                              placeholder="Detalle técnico de la actividad ejecutada..."
+                              className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900"
+                            />
+                          </label>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[10px] font-bold text-slate-900">
+                            Status / Avance
+                            <textarea
+                              rows={2}
+                              value={row.statusAdvance}
+                              onChange={(e) =>
+                                handleUpdateChronoRow(row.id, { statusAdvance: e.target.value })
+                              }
+                              placeholder="Completado"
+                              className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-900"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
                 <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Frente de Trabajo (Campo)</span>
-                  <input
-                    type="text"
-                    value={formEvidenceFront}
-                    onChange={(e) => setFormEvidenceFront(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="font-semibold text-slate-700">Condiciones SIHO-A</span>
-                  <input
-                    type="text"
-                    value={formEvidenceSiho}
-                    onChange={(e) => setFormEvidenceSiho(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs sm:col-span-2">
-                  <span className="font-semibold text-slate-700">Actividad Observada en Campo</span>
-                  <input
-                    type="text"
-                    value={formEvidenceObserved}
-                    onChange={(e) => setFormEvidenceObserved(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+                  <span className="font-bold text-amber-900">
+                    Nota de Control Ambiental y Continuidad Operativa (Recuadro Amarillo)
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={formEnvironmentalNote}
+                    onChange={(e) => setFormEnvironmentalNote(e.target.value)}
+                    placeholder="Gestión ambiental, acopio de residuos y previsión para la siguiente jornada..."
+                    className="mt-1 w-full rounded-md border border-amber-400 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-950 focus:border-amber-600 focus:outline-none"
                   />
                 </label>
               </div>
 
-              <div className="rounded-lg border border-dashed border-sky-300 bg-sky-50/60 p-3 text-xs">
+              {/* 3. Registro Fotográfico de Actividades */}
+              <div className="rounded-lg border border-dashed border-sky-300 bg-sky-50/50 p-3.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="font-semibold text-slate-800">
-                      Testigos Fotográficos del Mantenimiento Correctivo ({formPhotoWitnesses.length})
+                    <span className="font-extrabold uppercase tracking-wider text-slate-900">
+                      3. Registro Fotográfico de Actividades ({formPhotoWitnesses.length})
                     </span>
                     <p className="text-[11px] text-slate-500">
-                      Se incorporan automáticamente en los reportes PDF y Word (.docx).
+                      Edite Frente, Hora y Descripción por cada fotografía para generar automáticamente el anexo de 2 columnas en PDF y Word (.docx).
                     </p>
                   </div>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-50">
@@ -2117,35 +2508,134 @@ export function CorrectiveReportsHistoryView({
                     />
                   </label>
                 </div>
+
                 {formPhotoWitnesses.length > 0 && (
-                  <div className="mt-2.5 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                    {formPhotoWitnesses.map((w) => (
-                      <div key={w.id} className="relative overflow-hidden rounded border border-slate-200 bg-white">
-                        <img src={w.dataUrl} alt={w.title} className="h-16 w-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFormPhotoWitnesses((prev) => prev.filter((item) => item.id !== w.id))
-                          }
-                          className="absolute right-1 top-1 rounded bg-white/90 p-0.5 text-rose-700 hover:bg-white"
-                          aria-label="Quitar foto"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {formPhotoWitnesses.map((w, idx) => (
+                      <div
+                        key={w.id}
+                        className="flex gap-2.5 rounded-md border border-slate-200 bg-white p-2.5"
+                      >
+                        <img
+                          src={w.dataUrl}
+                          alt={w.title}
+                          className="h-20 w-24 shrink-0 rounded object-cover"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-bold text-slate-500">
+                              FOTO {idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormPhotoWitnesses((prev) =>
+                                  prev.filter((item) => item.id !== w.id)
+                                )
+                              }
+                              className="rounded p-0.5 text-rose-700 hover:bg-rose-50"
+                              aria-label="Quitar foto"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="text"
+                              value={w.location}
+                              onChange={(e) =>
+                                setFormPhotoWitnesses((prev) =>
+                                  prev.map((item) =>
+                                    item.id === w.id ? { ...item, location: e.target.value } : item
+                                  )
+                                )
+                              }
+                              placeholder="Frente (Ej. Tanque T23-01)"
+                              className="rounded border border-slate-300 px-1.5 py-0.5 text-[11px] font-semibold text-slate-900"
+                            />
+                            <input
+                              type="text"
+                              value={w.capturedAt}
+                              onChange={(e) =>
+                                setFormPhotoWitnesses((prev) =>
+                                  prev.map((item) =>
+                                    item.id === w.id ? { ...item, capturedAt: e.target.value } : item
+                                  )
+                                )
+                              }
+                              placeholder="Hora (Ej. 11:18 a. m.)"
+                              className="rounded border border-slate-300 px-1.5 py-0.5 font-mono text-[11px] text-slate-900"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={w.description}
+                            onChange={(e) =>
+                              setFormPhotoWitnesses((prev) =>
+                                prev.map((item) =>
+                                  item.id === w.id
+                                    ? { ...item, description: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                            placeholder="Descripción de la evidencia fotográfica"
+                            className="w-full rounded border border-slate-300 px-1.5 py-0.5 text-[11px] text-slate-700"
+                          />
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
 
+              {/* Optional Sludge Movement & Custom PDF Attachment */}
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-3">
+                <label className="block text-xs">
+                  <span className="font-semibold text-slate-700">
+                    Lodos Extraídos (m³, opcional)
+                  </span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={formExtractedM3}
+                    onChange={(e) => setFormExtractedM3(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs text-slate-900"
+                  />
+                </label>
+                <label className="block text-xs">
+                  <span className="font-semibold text-slate-700">
+                    Lodos Evacuados (m³, opcional)
+                  </span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={formDisposedM3}
+                    onChange={(e) => setFormDisposedM3(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs text-slate-900"
+                  />
+                </label>
+                <label className="block text-xs">
+                  <span className="font-semibold text-slate-700">Destino Disposición</span>
+                  <input
+                    type="text"
+                    value={formDestination}
+                    onChange={(e) => setFormDestination(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                  />
+                </label>
+              </div>
+
               <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="font-semibold text-slate-800">
-                      Anexar PDF de Respaldo (opcional)
+                      Anexar PDF Externo Propio (opcional)
                     </span>
                     <p className="text-[11px] text-slate-500">
-                      Si no adjunta PDF, el sistema genera automáticamente un PDF oficial con los datos ingresados y testigos fotográficos.
+                      Si no adjunta un archivo externo, el sistema genera automáticamente el PDF y Word (.docx) oficiales con la estructura exacta y la columna Status / Avance.
                     </p>
                   </div>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:text-sky-700">
@@ -2166,13 +2656,29 @@ export function CorrectiveReportsHistoryView({
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3">
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
                 <button
                   type="button"
                   onClick={() => setIsNewModalOpen(false)}
                   className="rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveReportRecord('pdf')}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Guardar y Descargar PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveReportRecord('docx')}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                >
+                  <FileCheck2 className="h-3.5 w-3.5" />
+                  Guardar y Descargar Word
                 </button>
                 <button
                   type="submit"
