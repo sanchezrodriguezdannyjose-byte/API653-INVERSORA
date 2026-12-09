@@ -11,7 +11,6 @@ export type AreaModuleLinkId =
   | 'programa'
   | 'planificacion'
   | 'ordenes_trabajo'
-  | 'ordenes_compra'
   | 'presupuesto'
   | 'personal'
   | 'indicadores'
@@ -86,8 +85,7 @@ export const AREA_DEFINITIONS: AreaDefinition[] = [
     description:
       'Gestión de variables de procura, stock de consumibles, órdenes de compra, proveedores ISO 9001 y costos.',
     linkedModules: [
-      { id: 'gestion_procura', label: 'Gestión de Procura' },
-      { id: 'ordenes_compra', label: 'Órdenes de Compra' },
+      { id: 'gestion_procura', label: 'Procura y Logística' },
       { id: 'presupuesto', label: 'Presupuesto' },
     ],
     defaultActivityTypes: [

@@ -67,7 +67,7 @@ const MODULE_PALETTES: Record<string, ModuleThemePalette> = {
     metaTextClass: 'text-teal-300',
     tagLabel: 'CAMPO OT',
   },
-  ordenes_compra: {
+  gestion_procura: {
     surfaceGradient: 'from-slate-900 via-amber-950 to-slate-950',
     slabBg: 'bg-amber-700',
     slabBorder: 'border-amber-500/70',

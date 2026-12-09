@@ -27,7 +27,6 @@ import {
   Layers,
   ListChecks,
   MessageSquare,
-  PackageCheck,
   Play,
   Presentation,
   Printer,
@@ -99,7 +98,6 @@ import { TankDimensionsStudioModal } from './components/TankDimensionsStudioModa
 import {
   BudgetModuleView,
   MaintenanceProgramModuleView,
-  ProcurementModuleView,
   TanksModuleView,
   loadBudgetRates,
   loadProcurementState,
@@ -321,7 +319,6 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'programa',
   'planificacion',
   'ordenes_trabajo',
-  'ordenes_compra',
   'presupuesto',
   'personal',
   'indicadores',
@@ -469,7 +466,6 @@ function AppWorkspace() {
     innerPopupOpen,
     activeModule,
     planningInitialTab,
-    procurementInitialTab,
     showAllExpiring48h,
     pendingQrSyncSnapshot,
     pendingQrImportError,
@@ -1519,14 +1515,6 @@ function AppWorkspace() {
     []
   );
 
-  const handleDeleteConsumptionLog = useCallback((id: string) => {
-    setBitacoraLogs((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      saveBitacoraConsumptionLogs(next);
-      return next;
-    });
-  }, []);
-
   const scheduleCloudConsumablesSync = useCallback(
     (nextConfig: Record<string, ConsumableInventoryOverride>) => {
       if (!isProcuraOnline || !canWriteProcuraOnline || !procuraCloudActor) return;
@@ -1570,41 +1558,6 @@ function AppWorkspace() {
     },
     [isProcuraOnline, canWriteProcuraOnline, scheduleCloudConsumablesSync]
   );
-
-  const handleUpdateConsumableInitialStock = useCallback(
-    (consumableId: string, nextInitialStock: number, markInitialized = true) => {
-      if (isProcuraOnline && !canWriteProcuraOnline) return;
-      setConsumablesConfig((prev) => {
-        const existing = prev[consumableId] ?? {
-          initialStock: 0,
-          reorderPoint: 50,
-          receivedRestock: 0,
-          stockInitialized: false,
-        };
-        const sanitized = Math.max(0, Math.round(nextInitialStock * 10) / 10);
-        const next = {
-          ...prev,
-          [consumableId]: {
-            ...existing,
-            initialStock: sanitized,
-            stockInitialized: markInitialized || sanitized > 0 || existing.receivedRestock > 0,
-          },
-        };
-        saveConsumablesConfig(next);
-        scheduleCloudConsumablesSync(next);
-        return next;
-      });
-    },
-    [isProcuraOnline, canWriteProcuraOnline, scheduleCloudConsumablesSync]
-  );
-
-  const handleResetConsumablesToZero = useCallback(() => {
-    if (isProcuraOnline && !canWriteProcuraOnline) return;
-    const zeroConsumables = resetConsumablesStorageToZero();
-    setConsumablesConfig(zeroConsumables.config);
-    setBitacoraLogs(zeroConsumables.logs);
-    scheduleCloudConsumablesSync(zeroConsumables.config);
-  }, [isProcuraOnline, canWriteProcuraOnline, scheduleCloudConsumablesSync]);
 
   const handleChangeGeneralInventory = useCallback(
     (next: GeneralInventoryItem[]) => {
@@ -2371,33 +2324,22 @@ function AppWorkspace() {
       windowSubtitle: `Cronograma Gantt y listado completo de ${allWorkOrders.length} Órdenes de Trabajo con fichas Niveles I–V`,
     },
     {
-      id: 'ordenes_compra',
-      group: 'operativo',
-      title: 'Órdenes de Compra',
-      subtitle: 'Procura Normativa y Consumibles',
-      meta:
-        consumablesEval.belowReorderItems.length > 0
-          ? `${consumablesEval.belowReorderItems.length} Bajo Punto Pedido`
-          : `QA ${normativeProcurementAudit.compliancePct}% · Fases I–VI`,
-      badgeCount: consumablesEval.belowReorderItems.length,
-      badgeLabel: `${consumablesEval.belowReorderItems.length} consumibles críticos por debajo del punto de pedido según bitácora`,
-      icon: <PackageCheck className="h-7 w-7" />,
-      windowIcon: <PackageCheck className="h-5 w-5" />,
-      windowSubtitle:
-        'Procura Normativa Integral (ISO 9001 Cl. 8.4 / API 653 / MTR 3.1 / Calibración), consumibles críticos y recepción QR',
-    },
-    {
       id: 'gestion_procura',
       group: 'operativo',
       title: 'Procura y Logística',
-      subtitle: 'Control KPIs · COT · OC Exp · Prov.',
-      meta: `134 Ítems · 24 Req. · OC Exp`,
-      badgeCount: normativeProcurementAudit.detectedAlerts.length,
-      badgeLabel: `${normativeProcurementAudit.detectedAlerts.length} brechas o requerimientos de procura detectados frente al inventario y API 653`,
+      subtitle: 'Control KPIs · COT · OC Exp · Prov. · Almacén',
+      meta:
+        consumablesEval.belowReorderItems.length > 0
+          ? `${consumablesEval.belowReorderItems.length} Bajo Punto Pedido · OC Exp`
+          : `134 Ítems · 24 Req. · OC Exp`,
+      badgeCount:
+        normativeProcurementAudit.detectedAlerts.length +
+        consumablesEval.belowReorderItems.length,
+      badgeLabel: `${normativeProcurementAudit.detectedAlerts.length} requerimientos de procura y ${consumablesEval.belowReorderItems.length} consumibles bajo punto de pedido`,
       icon: <GitCompare className="h-7 w-7" />,
       windowIcon: <GitCompare className="h-5 w-5" />,
       windowSubtitle:
-        'Control Maestro KPIs (2026), Solicitud de Requerimientos COT, Órdenes de Compra Exp y Directorio de Proveedores',
+        'Control Maestro KPIs (2026), Solicitud de Requerimientos COT, Órdenes de Compra Exp, Directorio de Proveedores y Almacén',
     },
     {
       id: 'presupuesto',
@@ -2660,7 +2602,7 @@ function AppWorkspace() {
     return menuTiles.map((tile) => {
       const userUnseen = userModuleUpdatesMap[tile.id]?.unseenCount ?? 0;
       const baseBadge = tile.badgeCount ?? 0;
-      const isProcurementStockAlert = tile.id === 'ordenes_compra' && baseBadge > 0;
+      const isProcurementStockAlert = tile.id === 'gestion_procura' && baseBadge > 0;
       const isSiahoAlert = tile.id === 'siaho' && baseBadge > 0;
       const isCommandCustomBadge =
         tile.id === 'usuario_notificaciones' ||
@@ -3696,33 +3638,6 @@ function AppWorkspace() {
           />
         )}
 
-        {activeModule === 'ordenes_compra' && (
-          <ProcuraAccessGate
-            accessToken={procuraAccessToken}
-            onAccessTokenChange={setProcuraAccessToken}
-            subtitle="Órdenes de Compra (OC), Procura Normativa, Consumibles Críticos y Recepción QR"
-          >
-            <ProcurementModuleView
-              workOrders={allWorkOrders}
-              fieldStateMap={fieldStateMap}
-              inventoryEval={consumablesEval}
-              logEntries={bitacoraLogs}
-              generalInventory={generalInventory}
-              programEpoch={programEpoch}
-              initialSubView={procurementInitialTab}
-              tankApi653Evaluations={tankApi653Evaluations}
-              onLogConsumption={handleLogConsumableConsumption}
-              onDeleteConsumptionLog={handleDeleteConsumptionLog}
-              onUpdateReorderPoint={handleUpdateReorderPoint}
-              onUpdateInitialStock={handleUpdateConsumableInitialStock}
-              onResetConsumablesToZero={handleResetConsumablesToZero}
-              onChangeGeneralInventory={handleChangeGeneralInventory}
-              onReceiveRestock={handleReceiveConsumableRestock}
-              onLockModule={() => setProcuraAccessToken(null)}
-            />
-          </ProcuraAccessGate>
-        )}
-
         {activeModule === 'gestion_procura' && (
           <ProcuraAccessGate
             accessToken={procuraAccessToken}
@@ -3738,7 +3653,6 @@ function AppWorkspace() {
               programEpoch={programEpoch}
               onReceiveRestock={handleReceiveConsumableRestock}
               onUpdateReorderPoint={handleUpdateReorderPoint}
-              onOpenPurchaseOrders={() => setActiveModule('ordenes_compra', undefined, 'inventario')}
               onLockModule={() => setProcuraAccessToken(null)}
             />
           </ProcuraAccessGate>
@@ -3806,7 +3720,7 @@ function AppWorkspace() {
             consumablesEvalItems={consumablesEval.items}
             bitacoraLogs={bitacoraLogs}
             onOpenPareto={() => setActiveModule('pareto_analisis')}
-            onOpenProcurement={() => setActiveModule('ordenes_compra')}
+            onOpenProcurement={() => setActiveModule('gestion_procura')}
             onOpenPersonnel={() => setActiveModule('personal')}
             onOpenMonthlyPdfExport={(monthKey, realHhOverrides) =>
               openDevicePrint('monthly_kpi', { monthKey, realHhOverrides })

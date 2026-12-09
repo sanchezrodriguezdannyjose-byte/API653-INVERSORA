@@ -45,7 +45,6 @@ export type ModuleId =
   | 'programa'
   | 'planificacion'
   | 'ordenes_trabajo'
-  | 'ordenes_compra'
   | 'presupuesto'
   | 'personal'
   | 'indicadores'
@@ -78,7 +77,6 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'programa',
   'planificacion',
   'ordenes_trabajo',
-  'ordenes_compra',
   'presupuesto',
   'personal',
   'indicadores',

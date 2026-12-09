@@ -692,7 +692,7 @@ export function doesOrderBelongToModuleScope(
       return wo.hh > 0;
     case 'personal':
       return wo.headcount > 0;
-    case 'ordenes_compra':
+    case 'gestion_procura':
       return wo.phaseId !== 'RUTINAS';
     case 'automatizacion_scada':
       return (

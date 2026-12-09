@@ -29,7 +29,7 @@ interface TutorialStep {
     | 'planificacion'
     | 'ordenes_trabajo'
     | 'siaho'
-    | 'ordenes_compra'
+    | 'gestion_procura'
     | 'indicadores';
   icon: typeof Compass;
 }
@@ -107,7 +107,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     checklist: [
       'En Planificación, pulse "Optimización de Ruta de Trabajo" para ordenar tareas pendientes por proximidad y criticidad.',
       'En Órdenes de Trabajo marque pasos Niveles I–V, registre HH reales, consumo en bitácora y recabe firmas digitales.',
-      'En Órdenes de Compra vigile las alertas rojas de electrodos, discos y químicos bajo punto de pedido.',
+      'En Procura y Logística controle requisiciones, órdenes de compra, proveedores y stock de almacén.',
     ],
     actionLabel: 'Ir a Planificación',
     actionModuleId: 'planificacion',
@@ -150,7 +150,7 @@ interface InteractiveTutorialModalProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenModule: (
-    moduleId: 'planificacion' | 'ordenes_trabajo' | 'siaho' | 'ordenes_compra' | 'indicadores'
+    moduleId: 'planificacion' | 'ordenes_trabajo' | 'siaho' | 'gestion_procura' | 'indicadores'
   ) => void;
 }
 
