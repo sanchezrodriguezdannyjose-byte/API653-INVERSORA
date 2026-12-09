@@ -61,6 +61,7 @@ export type ModuleId =
   | 'gestion_procura'
   | 'centro_comunicaciones'
   | 'historial_correctivo'
+  | 'mantenimiento_correctivo_pdf'
   | 'testigos_valuacion'
   | 'auditoria_tpm'
   | 'area_portal'
@@ -93,6 +94,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'gestion_procura',
   'centro_comunicaciones',
   'historial_correctivo',
+  'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
   'auditoria_tpm',
   'area_portal',

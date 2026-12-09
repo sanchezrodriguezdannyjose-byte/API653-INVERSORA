@@ -39,6 +39,7 @@ import {
   TrendingUp,
   UserCheck,
   Users,
+  Wrench,
 } from 'lucide-react';
 import {
   ACTIVITY_ARCHETYPES,
@@ -214,6 +215,7 @@ import {
 } from './utils/firebaseProcuraSync';
 import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
+import { CorrectiveSpecViewerModuleView } from './components/modules/CorrectiveSpecViewerModuleView';
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
@@ -335,6 +337,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'gestion_procura',
   'centro_comunicaciones',
   'historial_correctivo',
+  'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
   'auditoria_tpm',
   'area_portal',
@@ -2432,6 +2435,17 @@ function AppWorkspace() {
         'Reportes diarios de mantenimiento correctivo (Lodos / SIHO-A) y Reportes PTS de Prueba Hidrostática en PDF y Word con Testigos Fotográficos',
     },
     {
+      id: 'mantenimiento_correctivo_pdf',
+      group: 'operativo',
+      title: 'Mantenimiento Correctivo PDF',
+      subtitle: 'GTEC-IM-ET-2023-009 Rev. 4 · Filtro',
+      meta: '20 Cap. · 109 Partidas · PIE',
+      icon: <Wrench className="h-7 w-7" />,
+      windowIcon: <Wrench className="h-5 w-5" />,
+      windowSubtitle:
+        'Visor detallado y filtro avanzado del Mantenimiento Correctivo PDVSA (GTEC-IM-ET-2023-009 Rev. 4): 20 capítulos (6.1–6.20), 109 partidas, PIE, pintura 9B/14B y PDF anexo',
+    },
+    {
       id: 'seguimiento',
       group: 'control',
       title: 'Seguimiento y Progreso',
@@ -3618,6 +3632,23 @@ function AppWorkspace() {
             fieldStateMap={fieldStateMap}
             onReportsCountChange={setCorrectiveReportsCount}
             onPopupOpenChange={setInnerPopupOpen}
+          />
+        )}
+
+        {activeModule === 'mantenimiento_correctivo_pdf' && (
+          <CorrectiveSpecViewerModuleView
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            onSelectWorkOrder={handleOpenWorkOrder}
+            onLaunchFormats={(target) => launchGtecToFormats(target)}
+            onLaunchTestigos={(target) => launchGtecToTestigos(target)}
+            onOpenPdfDocs={() => {
+              setPdfDocsInitialTab('computos_metricos');
+              openSimpleModal('pdf_docs');
+            }}
+            onOpenApi653Calculator={openApi653Calculator}
+            onOpenBudgetComputos={() => setActiveModule('presupuesto')}
           />
         )}
 
