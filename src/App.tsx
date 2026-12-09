@@ -1,6 +1,8 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
+  ArrowUpRight,
   Award,
   BarChart2,
   BarChart3,
@@ -14,14 +16,13 @@ import {
   CalendarRange,
   Camera,
   CheckCircle2,
-  ChevronDown,
   Clapperboard,
-  ClipboardList,
   Cloud,
   Cpu,
   Database,
   FileText,
   FolderOpen,
+  Gauge,
   GitCompare,
   HardDriveDownload,
   HelpCircle,
@@ -39,6 +40,7 @@ import {
   QrCode,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
   TrendingUp,
@@ -305,7 +307,62 @@ import { AREA_BY_ID, AreaModuleLinkId } from './utils/areaWorkspaceTypes';
 
 const CUSTOM_ACTIVITIES_STORAGE_KEY = 'sgm_api653_custom_activities_v1';
 const HIDDEN_MODULES_STORAGE_KEY = 'sgm_api653_hidden_modules_v1';
+const HIDDEN_EXTRA_TILES_STORAGE_KEY = 'sgm_api653_hidden_extra_tiles_v1';
 const PROGRAM_START_STORAGE_KEY = 'sgm_api653_program_start_v1';
+
+type ExtraActionTileId =
+  | 'iniciar_programa'
+  | 'ejecucion_guiada'
+  | 'qr_equipo_ot'
+  | 'escanear_qr'
+  | 'ayuda_tutorial'
+  | 'calculadora_api653'
+  | 'visor_3d_2d'
+  | 'pdf_semanal'
+  | 'exportar_imprimir'
+  | 'documentos_pdf';
+
+type LaunchTileId = ModuleId | ExtraActionTileId;
+
+const VALID_EXTRA_ACTION_TILE_IDS = new Set<ExtraActionTileId>([
+  'iniciar_programa',
+  'ejecucion_guiada',
+  'qr_equipo_ot',
+  'escanear_qr',
+  'ayuda_tutorial',
+  'calculadora_api653',
+  'visor_3d_2d',
+  'pdf_semanal',
+  'exportar_imprimir',
+  'documentos_pdf',
+]);
+
+const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
+  'tanques',
+  'programa',
+  'planificacion',
+  'ordenes_trabajo',
+  'ordenes_compra',
+  'presupuesto',
+  'personal',
+  'indicadores',
+  'seguimiento',
+  'formatos',
+  'galeria_multimedia',
+  'manual_integral',
+  'pareto_analisis',
+  'automatizacion_scada',
+  'siaho',
+  'kanban_critico',
+  'archivador_registro',
+  'gestion_procura',
+  'centro_comunicaciones',
+  'historial_correctivo',
+  'testigos_valuacion',
+  'auditoria_tpm',
+  'area_portal',
+  'brochure_corporativo',
+]);
 
 function loadCustomActivities(): CustomActivityRecord[] {
   try {
@@ -329,6 +386,21 @@ function loadHiddenModules(): ModuleId[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (id): id is ModuleId => typeof id === 'string' && VALID_MODULE_IDS.has(id as ModuleId)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function loadHiddenExtraTiles(): ExtraActionTileId[] {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_EXTRA_TILES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (id): id is ExtraActionTileId =>
+        typeof id === 'string' && VALID_EXTRA_ACTION_TILE_IDS.has(id as ExtraActionTileId)
     );
   } catch {
     return [];
@@ -364,14 +436,17 @@ function loadProgramStartState(): ProgramStartState {
   }
 }
 
+type ModuleLaunchGroup = 'mando' | 'operativo' | 'control' | 'ingenieria';
+
 interface MenuTileConfig {
   id: ModuleId;
-  group: 'operativo' | 'ingenieria';
+  group: ModuleLaunchGroup;
   title: string;
   subtitle: string;
   meta: string;
   badgeCount?: number;
   badgeLabel?: string;
+  tourId?: string;
   icon: ReactNode;
   windowIcon: ReactNode;
   windowSubtitle: string;
@@ -417,14 +492,11 @@ function AppWorkspace() {
     activeModule,
     planningInitialTab,
     procurementInitialTab,
-    isSystemPanelOpen,
     showAllExpiring48h,
     pendingQrSyncSnapshot,
     pendingQrImportError,
     setInnerPopupOpen,
     setActiveModule,
-    setSystemPanelOpen,
-    toggleSystemPanel,
     toggleShowAllExpiring48h,
     clearPendingQrImport,
     openOrderDetail,
@@ -444,6 +516,8 @@ function AppWorkspace() {
   const [personnelRoster, setPersonnelRoster] =
     useState<PersonnelMember[]>(loadPersonnelRoster);
   const [hiddenModules, setHiddenModules] = useState<ModuleId[]>(loadHiddenModules);
+  const [hiddenExtraTiles, setHiddenExtraTiles] =
+    useState<ExtraActionTileId[]>(loadHiddenExtraTiles);
   const [programStartState, setProgramStartState] =
     useState<ProgramStartState>(loadProgramStartState);
   const [programEpoch, setProgramEpoch] = useState<number>(0);
@@ -552,7 +626,6 @@ function AppWorkspace() {
 
   const [deployPreflightMeta, setDeployPreflightMeta] =
     useState<DeployPreflightResponse | null>(null);
-  const [dismissedPreflightBanner, setDismissedPreflightBanner] = useState(false);
   const [pdfDocsInitialTab, setPdfDocsInitialTab] = useState<PdfDocTab>('ordenes');
 
   useEffect(() => {
@@ -684,6 +757,17 @@ function AppWorkspace() {
       // Ignore storage quota errors cleanly
     }
   }, [hiddenModules]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        HIDDEN_EXTRA_TILES_STORAGE_KEY,
+        JSON.stringify(hiddenExtraTiles)
+      );
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+  }, [hiddenExtraTiles]);
 
   useEffect(() => {
     try {
@@ -1887,20 +1971,31 @@ function AppWorkspace() {
     setPersonnelRoster((prev) => prev.filter((m) => m.id !== id));
   };
 
-  const handleToggleModuleVisibility = (id: ModuleId) => {
+  const handleToggleLaunchTileVisibility = (id: LaunchTileId) => {
+    if (VALID_EXTRA_ACTION_TILE_IDS.has(id as ExtraActionTileId)) {
+      const extraId = id as ExtraActionTileId;
+      setHiddenExtraTiles((prev) =>
+        prev.includes(extraId)
+          ? prev.filter((item) => item !== extraId)
+          : [...prev, extraId]
+      );
+      return;
+    }
+    const modId = id as ModuleId;
     setHiddenModules((prev) => {
-      const next = prev.includes(id)
-        ? prev.filter((item) => item !== id)
-        : [...prev, id];
-      if (activeModule === id && next.includes(id)) {
+      const next = prev.includes(modId)
+        ? prev.filter((item) => item !== modId)
+        : [...prev, modId];
+      if (activeModule === modId && next.includes(modId)) {
         setActiveModule(null);
       }
       return next;
     });
   };
 
-  const handleShowAllModules = () => {
+  const handleShowAllLaunchTiles = () => {
     setHiddenModules([]);
+    setHiddenExtraTiles([]);
   };
 
   const resetAllSystemRecordsToZero = useCallback(() => {
@@ -2265,7 +2360,80 @@ function AppWorkspace() {
     [mergeFieldStateMap, replaceFieldStateMap, programStartState]
   );
 
+  const campaignEndDate = getCampaignEndDate(programStartState.startDate);
+  const totalCampaignDays = INSTITUTIONAL_META.totalCampanaDias;
+  const currentCampaignDay = diffDaysYmd(programStartState.startDate, todayYmd) + 1;
+  const campaignDayStatusLabel = !programStartState.isStarted
+    ? `Sin iniciar (Día 0/${totalCampaignDays})`
+    : currentCampaignDay < 1
+      ? `Inicia en ${1 - currentCampaignDay} d · ${programStartState.startDate}`
+      : currentCampaignDay <= totalCampaignDays
+        ? `Día ${currentCampaignDay}/${totalCampaignDays} · Activo`
+        : `Ciclo ${totalCampaignDays}d completado`;
+
+  const preflightWarningCount =
+    deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
+      ? deployPreflightMeta.avisos.filter((a) => a.severity !== 'ok').length || 1
+      : 0;
+
   const menuTiles: MenuTileConfig[] = [
+    {
+      id: 'tablero_ejecutivo',
+      group: 'mando',
+      title: 'Tablero Ejecutivo SGM',
+      subtitle: 'Salud Planta Guatire · 8 Tanques',
+      meta: `${campaignProgress.completed}/${allWorkOrders.length} OT · ${campaignProgress.totalHh.toLocaleString('es-VE')} HH`,
+      icon: <Activity className="h-7 w-7" />,
+      windowIcon: <Activity className="h-5 w-5" />,
+      windowSubtitle:
+        'Panel de Gestión Mayor — Planta Guatire (T-23-01 a T-23-08): KPIs en vivo, estado API 653, ritmo de ejecución y navegación rápida',
+    },
+    {
+      id: 'buscador_global',
+      group: 'mando',
+      title: 'Buscador Global OT',
+      subtitle: 'Código, Tanque, Fase o Estatus',
+      meta: `${allWorkOrders.length} OT Indexadas · Ctrl+K`,
+      tourId: 'tour-global-search',
+      icon: <Search className="h-7 w-7" />,
+      windowIcon: <Search className="h-5 w-5" />,
+      windowSubtitle:
+        'Búsqueda instantánea transversal por código OT, tanque (T-23-01 a T-23-08), código MM-001, fase EDT o normativa',
+    },
+    {
+      id: 'usuario_notificaciones',
+      group: 'mando',
+      title: 'Usuario Activo y Alertas',
+      subtitle: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
+      meta:
+        totalUserUnseenOrders > 0
+          ? `${totalUserUnseenOrders} OT nuevas sin ver`
+          : 'Sin notificaciones pendientes',
+      badgeCount: totalUserUnseenOrders,
+      badgeLabel: `${totalUserUnseenOrders} OT asignadas a ${activeUserProfile?.name ?? 'usuario'} cambiaron de estatus`,
+      icon: <UserCheck className="h-7 w-7" />,
+      windowIcon: <UserCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Selección de usuario activo en campo y bandeja de notificaciones de órdenes de trabajo actualizadas',
+    },
+    {
+      id: 'respaldo_sistema',
+      group: 'mando',
+      title: 'Respaldo, Push y Nube',
+      subtitle: !isOnline ? 'Modo Offline · Caché PDF' : 'Sync Local · Push · Cloud/GitHub',
+      meta: !isOnline
+        ? `Offline · ${offlineStatus.cachedPdfCount}/${offlineStatus.totalPdfCount} PDFs`
+        : `${syncMeta.persistedOrders} OT · ${offlineStatus.cachedPdfCount}/${offlineStatus.totalPdfCount} PDFs`,
+      badgeCount: preflightWarningCount,
+      badgeLabel:
+        preflightWarningCount > 0
+          ? `${preflightWarningCount} aviso(s) preventivo(s) de publicación Cloud Run`
+          : undefined,
+      icon: !isOnline ? <WifiOff className="h-7 w-7" /> : <Cloud className="h-7 w-7" />,
+      windowIcon: !isOnline ? <WifiOff className="h-5 w-5" /> : <Cloud className="h-5 w-5" />,
+      windowSubtitle:
+        'Respaldo atómico local, caché offline de PDFs, notificaciones Push del navegador, preflight Cloud Run y despliegue GitHub Pages',
+    },
     {
       id: 'tanques',
       group: 'operativo',
@@ -2286,19 +2454,6 @@ function AppWorkspace() {
       icon: <CalendarCheck2 className="h-7 w-7" />,
       windowIcon: <CalendarCheck2 className="h-5 w-5" />,
       windowSubtitle: `Clasificación normativa y actividades complementarias: Preventivo (${campaignProgress.prevOt} OT), Predictivo (${campaignProgress.predOt} OT) y Correctivo (${campaignProgress.corrOt} OT)`,
-    },
-    {
-      id: 'historial_correctivo',
-      group: 'operativo',
-      title: 'Reportes e Historial',
-      subtitle: 'Correctivo · Prueba Hidrostática PTS',
-      meta: `${correctiveReportsCount} Diarios · 5 PTS PDF/Word`,
-      badgeCount: correctiveReportsCount,
-      badgeLabel: `${correctiveReportsCount} reporte(s) diarios de mantenimiento correctivo y reportes PTS de Prueba Hidrostática (PDF/Word)`,
-      icon: <History className="h-7 w-7" />,
-      windowIcon: <History className="h-5 w-5" />,
-      windowSubtitle:
-        'Reportes diarios de mantenimiento correctivo (Lodos / SIHO-A) y Reportes PTS de Prueba Hidrostática en PDF y Word con Testigos Fotográficos',
     },
     {
       id: 'planificacion',
@@ -2328,19 +2483,6 @@ function AppWorkspace() {
         </span>
       ),
       windowSubtitle: `Cronograma Gantt y listado completo de ${allWorkOrders.length} Órdenes de Trabajo con fichas Niveles I–V`,
-    },
-    {
-      id: 'seguimiento',
-      group: 'operativo',
-      title: 'Seguimiento y Progreso',
-      subtitle: 'Bitácora, Pasos y Firmas',
-      meta: `${campaignProgress.completed} / ${allWorkOrders.length} OT Completadas`,
-      badgeCount: campaignProgress.recentOrReview,
-      badgeLabel: `${campaignProgress.recentOrReview} órdenes actualizadas en las últimas 24 horas o que requieren revisión`,
-      icon: <TrendingUp className="h-7 w-7" />,
-      windowIcon: <TrendingUp className="h-5 w-5" />,
-      windowSubtitle:
-        'Control en campo paso a paso (Niveles I–V), alertas 24h/revisión, firmas I–IV y bitácora',
     },
     {
       id: 'ordenes_compra',
@@ -2394,8 +2536,83 @@ function AppWorkspace() {
         'Organigrama Oficial Mantenimiento Tanque, ficha de datos personales por integrante, nómina QR y consolidado de Horas-Hombre',
     },
     {
+      id: 'historial_correctivo',
+      group: 'operativo',
+      title: 'Reportes e Historial',
+      subtitle: 'Correctivo · Prueba Hidrostática PTS',
+      meta: `${correctiveReportsCount} Diarios · 5 PTS PDF/Word`,
+      badgeCount: correctiveReportsCount,
+      badgeLabel: `${correctiveReportsCount} reporte(s) diarios de mantenimiento correctivo y reportes PTS de Prueba Hidrostática (PDF/Word)`,
+      icon: <History className="h-7 w-7" />,
+      windowIcon: <History className="h-5 w-5" />,
+      windowSubtitle:
+        'Reportes diarios de mantenimiento correctivo (Lodos / SIHO-A) y Reportes PTS de Prueba Hidrostática en PDF y Word con Testigos Fotográficos',
+    },
+    {
+      id: 'seguimiento',
+      group: 'control',
+      title: 'Seguimiento y Progreso',
+      subtitle: 'Bitácora, Pasos y Firmas',
+      meta: `${campaignProgress.completed} / ${allWorkOrders.length} OT Completadas`,
+      badgeCount: campaignProgress.recentOrReview,
+      badgeLabel: `${campaignProgress.recentOrReview} órdenes actualizadas en las últimas 24 horas o que requieren revisión`,
+      icon: <TrendingUp className="h-7 w-7" />,
+      windowIcon: <TrendingUp className="h-5 w-5" />,
+      windowSubtitle:
+        'Control en campo paso a paso (Niveles I–V), alertas 24h/revisión, firmas I–IV y bitácora',
+    },
+    {
+      id: 'progreso_tanques',
+      group: 'control',
+      title: 'Avance Circular Tanques',
+      subtitle: 'Anillos T-23-01 a T-23-08',
+      meta: `${campaignProgress.completed} Completadas · ${campaignProgress.inProgress} En Curso`,
+      tourId: 'tour-tank-progress',
+      icon: <Gauge className="h-7 w-7" />,
+      windowIcon: <Gauge className="h-5 w-5" />,
+      windowSubtitle:
+        'Anillos de progreso circular y ventanas individuales de cumplimiento por tanque (T-23-01 a T-23-08)',
+    },
+    {
+      id: 'telemetria_horizontes',
+      group: 'control',
+      title: 'Telemetría por Horizontes',
+      subtitle: 'Diario · Semanal · Mensual · Anual',
+      meta: `${allWorkOrders.length} OT · 5 Horizontes`,
+      icon: <TrendingUp className="h-7 w-7" />,
+      windowIcon: <TrendingUp className="h-5 w-5" />,
+      windowSubtitle:
+        'Telemetría multi-horizonte de ejecución (Diario, Semanal, Mensual, Trimestral y Anual) con acceso a órdenes activas',
+    },
+    {
+      id: 'alertas_48h',
+      group: 'control',
+      title: 'Alertas Vencimiento <48h',
+      subtitle: 'Órdenes Críticas y Tendencia',
+      meta: `${expiring48hAlerts.length} Urgencias <48h`,
+      badgeCount: expiring48hAlerts.length,
+      badgeLabel: `${expiring48hAlerts.length} órdenes vencidas o próximas a vencer en menos de 48 horas`,
+      icon: <BellRing className="h-7 w-7" />,
+      windowIcon: <BellRing className="h-5 w-5" />,
+      windowSubtitle:
+        'Sistema visual de alertas de vencimiento (<48h) con tendencia de carga operativa en vivo y acceso directo a OT',
+    },
+    {
+      id: 'kanban_critico',
+      group: 'control',
+      title: 'Kanban Alta Prioridad',
+      subtitle: 'Críticas · Tiempo Restante',
+      meta: `${expiring48hAlerts.length} Urg. <48h · ${qaReports.length} PDF QA`,
+      badgeCount: expiring48hAlerts.length,
+      badgeLabel: `${expiring48hAlerts.length} órdenes críticas o próximas a vencer en < 48 horas`,
+      icon: <Kanban className="h-7 w-7" />,
+      windowIcon: <Kanban className="h-5 w-5" />,
+      windowSubtitle:
+        'Tablero visual Kanban de alta prioridad: agrupación transversal de OT críticas de T-23-01 a T-23-08 según estatus y tiempo restante',
+    },
+    {
       id: 'indicadores',
-      group: 'ingenieria',
+      group: 'control',
       title: 'Indicadores de Gestión',
       subtitle: 'Tablero KPIs y Reporte Mensual',
       meta: 'EV · Cumplimiento · PDF',
@@ -2495,28 +2712,15 @@ function AppWorkspace() {
         'Consolidado de Seguridad y Salud (SIAHO): estadísticas de incidentes, reporte de actos inseguros y gráficos de pastel de cumplimiento EPP por tanque',
     },
     {
-      id: 'kanban_critico',
-      group: 'ingenieria',
-      title: 'Kanban Alta Prioridad',
-      subtitle: 'Críticas · Tiempo Restante',
-      meta: `${expiring48hAlerts.length} Urg. <48h · ${qaReports.length} PDF QA`,
-      badgeCount: expiring48hAlerts.length,
-      badgeLabel: `${expiring48hAlerts.length} órdenes críticas o próximas a vencer en < 48 horas`,
-      icon: <Kanban className="h-7 w-7" />,
-      windowIcon: <Kanban className="h-5 w-5" />,
-      windowSubtitle:
-        'Tablero visual Kanban de alta prioridad: agrupación transversal de OT críticas de T-23-01 a T-23-08 según estatus y tiempo restante',
-    },
-    {
       id: 'archivador_registro',
       group: 'ingenieria',
       title: 'Registro API 653',
-      subtitle: 'Archivador Global · Nube Google',
+      subtitle: 'Archivador Global · Nube',
       meta: 'Carpetas · Docs · Media',
       icon: <FolderOpen className="h-7 w-7" />,
       windowIcon: <FolderOpen className="h-5 w-5" />,
       windowSubtitle:
-        'Archivador global API 653 y del sistema SGM: carpetas personalizables, planos, fotos, videos y sincronización en tiempo real en la nube Google',
+        'Archivador global API 653 y del sistema SGM: carpetas personalizables, planos, fotos, videos y sincronización en tiempo real en la nube',
     },
     {
       id: 'centro_comunicaciones',
@@ -2561,14 +2765,20 @@ function AppWorkspace() {
       const baseBadge = tile.badgeCount ?? 0;
       const isProcurementStockAlert = tile.id === 'ordenes_compra' && baseBadge > 0;
       const isSiahoAlert = tile.id === 'siaho' && baseBadge > 0;
-      const combinedCount =
-        isProcurementStockAlert || isSiahoAlert
+      const isCommandCustomBadge =
+        tile.id === 'usuario_notificaciones' ||
+        tile.id === 'respaldo_sistema' ||
+        tile.id === 'alertas_48h';
+      const combinedCount = isCommandCustomBadge
+        ? baseBadge
+        : isProcurementStockAlert || isSiahoAlert
           ? baseBadge + userUnseen
           : userUnseen > 0
             ? userUnseen
             : baseBadge;
-      const badgeLabel =
-        isProcurementStockAlert || isSiahoAlert
+      const badgeLabel = isCommandCustomBadge
+        ? tile.badgeLabel
+        : isProcurementStockAlert || isSiahoAlert
           ? tile.badgeLabel
           : userUnseen > 0
             ? `${userUnseen} OT asignadas a ${activeUserProfile?.name ?? 'usuario'} cambiaron de estatus`
@@ -2577,28 +2787,191 @@ function AppWorkspace() {
         ...tile,
         badgeCount: combinedCount,
         badgeLabel,
-        isUserPushBadge: userUnseen > 0 || isProcurementStockAlert || isSiahoAlert,
+        isUserPushBadge:
+          userUnseen > 0 ||
+          isProcurementStockAlert ||
+          isSiahoAlert ||
+          (isCommandCustomBadge && baseBadge > 0),
       };
     });
   }, [menuTiles, userModuleUpdatesMap, activeUserProfile]);
 
-  const visibleMenuTiles = useMemo(
-    () => menuTilesWithDynamicBadges.filter((tile) => !hiddenModules.includes(tile.id)),
-    [menuTilesWithDynamicBadges, hiddenModules]
-  );
-
-  const visibleOperationalTiles = useMemo(
-    () => visibleMenuTiles.filter((t) => t.group === 'operativo'),
-    [visibleMenuTiles]
-  );
-
-  const visibleEngineeringTiles = useMemo(
-    () => visibleMenuTiles.filter((t) => t.group === 'ingenieria'),
-    [visibleMenuTiles]
-  );
-
   const activeMenuConfig =
     menuTilesWithDynamicBadges.find((m) => m.id === activeModule) ?? null;
+
+  interface LaunchTileItem {
+    id: LaunchTileId;
+    group: ModuleLaunchGroup;
+    title: string;
+    subtitle: string;
+    meta: string;
+    badgeCount?: number;
+    badgeLabel?: string;
+    isUserPushBadge?: boolean;
+    tourId?: string;
+    icon: ReactNode;
+    windowIcon: ReactNode;
+    onActivate: () => void;
+  }
+
+  const launchTiles: LaunchTileItem[] = [
+    ...menuTilesWithDynamicBadges
+      .filter((t) => t.id !== 'centro_comunicaciones' && t.id !== 'area_portal')
+      .map((tile) => ({
+        id: tile.id as LaunchTileId,
+        group: tile.group,
+        title: tile.title,
+        subtitle: tile.subtitle,
+        meta: tile.meta,
+        badgeCount: tile.badgeCount,
+        badgeLabel: tile.badgeLabel,
+        isUserPushBadge: tile.isUserPushBadge,
+        tourId: tile.tourId,
+        icon: tile.icon,
+        windowIcon: tile.windowIcon,
+        onActivate: () => {
+          setActiveModule(
+            tile.id,
+            tile.id === 'planificacion' ? 'edt' : undefined
+          );
+        },
+      })),
+    {
+      id: 'iniciar_programa',
+      group: 'mando',
+      title: programStartState.isStarted ? 'Cambiar Inicio' : 'Iniciar Programa',
+      subtitle: `${programStartState.startDate} → ${campaignEndDate}`,
+      meta: campaignDayStatusLabel,
+      icon: <Play className="h-7 w-7" />,
+      windowIcon: <Play className="h-5 w-5" />,
+      onActivate: () => openSimpleModal('program_start'),
+    },
+    {
+      id: 'ejecucion_guiada',
+      group: 'mando',
+      title:
+        campaignProgress.completed > 0 || campaignProgress.inProgress > 0
+          ? 'Continuar Actividades'
+          : 'Empezar Actividades',
+      subtitle: 'Ejecución Guiada Paso a Paso',
+      meta: `${campaignProgress.completed} / ${allWorkOrders.length} OT`,
+      icon: <ListChecks className="h-7 w-7" />,
+      windowIcon: <ListChecks className="h-5 w-5" />,
+      onActivate: () => openGuidedExecution(),
+    },
+    {
+      id: 'qr_equipo_ot',
+      group: 'mando',
+      title: 'QR Equipo / OT',
+      subtitle: 'Generar Etiqueta y Paquete QR',
+      meta: 'Lector Externo SGM',
+      icon: <QrCode className="h-7 w-7" />,
+      windowIcon: <QrCode className="h-5 w-5" />,
+      onActivate: () => openQrSync('generar'),
+    },
+    {
+      id: 'escanear_qr',
+      group: 'mando',
+      title: 'Escanear Código QR',
+      subtitle: 'Cámara · Recepción en Campo',
+      meta: 'Sincronización Directa',
+      icon: <Camera className="h-7 w-7" />,
+      windowIcon: <Camera className="h-5 w-5" />,
+      onActivate: () => openQrSync('escanear'),
+    },
+    {
+      id: 'pdf_semanal',
+      group: 'operativo',
+      title: 'PDF Semanal',
+      subtitle: 'Informe Semanal en Curso',
+      meta: weeklySummary.week.label,
+      icon: <CalendarRange className="h-7 w-7" />,
+      windowIcon: <CalendarRange className="h-5 w-5" />,
+      onActivate: () => openDevicePrint('weekly'),
+    },
+    {
+      id: 'exportar_imprimir',
+      group: 'operativo',
+      title: 'Exportar / Imprimir',
+      subtitle: 'Reporte General de Estado OT',
+      meta: 'PDF e Impresión Directa',
+      icon: <Printer className="h-7 w-7" />,
+      windowIcon: <Printer className="h-5 w-5" />,
+      onActivate: () => openSimpleModal('printable_status'),
+    },
+    {
+      id: 'calculadora_api653',
+      group: 'ingenieria',
+      title: 'Calculadora API 653',
+      subtitle: 'Integridad de Tanques Atmosféricos',
+      meta: 'Cálculo Técnico API 653',
+      icon: <Calculator className="h-7 w-7" />,
+      windowIcon: <Calculator className="h-5 w-5" />,
+      onActivate: () =>
+        openApi653Calculator({
+          tankId: INSTITUTIONAL_META.tanques[0],
+          initialStep: 1,
+          sourceLabel: 'Panel de Módulos SGM',
+        }),
+    },
+    {
+      id: 'visor_3d_2d',
+      group: 'ingenieria',
+      title: 'Planos 3D / 2D Tanques',
+      subtitle: 'Dimensiones y Modelos Técnicos',
+      meta: `${INSTITUTIONAL_META.tanques.length} Tanques · Guatire`,
+      icon: <Box className="h-7 w-7" />,
+      windowIcon: <Box className="h-5 w-5" />,
+      onActivate: () => openTankDimensionsStudio(INSTITUTIONAL_META.tanques[0]),
+    },
+    {
+      id: 'documentos_pdf',
+      group: 'ingenieria',
+      title: 'Documentos PDF',
+      subtitle: 'Fuentes Oficiales, EDT y Planos',
+      meta: 'Biblioteca PDF SGM',
+      icon: <FileText className="h-7 w-7" />,
+      windowIcon: <FileText className="h-5 w-5" />,
+      onActivate: () => openSimpleModal('pdf_docs'),
+    },
+    {
+      id: 'ayuda_tutorial',
+      group: 'ingenieria',
+      title: 'Ayuda / Tutorial',
+      subtitle: 'Guía Interactiva del Sistema',
+      meta: 'Flujo Operativo SGM',
+      icon: <HelpCircle className="h-7 w-7" />,
+      windowIcon: <HelpCircle className="h-5 w-5" />,
+      onActivate: () => openSimpleModal('tutorial'),
+    },
+  ];
+
+  const hiddenLaunchTiles: LaunchTileId[] = [
+    ...hiddenModules.filter((id) => id !== 'centro_comunicaciones' && id !== 'area_portal'),
+    ...hiddenExtraTiles,
+  ];
+
+  const hiddenLaunchTileSet = new Set<LaunchTileId>(hiddenLaunchTiles);
+
+  const visibleLaunchTiles = launchTiles.filter(
+    (tile) => !hiddenLaunchTileSet.has(tile.id)
+  );
+
+  const visibleCommandTiles = visibleLaunchTiles.filter(
+    (t) => t.group === 'mando'
+  );
+
+  const visibleOperationalTiles = visibleLaunchTiles.filter(
+    (t) => t.group === 'operativo'
+  );
+
+  const visibleControlTiles = visibleLaunchTiles.filter(
+    (t) => t.group === 'control'
+  );
+
+  const visibleEngineeringTiles = visibleLaunchTiles.filter(
+    (t) => t.group === 'ingenieria'
+  );
 
   const devicePrintConfig = useMemo(() => {
     if (modal.kind !== 'device_print') return null;
@@ -2829,121 +3202,46 @@ function AppWorkspace() {
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-slate-50 text-slate-900 print:overflow-visible">
-      {/* Sticky Top Navigation Bar: Brand Row + Lowered Action Buttons Row */}
+      {/* Clean Single Top Navigation Header (No repetitive Row 2 buttons) */}
       <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white">
-        {/* Row 1: Full Brand Identity + Institutional Master Reference */}
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-3 py-2.5 sm:gap-4 sm:px-6">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:gap-4 sm:px-6">
           <button
             type="button"
             onClick={() => setActiveModule(null)}
             className="flex min-w-0 items-center gap-2.5 text-left sm:gap-3"
           >
-            <OfficialLogo className="h-9 w-auto sm:h-10" frameClassName="px-1.5 py-0.5" />
+            <OfficialLogo className="h-9 w-auto shrink-0 sm:h-10" frameClassName="px-1.5 py-0.5" />
             <div className="min-w-0">
-              <div className="text-xs font-bold leading-tight tracking-tight text-slate-900 sm:text-sm">
+              <div className="truncate text-xs font-bold leading-tight tracking-tight text-slate-900 sm:text-sm">
                 INVERSORA LA EXPERTA B.G., C.A.
+                <span className="ml-1.5 hidden font-mono text-[11px] font-medium text-slate-500 sm:inline">
+                  · {INSTITUTIONAL_META.rif}
+                </span>
               </div>
-              <div className="text-[11px] font-medium text-slate-600">
+              <div className="truncate text-[11px] font-medium text-slate-600">
                 SGM API 653 · Panel Macro de Actividades
               </div>
             </div>
           </button>
 
-          {/* Right (Desktop): Clean Institutional Identification */}
-          <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap text-xs font-semibold text-slate-700 lg:flex">
-            <span>Menú Principal de Mantenimiento Mayor</span>
-            <span className="text-slate-300">·</span>
-            <span className="font-mono text-sky-700">{INSTITUTIONAL_META.documentoMaster}</span>
-          </div>
-        </div>
-
-        {/* Row 2: Lowered Quick Actions (Install PWA, Weekly PDF, Export / Print & Source PDFs) */}
-        <div className="border-t border-slate-100 bg-slate-50/90">
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-end gap-1.5 px-3 py-1.5 sm:gap-2 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
             <PWAInstallButton />
 
-            <button
-              type="button"
-              onClick={() =>
-                openApi653Calculator({
-                  tankId: INSTITUTIONAL_META.tanques[0],
-                  initialStep: 1,
-                  sourceLabel: 'Encabezado SGM',
-                })
-              }
-              title="Calculadora Integral API 653 - Evaluacion de Integridad de Tanques Atmosfericos"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-slate-800 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <Calculator className="h-3.5 w-3.5 text-sky-300" />
-              <span className="hidden sm:inline">Calculadora API 653</span>
-              <span className="sm:hidden">Calc. API 653</span>
-            </button>
+            <span className="hidden whitespace-nowrap font-mono text-[11px] font-semibold text-slate-500 tabular-nums md:inline">
+              {visibleLaunchTiles.length} / {launchTiles.length} Visibles
+            </span>
 
             <button
               type="button"
-              onClick={() => openTankDimensionsStudio(INSTITUTIONAL_META.tanques[0])}
-              title="Dimensiones, Capacidades y Planos 3D / 2D de los 8 Tanques (Planta Guatire)"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-700 bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-950 transition-colors hover:bg-sky-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+              onClick={() => openSimpleModal('menu_settings')}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
             >
-              <Box className="h-3.5 w-3.5 text-sky-700" />
-              <span className="hidden sm:inline">Planos 3D/2D Tanques</span>
-              <span className="sm:hidden">3D/2D</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModule('brochure_corporativo')}
-              title="Crear Brochure Corporativo y Presentación (Saneamiento, Vacuum, Sandblasting, Soldadura, Telemetría) en Word y PDF con fotos desde el dispositivo"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-900 bg-gradient-to-r from-slate-900 to-sky-900 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:from-slate-800 hover:to-sky-800 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <Presentation className="h-3.5 w-3.5 text-sky-300" />
-              <span className="hidden sm:inline">Brochure Empresa</span>
-              <span className="sm:hidden">Brochure</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openDevicePrint('weekly')}
-              title={`Exportar informe PDF de la semana en curso (${weeklySummary.week.label})`}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-emerald-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-800 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <CalendarRange className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">PDF Semanal</span>
-              <span className="sm:hidden">Semanal</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openSimpleModal('printable_status')}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-sky-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-sky-800 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Exportar / Imprimir</span>
-              <span className="sm:hidden">Imprimir</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openSimpleModal('pdf_docs')}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <FileText className="h-3.5 w-3.5 text-sky-700" />
-              <span className="hidden sm:inline">Documentos PDF</span>
-              <span className="sm:hidden">PDF</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModule('gestion_procura')}
-              title="Gestión de Procura — Variables de Insumos, Proveedores y Reposición API 653"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-600 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 transition-colors hover:bg-emerald-100 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <GitCompare className="h-3.5 w-3.5 text-emerald-700" />
-              <span className="hidden sm:inline">Gestión de Procura</span>
-              <span className="sm:hidden">Procura</span>
-              {normativeProcurementAudit.detectedAlerts.length > 0 && (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-amber-600 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                  {normativeProcurementAudit.detectedAlerts.length}
+              <SlidersHorizontal className="h-3.5 w-3.5 text-sky-700" />
+              <span className="hidden sm:inline">Configurar Menú</span>
+              <span className="sm:hidden">Menú</span>
+              {hiddenLaunchTiles.length > 0 && (
+                <span className="font-mono text-[10px] font-bold text-slate-600 tabular-nums">
+                  (-{hiddenLaunchTiles.length})
                 </span>
               )}
             </button>
@@ -2952,516 +3250,53 @@ function AppWorkspace() {
               type="button"
               onClick={() => setActiveModule('centro_comunicaciones')}
               title="Abrir Centro de Comunicaciones (Chat grupal y Videollamada en línea)"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-900 transition-colors hover:bg-indigo-100 sm:gap-1.5 sm:px-3 sm:text-xs"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 transition-colors hover:bg-indigo-100"
             >
               <MessageSquare className="h-3.5 w-3.5 text-indigo-700" />
-              <span className="hidden sm:inline">Chat / Video</span>
-              <span className="sm:hidden">Chat</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCorrectiveReportsInitialTab('hidrostatica');
-                setActiveModule('historial_correctivo');
-              }}
-              title="Reportes PTS de Prueba Hidrostática (PDF / Word + Testigos) e Historial Correctivo"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-amber-500 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 transition-colors hover:bg-amber-100 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <History className="h-3.5 w-3.5 text-amber-700" />
-              <span className="hidden sm:inline">Reportes / PTS</span>
-              <span className="sm:hidden">Reportes</span>
-              {correctiveReportsCount > 0 && (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-amber-700 px-1 font-mono text-[10px] font-bold text-white tabular-nums">
-                  {correctiveReportsCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModule('testigos_valuacion')}
-              title="Generador Automático de Testigos Fotográficos en Word (.docx) — Valuación PDVSA"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-blue-700 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-950 transition-colors hover:bg-blue-100 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <Camera className="h-3.5 w-3.5 text-blue-800" />
-              <span className="hidden sm:inline">Testigos Word</span>
-              <span className="sm:hidden">Testigos</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModule('auditoria_tpm')}
-              title="Auditoría Automática TPM: Las 7 Pruebas del Auditor (IATF 16949 / ISO 9001)"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-amber-600 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 transition-colors hover:bg-amber-100 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <Award className="h-3.5 w-3.5 text-amber-700" />
-              <span className="hidden sm:inline">Auditoría TPM</span>
-              <span className="sm:hidden">TPM</span>
+              <span>Chat</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveModule('area_portal')}
-              title="Acceso personal por área (Planificación, Procura, SIAHO, Reportes, Campo) para editar y generar partes en línea"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-900 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-slate-800 sm:gap-1.5 sm:px-3 sm:text-xs"
+              title="Acceso personal por área (Planificación, Procura, SIAHO, Reportes, Campo)"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-slate-800"
             >
               <KeyRound className="h-3.5 w-3.5 text-sky-300" />
-              <span className="hidden sm:inline">
+              <span>
                 {areaAuthSession
                   ? `Mi Área: ${AREA_BY_ID[areaAuthSession.user.primaryArea]?.shortLabel ?? areaAuthSession.user.primaryArea}`
-                  : 'Usuarios por Área'}
+                  : 'Mi Área'}
               </span>
-              <span className="sm:hidden">Mi Área</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModule('archivador_registro')}
-              title="Abrir Archivador Global Registro API 653 con respaldo permanente en el dispositivo"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 transition-colors hover:bg-sky-100 sm:gap-1.5 sm:px-3 sm:text-xs"
-            >
-              <FolderOpen className="h-3.5 w-3.5 text-sky-700" />
-              <span className="hidden sm:inline">Archivador</span>
-              <span className="sm:hidden">Archivo</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Home Screen — Clean, Unified Executive Workspace */}
+      {/* Main Home Screen — Complete Executive Workspace + All 3D Module Buttons */}
       <main
         className={`mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-6 sm:py-6 print:max-w-none print:p-0 ${
           activeModule !== null || isAnyModalOpen || innerPopupOpen ? 'no-print' : ''
         }`}
       >
-        <div className="no-print min-w-0 space-y-5">
-          {deployPreflightMeta &&
-            deployPreflightMeta.overallStatus !== 'ok' &&
-            !dismissedPreflightBanner && (
-              <div
-                role="alert"
-                className="flex flex-col justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center"
-              >
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                  <div>
-                    <span className="font-bold">Aviso Preventivo de Publicación Cloud Run: </span>
-                    <span>
-                      {deployPreflightMeta.avisos.find((a) => a.severity !== 'ok')?.title ??
-                        'Revise el tamaño del paquete y estado antes de publicar en AI Studio.'}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openSimpleModal('cloudrun_preflight')}
-                    className="rounded-md bg-amber-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-800"
-                  >
-                    Ver Avisos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDismissedPreflightBanner(true)}
-                    className="rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
-                  >
-                    Ocultar
-                  </button>
-                </div>
-              </div>
-            )}
-
-          {/* Unified Workspace Command Card (Title + Campaign + User + Search in 1 clean card) */}
-          <section
-            data-tour-id="tour-command-bar"
-            aria-label="Centro de control y búsqueda global"
-            className="relative z-20 min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:px-5"
-          >
-            {/* Row 1: Executive Identity + Campaign Control + System Popover */}
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0">
-                <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
-                  Panel de Gestión Mayor — Planta Guatire (8 Tanques: T-23-01 a T-23-08)
-                </h1>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 tabular-nums">
-                  <span>{INSTITUTIONAL_META.residente}</span>
-                  <span aria-hidden="true" className="text-slate-300">·</span>
-                  <span>{INSTITUTIONAL_META.normativaRectora}</span>
-                  <span aria-hidden="true" className="text-slate-300">·</span>
-                  <span className="font-mono font-semibold text-sky-700">
-                    {allWorkOrders.length} OT · {campaignProgress.totalHh.toLocaleString('es-VE')} HH
-                  </span>
-                  <span aria-hidden="true" className="text-slate-300">·</span>
-                  {(() => {
-                    const campaignEnd = getCampaignEndDate(programStartState.startDate);
-                    const totalDays = INSTITUTIONAL_META.totalCampanaDias;
-                    if (!programStartState.isStarted) {
-                      return (
-                        <span className="font-mono font-semibold text-slate-700">
-                          Sin iniciar (Día 0/{totalDays}) · Base: {programStartState.startDate} → {campaignEnd}
-                        </span>
-                      );
-                    }
-                    const currentDay = diffDaysYmd(programStartState.startDate, todayYmd) + 1;
-                    const dayStatusLabel =
-                      currentDay < 1
-                        ? `Inicia en ${1 - currentDay} d`
-                        : currentDay <= totalDays
-                          ? `Día ${currentDay}/${totalDays}`
-                          : `Ciclo ${totalDays}d completado`;
-                    return (
-                      <span className="font-mono font-semibold text-slate-700">
-                        Activo: {programStartState.startDate} → {campaignEnd} ({dayStatusLabel})
-                      </span>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              {/* Compact Right Actions: Active User, System/Sync Popover, Start Program */}
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">
-                  <UserCheck className="h-3.5 w-3.5 text-sky-700" />
-                  <select
-                    aria-label="Seleccionar usuario activo para seguimiento y badges"
-                    value={activeUserId}
-                    onChange={(e) => handleSelectActiveUser(e.target.value)}
-                    className="bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
-                  >
-                    {userDirectory.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                {totalUserUnseenOrders > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleMarkAllModulesSeen}
-                    title="Marcar todas las notificaciones de tus OT como vistas"
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-950 transition-colors hover:bg-amber-100 tabular-nums"
-                  >
-                    <BellRing className="h-3.5 w-3.5 text-amber-700" />
-                    <span>{totalUserUnseenOrders} OT nuevas · Marcar vistas</span>
-                  </button>
-                )}
-
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={toggleSystemPanel}
-                    aria-expanded={isSystemPanelOpen}
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-sky-600 hover:text-sky-700"
-                  >
-                    {!isOnline ? (
-                      <WifiOff className="h-3.5 w-3.5 text-amber-600" />
-                    ) : deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok' ? (
-                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                    )}
-                    <span>{!isOnline ? 'Modo Offline' : 'Respaldo y Push'}</span>
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                  </button>
-
-                  {isSystemPanelOpen && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-30"
-                        aria-hidden="true"
-                        onClick={() => setSystemPanelOpen(false)}
-                      />
-                      <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl">
-                        {(() => {
-                          const syncLabel = formatSyncTimestampLabel(syncMeta.lastSyncedAt, syncClockNow);
-                          return (
-                            <div className="space-y-3 text-xs">
-                              <div className="border-b border-slate-100 pb-2">
-                                <div className="font-bold text-slate-900">
-                                  Respaldo Local y Sincronización
-                                </div>
-                                <div className="mt-1 text-[11px] text-slate-600 tabular-nums">
-                                  {syncMeta.status === 'error'
-                                    ? syncMeta.errorMessage ?? 'Error de almacenamiento local'
-                                    : `Última copia: ${syncLabel.shortTime}${
-                                        syncLabel.relative ? ` (${syncLabel.relative})` : ''
-                                      } · ${syncMeta.persistedOrders} OT respaldadas`}
-                                </div>
-                              </div>
-
-                              <div className="flex flex-col gap-2">
-                                <button
-                                  type="button"
-                                  onClick={handleManualSyncVerify}
-                                  className="inline-flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50"
-                                >
-                                  <span>Sincronizar respaldo ahora</span>
-                                  <RefreshCw
-                                    className={`h-3.5 w-3.5 text-sky-700 ${
-                                      syncMeta.status === 'syncing' ? 'animate-spin' : ''
-                                    }`}
-                                  />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => void handlePrepareOfflineCache(true)}
-                                  disabled={offlineStatus.isWarming || !isOnline}
-                                  className="inline-flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 disabled:opacity-60"
-                                >
-                                  <span>
-                                    {offlineStatus.isWarming
-                                      ? 'Descargando PDFs...'
-                                      : `Caché Offline (${offlineStatus.cachedPdfCount}/${offlineStatus.totalPdfCount} PDFs)`}
-                                  </span>
-                                  <HardDriveDownload className="h-3.5 w-3.5 text-emerald-700" />
-                                </button>
-
-                                {pushPermission !== 'unsupported' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleRequestPushNotifications()}
-                                    disabled={pushPermission === 'granted'}
-                                    className="inline-flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 disabled:opacity-75"
-                                  >
-                                    <span>
-                                      {pushPermission === 'granted'
-                                        ? 'Push del Navegador Activo'
-                                        : pushPermission === 'denied'
-                                          ? 'Push Bloqueado en Navegador'
-                                          : 'Activar Notificaciones Push'}
-                                    </span>
-                                    {pushPermission === 'granted' ? (
-                                      <BellRing className="h-3.5 w-3.5 text-emerald-700" />
-                                    ) : (
-                                      <Bell className="h-3.5 w-3.5 text-sky-700" />
-                                    )}
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSystemPanelOpen(false);
-                                    openSimpleModal('cloudrun_preflight');
-                                  }}
-                                  className={`inline-flex w-full items-center justify-between rounded-md border px-3 py-2 text-xs font-semibold ${
-                                    deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
-                                      ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-sky-600 hover:bg-sky-50'
-                                  }`}
-                                >
-                                  <span>
-                                    Avisos Cloud Run (
-                                    {deployPreflightMeta
-                                      ? `${(deployPreflightMeta.sourceBundleBytes / (1024 * 1024)).toFixed(1)} / 250 MB`
-                                      : 'Preflight'}
-                                    )
-                                  </span>
-                                  <Cloud
-                                    className={`h-3.5 w-3.5 ${
-                                      deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
-                                        ? 'text-amber-700'
-                                        : 'text-sky-700'
-                                    }`}
-                                  />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSystemPanelOpen(false);
-                                    openSimpleModal('github_deploy');
-                                  }}
-                                  className="inline-flex w-full items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:border-slate-500 hover:bg-slate-100"
-                                >
-                                  <span>Actualizar Sistema en GitHub Pages</span>
-                                  <Lock className="h-3.5 w-3.5 text-slate-600" />
-                                </button>
-                              </div>
-
-                              <div className="flex justify-end border-t border-slate-100 pt-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setSystemPanelOpen(false)}
-                                  className="text-[11px] font-semibold text-slate-500 hover:text-slate-900"
-                                >
-                                  Cerrar panel
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => openQrSync('generar')}
-                  title="Seleccionar OT programadas y documentación técnica para generar código QR legible por cualquier lector externo"
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-900 transition-colors hover:border-sky-600 hover:bg-sky-100"
-                >
-                  <QrCode className="h-3.5 w-3.5 text-sky-700" />
-                  <span>QR Equipo / OT</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openQrSync('escanear')}
-                  title="Abrir cámara para escanear un código QR recibido (externo o paquete SGM)"
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 transition-colors hover:border-emerald-600 hover:bg-emerald-100"
-                >
-                  <Camera className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>Escanear QR</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openSimpleModal('tutorial')}
-                  title="Abrir guía interactiva del flujo de trabajo para nuevo personal"
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 transition-colors hover:border-indigo-500 hover:bg-indigo-100"
-                >
-                  <HelpCircle className="h-3.5 w-3.5 text-indigo-700" />
-                  <span>Ayuda / Tutorial</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openGuidedExecution()}
-                  title="Iniciar ejecución guiada paso a paso en orden jerárquico de las actividades del sistema (se reinicia a 0 al ajustar fecha de inicio)"
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-700 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-sky-800 tabular-nums"
-                >
-                  <ListChecks className="h-3.5 w-3.5" />
-                  <span>
-                    {campaignProgress.completed > 0 || campaignProgress.inProgress > 0
-                      ? `Continuar Actividades (${campaignProgress.completed}/${allWorkOrders.length})`
-                      : 'Empezar Actividades'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openSimpleModal('program_start')}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${
-                    programStartState.isStarted
-                      ? 'border border-emerald-600 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                      : 'bg-emerald-700 text-white hover:bg-emerald-800'
-                  }`}
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  <span>
-                    {programStartState.isStarted ? 'Cambiar Inicio' : 'Iniciar Programa'}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Row 2: Global Search Bar cleanly integrated inside the same card */}
-            <div data-tour-id="tour-global-search" className="mt-3 border-t border-slate-100 pt-3">
-              <GlobalOrderSearchBar
-                workOrders={allWorkOrders}
-                archetypes={allArchetypes}
-                fieldStateMap={fieldStateMap}
-                isProgramStarted={programStartState.isStarted}
-                onSelectWorkOrder={handleOpenWorkOrder}
-                onOpenScheduleWithFilter={() => setActiveModule('ordenes_trabajo')}
-              />
-            </div>
-          </section>
-
-          {/* Visual Expiry Alert System with Recharts Workload Trend */}
-          <ExpiringOrdersAlertsPanel
-            expiring48hAlerts={expiring48hAlerts}
-            allWorkOrders={allWorkOrders}
-            archetypeByCode={archetypeByCode}
-            fieldStateMap={fieldStateMap}
-            refNowMs={syncClockNow}
-            isProgramStarted={programStartState.isStarted}
-            showAllExpiring48h={showAllExpiring48h}
-            onToggleShowAll={toggleShowAllExpiring48h}
-            onSelectWorkOrder={handleOpenWorkOrder}
-          />
-
-          {/* Executive System Health Dashboard (KPIs, Tank Status, API 653 % & Quick Module Nav) */}
-          <ExecutiveSystemHealthDashboard
-            workOrders={allWorkOrders}
-            archetypes={allArchetypes}
-            fieldStateMap={fieldStateMap}
-            programStartDate={programStartState.startDate}
-            isProgramStarted={programStartState.isStarted}
-            todayYmd={todayYmd}
-            expiring48hCount={expiring48hAlerts.length}
-            belowReorderCount={consumablesEval.belowReorderItems.length}
-            siahoOpenAlertCount={siahoOpenAlertCount}
-            globalEppCompliancePct={globalEppCompliancePct}
-            qaReportsCount={qaReports.length}
-            personnelCount={personnelRoster.length}
-            activeQrShiftsCount={attendanceRecords.filter((r) => !r.checkOutTime).length}
-            quickNavModules={menuTilesWithDynamicBadges.map(
-              (t): QuickNavModuleItem => ({
-                id: t.id,
-                title: t.title,
-                metric: t.meta,
-                alertCount: t.badgeCount,
-              })
-            )}
-            onOpenModule={(modId) => {
-              setActiveModule(modId, modId === 'planificacion' ? 'edt' : undefined);
-            }}
-            onOpenProgramStart={() => openSimpleModal('program_start')}
-          />
-
-          {/* Circular Progress Rings per Tank */}
-          <div data-tour-id="tour-tank-progress">
-            <TankCircularProgress
-              fieldStateMap={fieldStateMap}
-              selectedTank="Todos"
-              workOrders={allWorkOrders}
-              programStartDate={programStartState.startDate}
-              onSelectTank={() => setActiveModule('tanques')}
-            />
-          </div>
-
-          {/* Multi-Horizon Progress Telemetry (Diario · Semanal · Mensual · Trimestral · Anual) */}
-          <HorizonProgressTelemetryPanel
-            workOrders={allWorkOrders}
-            archetypes={allArchetypes}
-            fieldStateMap={fieldStateMap}
-            todayYmd={todayYmd}
-            isProgramStarted={programStartState.isStarted}
-            onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
-            onOpenGuidedForOrder={(otCode) => openGuidedExecution(otCode)}
-          />
-
-          {/* High-Priority Critical Tasks Kanban Dashboard across All 3 Tanks */}
-          <HighPriorityKanbanBoard
-            workOrders={allWorkOrders}
-            archetypes={allArchetypes}
-            fieldStateMap={fieldStateMap}
-            todayYmd={todayYmd}
-            isProgramStarted={programStartState.isStarted}
-            compact={true}
-            onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
-            onToggleNeedsReview={handleToggleNeedsReview}
-            onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
-            onOpenFullKanban={() => setActiveModule('kanban_critico')}
-          />
-
-          {/* Symmetrical 3D Module Launchpad (2 Balanced Groups: 8 Operational + 8 Safety/Engineering/Control) */}
+        <div className="no-print min-w-0 space-y-6">
+          {/* Unified Categorized 3D Module Launchpad */}
           <section aria-label="Módulos del sistema" className="min-w-0 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="min-w-0 text-xs font-bold uppercase tracking-wider text-slate-600">
-                Módulos Operativos y Recursos
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div className="min-w-0">
+                <h1 className="text-sm font-bold tracking-tight text-slate-900 sm:text-base">
+                  Panel Macro SGM API 653 — Planta Guatire ({INSTITUTIONAL_META.tanques[0]} a{' '}
+                  {INSTITUTIONAL_META.tanques[INSTITUTIONAL_META.tanques.length - 1]})
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
+                  {INSTITUTIONAL_META.residente} · {allWorkOrders.length} OT ·{' '}
+                  {campaignProgress.totalHh.toLocaleString('es-VE')} HH · {campaignDayStatusLabel}
+                </p>
+              </div>
 
               <div className="flex shrink-0 flex-wrap items-center gap-2.5">
                 <span className="font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
-                  {visibleMenuTiles.length} / {menuTiles.length} Visibles
+                  {visibleLaunchTiles.length} / {launchTiles.length} Visibles
                 </span>
 
                 <button
@@ -3471,22 +3306,22 @@ function AppWorkspace() {
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5 text-sky-700" />
                   <span>Configurar Menú</span>
-                  {hiddenModules.length > 0 && (
+                  {hiddenLaunchTiles.length > 0 && (
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 tabular-nums">
-                      -{hiddenModules.length}
+                      -{hiddenLaunchTiles.length}
                     </span>
                   )}
                 </button>
               </div>
             </div>
 
-            {visibleMenuTiles.length === 0 ? (
+            {visibleLaunchTiles.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-6 py-12 text-center">
                 <SlidersHorizontal className="h-7 w-7 text-slate-400" />
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-bold text-slate-900">
                     Todos los módulos están ocultos actualmente
-                  </h3>
+                  </h2>
                   <p className="mt-1 text-xs text-slate-600">
                     Utilice la configuración de menú para volver a mostrar los iconos que necesite.
                   </p>
@@ -3494,7 +3329,7 @@ function AppWorkspace() {
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={handleShowAllModules}
+                    onClick={handleShowAllLaunchTiles}
                     className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -3511,38 +3346,115 @@ function AppWorkspace() {
                 </div>
               </div>
             ) : (
-              <>
+              <div className="space-y-7">
+                {visibleCommandTiles.length > 0 && (
+                  <div data-tour-id="tour-command-bar" className="space-y-3">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Centro de Mando, Programa y Búsqueda
+                    </h2>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
+                      {visibleCommandTiles.map((tile) =>
+                        tile.tourId ? (
+                          <div key={tile.id} data-tour-id={tile.tourId} className="h-full min-w-0 [&>div]:h-full">
+                            <ModuleTile3D
+                              id={tile.id}
+                              title={tile.title}
+                              subtitle={tile.subtitle}
+                              meta={tile.meta}
+                              icon={tile.icon}
+                              badgeCount={tile.badgeCount}
+                              badgeLabel={tile.badgeLabel}
+                              isRedBadge={tile.isUserPushBadge}
+                              onActivate={tile.onActivate}
+                            />
+                          </div>
+                        ) : (
+                          <ModuleTile3D
+                            key={tile.id}
+                            id={tile.id}
+                            title={tile.title}
+                            subtitle={tile.subtitle}
+                            meta={tile.meta}
+                            icon={tile.icon}
+                            badgeCount={tile.badgeCount}
+                            badgeLabel={tile.badgeLabel}
+                            isRedBadge={tile.isUserPushBadge}
+                            onActivate={tile.onActivate}
+                          />
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {visibleOperationalTiles.length > 0 && (
-                  <div
-                    data-tour-id="tour-operativos"
-                    className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5"
-                  >
-                    {visibleOperationalTiles.map((tile) => (
-                      <ModuleTile3D
-                        key={tile.id}
-                        id={tile.id}
-                        title={tile.title}
-                        subtitle={tile.subtitle}
-                        meta={tile.meta}
-                        icon={tile.icon}
-                        badgeCount={tile.badgeCount}
-                        badgeLabel={tile.badgeLabel}
-                        isRedBadge={tile.isUserPushBadge}
-                        onActivate={() => {
-                          setActiveModule(
-                            tile.id,
-                            tile.id === 'planificacion' ? 'edt' : undefined
-                          );
-                        }}
-                      />
-                    ))}
+                  <div data-tour-id="tour-operativos" className="space-y-3">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Módulos Operativos y Recursos
+                    </h2>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
+                      {visibleOperationalTiles.map((tile) => (
+                        <ModuleTile3D
+                          key={tile.id}
+                          id={tile.id}
+                          title={tile.title}
+                          subtitle={tile.subtitle}
+                          meta={tile.meta}
+                          icon={tile.icon}
+                          badgeCount={tile.badgeCount}
+                          badgeLabel={tile.badgeLabel}
+                          isRedBadge={tile.isUserPushBadge}
+                          onActivate={tile.onActivate}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {visibleControlTiles.length > 0 && (
+                  <div className="space-y-3">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Supervisión, Telemetría y Control de Avance
+                    </h2>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
+                      {visibleControlTiles.map((tile) =>
+                        tile.tourId ? (
+                          <div key={tile.id} data-tour-id={tile.tourId} className="h-full min-w-0 [&>div]:h-full">
+                            <ModuleTile3D
+                              id={tile.id}
+                              title={tile.title}
+                              subtitle={tile.subtitle}
+                              meta={tile.meta}
+                              icon={tile.icon}
+                              badgeCount={tile.badgeCount}
+                              badgeLabel={tile.badgeLabel}
+                              isRedBadge={tile.isUserPushBadge}
+                              onActivate={tile.onActivate}
+                            />
+                          </div>
+                        ) : (
+                          <ModuleTile3D
+                            key={tile.id}
+                            id={tile.id}
+                            title={tile.title}
+                            subtitle={tile.subtitle}
+                            meta={tile.meta}
+                            icon={tile.icon}
+                            badgeCount={tile.badgeCount}
+                            badgeLabel={tile.badgeLabel}
+                            isRedBadge={tile.isUserPushBadge}
+                            onActivate={tile.onActivate}
+                          />
+                        )
+                      )}
+                    </div>
                   </div>
                 )}
 
                 {visibleEngineeringTiles.length > 0 && (
-                  <div data-tour-id="tour-ingenieria" className="space-y-3 pt-1">
+                  <div data-tour-id="tour-ingenieria" className="space-y-3">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                      Seguridad SIAHO, Ingeniería y Control SCADA
+                      Seguridad SIAHO, Ingeniería, Documentación y Control SCADA
                     </h2>
                     <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5">
                       {visibleEngineeringTiles.map((tile) => (
@@ -3556,13 +3468,13 @@ function AppWorkspace() {
                           badgeCount={tile.badgeCount}
                           badgeLabel={tile.badgeLabel}
                           isRedBadge={tile.isUserPushBadge}
-                          onActivate={() => setActiveModule(tile.id)}
+                          onActivate={tile.onActivate}
                         />
                       ))}
                     </div>
                   </div>
                 )}
-              </>
+              </div>
             )}
           </section>
 
@@ -3603,6 +3515,333 @@ function AppWorkspace() {
             items={userModuleUpdatesMap[activeModule]?.allItems ?? []}
             onSelectWorkOrder={handleOpenWorkOrder}
             onMarkModuleSeen={() => handleMarkModuleSeen(activeModule)}
+          />
+        )}
+
+        {activeModule === 'tablero_ejecutivo' && (
+          <ExecutiveSystemHealthDashboard
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            isProgramStarted={programStartState.isStarted}
+            todayYmd={todayYmd}
+            expiring48hCount={expiring48hAlerts.length}
+            belowReorderCount={consumablesEval.belowReorderItems.length}
+            siahoOpenAlertCount={siahoOpenAlertCount}
+            globalEppCompliancePct={globalEppCompliancePct}
+            qaReportsCount={qaReports.length}
+            personnelCount={personnelRoster.length}
+            activeQrShiftsCount={attendanceRecords.filter((r) => !r.checkOutTime).length}
+            quickNavModules={menuTilesWithDynamicBadges
+              .filter((t) => CORE_EXECUTIVE_MODULE_IDS.has(t.id))
+              .map(
+                (t): QuickNavModuleItem => ({
+                  id: t.id as QuickNavModuleItem['id'],
+                  title: t.title,
+                  metric: t.meta,
+                  alertCount: t.badgeCount,
+                })
+              )}
+            onOpenModule={(modId) => {
+              setActiveModule(modId, modId === 'planificacion' ? 'edt' : undefined);
+            }}
+            onOpenProgramStart={() => openSimpleModal('program_start')}
+          />
+        )}
+
+        {activeModule === 'buscador_global' && (
+          <div className="min-h-[420px] space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Búsqueda Global de Órdenes de Trabajo ({allWorkOrders.length} OT)
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Filtre por código OT, tanque (T-23-01 a T-23-08), código MM-001, norma o descripción.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveModule('ordenes_trabajo')}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-sky-600 hover:text-sky-700"
+              >
+                <span>Ver Cronograma Completo</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <GlobalOrderSearchBar
+              workOrders={allWorkOrders}
+              archetypes={allArchetypes}
+              fieldStateMap={fieldStateMap}
+              isProgramStarted={programStartState.isStarted}
+              onSelectWorkOrder={handleOpenWorkOrder}
+              onOpenScheduleWithFilter={() => setActiveModule('ordenes_trabajo')}
+            />
+          </div>
+        )}
+
+        {activeModule === 'usuario_notificaciones' && (
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+            <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 sm:text-base">
+                  Usuario Activo y Centro de Notificaciones OT
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Cambie el perfil activo para seguimiento en campo y revise las órdenes con cambios recientes.
+                </p>
+              </div>
+              {totalUserUnseenOrders > 0 && (
+                <button
+                  type="button"
+                  onClick={handleMarkAllModulesSeen}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-100 tabular-nums"
+                >
+                  <BellRing className="h-3.5 w-3.5 text-amber-700" />
+                  <span>Marcar {totalUserUnseenOrders} OT como vistas</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Perfil Activo del Sistema
+                </label>
+                <select
+                  aria-label="Seleccionar usuario activo para seguimiento y badges"
+                  value={activeUserId}
+                  onChange={(e) => handleSelectActiveUser(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
+                >
+                  {userDirectory.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} — {u.roleLabel}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500">
+                  Usuario seleccionado: <strong className="text-slate-800">{activeUserProfile?.name}</strong> ({activeUserProfile?.roleLabel})
+                </p>
+              </div>
+
+              <div className="lg:col-span-2">
+                <div className="mb-2 text-xs font-bold text-slate-700">
+                  Órdenes Asignadas con Actualizaciones ({userModuleUpdatesMap.ordenes_trabajo?.allItems.length ?? 0})
+                </div>
+                {(userModuleUpdatesMap.ordenes_trabajo?.allItems.length ?? 0) === 0 ? (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+                    No hay cambios recientes en las órdenes asignadas a {activeUserProfile?.name}.
+                  </div>
+                ) : (
+                  <div className="max-h-72 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200">
+                    {userModuleUpdatesMap.ordenes_trabajo.allItems.map((item) => (
+                      <button
+                        key={item.wo.otCode}
+                        type="button"
+                        onClick={() => handleOpenWorkOrder(item.wo)}
+                        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-sky-50"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-sky-800">
+                            {item.wo.otCode} · {item.wo.tank}
+                          </div>
+                          <div className="truncate text-slate-700">{item.wo.name}</div>
+                        </div>
+                        <span
+                          className={`shrink-0 font-mono text-[11px] font-bold ${
+                            item.isUnseen ? 'text-amber-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {item.isUnseen ? 'Nueva' : 'Vista'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModule === 'respaldo_sistema' && (
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+            {deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok' && (
+              <div
+                role="alert"
+                className="flex flex-col justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <div>
+                    <span className="font-bold">Aviso Preventivo de Publicación Cloud Run: </span>
+                    <span>
+                      {deployPreflightMeta.avisos.find((a) => a.severity !== 'ok')?.title ??
+                        'Revise el tamaño del paquete y estado antes de publicar.'}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openSimpleModal('cloudrun_preflight')}
+                  className="shrink-0 rounded-md bg-amber-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-800"
+                >
+                  Ver Avisos Cloud Run
+                </button>
+              </div>
+            )}
+
+            {(() => {
+              const syncLabel = formatSyncTimestampLabel(syncMeta.lastSyncedAt, syncClockNow);
+              return (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 sm:text-base">
+                        Respaldo Local, Caché Offline, Notificaciones Push y Nube
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
+                        {syncMeta.status === 'error'
+                          ? syncMeta.errorMessage ?? 'Error de almacenamiento local'
+                          : `Última copia: ${syncLabel.shortTime}${
+                              syncLabel.relative ? ` (${syncLabel.relative})` : ''
+                            } · ${syncMeta.persistedOrders} OT respaldadas`}
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-slate-700">
+                      {!isOnline ? (
+                        <WifiOff className="h-4 w-4 text-amber-600" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      )}
+                      {!isOnline ? 'Modo Offline Activo' : 'En Línea'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <button
+                      type="button"
+                      onClick={handleManualSyncVerify}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50"
+                    >
+                      <span>Sincronizar respaldo ahora</span>
+                      <RefreshCw
+                        className={`h-4 w-4 text-sky-700 ${
+                          syncMeta.status === 'syncing' ? 'animate-spin' : ''
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handlePrepareOfflineCache(true)}
+                      disabled={offlineStatus.isWarming || !isOnline}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 disabled:opacity-60"
+                    >
+                      <span>
+                        {offlineStatus.isWarming
+                          ? 'Descargando PDFs...'
+                          : `Caché Offline (${offlineStatus.cachedPdfCount}/${offlineStatus.totalPdfCount} PDFs)`}
+                      </span>
+                      <HardDriveDownload className="h-4 w-4 text-emerald-700" />
+                    </button>
+
+                    {pushPermission !== 'unsupported' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestPushNotifications()}
+                        disabled={pushPermission === 'granted'}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 disabled:opacity-75"
+                      >
+                        <span>
+                          {pushPermission === 'granted'
+                            ? 'Push del Navegador Activo'
+                            : pushPermission === 'denied'
+                              ? 'Push Bloqueado en Navegador'
+                              : 'Activar Notificaciones Push'}
+                        </span>
+                        {pushPermission === 'granted' ? (
+                          <BellRing className="h-4 w-4 text-emerald-700" />
+                        ) : (
+                          <Bell className="h-4 w-4 text-sky-700" />
+                        )}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => openSimpleModal('cloudrun_preflight')}
+                      className={`flex items-center justify-between rounded-lg border px-4 py-3 text-xs font-semibold ${
+                        deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
+                          ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                          : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-sky-600 hover:bg-sky-50'
+                      }`}
+                    >
+                      <span>
+                        Avisos Cloud Run (
+                        {deployPreflightMeta
+                          ? `${(deployPreflightMeta.sourceBundleBytes / (1024 * 1024)).toFixed(1)} / 250 MB`
+                          : 'Preflight'}
+                        )
+                      </span>
+                      <Cloud
+                        className={`h-4 w-4 ${
+                          deployPreflightMeta && deployPreflightMeta.overallStatus !== 'ok'
+                            ? 'text-amber-700'
+                            : 'text-sky-700'
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openSimpleModal('github_deploy')}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-800 hover:border-slate-500 hover:bg-slate-100"
+                    >
+                      <span>Actualizar Sistema en GitHub Pages</span>
+                      <Lock className="h-4 w-4 text-slate-600" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {activeModule === 'alertas_48h' && (
+          <ExpiringOrdersAlertsPanel
+            expiring48hAlerts={expiring48hAlerts}
+            allWorkOrders={allWorkOrders}
+            archetypeByCode={archetypeByCode}
+            fieldStateMap={fieldStateMap}
+            refNowMs={syncClockNow}
+            isProgramStarted={programStartState.isStarted}
+            showAllExpiring48h={showAllExpiring48h}
+            onToggleShowAll={toggleShowAllExpiring48h}
+            onSelectWorkOrder={handleOpenWorkOrder}
+          />
+        )}
+
+        {activeModule === 'progreso_tanques' && (
+          <TankCircularProgress
+            fieldStateMap={fieldStateMap}
+            selectedTank="Todos"
+            workOrders={allWorkOrders}
+            programStartDate={programStartState.startDate}
+            onSelectTank={() => setActiveModule('tanques')}
+          />
+        )}
+
+        {activeModule === 'telemetria_horizontes' && (
+          <HorizonProgressTelemetryPanel
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            todayYmd={todayYmd}
+            isProgramStarted={programStartState.isStarted}
+            onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
+            onOpenGuidedForOrder={(otCode) => openGuidedExecution(otCode)}
           />
         )}
 
@@ -4091,18 +4330,18 @@ function AppWorkspace() {
       />
 
       {/* Main Menu Module Visibility Configuration Panel */}
-      <MenuSettingsModal
+      <MenuSettingsModal<LaunchTileId>
         isOpen={modal.kind === 'menu_settings'}
-        modules={menuTiles.map((t) => ({
+        modules={launchTiles.map((t) => ({
           id: t.id,
           title: t.title,
           subtitle: t.subtitle,
           meta: t.meta,
           icon: t.windowIcon,
         }))}
-        hiddenModules={hiddenModules}
-        onToggleModule={handleToggleModuleVisibility}
-        onShowAll={handleShowAllModules}
+        hiddenModules={hiddenLaunchTiles}
+        onToggleModule={handleToggleLaunchTileVisibility}
+        onShowAll={handleShowAllLaunchTiles}
         onClose={closeModal}
       />
 

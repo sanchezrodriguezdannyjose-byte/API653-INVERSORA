@@ -35,6 +35,13 @@ import {
 } from '../utils/qrSystemSync';
 
 export type ModuleId =
+  | 'tablero_ejecutivo'
+  | 'buscador_global'
+  | 'usuario_notificaciones'
+  | 'respaldo_sistema'
+  | 'alertas_48h'
+  | 'progreso_tanques'
+  | 'telemetria_horizontes'
   | 'tanques'
   | 'programa'
   | 'planificacion'
@@ -61,6 +68,13 @@ export type ModuleId =
   | 'brochure_corporativo';
 
 export const VALID_MODULE_IDS = new Set<ModuleId>([
+  'tablero_ejecutivo',
+  'buscador_global',
+  'usuario_notificaciones',
+  'respaldo_sistema',
+  'alertas_48h',
+  'progreso_tanques',
+  'telemetria_horizontes',
   'tanques',
   'programa',
   'planificacion',
