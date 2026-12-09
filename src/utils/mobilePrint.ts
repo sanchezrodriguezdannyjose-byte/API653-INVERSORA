@@ -29,6 +29,7 @@ import {
   buildSpecialtyHhComparison,
 } from '../types/personnel';
 import { resolveMm001Binding } from '../data/mmMantApi001Catalog';
+import { getGtecChaptersForArchetype } from '../data/gtecCorrectiveIntegration';
 import {
   TankApi653EvaluationRecord,
   buildApi653ReportTableRows,
@@ -384,11 +385,19 @@ export function generateWorkOrderPdfBlob({
     ['Umbrales Técnicos MM-001', mmBinding.mpdThresholds.join(' | ')],
     ['EPP Especializado', archetype.eppEspecializado],
     ['Criterio QA/QC', archetype.criterioQaQc],
-    [
-      'Observaciones / Bitácora',
-      orderState.notes.trim() || 'Sin observaciones registradas en bitácora.',
-    ],
+    ['Observaciones / Bitácora', orderState.notes.trim() || 'Sin observaciones registradas en bitácora.'],
   ];
+  const gtecChapters = getGtecChaptersForArchetype(archetype.code);
+  if (gtecChapters.length > 0) {
+    sectionBRows.push([
+      'Partidas GTEC-IM-ET-2023-009',
+      gtecChapters.map((c) => `Cap. ${c.chapter.codigo} (${c.profile.tituloCorto})`).join(' · '),
+    ]);
+    sectionBRows.push([
+      'Criterios PIE / QC GTEC',
+      gtecChapters[0].profile.criteriosQcPie.join(' · '),
+    ]);
+  }
   if (orderState.api653ClosureOverride) {
     const ov = orderState.api653ClosureOverride;
     const modeLabel =
@@ -562,6 +571,15 @@ export function generateWorkOrderPrintHtml({
     mmProgramCodes: archetype.mmProgramCodes,
     mmFrequencyCode: archetype.mmFrequencyCode,
   });
+  const gtecChapters = getGtecChaptersForArchetype(archetype.code);
+  const gtecPrintRowsHtml =
+    gtecChapters.length > 0
+      ? `<tr><th>Partidas GTEC-IM-ET-2023-009</th><td>${escapeHtml(
+          gtecChapters.map((c) => `Cap. ${c.chapter.codigo} (${c.profile.tituloCorto})`).join(' · ')
+        )}</td></tr><tr><th>Criterios PIE / QC GTEC</th><td>${escapeHtml(
+          gtecChapters[0].profile.criteriosQcPie.join(' · ')
+        )}</td></tr>`
+      : '';
 
   const levelsHtml = levels
     .map(
@@ -724,6 +742,7 @@ export function generateWorkOrderPrintHtml({
       <tr><th>Umbrales Técnicos MM-001</th><td>${escapeHtml(mmBinding.mpdThresholds.join(' | '))}</td></tr>
       <tr><th>EPP Especializado</th><td>${escapeHtml(archetype.eppEspecializado)}</td></tr>
       <tr><th>Criterio QA/QC</th><td>${escapeHtml(archetype.criterioQaQc)}</td></tr>
+      ${gtecPrintRowsHtml}
       <tr><th>Bitácora de Campo</th><td>${escapeHtml(orderState.notes.trim() || 'Sin observaciones registradas.')}</td></tr>
       ${
         orderState.api653ClosureOverride

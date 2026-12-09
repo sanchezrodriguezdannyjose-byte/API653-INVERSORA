@@ -13,10 +13,23 @@ import {
   Plus,
   Save,
   ShieldAlert,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { INSTITUTIONAL_META, TankId, WorkOrder } from '../../data/activitiesData';
+import {
+  ALL_COMPUTOS_METRICOS_ITEMS,
+  COMPUTOS_METRICOS_CHAPTERS,
+} from '../../data/computosMetricosData';
+import {
+  GtecChapterProfile,
+  buildAutoPopulatedPackageForGtec,
+  buildGtecPartidaFormatPacketPdfBlob,
+  getGtecProfileForChapter,
+  getGtecProfileForPartida,
+} from '../../data/gtecCorrectiveIntegration';
+import type { GtecFormatLaunchTarget } from '../../context/SgmWorkspaceContext';
 import { FieldStateMap, getOrderStatus } from '../../types/fieldState';
 import {
   TankApi653EvaluationsMap,
@@ -58,6 +71,8 @@ interface OperationalFormatsSuiteProps {
   tankApi653Evaluations?: TankApi653EvaluationsMap;
   activeUserName?: string;
   onPhotoWitnessChanged?: (otCode: string, photoCount: number) => void;
+  initialGtecTarget?: GtecFormatLaunchTarget | null;
+  onConsumeGtecTarget?: () => void;
 }
 
 function StateIndicator({ state }: { state: SectionIndicatorState }) {
@@ -207,14 +222,19 @@ export function OperationalFormatsSuite({
   tankApi653Evaluations,
   activeUserName,
   onPhotoWitnessChanged,
+  initialGtecTarget,
+  onConsumeGtecTarget,
 }: OperationalFormatsSuiteProps) {
   const [packages, setPackages] = useState<OperationalFormatPackage[]>(() =>
     loadOperationalPackages()
   );
-  const [activeTank, setActiveTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
+  const [activeTank, setActiveTank] = useState<TankId>(
+    initialGtecTarget?.tank || INSTITUTIONAL_META.tanques[0]
+  );
   const [activePackageId, setActivePackageId] = useState<string>(() => {
     const initial = loadOperationalPackages();
-    return initial.find((p) => p.tank === INSTITUTIONAL_META.tanques[0])?.id || initial[0]?.id || '';
+    const targetTank = initialGtecTarget?.tank || INSTITUTIONAL_META.tanques[0];
+    return initial.find((p) => p.tank === targetTank)?.id || initial[0]?.id || '';
   });
   const [activeCategory, setActiveCategory] = useState<FormatCategoryId>('seguridad');
   const [activeFormatId, setActiveFormatId] = useState<OperationalFormatId>('IR-S-04');
@@ -223,7 +243,16 @@ export function OperationalFormatsSuite({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pdfDownload, setPdfDownload] = useState<{ url: string; fileName: string } | null>(null);
   const [isBuildingPdf, setIsBuildingPdf] = useState(false);
+  const [isBuildingPacketPdf, setIsBuildingPacketPdf] = useState(false);
   const [allEvidences, setAllEvidences] = useState<EvidenceRecord[]>([]);
+  const [selectedGtecChapter, setSelectedGtecChapter] = useState<string>(
+    () => initialGtecTarget?.chapterCode || '6.1'
+  );
+  const [selectedGtecPartida, setSelectedGtecPartida] = useState<string>(
+    () => initialGtecTarget?.partidaCode || ''
+  );
+  const [lastAppliedGtecBanner, setLastAppliedGtecBanner] = useState<string | null>(null);
+  const lastConsumedLaunchKeyRef = useRef<number>(0);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -399,6 +428,135 @@ export function OperationalFormatsSuite({
     }
   };
 
+  const chapterItems = useMemo(
+    () => ALL_COMPUTOS_METRICOS_ITEMS.filter((it) => it.capituloCodigo === selectedGtecChapter),
+    [selectedGtecChapter]
+  );
+
+  const activeGtecProfile = useMemo<GtecChapterProfile>(
+    () =>
+      selectedGtecPartida
+        ? getGtecProfileForPartida(selectedGtecPartida).profile
+        : getGtecProfileForChapter(selectedGtecChapter),
+    [selectedGtecChapter, selectedGtecPartida]
+  );
+
+  const jumpToFormatId = (fmtId: OperationalFormatId) => {
+    const cat = FORMAT_CATEGORIES.find((c) => c.formatIds.includes(fmtId));
+    if (cat) setActiveCategory(cat.id);
+    setActiveFormatId(fmtId);
+  };
+
+  const applyGtecToPackage = (options: {
+    chapterCode: string;
+    partidaCode?: string;
+    targetTank?: TankId;
+    targetOtCode?: string;
+  }) => {
+    const tank = options.targetTank ?? activeTank;
+    const prof = options.partidaCode
+      ? getGtecProfileForPartida(options.partidaCode).profile
+      : getGtecProfileForChapter(options.chapterCode);
+    const resolvedChapter = prof?.capituloCodigo ?? options.chapterCode;
+    const tankPkgs = packages.filter((p) => p.tank === tank);
+    const currentPkg =
+      (tank === activeTank ? activePackage : undefined) ||
+      tankPkgs[0] ||
+      createDefaultPackage(tank, `PKG-${tank.replace('T-', '')}-001`);
+    const tankWos = workOrders.filter((wo) => wo.tank === tank);
+    const preferredArchetype = prof?.linkedArchetypeCodes[0];
+    const matchedWo =
+      (options.targetOtCode
+        ? tankWos.find((wo) => wo.otCode === options.targetOtCode)
+        : undefined) ||
+      (preferredArchetype
+        ? tankWos.find((wo) => wo.archetypeCode === preferredArchetype)
+        : undefined) ||
+      tankWos.find((wo) => wo.otCode === currentPkg.linkedOtCode) ||
+      tankWos[0];
+
+    const populated = buildAutoPopulatedPackageForGtec({
+      tank,
+      correlative: currentPkg.correlative,
+      chapterCode: resolvedChapter,
+      partidaCode: options.partidaCode || undefined,
+      workOrder: matchedWo,
+      existingPackage: currentPkg,
+      activeUserName,
+    });
+
+    const existsInList = packages.some((p) => p.id === populated.id);
+    const updatedList = existsInList
+      ? packages.map((p) => (p.id === populated.id ? populated : p))
+      : [populated, ...packages];
+
+    setPackages(updatedList);
+    saveOperationalPackages(updatedList);
+    setActiveTank(tank);
+    setActivePackageId(populated.id);
+    setSelectedGtecChapter(resolvedChapter);
+    setSelectedGtecPartida(options.partidaCode || '');
+    if (prof && prof.linkedFormatIds.length > 0) {
+      jumpToFormatId(prof.linkedFormatIds[0]);
+    }
+    const label = options.partidaCode
+      ? `Partida ${options.partidaCode} (Cap. ${resolvedChapter})`
+      : `Capítulo ${resolvedChapter} · ${prof?.tituloCorto || ''}`;
+    setLastAppliedGtecBanner(`${label} cargada automáticamente en los 10 formatos para ${tank}.`);
+    showToast(`10 Formatos auto-llenados desde ${label} (${tank}).`);
+  };
+
+  useEffect(() => {
+    if (!initialGtecTarget) return;
+    if (lastConsumedLaunchKeyRef.current === initialGtecTarget.autoApplyKey) return;
+    lastConsumedLaunchKeyRef.current = initialGtecTarget.autoApplyKey;
+    const derivedChapter =
+      initialGtecTarget.chapterCode ||
+      (initialGtecTarget.partidaCode
+        ? getGtecProfileForPartida(initialGtecTarget.partidaCode).profile.capituloCodigo
+        : '6.1');
+    applyGtecToPackage({
+      chapterCode: derivedChapter,
+      partidaCode: initialGtecTarget.partidaCode,
+      targetTank: initialGtecTarget.tank,
+      targetOtCode: initialGtecTarget.otCode,
+    });
+    onConsumeGtecTarget?.();
+  }, [initialGtecTarget]);
+
+  const handleDownloadGtecPacketPdf = async () => {
+    if (!activePackage || isBuildingPacketPdf) return;
+    setIsBuildingPacketPdf(true);
+    try {
+      const linkedWo = workOrders.find(
+        (wo) => wo.tank === activeTank && wo.otCode === activePackage.linkedOtCode
+      );
+      const { blob, fileName } = await buildGtecPartidaFormatPacketPdfBlob({
+        tank: activeTank,
+        chapterCode: selectedGtecChapter,
+        partidaCode: selectedGtecPartida || undefined,
+        pkg: activePackage,
+        workOrder: linkedWo,
+      });
+      const url = URL.createObjectURL(blob);
+      setPdfDownload((prev) => {
+        if (prev?.url) URL.revokeObjectURL(prev.url);
+        return { url, fileName };
+      });
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      showToast(`Paquete PDF GTEC + PIE + Formatos generado: ${fileName}`);
+    } catch {
+      showToast('Error al generar el paquete PDF GTEC + PIE.');
+    } finally {
+      setIsBuildingPacketPdf(false);
+    }
+  };
+
   const handleSelectCategory = (catId: FormatCategoryId) => {
     setActiveCategory(catId);
     const cat = FORMAT_CATEGORIES.find((c) => c.id === catId);
@@ -528,6 +686,131 @@ export function OperationalFormatsSuite({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* 1B. GTEC-IM-ET-2023-009 AUTO-GENERATOR BAR (20 CHAPTERS · 109 PARTIDAS) */}
+      <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 shrink-0 text-sky-700" />
+            <div>
+              <div className="text-xs font-bold text-slate-900">
+                Generador Automático GTEC-IM-ET-2023-009 Rev. 4 (Cap. 6.1–6.20 · 109 Partidas)
+              </div>
+              <div className="text-[11px] text-slate-600">
+                Seleccione un capítulo o partida para pre-llenar los 10 formatos de campo y generar su paquete PIE en PDF.
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                applyGtecToPackage({
+                  chapterCode: selectedGtecChapter,
+                  partidaCode: selectedGtecPartida || undefined,
+                })
+              }
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-sky-700 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-sky-800"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Auto-llenar 10 Formatos
+            </button>
+            <button
+              type="button"
+              disabled={isBuildingPacketPdf}
+              onClick={() => void handleDownloadGtecPacketPdf()}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700 disabled:opacity-60"
+            >
+              <Download className="h-3.5 w-3.5 text-sky-700" />
+              {isBuildingPacketPdf ? 'Generando...' : 'PDF PIE + Formatos'}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              Capítulo GTEC (20 Capítulos)
+            </label>
+            <select
+              value={selectedGtecChapter}
+              onChange={(e) => {
+                setSelectedGtecChapter(e.target.value);
+                setSelectedGtecPartida('');
+              }}
+              className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
+            >
+              {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+                <option key={ch.codigo} value={ch.codigo}>
+                  {ch.codigo} — {ch.titulo} ({ch.items.length} part.)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              Partida Específica ({chapterItems.length} en Cap. {selectedGtecChapter})
+            </label>
+            <select
+              value={selectedGtecPartida}
+              onChange={(e) => setSelectedGtecPartida(e.target.value)}
+              className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+            >
+              <option value="">
+                Todo el Capítulo {selectedGtecChapter} (Alcance integral)
+              </option>
+              {chapterItems.map((it) => (
+                <option key={it.codigo} value={it.codigo}>
+                  {it.codigo} — {it.descripcion.slice(0, 88)} ({it.unidad})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {activeGtecProfile && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/80 pt-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-slate-700">Formatos prioritarios:</span>
+              {activeGtecProfile.linkedFormatIds.map((fId) => (
+                <button
+                  key={fId}
+                  type="button"
+                  onClick={() => jumpToFormatId(fId)}
+                  className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                    activeFormatId === fId
+                      ? 'border-sky-700 bg-sky-700 text-white'
+                      : 'border-sky-300 bg-white text-sky-900 hover:bg-sky-100'
+                  }`}
+                >
+                  {OPERATIONAL_FORMATS_META[fId].code}
+                </button>
+              ))}
+              {activeGtecProfile.coatingSystem !== 'N/A' && (
+                <span className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-800">
+                  {activeGtecProfile.coatingSystem}
+                </span>
+              )}
+              {activeGtecProfile.ndtMetodo && (
+                <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-900">
+                  NDT: {activeGtecProfile.ndtMetodo}
+                </span>
+              )}
+            </div>
+            <div className="font-mono text-[10px] font-semibold text-slate-600">
+              {activeGtecProfile.linkedFmtSgmCodes.join(' · ')}
+            </div>
+          </div>
+        )}
+
+        {lastAppliedGtecBanner && (
+          <div className="mt-2 rounded border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900">
+            {lastAppliedGtecBanner}
+          </div>
+        )}
       </div>
 
       {/* 2. FOUR MAIN CATEGORY TABS */}

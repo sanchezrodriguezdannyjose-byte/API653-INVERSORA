@@ -6,12 +6,14 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  Download,
   FileCheck2,
   Flag,
   Layers,
   ListChecks,
   Printer,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Video,
   Wrench,
@@ -77,6 +79,12 @@ import {
   resolveApi653LinkForArchetype,
   summarizeTankApi653Status,
 } from '../utils/api653SystemIntegration';
+import {
+  buildGtecPartidaFormatPacketPdfBlob,
+  getGtecChaptersForArchetype,
+} from '../data/gtecCorrectiveIntegration';
+import { ALL_COMPUTOS_METRICOS_ITEMS } from '../data/computosMetricosData';
+import { createDefaultPackage, loadOperationalPackages } from '../utils/operationalFormatsData';
 
 interface OrderDetailModalProps {
   archetype: ActivityArchetype | null;
@@ -101,6 +109,7 @@ interface OrderDetailModalProps {
   onScheduleRepairOrder?: (repairOtCode: string, dateYmd: string) => void;
   onOpenGuidedRunner?: (otCode: string) => void;
   onPhotoWitnessChanged?: (otCode: string, photoCount: number) => void;
+  onLaunchGtecFormats?: (target: { tank: TankId; chapterCode: string; otCode: string }) => void;
   initialFullView?: boolean;
   onClose: () => void;
 }
@@ -162,6 +171,7 @@ export function OrderDetailModal({
   onScheduleRepairOrder,
   onOpenGuidedRunner,
   onPhotoWitnessChanged,
+  onLaunchGtecFormats,
   initialFullView = false,
   onClose,
 }: OrderDetailModalProps) {
@@ -229,6 +239,11 @@ export function OrderDetailModal({
 
   const api653Link = useMemo(
     () => (archetype ? resolveApi653LinkForArchetype(archetype) : null),
+    [archetype]
+  );
+
+  const linkedGtecChapters = useMemo(
+    () => (archetype ? getGtecChaptersForArchetype(archetype.code) : []),
     [archetype]
   );
 
@@ -1137,6 +1152,96 @@ export function OrderDetailModal({
                   </p>
                 </div>
               </div>
+
+              {linkedGtecChapters.length > 0 && (
+                <div className="no-print bg-sky-50/60 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold uppercase tracking-wider text-sky-900">
+                        Partidas Contractuales GTEC-IM-ET-2023-009 (Rev. 4) Vinculadas ({linkedGtecChapters.length})
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-600">
+                        Genere automáticamente los 10 formatos de campo o el paquete PIE en PDF para estas partidas.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    {linkedGtecChapters.map(({ chapter, profile }) => {
+                      const partCount = ALL_COMPUTOS_METRICOS_ITEMS.filter(
+                        (i) => i.capituloCodigo === chapter.codigo
+                      ).length;
+                      return (
+                        <div
+                          key={chapter.codigo}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-200 bg-white px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-slate-900">
+                              <span className="font-mono text-sky-700">Cap. {chapter.codigo}</span> —{' '}
+                              {profile.tituloCorto}{' '}
+                              <span className="font-mono text-[11px] font-normal text-slate-500">
+                                ({partCount} partidas)
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-slate-600">
+                              PIE: {profile.criteriosQcPie.join(' · ')}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            {onLaunchGtecFormats && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onLaunchGtecFormats({
+                                    tank: workOrder.tank,
+                                    chapterCode: chapter.codigo,
+                                    otCode: workOrder.otCode,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded bg-sky-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-800"
+                              >
+                                <Sparkles className="h-3 w-3" />
+                                Auto-generar en 10 Formatos
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const pkgs = loadOperationalPackages();
+                                const pkg =
+                                  pkgs.find((p) => p.tank === workOrder.tank) ??
+                                  createDefaultPackage(
+                                    workOrder.tank,
+                                    `PKG-${workOrder.tank.replace('T-', '')}-001`,
+                                    workOrder.otCode
+                                  );
+                                const { blob, fileName } = buildGtecPartidaFormatPacketPdfBlob({
+                                  tank: workOrder.tank,
+                                  chapterCode: chapter.codigo,
+                                  pkg,
+                                  workOrder,
+                                });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = fileName;
+                                document.body.appendChild(a);
+                                a.click();
+                                document.body.removeChild(a);
+                                window.setTimeout(() => URL.revokeObjectURL(url), 1800);
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-800 hover:border-sky-600 hover:text-sky-700"
+                            >
+                              <Download className="h-3 w-3" />
+                              PDF PIE
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

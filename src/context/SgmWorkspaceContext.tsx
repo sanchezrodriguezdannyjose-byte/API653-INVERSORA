@@ -141,6 +141,21 @@ export type SecondaryModalState =
       otCode?: string;
     };
 
+export interface GtecFormatLaunchTarget {
+  tank?: TankId;
+  chapterCode?: string;
+  partidaCode?: string;
+  otCode?: string;
+  autoApplyKey: number;
+}
+
+export interface GtecTestigoLaunchTarget {
+  chapterCode?: string;
+  partidaCode?: string;
+  tankLabel?: string;
+  launchKey: number;
+}
+
 export interface SgmWorkspaceState {
   fieldStateMap: FieldStateMap;
   syncMeta: FieldSyncMeta;
@@ -157,6 +172,8 @@ export interface SgmWorkspaceState {
   showAllExpiring48h: boolean;
   pendingQrSyncSnapshot: SystemSyncSnapshot | null;
   pendingQrImportError: string | null;
+  gtecFormatLaunch: GtecFormatLaunchTarget | null;
+  gtecTestigoLaunch: GtecTestigoLaunchTarget | null;
 }
 
 export type OrderStatePatchFn = (curr: OrderFieldState) => OrderFieldState;
@@ -305,7 +322,17 @@ export type SgmWorkspaceAction =
       type: 'RESOLVE_URL_QR_IMPORT';
       snapshot: SystemSyncSnapshot | null;
       error: string | null;
-    };
+    }
+  | {
+      type: 'LAUNCH_GTEC_FORMATS';
+      target: GtecFormatLaunchTarget;
+    }
+  | { type: 'CLEAR_GTEC_FORMATS' }
+  | {
+      type: 'LAUNCH_GTEC_TESTIGOS';
+      target: GtecTestigoLaunchTarget;
+    }
+  | { type: 'CLEAR_GTEC_TESTIGOS' };
 
 function createEmptyOrderStateClone(): OrderFieldState {
   return {
@@ -354,6 +381,8 @@ export function createInitialSgmWorkspaceState(
     showAllExpiring48h: false,
     pendingQrSyncSnapshot: null,
     pendingQrImportError: null,
+    gtecFormatLaunch: null,
+    gtecTestigoLaunch: null,
   };
 }
 
@@ -868,6 +897,40 @@ export function sgmWorkspaceReducer(
       };
     }
 
+    case 'LAUNCH_GTEC_FORMATS': {
+      return {
+        ...state,
+        activeModule: 'formatos',
+        isSystemPanelOpen: false,
+        modal: { kind: 'none' },
+        gtecFormatLaunch: action.target,
+      };
+    }
+
+    case 'CLEAR_GTEC_FORMATS': {
+      return {
+        ...state,
+        gtecFormatLaunch: null,
+      };
+    }
+
+    case 'LAUNCH_GTEC_TESTIGOS': {
+      return {
+        ...state,
+        activeModule: 'testigos_valuacion',
+        isSystemPanelOpen: false,
+        modal: { kind: 'none' },
+        gtecTestigoLaunch: action.target,
+      };
+    }
+
+    case 'CLEAR_GTEC_TESTIGOS': {
+      return {
+        ...state,
+        gtecTestigoLaunch: null,
+      };
+    }
+
     default:
       return state;
   }
@@ -953,6 +1016,12 @@ export interface SgmWorkspaceContextValue {
     }
   ) => void;
   closeModal: () => void;
+  gtecFormatLaunch: GtecFormatLaunchTarget | null;
+  gtecTestigoLaunch: GtecTestigoLaunchTarget | null;
+  launchGtecToFormats: (target: Omit<GtecFormatLaunchTarget, 'autoApplyKey'>) => void;
+  clearGtecFormatLaunch: () => void;
+  launchGtecToTestigos: (target: Omit<GtecTestigoLaunchTarget, 'launchKey'>) => void;
+  clearGtecTestigoLaunch: () => void;
 }
 
 const SgmWorkspaceContext = createContext<SgmWorkspaceContextValue | null>(null);
@@ -1377,6 +1446,34 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'CLOSE_MODAL' });
   }, []);
 
+  const launchGtecToFormats = useCallback(
+    (target: Omit<GtecFormatLaunchTarget, 'autoApplyKey'>) => {
+      dispatch({
+        type: 'LAUNCH_GTEC_FORMATS',
+        target: { ...target, autoApplyKey: Date.now() },
+      });
+    },
+    []
+  );
+
+  const clearGtecFormatLaunch = useCallback(() => {
+    dispatch({ type: 'CLEAR_GTEC_FORMATS' });
+  }, []);
+
+  const launchGtecToTestigos = useCallback(
+    (target: Omit<GtecTestigoLaunchTarget, 'launchKey'>) => {
+      dispatch({
+        type: 'LAUNCH_GTEC_TESTIGOS',
+        target: { ...target, launchKey: Date.now() },
+      });
+    },
+    []
+  );
+
+  const clearGtecTestigoLaunch = useCallback(() => {
+    dispatch({ type: 'CLEAR_GTEC_TESTIGOS' });
+  }, []);
+
   const value = useMemo<SgmWorkspaceContextValue>(
     () => ({
       fieldStateMap: state.fieldStateMap,
@@ -1424,6 +1521,12 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       openSimpleModal,
       openDevicePrint,
       closeModal,
+      gtecFormatLaunch: state.gtecFormatLaunch,
+      gtecTestigoLaunch: state.gtecTestigoLaunch,
+      launchGtecToFormats,
+      clearGtecFormatLaunch,
+      launchGtecToTestigos,
+      clearGtecTestigoLaunch,
     }),
     [
       state.fieldStateMap,
@@ -1439,6 +1542,8 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       state.showAllExpiring48h,
       state.pendingQrSyncSnapshot,
       state.pendingQrImportError,
+      state.gtecFormatLaunch,
+      state.gtecTestigoLaunch,
       getLatestOrderState,
       patchOrderState,
       assignToDailyPlan,
@@ -1470,6 +1575,10 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       openSimpleModal,
       openDevicePrint,
       closeModal,
+      launchGtecToFormats,
+      clearGtecFormatLaunch,
+      launchGtecToTestigos,
+      clearGtecTestigoLaunch,
     ]
   );
 

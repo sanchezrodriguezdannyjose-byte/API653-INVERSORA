@@ -37,7 +37,11 @@ import {
   suggestTechnicalSummaryForPartida,
 } from '../../utils/testigosValuacionData';
 import { buildTestigoValuacionDocxBlob } from '../../utils/testigosValuacionDocx';
-import { ALL_COMPUTOS_METRICOS_ITEMS } from '../../data/computosMetricosData';
+import {
+  ALL_COMPUTOS_METRICOS_ITEMS,
+  COMPUTOS_METRICOS_CHAPTERS,
+} from '../../data/computosMetricosData';
+import type { GtecTestigoLaunchTarget } from '../../context/SgmWorkspaceContext';
 
 import {
   ModuleAuthMode,
@@ -88,7 +92,13 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export function TestigosValuacionModuleView() {
+export function TestigosValuacionModuleView({
+  initialPartidaTarget,
+  onConsumePartidaTarget,
+}: {
+  initialPartidaTarget?: GtecTestigoLaunchTarget | null;
+  onConsumePartidaTarget?: () => void;
+} = {}) {
   const [form, setForm] = useState<TestigoValuacionFormState>(() =>
     createInitialTestigoFormState()
   );
@@ -106,11 +116,13 @@ export function TestigosValuacionModuleView() {
     loadStoredLogo(TESTIGO_LOGO_PDVSA_KEY)
   );
 
-  // Searchable Partida Combobox state
-  const [partidaCatalogSource, setPartidaCatalogSource] = useState<'valuacion17' | 'computos'>('valuacion17');
+  // Searchable Partida Combobox state (defaults to Rev. 4 109 partidas 6.1–6.20)
+  const [partidaCatalogSource, setPartidaCatalogSource] = useState<'valuacion17' | 'computos'>('computos');
+  const [chapterQuickFilter, setChapterQuickFilter] = useState<string>('ALL');
   const [partidaDropdownOpen, setPartidaDropdownOpen] = useState(false);
   const [partidaSearch, setPartidaSearch] = useState('');
   const partidaBoxRef = useRef<HTMLDivElement | null>(null);
+  const lastConsumedTargetKeyRef = useRef<number>(0);
 
   // Access Gate State (session token kept strictly in React memory)
   const [authMode, setAuthMode] = useState<ModuleAuthMode>('loading');
@@ -310,13 +322,48 @@ export function TestigosValuacionModuleView() {
 
   const filteredPartidas = useMemo(() => {
     const q = partidaSearch.trim().toLowerCase();
-    if (!q) return activePartidasCatalog;
-    return activePartidasCatalog.filter(
-      (item) =>
+    return activePartidasCatalog.filter((item) => {
+      if (
+        partidaCatalogSource === 'computos' &&
+        chapterQuickFilter !== 'ALL' &&
+        item.codigo !== chapterQuickFilter &&
+        !item.codigo.startsWith(`${chapterQuickFilter}.`)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         item.codigo.toLowerCase().includes(q) ||
         item.descripcion.toLowerCase().includes(q)
-    );
-  }, [activePartidasCatalog, partidaSearch]);
+      );
+    });
+  }, [activePartidasCatalog, partidaSearch, partidaCatalogSource, chapterQuickFilter]);
+
+  useEffect(() => {
+    if (!initialPartidaTarget) return;
+    if (lastConsumedTargetKeyRef.current === initialPartidaTarget.launchKey) return;
+    lastConsumedTargetKeyRef.current = initialPartidaTarget.launchKey;
+
+    setPartidaCatalogSource('computos');
+    if (initialPartidaTarget.chapterCode) {
+      setChapterQuickFilter(initialPartidaTarget.chapterCode);
+    }
+    const targetCode = initialPartidaTarget.partidaCode || initialPartidaTarget.chapterCode || '';
+    if (targetCode) {
+      const matched = ALL_COMPUTOS_METRICOS_ITEMS.find((i) => i.codigo === targetCode);
+      const desc = matched ? matched.descripcion.toUpperCase() : PARTIDA_BY_CODE[targetCode] ?? '';
+      const lugar = initialPartidaTarget.tankLabel || form.lugarActividad;
+      const summary = suggestTechnicalSummaryForPartida(targetCode, desc, lugar);
+      setForm((prev) => ({
+        ...prev,
+        lugarActividad: initialPartidaTarget.tankLabel || prev.lugarActividad,
+        partidaCodigo: targetCode,
+        partidaDescripcion: desc,
+        resumenActividad: summary,
+      }));
+    }
+    onConsumePartidaTarget?.();
+  }, [initialPartidaTarget]);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -1077,7 +1124,7 @@ export function TestigosValuacionModuleView() {
 
                 {partidaDropdownOpen && (
                   <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-md border border-slate-300 bg-white shadow-lg">
-                    <div className="border-b border-slate-200 bg-slate-50 p-2">
+                    <div className="space-y-1.5 border-b border-slate-200 bg-slate-50 p-2">
                       <div className="relative">
                         <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                         <input
@@ -1089,6 +1136,21 @@ export function TestigosValuacionModuleView() {
                           className="w-full rounded border border-slate-300 bg-white py-1.5 pr-2.5 pl-8 text-xs text-slate-900 focus:border-blue-800 focus:outline-none"
                         />
                       </div>
+                      {partidaCatalogSource === 'computos' && (
+                        <select
+                          aria-label="Filtrar por capítulo GTEC"
+                          value={chapterQuickFilter}
+                          onChange={(e) => setChapterQuickFilter(e.target.value)}
+                          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 focus:border-blue-800 focus:outline-none"
+                        >
+                          <option value="ALL">Todos los capítulos (6.1 – 6.20 · 109 partidas)</option>
+                          {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+                            <option key={ch.codigo} value={ch.codigo}>
+                              {ch.codigo} — {ch.titulo} ({ch.items.length})
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                     <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto">
                       {filteredPartidas.length === 0 ? (

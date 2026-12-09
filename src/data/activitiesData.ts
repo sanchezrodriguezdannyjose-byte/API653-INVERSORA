@@ -220,7 +220,7 @@ export const INSTITUTIONAL_META = {
     'assets/aistudio/Manual_Maestro_de_Mantenimiento_Preventivo_y_Predictivo__Sector_Petrolero__86cc6c3e.pdf'
   ),
   pdfComputosMetricosPath: withBaseUrl(
-    'assets/aistudio/COMPUTOS_M_TRICOS__8b6327ce.pdf'
+    'assets/aistudio/MANTENIMIENTO_CORRECTIVO_DE_TANQUES_8b6327ce.pdf'
   ),
   pdfMedidasTanquesPath: withBaseUrl(
     'assets/aistudio/MEDIDAS_TANQUES_ac42261e.pdf'

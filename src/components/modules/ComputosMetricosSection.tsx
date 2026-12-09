@@ -11,6 +11,7 @@ import {
   Layers,
   RotateCcw,
   Search,
+  Sparkles,
 } from 'lucide-react';
 import {
   ALL_COMPUTOS_METRICOS_ITEMS,
@@ -23,10 +24,19 @@ import {
   resetComputosPricingToZero,
   saveComputosPricingMap,
 } from '../../data/computosMetricosData';
+import {
+  buildGtecPartidaFormatPacketPdfBlob,
+  getGtecProfileForChapter,
+  getGtecProfileForPartida,
+} from '../../data/gtecCorrectiveIntegration';
+import { INSTITUTIONAL_META } from '../../data/activitiesData';
+import { createDefaultPackage, loadOperationalPackages } from '../../utils/operationalFormatsData';
 
 interface ComputosMetricosSectionProps {
   programEpoch?: number;
   onOpenOfficialPdf?: () => void;
+  onLaunchFormats?: (target: { chapterCode: string; partidaCode?: string }) => void;
+  onLaunchTestigos?: (target: { chapterCode: string; partidaCode?: string }) => void;
 }
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -43,6 +53,8 @@ function triggerDownload(blob: Blob, filename: string): void {
 export function ComputosMetricosSection({
   programEpoch = 0,
   onOpenOfficialPdf,
+  onLaunchFormats,
+  onLaunchTestigos,
 }: ComputosMetricosSectionProps) {
   const [pricingMap, setPricingMap] = useState<ComputoPricingMap>(loadComputosPricingMap);
   const [searchQuery, setSearchQuery] = useState('');
@@ -53,6 +65,21 @@ export function ComputosMetricosSection({
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [exportingKind, setExportingKind] = useState<'excel' | 'pdf' | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleDownloadPacket = async (chapterCode: string, partidaCode?: string) => {
+    const tank = INSTITUTIONAL_META.tanques[0];
+    const pkgs = loadOperationalPackages();
+    const pkg =
+      pkgs.find((p) => p.tank === tank) ??
+      createDefaultPackage(tank, `PKG-${tank.replace('T-', '')}-001`);
+    const { blob, fileName } = await buildGtecPartidaFormatPacketPdfBlob({
+      tank,
+      chapterCode,
+      partidaCode,
+      pkg,
+    });
+    triggerDownload(blob, fileName);
+  };
 
   useEffect(() => {
     if (programEpoch > 0) {
@@ -478,35 +505,66 @@ export function ComputosMetricosSection({
                         className="border-t border-sky-200 bg-sky-50/90 text-sky-950"
                       >
                         <td colSpan={7} className="px-3 py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => toggleChapter(chap.codigo)}
-                            className="flex w-full items-start gap-2 text-left"
-                          >
-                            {isCollapsed ? (
-                              <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-sky-800" />
-                            ) : (
-                              <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-sky-800" />
-                            )}
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2 font-bold">
-                                <span className="font-mono text-sky-800">{chap.codigo}</span>
-                                <span>{chap.titulo}</span>
-                                <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
-                                  {chap.items.length}{' '}
-                                  {chap.items.length === 1 ? 'partida' : 'partidas'}
-                                </span>
-                              </div>
-                              <p className="mt-0.5 text-[11px] font-normal text-slate-600">
-                                {chap.descripcionCapitulo}
-                              </p>
-                              {chap.notaCapitulo && (
-                                <p className="mt-0.5 text-[11px] font-medium text-amber-800">
-                                  {chap.notaCapitulo}
-                                </p>
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleChapter(chap.codigo)}
+                              className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                            >
+                              {isCollapsed ? (
+                                <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-sky-800" />
+                              ) : (
+                                <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-sky-800" />
                               )}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 font-bold">
+                                  <span className="font-mono text-sky-800">{chap.codigo}</span>
+                                  <span>{chap.titulo}</span>
+                                  <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-900">
+                                    {chap.items.length}{' '}
+                                    {chap.items.length === 1 ? 'partida' : 'partidas'}
+                                  </span>
+                                  {(() => {
+                                    const chProf = getGtecProfileForChapter(chap.codigo);
+                                    return chProf ? (
+                                      <span className="rounded border border-sky-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-800">
+                                        OT: {chProf.linkedArchetypeCodes.join(', ')}
+                                      </span>
+                                    ) : null;
+                                  })()}
+                                </div>
+                                <p className="mt-0.5 text-[11px] font-normal text-slate-600">
+                                  {chap.descripcionCapitulo}
+                                </p>
+                                {chap.notaCapitulo && (
+                                  <p className="mt-0.5 text-[11px] font-medium text-amber-800">
+                                    {chap.notaCapitulo}
+                                  </p>
+                                )}
+                              </div>
+                            </button>
+
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                              {onLaunchFormats && (
+                                <button
+                                  type="button"
+                                  onClick={() => onLaunchFormats({ chapterCode: chap.codigo })}
+                                  className="inline-flex items-center gap-1 rounded border border-sky-700 bg-sky-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-sky-800"
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  Generar Formatos Cap.
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleDownloadPacket(chap.codigo)}
+                                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[10px] font-bold text-slate-800 hover:border-sky-600 hover:text-sky-700"
+                              >
+                                <Download className="h-3 w-3" />
+                                PDF PIE
+                              </button>
                             </div>
-                          </button>
+                          </div>
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono font-bold text-slate-800 tabular-nums">
                           $ {chapContractUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -528,7 +586,9 @@ export function ComputosMetricosSection({
                               : 0;
                           const subtotalContrato = item.cantidad * entry.unitPriceUsd;
                           const subtotalEjecutado = entry.executedQty * entry.unitPriceUsd;
-                          const hasTechNotes = Boolean(item.alcanceTecnico || item.formaPagoNota);
+                          const itemGtecProfile =
+                            getGtecProfileForPartida(item.codigo).profile ??
+                            getGtecProfileForChapter(chap.codigo);
                           const isExpanded = expandedItemCode === item.codigo;
 
                           return (
@@ -548,22 +608,20 @@ export function ComputosMetricosSection({
                               <td className="px-3 py-2 align-top text-slate-900">
                                 <div className="flex items-start justify-between gap-2">
                                   <span className="leading-relaxed">{item.descripcion}</span>
-                                  {hasTechNotes && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedItemCode(isExpanded ? null : item.codigo)
-                                      }
-                                      title="Ver alcance técnico / forma de pago"
-                                      className="inline-flex shrink-0 items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 hover:bg-sky-100"
-                                    >
-                                      <Info className="h-3 w-3" />
-                                      <span>Ficha</span>
-                                    </button>
-                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedItemCode(isExpanded ? null : item.codigo)
+                                    }
+                                    title="Ver Ficha GTEC, PIE, formatos y acciones automáticas"
+                                    className="inline-flex shrink-0 items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 hover:bg-sky-100"
+                                  >
+                                    <Info className="h-3 w-3" />
+                                    <span>Ficha</span>
+                                  </button>
                                 </div>
-                                {isExpanded && hasTechNotes && (
-                                  <div className="mt-2 space-y-1 rounded border border-sky-200 bg-sky-50/70 p-2 text-[11px] text-slate-700">
+                                {isExpanded && (
+                                  <div className="mt-2 space-y-2 rounded border border-sky-200 bg-sky-50/70 p-2.5 text-[11px] text-slate-700">
                                     {item.alcanceTecnico && (
                                       <p>
                                         <strong>Alcance técnico:</strong> {item.alcanceTecnico}
@@ -574,6 +632,86 @@ export function ComputosMetricosSection({
                                         <strong>Medición / Forma de Pago:</strong>{' '}
                                         {item.formaPagoNota}
                                       </p>
+                                    )}
+                                    {itemGtecProfile && (
+                                      <div className="space-y-1.5 border-t border-sky-200/80 pt-1.5">
+                                        <div>
+                                          <strong>Normas &amp; Seguridad:</strong>{' '}
+                                          {itemGtecProfile.normasAplicables} ·{' '}
+                                          <span className="font-semibold text-amber-900">
+                                            {itemGtecProfile.permitType}
+                                          </span>
+                                        </div>
+                                        <div>
+                                          <strong>Controles SIHO-A:</strong>{' '}
+                                          {itemGtecProfile.controlesSihoAmbiente}
+                                        </div>
+                                        <div>
+                                          <strong>Criterios QC / PIE:</strong>{' '}
+                                          {itemGtecProfile.criteriosQcPie.join(' · ')}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                          <span className="font-bold text-slate-800">OT/EDT:</span>
+                                          {itemGtecProfile.linkedArchetypeCodes.map((c) => (
+                                            <span
+                                              key={c}
+                                              className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white"
+                                            >
+                                              {c}
+                                            </span>
+                                          ))}
+                                          <span className="ml-1 font-bold text-slate-800">FMT:</span>
+                                          {itemGtecProfile.linkedFormatIds.map((f) => (
+                                            <span
+                                              key={f}
+                                              className="rounded border border-sky-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-900"
+                                            >
+                                              {f}
+                                            </span>
+                                          ))}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                          {onLaunchFormats && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                onLaunchFormats({
+                                                  chapterCode: chap.codigo,
+                                                  partidaCode: item.codigo,
+                                                })
+                                              }
+                                              className="inline-flex items-center gap-1 rounded bg-sky-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-sky-800"
+                                            >
+                                              <Sparkles className="h-3 w-3" />
+                                              Generar en 10 Formatos
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void handleDownloadPacket(chap.codigo, item.codigo)
+                                            }
+                                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[10px] font-bold text-slate-800 hover:border-sky-600 hover:text-sky-700"
+                                          >
+                                            <Download className="h-3 w-3" />
+                                            Paquete PIE PDF
+                                          </button>
+                                          {onLaunchTestigos && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                onLaunchTestigos({
+                                                  chapterCode: chap.codigo,
+                                                  partidaCode: item.codigo,
+                                                })
+                                              }
+                                              className="inline-flex items-center gap-1 rounded border border-emerald-600 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-700 hover:text-white"
+                                            >
+                                              Crear Testigo (.docx)
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
                                     )}
                                   </div>
                                 )}

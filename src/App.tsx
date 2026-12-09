@@ -484,6 +484,12 @@ function AppWorkspace() {
     openSimpleModal,
     openDevicePrint,
     closeModal,
+    gtecFormatLaunch,
+    gtecTestigoLaunch,
+    launchGtecToFormats,
+    clearGtecFormatLaunch,
+    launchGtecToTestigos,
+    clearGtecTestigoLaunch,
   } = useSgmWorkspace();
 
   const [customActivities, setCustomActivities] =
@@ -2502,12 +2508,12 @@ function AppWorkspace() {
       id: 'formatos',
       group: 'ingenieria',
       title: 'Norma API 653 y Formatos',
-      subtitle: 'API 653 · FMT-SGM · SIAHO',
-      meta: '13 Secc. · 14 Formatos',
+      subtitle: 'API 653 · GTEC 6.1–6.20 · SIAHO',
+      meta: '10 Formatos · 20 Cap. GTEC',
       icon: <BookOpenCheck className="h-7 w-7" />,
       windowIcon: <BookOpenCheck className="h-5 w-5" />,
       windowSubtitle:
-        'Estándar API 653 (Secciones 1–13 y Anexos), formatos normativos FMT-SGM, protocolos SIAHO/EPP y PDFs oficiales',
+        'Estándar API 653 (Secciones 1–13 y Anexos), 10 Formatos de Campo, Matriz GTEC 6.1–6.20, FMT-SGM, SIAHO/EPP y PDFs oficiales',
     },
     {
       id: 'galeria_multimedia',
@@ -2525,11 +2531,11 @@ function AppWorkspace() {
       group: 'ingenieria',
       title: 'Testigos Fotográficos',
       subtitle: 'Word (.docx) · Valuación PDVSA',
-      meta: '49 Partidas · Hoja 6.2.4',
+      meta: '109 Partidas (6.1–6.20) · Val.',
       icon: <Camera className="h-7 w-7" />,
       windowIcon: <Camera className="h-5 w-5" />,
       windowSubtitle:
-        'Generador automático de Testigos Fotográficos en formato Microsoft Word (.docx) — Normativa PDVSA / ISO 9001:2015',
+        'Generador automático de Testigos Fotográficos en formato Microsoft Word (.docx) — GTEC-IM-ET-2023-009 Rev. 4 / ISO 9001:2015',
     },
     {
       id: 'auditoria_tpm',
@@ -3716,6 +3722,20 @@ function AppWorkspace() {
               setPdfDocsInitialTab('computos_metricos');
               openSimpleModal('pdf_docs');
             }}
+            onLaunchFormats={({ chapterCode, partidaCode }) =>
+              launchGtecToFormats({
+                tank: INSTITUTIONAL_META.tanques[0],
+                chapterCode,
+                partidaCode,
+              })
+            }
+            onLaunchTestigos={({ chapterCode, partidaCode }) =>
+              launchGtecToTestigos({
+                chapterCode,
+                partidaCode,
+                tankLabel: 'TANQUE 23-01',
+              })
+            }
           />
         )}
 
@@ -3801,6 +3821,8 @@ function AppWorkspace() {
             onOpenApi653Calculator={openApi653Calculator}
             onSelectArchetype={handleOpenArchetype}
             onOpenPdfModal={() => openSimpleModal('pdf_docs')}
+            initialGtecTarget={gtecFormatLaunch}
+            onConsumeGtecTarget={clearGtecFormatLaunch}
           />
         )}
 
@@ -3815,7 +3837,10 @@ function AppWorkspace() {
         )}
 
         {activeModule === 'testigos_valuacion' && (
-          <TestigosValuacionModuleView />
+          <TestigosValuacionModuleView
+            initialPartidaTarget={gtecTestigoLaunch}
+            onConsumePartidaTarget={clearGtecTestigoLaunch}
+          />
         )}
 
         {activeModule === 'brochure_corporativo' && (
@@ -3968,6 +3993,7 @@ function AppWorkspace() {
         onScheduleRepairOrder={handleAssignToDailyPlan}
         onOpenGuidedRunner={(otCode) => openGuidedExecution(otCode)}
         onPhotoWitnessChanged={handlePhotoWitnessChanged}
+        onLaunchGtecFormats={(target) => launchGtecToFormats(target)}
         onClose={closeModal}
       />
 

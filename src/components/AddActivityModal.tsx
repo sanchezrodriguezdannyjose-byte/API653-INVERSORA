@@ -1,5 +1,5 @@
-import { FormEvent, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { FormEvent, useMemo, useState } from 'react';
+import { Plus, Sparkles, X } from 'lucide-react';
 import {
   INSTITUTIONAL_META,
   Modality,
@@ -8,6 +8,14 @@ import {
   Priority,
   TankId,
 } from '../data/activitiesData';
+import {
+  ALL_COMPUTOS_METRICOS_ITEMS,
+  COMPUTOS_METRICOS_CHAPTERS,
+} from '../data/computosMetricosData';
+import {
+  buildActivityPresetFromGtec,
+  getGtecProfileForChapter,
+} from '../data/gtecCorrectiveIntegration';
 import {
   MM001_PROGRAM_LABELS,
   MM001_SYSTEM_LABELS,
@@ -84,7 +92,39 @@ export function AddActivityModal({
   const [mmSystemGroup, setMmSystemGroup] = useState<MmSystemCode>('Sistema 100');
   const [mmProgramCode, setMmProgramCode] = useState<MmProgramCode>('MEC-01');
   const [mmFrequencyCode, setMmFrequencyCode] = useState<string>('M / T');
+  const [gtecChapter, setGtecChapter] = useState<string>('6.1');
+  const [gtecPartida, setGtecPartida] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+
+  const gtecChapterItems = useMemo(
+    () => ALL_COMPUTOS_METRICOS_ITEMS.filter((it) => it.capituloCodigo === gtecChapter),
+    [gtecChapter]
+  );
+
+  const handleApplyGtecPreset = () => {
+    const preset = buildActivityPresetFromGtec(gtecChapter, gtecPartida || undefined);
+    const prof = getGtecProfileForChapter(gtecChapter);
+    setModality(preset.modality);
+    setPhaseId(preset.phaseId);
+    setEdt(preset.edt);
+    setName(preset.name);
+    setNorma(preset.norma);
+    setFormatoNormativo(prof.linkedFmtSgmCodes[0] ?? 'FMT-SGM-MEC-653');
+    setPermitType(preset.permitType);
+    setLimitesSiaho(preset.limitesSiaho);
+    setCriterioQaQc(preset.criterioQaQc);
+    setEquipos(preset.equipos);
+    setMateriales(preset.materiales);
+    setCuadrilla(
+      prof.modality === 'Correctivo'
+        ? '1 Sup. Mecánico / Soldadura + 3 Técnicos + Insp. QA/QC'
+        : '1 Supervisor + 2 Técnicos Especialistas'
+    );
+    setHh(Math.max(16, prof.pieMatrix.length * 16));
+    setDays(Math.max(2, prof.pieMatrix.length));
+    setStepsText(preset.nivel4Steps.join('\n'));
+    setError(null);
+  };
 
   if (!isOpen) return null;
 
@@ -220,6 +260,52 @@ export function AddActivityModal({
               {error}
             </div>
           )}
+
+          <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold text-sky-950">
+                <Sparkles className="h-3.5 w-3.5 text-sky-700" />
+                <span>Cargar Automáticamente desde GTEC-IM-ET-2023-009 (Cap. 6.1–6.20)</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleApplyGtecPreset}
+                className="rounded-md bg-sky-700 px-3 py-1 text-[11px] font-bold text-white hover:bg-sky-800"
+              >
+                Auto-llenar Campos
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <select
+                value={gtecChapter}
+                onChange={(e) => {
+                  setGtecChapter(e.target.value);
+                  setGtecPartida('');
+                }}
+                aria-label="Capítulo GTEC-IM-ET-2023-009"
+                className="w-full rounded border border-sky-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+              >
+                {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+                  <option key={ch.codigo} value={ch.codigo}>
+                    {ch.codigo} — {ch.titulo} ({ch.items.length})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={gtecPartida}
+                onChange={(e) => setGtecPartida(e.target.value)}
+                aria-label="Partida específica GTEC"
+                className="w-full rounded border border-sky-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+              >
+                <option value="">Capítulo {gtecChapter} completo</option>
+                {gtecChapterItems.map((it) => (
+                  <option key={it.codigo} value={it.codigo}>
+                    {it.codigo} — {it.descripcion.slice(0, 72)} ({it.unidad})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>

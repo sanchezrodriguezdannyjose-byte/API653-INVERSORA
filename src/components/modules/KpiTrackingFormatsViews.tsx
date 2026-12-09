@@ -57,6 +57,13 @@ import {
   WORK_ORDERS,
   WorkOrder,
 } from '../../data/activitiesData';
+import {
+  GTEC_CHAPTER_PROFILES,
+  buildGtecPartidaFormatPacketPdfBlob,
+  getGtecChaptersForFmtSgm,
+} from '../../data/gtecCorrectiveIntegration';
+import type { GtecFormatLaunchTarget } from '../../context/SgmWorkspaceContext';
+import { createDefaultPackage, loadOperationalPackages } from '../../utils/operationalFormatsData';
 import { OperationalFormatsSuite } from './OperationalFormatsSuite';
 import {
   FieldStateMap,
@@ -3393,6 +3400,8 @@ interface FormatsNormsModuleViewProps {
   onSelectArchetype: (arch: ActivityArchetype, tank?: TankId) => void;
   onOpenPdfModal: () => void;
   onOpenApi653Calculator?: (target?: Api653CalculatorContextTarget) => void;
+  initialGtecTarget?: GtecFormatLaunchTarget | null;
+  onConsumeGtecTarget?: () => void;
 }
 
 export function FormatsNormsModuleView({
@@ -3405,10 +3414,70 @@ export function FormatsNormsModuleView({
   onSelectArchetype,
   onOpenPdfModal,
   onOpenApi653Calculator,
+  initialGtecTarget,
+  onConsumeGtecTarget,
 }: FormatsNormsModuleViewProps) {
-  const [subTab, setSubTab] = useState<'operativos_10' | 'api653' | 'formatos' | 'siaho'>(
+  const [subTab, setSubTab] = useState<'operativos_10' | 'gtec_matriz' | 'api653' | 'formatos' | 'siaho'>(
     'operativos_10'
   );
+  const [localGtecTarget, setLocalGtecTarget] = useState<GtecFormatLaunchTarget | null>(null);
+  const [gtecMatrixQuery, setGtecMatrixQuery] = useState<string>('');
+
+  useEffect(() => {
+    if (initialGtecTarget) {
+      setSubTab('operativos_10');
+    }
+  }, [initialGtecTarget]);
+
+  const effectiveGtecTarget = initialGtecTarget ?? localGtecTarget;
+
+  const filteredGtecChapters = useMemo(() => {
+    const allProfiles = Object.values(GTEC_CHAPTER_PROFILES);
+    const q = gtecMatrixQuery.trim().toLowerCase();
+    if (!q) return allProfiles;
+    return allProfiles.filter(
+      (p) =>
+        p.capituloCodigo.toLowerCase().includes(q) ||
+        p.tituloCorto.toLowerCase().includes(q) ||
+        p.normasAplicables.toLowerCase().includes(q) ||
+        p.linkedArchetypeCodes.some((c) => c.toLowerCase().includes(q)) ||
+        p.linkedFmtSgmCodes.some((f) => f.toLowerCase().includes(q))
+    );
+  }, [gtecMatrixQuery]);
+
+  const triggerGtecAutoFill = (chapterCode: string) => {
+    setLocalGtecTarget({
+      tank: INSTITUTIONAL_META.tanques[0],
+      chapterCode,
+      autoApplyKey: Date.now(),
+    });
+    setSubTab('operativos_10');
+  };
+
+  const triggerGtecPacketPdf = (chapterCode: string) => {
+    const tank = INSTITUTIONAL_META.tanques[0];
+    const pkgs = loadOperationalPackages();
+    const pkg =
+      pkgs.find((p) => p.tank === tank) ?? createDefaultPackage(tank, `PKG-${tank.replace('T-', '')}-001`);
+    const prof = GTEC_CHAPTER_PROFILES[chapterCode];
+    const wo =
+      workOrders.find((w) => w.tank === tank && prof?.linkedArchetypeCodes.includes(w.archetypeCode)) ??
+      workOrders.find((w) => w.tank === tank);
+    const { blob, fileName } = buildGtecPartidaFormatPacketPdfBlob({
+      tank,
+      chapterCode,
+      pkg,
+      workOrder: wo,
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1800);
+  };
 
   const formatGroups = useMemo(() => {
     const map = new Map<
@@ -3472,6 +3541,18 @@ export function FormatsNormsModuleView({
             >
               <ClipboardCheck className="h-3.5 w-3.5" />
               10 Formatos de Campo
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('gtec_matriz')}
+              className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold transition-colors ${
+                subTab === 'gtec_matriz'
+                  ? 'bg-sky-700 text-white'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardList className="h-3.5 w-3.5" />
+              Matriz GTEC (6.1–6.20)
             </button>
             <button
               type="button"
@@ -3546,7 +3627,118 @@ export function FormatsNormsModuleView({
           tankApi653Evaluations={tankApi653Evaluations}
           activeUserName={activeUserName}
           onPhotoWitnessChanged={onPhotoWitnessChanged}
+          initialGtecTarget={effectiveGtecTarget}
+          onConsumeGtecTarget={() => {
+            setLocalGtecTarget(null);
+            onConsumeGtecTarget?.();
+          }}
         />
+      ) : subTab === 'gtec_matriz' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/70 px-4 py-3">
+            <div>
+              <h4 className="text-xs font-bold text-slate-900 sm:text-sm">
+                Matriz Integral GTEC-IM-ET-2023-009 Rev. 4 — 20 Capítulos (6.1–6.20 · 109 Partidas) y PIE
+              </h4>
+              <p className="text-[11px] text-slate-600">
+                Cada capítulo vincula automáticamente sus órdenes de trabajo, controles SIHO-A, puntos de inspección (PIE) y los 10 formatos operativos de campo.
+              </p>
+            </div>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={gtecMatrixQuery}
+                onChange={(e) => setGtecMatrixQuery(e.target.value)}
+                placeholder="Buscar capítulo, norma, FMT o código OT..."
+                className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {filteredGtecChapters.map((prof) => (
+              <section
+                key={prof.capituloCodigo}
+                className="flex min-w-0 flex-col justify-between rounded-lg border border-slate-200 bg-white p-4"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-sky-700">
+                      Cap. {prof.capituloCodigo} · {prof.modality}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-slate-500">
+                      {prof.permitType} · {prof.pieMatrix.length} PIE
+                    </span>
+                  </div>
+                  <h4 className="mt-1 text-xs font-bold text-slate-900 sm:text-sm">
+                    {prof.tituloCorto}
+                  </h4>
+                  <p className="mt-1 text-[11px] text-slate-600">
+                    Normas: {prof.normasAplicables}
+                  </p>
+                  <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 text-[11px]">
+                    <div className="font-bold text-slate-800">Puntos de Inspección y Ensayo (PIE):</div>
+                    <ul className="mt-1 space-y-1 text-slate-700">
+                      {prof.pieMatrix.slice(0, 3).map((pie, idx) => (
+                        <li key={idx}>
+                          • <strong>{pie.parameter}</strong> ({pie.acceptanceCriteria}) — <span className="font-mono text-[10px]">{pie.frequency}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {prof.linkedFormatIds.map((fId) => (
+                      <span
+                        key={fId}
+                        className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-800"
+                      >
+                        {fId}
+                      </span>
+                    ))}
+                    {prof.linkedFmtSgmCodes.map((fmt) => (
+                      <span
+                        key={fmt}
+                        className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700"
+                      >
+                        {fmt}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                  <div className="flex flex-wrap gap-1">
+                    {prof.linkedArchetypeCodes.map((code) => (
+                      <span
+                        key={code}
+                        className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white"
+                      >
+                        {code}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => triggerGtecAutoFill(prof.capituloCodigo)}
+                      className="rounded-md bg-sky-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-sky-800"
+                    >
+                      Auto-llenar 10 Formatos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => triggerGtecPacketPdf(prof.capituloCodigo)}
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-800 hover:border-sky-600 hover:text-sky-700"
+                    >
+                      PDF PIE
+                    </button>
+                  </div>
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
       ) : subTab === 'api653' ? (
         <Api653NormModuleView archetypes={archetypes} onSelectArchetype={onSelectArchetype} />
       ) : subTab === 'formatos' ? (
@@ -3624,18 +3816,42 @@ export function FormatsNormsModuleView({
                   )}
                 </div>
 
-                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2.5">
-                  {grp.activities.map((arch) => (
-                    <button
-                      key={arch.code}
-                      type="button"
-                      onClick={() => onSelectArchetype(arch)}
-                      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:bg-sky-50 hover:text-sky-800"
-                    >
-                      {arch.code} ({arch.edt})
-                      <ArrowUpRight className="h-3 w-3" />
-                    </button>
-                  ))}
+                <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-2.5">
+                  {(() => {
+                    const gtecChapters = getGtecChaptersForFmtSgm(grp.formato);
+                    if (gtecChapters.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          GTEC:
+                        </span>
+                        {gtecChapters.map(({ chapter }) => (
+                          <button
+                            key={chapter.codigo}
+                            type="button"
+                            onClick={() => triggerGtecAutoFill(chapter.codigo)}
+                            title={`Auto-llenar Cap. ${chapter.codigo} en 10 Formatos`}
+                            className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800 hover:bg-emerald-700 hover:text-white"
+                          >
+                            Cap. {chapter.codigo} · Auto-llenar
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                  <div className="flex flex-wrap gap-1.5">
+                    {grp.activities.map((arch) => (
+                      <button
+                        key={arch.code}
+                        type="button"
+                        onClick={() => onSelectArchetype(arch)}
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:bg-sky-50 hover:text-sky-800"
+                      >
+                        {arch.code} ({arch.edt})
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </section>
             );

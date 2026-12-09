@@ -8,7 +8,7 @@ import {
 } from '../utils/officialLogoAsset';
 
 export const COMPUTOS_METRICOS_PDF_PATH = withBaseUrl(
-  'assets/aistudio/COMPUTOS_M_TRICOS__8b6327ce.pdf'
+  'assets/aistudio/MANTENIMIENTO_CORRECTIVO_DE_TANQUES_8b6327ce.pdf'
 );
 
 export interface ComputoMetricItem {

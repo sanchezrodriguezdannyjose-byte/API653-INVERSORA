@@ -33,6 +33,7 @@ import {
   WorkOrder,
   buildLevelsForArchetype,
 } from '../../data/activitiesData';
+import { getGtecChaptersForArchetype } from '../../data/gtecCorrectiveIntegration';
 import {
   AssetSystemGroup,
   COMPLEMENTARY_MAINTENANCE_TASKS,
@@ -878,6 +879,22 @@ export function DigitalTechnicalManualView({
                             {arch.cuadrilla} · {assignedOts.length} OT ({completedOts} completadas)
                             {custom ? ' · Actividad Agregada' : ''}
                           </div>
+                          {(() => {
+                            const gtec = getGtecChaptersForArchetype(arch.code);
+                            if (gtec.length === 0) return null;
+                            return (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {gtec.map(({ chapter }) => (
+                                  <span
+                                    key={chapter.codigo}
+                                    className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-800"
+                                  >
+                                    GTEC {chapter.codigo}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 align-top">
                           <div className={`font-semibold ${modalityTextColor(arch.modality)}`}>
@@ -1620,6 +1637,20 @@ function ManualDetailPopupModal({
                         <strong className="text-slate-900">Régimen de campaña:</strong>{' '}
                         {arch.bannerTipo} {custom ? '(Actividad personalizada agregada)' : '(Base API 653)'}
                       </p>
+                      {(() => {
+                        const gtec = getGtecChaptersForArchetype(arch.code);
+                        if (gtec.length === 0) return null;
+                        return (
+                          <p>
+                            <strong className="text-slate-900">Partidas GTEC-IM-ET-2023-009:</strong>{' '}
+                            <span className="font-mono font-semibold text-sky-800">
+                              {gtec
+                                .map(({ chapter, profile }) => `Cap. ${chapter.codigo} (${profile.tituloCorto})`)
+                                .join(' · ')}
+                            </span>
+                          </p>
+                        );
+                      })()}
                     </div>
                   </div>
 

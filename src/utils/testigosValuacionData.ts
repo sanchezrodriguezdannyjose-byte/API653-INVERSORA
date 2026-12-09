@@ -1,3 +1,4 @@
+import { suggestTechnicalSummaryForGtecPartida } from '../data/gtecCorrectiveIntegration';
 import { OFFICIAL_LOGO_PNG_BASE64 } from './officialLogoBase64';
 
 export interface PartidaCatalogItem {
@@ -324,61 +325,7 @@ export function suggestTechnicalSummaryForPartida(
   descripcion: string,
   lugar: string
 ): string {
-  const loc = (lugar || 'TANQUE ASIGNADO').trim().toUpperCase();
-  const desc = (descripcion || '').trim().toUpperCase();
-
-  if (codigo === '6.1' || codigo === '6.1.1' || codigo === '6.1.3') {
-    return `EJECUCIÓN DE ${desc} EN ÁREA OPERACIONAL DE ${loc}, INCLUYENDO POSICIONAMIENTO SEGURO, ATERRAMIENTO DE EQUIPOS, DELIMITACIÓN DE PERÍMETRO SIHO-A Y VERIFICACIÓN OPERATIVA CON INSPECCIÓN PDVSA.`;
-  }
-  if (codigo === '6.1.2') {
-    return `DESMOVILIZACIÓN CONTROLADA DE EQUIPOS, MAQUINARIAS Y FACILIDADES PROVISIONALES EN ${loc}, VERIFICANDO ORDEN, LIMPIEZA FINAL Y LIBERACIÓN DEL ÁREA CON INSPECCIÓN PDVSA.`;
-  }
-  if (codigo === '6.2.1') {
-    return `AISLAMIENTO MECÁNICO Y BLOQUEO LOTO DE LÍNEAS DE PROCESO EN ${loc} MEDIANTE INSTALACIÓN DE BRIDAS CIEGAS Y VERIFICACIÓN DE HERMETICIDAD BAJO PERMISOLOGÍA SIHO-A.`;
-  }
-  if (codigo === '6.2.2' || codigo === '6.2') {
-    return `VENTILACIÓN FORZADA, EXTRACCIÓN DE VAPORES Y MONITOREO CONTINUO DE ATMÓSFERA (LEL, O2, H2S, CO) EN ${loc} PARA CERTIFICACIÓN DE ESPACIO CONFINADO BAJO NORMATIVA PDVSA.`;
-  }
-  if (codigo === '6.2.3') {
-    return `CAPTACIÓN REPRESENTATIVA Y ENVASE SELLADO DE MUESTRA DE SEDIMENTOS EN ${loc} CON CADENA DE CUSTODIA PARA ANÁLISIS FISICOQUÍMICO EN LABORATORIO CERTIFICADO.`;
-  }
-  if (codigo === '6.2.4') {
-    return `Se realizó la extracción y transporte de líquidos contaminados con hidrocarburos en ${loc} mediante camión de vacío, con disposición final certificada.`;
-  }
-  if (codigo === '6.2.5') {
-    return `SUMINISTRO DE CUADRILLA ESPECIALIZADA CON EQUIPOS DE AIRE AUTOCONTENIDO (SCBA), BRAGAS DESECHABLES Y HERRAMIENTAS ANTICHISPA PARA RECOLECCIÓN MANUAL DE SEDIMENTOS EN ${loc}.`;
-  }
-  if (codigo === '6.2.6' || codigo === '6.2.7' || codigo === '6.2.8') {
-    return `EJECUCIÓN DE ${desc} PROCEDENTE DE ${loc}, CON REGISTRO DE MANIFIESTOS AMBIENTALES, PESAJE CERTIFICADO Y DISPOSICIÓN SEGURA CONFORME A NORMATIVA AMBIENTAL VIGENTE.`;
-  }
-  if (codigo.startsWith('6.3')) {
-    return `DESCONEXIÓN, IZAJE CONTROLADO Y ${desc} EN ${loc}, APLICANDO BLOQUEO PREVIO, PROTECCIÓN DE CARAS BRIDADAS Y TRAZABILIDAD DE COMPONENTES.`;
-  }
-  if (codigo.startsWith('6.4')) {
-    return `DESARME, LIMPIEZA INTERNA, LAPIDADO DE ASIENTOS, REEMPLAZO DE EMPAQUETADURAS Y PRUEBA DE HERMETICIDAD DE ${desc} CORRESPONDIENTE A ${loc} SEGÚN API 598.`;
-  }
-  if (codigo.startsWith('6.5')) {
-    return `RECEPCIÓN EN SITIO, INSPECCIÓN VISUAL, VERIFICACIÓN DIMENSIONAL Y CERTIFICACIÓN DE CALIDAD (MTR 3.1) PARA ${desc} DESTINADO A ${loc}.`;
-  }
-  if (codigo.startsWith('6.6')) {
-    return `MONTAJE, ALINEACIÓN, TORQUE CONTROLADO DE ESPÁRRAGOS Y INSTALACIÓN CONFORME A ESPECIFICACIONES DE ${desc} EN ${loc} BAJO SUPERVISIÓN QA/QC.`;
-  }
-  if (codigo === '6.10.1') {
-    return `TRAZADO, CORTE, SOLDEO Y MONTAJE DE SOPORTES METÁLICOS EN ${loc}, VERIFICANDO PLOMADA, ALINEACIÓN E INSPECCIÓN VISUAL DE SOLDADURA BAJO ASME SEC. IX.`;
-  }
-  if (codigo === '6.10.2') {
-    return `PREPARACIÓN DE SUPERFICIE MEDIANTE LIMPIEZA MECÁNICA Y APLICACIÓN DE FONDO ANTICORROSIVO EN ${loc}, VERIFICANDO PERFIL DE ANCLAJE Y ESPESORES DE PELÍCULA HÚMEDA/SECA.`;
-  }
-  if (codigo === '6.10.3') {
-    return `APLICACIÓN DE RECUBRIMIENTO DE ACABADO EN ${loc} CON CONTROL DE CONDICIONES AMBIENTALES, CONTINUIDAD DE CAPA Y MEDICIÓN DE ESPESOR DE PELÍCULA SECA (DFT) SEGÚN NORMA PDVSA O-201.`;
-  }
-  if (codigo === '6.10.5') {
-    return `EJECUCIÓN DE PRUEBA HIDROSTÁTICA / ESTANQUEIDAD EN ${loc} CON LLENADO CONTROLADO, VERIFICACIÓN DE NIVELES, MONITOREO DE ASENTAMIENTOS Y INSPECCIÓN CERO FUGAS CON PDVSA.`;
-  }
-
-  return desc
-    ? `EJECUCIÓN COMPLETA DE LA ACTIVIDAD: ${desc} EN ${loc}, CUMPLIENDO CON LAS ESPECIFICACIONES TÉCNICAS DEL CONTRATO, NORMAS API 653 / ISO 9001:2015 Y CONTROLES SIHO-A DE PDVSA.`
-    : `EJECUCIÓN DE ACTIVIDAD OPERATIVA EN ${loc} BAJO NORMATIVA PDVSA E ISO 9001:2015 CON APROBACIÓN EN CAMPO.`;
+  return suggestTechnicalSummaryForGtecPartida(codigo, descripcion, lugar);
 }
 
 export function buildDefaultPdvsaLogoSvgString(): string {

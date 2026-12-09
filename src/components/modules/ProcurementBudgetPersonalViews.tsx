@@ -5103,11 +5103,15 @@ export function BudgetModuleView({
   workOrders = WORK_ORDERS,
   fieldStateMap = {},
   onOpenComputosPdf,
+  onLaunchFormats,
+  onLaunchTestigos,
 }: {
   programEpoch?: number;
   workOrders?: WorkOrder[];
   fieldStateMap?: FieldStateMap;
   onOpenComputosPdf?: () => void;
+  onLaunchFormats?: (target: { chapterCode: string; partidaCode?: string }) => void;
+  onLaunchTestigos?: (target: { chapterCode: string; partidaCode?: string }) => void;
 } = {}) {
   const [budgetTab, setBudgetTab] = useState<'computos' | 'tarifas_hh'>('computos');
   const [rates, setRates] = useState<BudgetRates>(loadBudgetRates);
@@ -5533,6 +5537,8 @@ export function BudgetModuleView({
         <ComputosMetricosSection
           programEpoch={programEpoch}
           onOpenOfficialPdf={onOpenComputosPdf}
+          onLaunchFormats={onLaunchFormats}
+          onLaunchTestigos={onLaunchTestigos}
         />
       ) : (
         <>
