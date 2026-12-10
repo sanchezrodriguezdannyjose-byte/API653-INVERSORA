@@ -207,17 +207,17 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     managementCoord: 'Ing. Samuel Gill',
     plannerCoord: 'Ing. Yrania Blanco / Juan Álvarez',
     objective:
-      'Durante la jornada del jueves 10 de diciembre de 2026 se ejecutaron labores técnicas y operativas en tres frentes principales: remoción mecánica de fibra de vidrio en el Tanque T23-01 (73,5 % de avance acumulado; 8 1/4 Big-Bags llenos + material apilado), levantamiento e inventario físico técnico al 100% de válvulas, manholes y puesta a tierra del Tanque T23-04, y limpieza y descontaminación externa con trajes Tyvek de batea A94CT1D y flota vacuum en el Patio de Unidades.',
+      'Durante la jornada del jueves 10 de diciembre de 2026 se ejecutaron labores técnicas y operativas en tres frentes principales: remoción mecánica de fibra de vidrio en el Tanque T23-01 (73,5 % de avance acumulado; 8 1/4 Big-Bags llenos + material apilado), levantamiento e inventario físico técnico al 100% de válvulas, manholes y puesta a tierra del Tanque T23-04 dentro del alcance inicial de Mantenimiento Preventivo (Limpieza e Inspección), y limpieza y descontaminación externa con trajes Tyvek de batea A94CT1D y flota vacuum en el Patio de Unidades.',
     useOfficialDailyFormat: true,
     reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
-    activeFrontsLabel: 'Tanque T23-01, Tanque T23-04 (Inventario Técnico) y Patio de Unidades',
+    activeFrontsLabel: 'Tanque T23-01, Tanque T23-04 (Mant. Preventivo: Limpieza e Inspección) y Patio de Unidades',
     installationArea: 'Patio de Tanques (T23-01 / T23-04) y Patio Unidades',
     planningSihoLabel: 'Ing. Yrania Blanco / Juan Álvarez',
     weatherCondition: 'Parcialmente nublado; favorable para obra',
     keyProgressLabel: 'Avance Fibra T23-01:',
     keyProgressValue: '73,5 % Ejecutado',
     operationalSynthesis:
-      'Durante la jornada del jueves 10 de diciembre de 2026 se inició a las 07:30 a. m. con la charla interna de seguridad (SIHO) y de 08:00 a. m. a 08:36 a. m. con la charla de seguridad PDVSA, ejecutando posteriormente labores hasta las 04:00 p. m. en tres frentes principales: (1) En el Tanque T23-01 se dio continuidad al picado, escarificación mecánica y recolección en tobos del revestimiento de fibra de vidrio en el fondo interno bajo ventilación forzada, iluminación artificial y EPP completo, alcanzando un 73,5 % de avance acumulado con 8 1/4 Big-Bags llenos más material apilado para el día de hoy (disponiendo en existencia en el galpón de aproximadamente 18 Big-Bags para la colecta de fibra de vidrio del T23-01; control de lodos: 295 m³ enviados / 300 m³ extraídos y 5 m³ por disponer); (2) En el Tanque T23-04 se efectuó el levantamiento e inventario físico detallado de válvulas principales (ACV VEN 20" y 14" Clase 150 WCB con bypass, MAP ANACO con cadena, válvulas de bola Clase 150 WCB DN 150 y válvulas OS&Y auxiliares), bocas de visita y puesta a tierra desconectada para programar mantenimiento correctivo; y (3) En el Patio de Unidades se realizó la limpieza interna con pala y lavado/descontaminación externa con detergente y agua a presión de la batea naranja (Placa A94CT1D / RACDA 03-04-RTMDP-2025-12949) y unidades vacuum por personal con trajes Tyvek.',
+      'Durante la jornada del jueves 10 de diciembre de 2026 se inició a las 07:30 a. m. con la charla interna de seguridad (SIHO) y de 08:00 a. m. a 08:36 a. m. con la charla de seguridad PDVSA, ejecutando posteriormente labores hasta las 04:00 p. m. en tres frentes principales: (1) En el Tanque T23-01 se dio continuidad al picado, escarificación mecánica y recolección en tobos del revestimiento de fibra de vidrio en el fondo interno bajo ventilación forzada, iluminación artificial y EPP completo, alcanzando un 73,5 % de avance acumulado con 8 1/4 Big-Bags llenos más material apilado para el día de hoy (disponiendo en existencia en el galpón de aproximadamente 18 Big-Bags para la colecta de fibra de vidrio del T23-01; control de lodos: 295 m³ enviados / 300 m³ extraídos y 5 m³ por disponer); (2) En el Tanque T23-04, cuyo alcance inicial corresponde a Mantenimiento Preventivo (Limpieza e Inspección), se efectuó el levantamiento e inventario físico detallado de válvulas principales (ACV VEN 20" y 14" Clase 150 WCB con bypass, MAP ANACO con cadena, válvulas de bola Clase 150 WCB DN 150 y válvulas OS&Y auxiliares), bocas de visita y puesta a tierra desconectada como línea base previa a su limpieza e inspección; y (3) En el Patio de Unidades se realizó la limpieza interna con pala y lavado/descontaminación externa con detergente y agua a presión de la batea naranja (Placa A94CT1D / RACDA 03-04-RTMDP-2025-12949) y unidades vacuum por personal con trajes Tyvek.',
     kpiHighlights: [
       {
         value: '73,5 %',
@@ -227,7 +227,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
       },
       {
         value: '100% Inventario',
-        title: 'Tanque T23-04 y Patio Unidades',
+        title: 'T23-04 (Prev.: Limp. e Insp.) y Flota',
         subtitle: 'Válvulas (20", 14", 6"), manholes y descontaminación flota',
         tone: 'ok',
       },
@@ -280,9 +280,9 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
         timeRange: '01:15 p. m.\n02:15 p. m.',
         frontEquipment: 'Tanque T23-04\nBoquillas, Manholes\ny Aterramiento',
         description:
-          'Levantamiento de válvulas de bola bridadas marca ACV (WCB, Clase 150, DN 150 / 6") con palanca en boquilla inferior y descarga de drenaje (\'AGUA TECHO\'); inspección de dos (2) bocas de visita (manholes) circulares de 24 espárragos con corrosión superficial en pernería/juntas y verificación de conductor de puesta a tierra desconectado en la base del cuerpo del tanque.',
-        statusAdvance: 'Requiere Mant.\nCorrectivo',
-        statusTone: 'alert',
+          'Levantamiento de válvulas de bola bridadas marca ACV (WCB, Clase 150, DN 150 / 6") con palanca en boquilla inferior y descarga de drenaje (\'AGUA TECHO\'); inspección de dos (2) bocas de visita (manholes) circulares de 24 espárragos con corrosión superficial en pernería/juntas y verificación de conductor de puesta a tierra desconectado en la base del tanque (alcance inicial: Mantenimiento Preventivo — Limpieza e Inspección).',
+        statusAdvance: 'Alcance Preventivo\n(Limp. e Insp.)',
+        statusTone: 'progress',
       },
       {
         id: 'chr-20261210-6',
@@ -313,7 +313,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
       },
     ],
     technicalInventory: {
-      title: 'RESUMEN DE INVENTARIO TÉCNICO — TANQUE T23-04 (MANTENIMIENTO CORRECTIVO)',
+      title: 'RESUMEN DE INVENTARIO TÉCNICO — TANQUE T23-04 (MANT. PREVENTIVO: LIMPIEZA E INSPECCIÓN)',
       rows: [
         {
           item: '1',
@@ -360,7 +360,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
       ],
     },
     environmentalContinuityNote:
-      'Se dispone en existencia en el galpón aproximadamente 18 Big-Bags disponibles para la colecta de la fibra de vidrio del T23-01, contabilizándose 8 1/4 Big-Bags llenos + material apilado para el día de hoy (73,5 % de avance acumulado en remoción; control de lodos T23-01: 295 m³ enviados / 300 m³ extraídos, 5 m³ por disponer). Se mantiene estricto cumplimiento de los protocolos SIHO y RACDA en el lavado de unidades de transporte de desechos y en la remoción confinada de fibra de vidrio. Con base en el inventario físico levantado en el Tanque T23-04, se procederá a elaborar el cómputo de repuestos (empacaduras, espárragos, pintura epóxica y conectores de aterramiento) para ejecutar su mantenimiento correctivo.',
+      'Se dispone en existencia en el galpón aproximadamente 18 Big-Bags disponibles para la colecta de la fibra de vidrio del T23-01, contabilizándose 8 1/4 Big-Bags llenos + material apilado para el día de hoy (73,5 % de avance acumulado en remoción; control de lodos T23-01: 295 m³ enviados / 300 m³ extraídos, 5 m³ por disponer). Se mantiene estricto cumplimiento de los protocolos SIHO y RACDA en el lavado de unidades de transporte de desechos y en la remoción confinada de fibra de vidrio. Con base en el inventario físico levantado en el Tanque T23-04 (cuyo alcance inicial corresponde a Mantenimiento Preventivo: Limpieza e Inspección), se planifica la limpieza, inspección técnica, servicio preventivo de válvulas/pernería, retoque de recubrimiento y normalización del sistema de puesta a tierra.',
     includeApprovalSignatures: true,
     activities: [
       {
@@ -399,8 +399,8 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
         item: '05',
         activity: 'Tanque T23-04 — Boquillas, Manholes y Aterramiento (01:15 - 02:15 p. m.)',
         description:
-          'Levantamiento de válvulas de bola ACV DN 150 (6"), 2 manholes de 24 espárragos y verificación de puesta a tierra desconectada.',
-        statusLabel: 'Requiere Mant. Correctivo',
+          'Levantamiento de válvulas de bola ACV DN 150 (6"), 2 manholes de 24 espárragos y verificación de puesta a tierra dentro del alcance preventivo (Limpieza e Inspección).',
+        statusLabel: 'Alcance Preventivo (Limp. e Insp.)',
         progressPct: 100,
       },
       {
@@ -432,19 +432,19 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     fieldEvidence: {
       front: 'Patio de Tanques (T23-01 / T23-04) y Patio Unidades',
       observedActivity:
-        'Remoción mecánica continua de fibra de vidrio en Tanque T23-01 (73,5 %; 8 1/4 Big-Bags llenos + material apilado; ~18 Big-Bags en galpón), inventario técnico completo en Tanque T23-04 y descontaminación de batea A94CT1D y flota vacuum.',
+        'Remoción mecánica continua de fibra de vidrio en Tanque T23-01 (73,5 %; 8 1/4 Big-Bags llenos + material apilado; ~18 Big-Bags en galpón), inventario técnico en Tanque T23-04 (Mant. Preventivo: Limpieza e Inspección) y descontaminación de batea A94CT1D y flota vacuum.',
       sihoConditions:
         'Charla interna SIHO (07:30 a. m.), charla PDVSA (08:00-08:36 a. m.), permisos vigentes hasta las 04:00 p. m., protocolo RACDA N° 03-04-RTMDP-2025-12949, ventilación forzada y trajes Tyvek.',
       recordDateLabel: '10/12/2026',
-      caption: 'Reporte Diario Oficial — T23-01, T23-04 (Inventario Técnico) y Patio de Unidades (10/12/2026)',
+      caption: 'Reporte Diario Oficial — T23-01, T23-04 (Mant. Preventivo: Limpieza e Inspección) y Patio de Unidades (10/12/2026)',
     },
     photoWitnesses: REPORT_2026_12_10_PHOTOS,
     referencePdfPath: OFFICIAL_DAILY_ACTIVITIES_2026_12_10_PDF_PATH,
     pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_10_12_2026_SGM.pdf',
     isOfficialSeed: true,
-    seedVersion: 2,
+    seedVersion: 3,
     createdAt: '2026-12-10T18:00:00.000Z',
-    updatedAt: '2026-12-10T22:10:00.000Z',
+    updatedAt: '2026-12-10T22:40:00.000Z',
   },
   {
     id: 'rep-diario-2026-12-09',
