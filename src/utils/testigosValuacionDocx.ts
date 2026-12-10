@@ -2,9 +2,11 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  Footer,
   HeightRule,
   ImageRun,
   Packer,
+  PageNumber,
   PageOrientation,
   Paragraph,
   ShadingType,
@@ -116,21 +118,25 @@ function makeTextCell(opts: {
       left: opts.marginTwips?.left ?? 80,
       right: opts.marginTwips?.right ?? 80,
     },
-    children: [
-      new Paragraph({
-        alignment: opts.align ?? AlignmentType.LEFT,
-        spacing: { before: 0, after: 0, line: 230 },
-        children: [
-          new TextRun({
-            text: opts.text,
-            font: 'Arial',
-            size: opts.fontSizeHalfPt ?? 16, // 8pt default
-            bold: opts.bold ?? false,
-            color: '000000',
-          }),
-        ],
-      }),
-    ],
+    children: (() => {
+      const lines = (opts.text ?? '').split(/\r?\n/);
+      return lines.map(
+        (line) =>
+          new Paragraph({
+            alignment: opts.align ?? AlignmentType.LEFT,
+            spacing: { before: 0, after: 0, line: 230 },
+            children: [
+              new TextRun({
+                text: line,
+                font: 'Arial',
+                size: opts.fontSizeHalfPt ?? 16, // 8pt default
+                bold: opts.bold ?? false,
+                color: '000000',
+              }),
+            ],
+          })
+      );
+    })(),
   });
 }
 
@@ -785,6 +791,69 @@ export async function buildTestigoValuacionDocxBlob(
       children: [],
     });
 
+  const footerLeftW = Math.round(contentWidthTwips * 0.78);
+  const footerRightW = contentWidthTwips - footerLeftW;
+  const corporateDocxFooter = new Footer({
+    children: [
+      new Table({
+        width: { size: contentWidthTwips, type: WidthType.DXA },
+        layout: TableLayoutType.FIXED,
+        columnWidths: [footerLeftW, footerRightW],
+        rows: [
+          new TableRow({
+            children: [
+              new TableCell({
+                width: { size: footerLeftW, type: WidthType.DXA },
+                borders: {
+                  top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+                  bottom: NO_BORDER,
+                  left: NO_BORDER,
+                  right: NO_BORDER,
+                },
+                margins: { top: 45, bottom: 0, left: 0, right: 60 },
+                children: [
+                  new Paragraph({
+                    spacing: { before: 0, after: 0 },
+                    children: [
+                      new TextRun({
+                        text: `${upper(form.contratista) || 'INVERSORA LA EXPERTA B.G., C.A.'} · RIF ${upper(form.rifContratista) || 'J-410856882'} · Partida ${upper(form.partidaCodigo) || '—'} · Valuación N° ${upper(form.valuacionNumero) || '—'}`,
+                        font: 'Arial',
+                        size: 13,
+                        color: '64748B',
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+              new TableCell({
+                width: { size: footerRightW, type: WidthType.DXA },
+                borders: {
+                  top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+                  bottom: NO_BORDER,
+                  left: NO_BORDER,
+                  right: NO_BORDER,
+                },
+                margins: { top: 45, bottom: 0, left: 60, right: 0 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 0 },
+                    children: [
+                      new TextRun({ text: 'Página ', font: 'Arial', size: 13, color: '64748B' }),
+                      new TextRun({ children: [PageNumber.CURRENT], font: 'Arial', size: 13, color: '64748B' }),
+                      new TextRun({ text: ' de ', font: 'Arial', size: 13, color: '64748B' }),
+                      new TextRun({ children: [PageNumber.TOTAL_PAGES], font: 'Arial', size: 13, color: '64748B' }),
+                    ],
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
   const doc = new Document({
     creator: upper(form.contratista),
     title: `Testigo Fotográfico - Partida ${upper(form.partidaCodigo)} - Valuación ${upper(form.valuacionNumero)}`,
@@ -801,12 +870,16 @@ export async function buildTestigoValuacionDocxBlob(
                 : PageOrientation.PORTRAIT,
             },
             margin: {
-              top: 400,
-              bottom: 360,
+              top: 380,
+              bottom: 460,
               left: marginSide,
               right: marginSide,
+              footer: 180,
             },
           },
+        },
+        footers: {
+          default: corporateDocxFooter,
         },
         children: [
           headerLayoutTable,

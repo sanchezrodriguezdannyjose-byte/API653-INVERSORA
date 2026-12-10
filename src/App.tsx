@@ -2669,6 +2669,9 @@ function AppWorkspace() {
         icon: tile.icon,
         windowIcon: tile.windowIcon,
         onActivate: () => {
+          if (tile.id === 'historial_correctivo') {
+            setCorrectiveReportsInitialTab('correctivo');
+          }
           setActiveModule(
             tile.id,
             tile.id === 'planificacion' ? 'edt' : undefined
@@ -3383,6 +3386,9 @@ function AppWorkspace() {
                 })
               )}
             onOpenModule={(modId) => {
+              if (modId === 'historial_correctivo') {
+                setCorrectiveReportsInitialTab('correctivo');
+              }
               setActiveModule(modId, modId === 'planificacion' ? 'edt' : undefined);
             }}
             onOpenProgramStart={() => openSimpleModal('program_start')}
@@ -3562,7 +3568,10 @@ function AppWorkspace() {
             onSelectArchetype={handleOpenArchetype}
             onOpenAddActivity={handleOpenAddActivity}
             onDeleteCustomActivity={handleDeleteCustomActivity}
-            onOpenCorrectiveHistory={() => setActiveModule('historial_correctivo')}
+            onOpenCorrectiveHistory={() => {
+              setCorrectiveReportsInitialTab('correctivo');
+              setActiveModule('historial_correctivo');
+            }}
           />
         )}
 
@@ -3910,7 +3919,12 @@ function AppWorkspace() {
           <AreaPortalModuleView
             session={areaAuthSession}
             onSessionChange={handleAreaSessionChange}
-            onOpenModule={(modId: AreaModuleLinkId) => setActiveModule(modId)}
+            onOpenModule={(modId: AreaModuleLinkId) => {
+              if (modId === 'historial_correctivo') {
+                setCorrectiveReportsInitialTab('correctivo');
+              }
+              setActiveModule(modId);
+            }}
             workOrders={allWorkOrders}
             onPopupOpenChange={setInnerPopupOpen}
           />

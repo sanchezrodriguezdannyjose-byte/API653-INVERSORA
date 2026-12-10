@@ -2,9 +2,11 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  Footer,
   HeadingLevel,
   ImageRun,
   Packer,
+  PageNumber,
   Paragraph,
   ShadingType,
   Table,
@@ -41,6 +43,7 @@ import {
 } from './correctiveReportsHistory';
 import { listAllEvidences, optimizeCapturedImage } from './evidenceStorage';
 import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
+import { OFFICIAL_LOGO_ASPECT_RATIO } from './officialLogoBase64';
 import { dataUrlToUint8Array, rasterizeImageUrlToPngBytes } from './testigosValuacionData';
 
 export interface ConsolidatedCorrectivePhoto {
@@ -68,12 +71,14 @@ export interface ConsolidatedCorrectiveReportInput {
   notesSummary?: string;
 }
 
-function normalizeTankRef(raw: string): string {
-  return raw
-    .toUpperCase()
-    .replace(/TANQUE\s+/g, 'T-')
-    .replace(/^T\s+/, 'T-')
-    .replace(/[^A-Z0-9-]/g, '');
+export function extractCanonicalTankCodes(raw: string): string[] {
+  const upper = raw.toUpperCase();
+  const matches = upper.matchAll(/(?:T-?\s*|TANQUE\s+)?(23-0[1-8])/g);
+  const found = new Set<string>();
+  for (const m of matches) {
+    if (m[1]) found.add(`T-${m[1]}`);
+  }
+  return Array.from(found);
 }
 
 function doesReportMatchScope(
@@ -81,13 +86,28 @@ function doesReportMatchScope(
   scopeAsset: 'Todos' | TankId
 ): boolean {
   if (scopeAsset === 'Todos') return true;
-  const targetNorm = normalizeTankRef(scopeAsset);
-  const assetNorm = normalizeTankRef(report.asset);
-  return (
-    assetNorm.includes(targetNorm) ||
-    report.asset.toLowerCase().includes(scopeAsset.toLowerCase()) ||
-    report.asset.toLowerCase().includes(scopeAsset.replace('T-', '').toLowerCase())
+  const targetNorm = scopeAsset.toUpperCase();
+  const assetTanks = extractCanonicalTankCodes(
+    `${report.asset} ${report.activeFrontsLabel ?? ''} ${report.installationArea ?? ''}`
   );
+  if (assetTanks.includes(targetNorm)) return true;
+  const numericSuffix = targetNorm.replace(/^T-/, '').toLowerCase();
+  return report.asset.toLowerCase().includes(numericSuffix);
+}
+
+function fitDimensionsProportionally(
+  srcW: number,
+  srcH: number,
+  maxW: number,
+  maxH: number
+): { width: number; height: number } {
+  const safeW = srcW > 0 ? srcW : OFFICIAL_LOGO_ASPECT_RATIO * 100;
+  const safeH = srcH > 0 ? srcH : 100;
+  const ratio = Math.min(maxW / safeW, maxH / safeH);
+  return {
+    width: Math.max(20, Math.round(safeW * ratio)),
+    height: Math.max(16, Math.round(safeH * ratio)),
+  };
 }
 
 async function blobToJpegDataUrlWithSize(
@@ -272,12 +292,14 @@ export async function generateConsolidatedCorrectivePdfBlob(
   );
   const scopedReports = reports.filter((r) => doesReportMatchScope(r, scopeAsset));
 
-  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 20, 10, 20, 13.5);
-  const hdrMaxW = contentWidth - (logoW > 0 ? logoW + 6 : 0);
+  const logoBoxW = 24;
+  const logoBoxH = 16;
+  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - logoBoxW, 9.5, logoBoxW, logoBoxH, true);
+  const hdrMaxW = contentWidth - (logoW > 0 ? logoW + 7 : 0);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(3, 105, 161);
+  doc.setTextColor(185, 28, 28);
   doc.text(
     doc.splitTextToSize(
       `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif} · ${INSTITUTIONAL_META.sistema}`,
@@ -370,7 +392,7 @@ export async function generateConsolidatedCorrectivePdfBlob(
     theme: 'grid',
     headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.4, fontStyle: 'bold' },
     styles: { fontSize: 7.2, cellPadding: 1.8, textColor: [15, 23, 42], overflow: 'linebreak' },
-    head: [['Código OT', 'Tanque', 'EDT', 'Actividad Correctiva', 'HH Plan', 'Avance', 'Firmas', 'Estado / Notas']],
+    head: [['Código OT', 'Tanque', 'EDT', 'Actividad Correctiva', 'HH Plan', 'Firmas', 'Notas de Campo', 'Status / Avance']],
     body:
       scopedCorrectiveOrders.length > 0
         ? scopedCorrectiveOrders.map((wo) => {
@@ -388,9 +410,9 @@ export async function generateConsolidatedCorrectivePdfBlob(
               wo.edt,
               wo.name,
               `${wo.hh} HH`,
-              `${pct}%`,
               `${prog.signatures}/4`,
-              `${status}${st?.notes?.trim() ? ` — ${st.notes.trim()}` : ''}`,
+              st?.notes?.trim() || 'Sin novedades',
+              `${status} (${pct}%)`,
             ];
           })
         : [['—', scopeAsset, '—', 'Sin órdenes correctivas en este alcance', '0 HH', '—', '—', '—']],
@@ -416,13 +438,19 @@ export async function generateConsolidatedCorrectivePdfBlob(
     const ext = rep.sludgeMovements.find((s) => s.kind === 'extracted')?.volumeM3 ?? 0;
     const disp = rep.sludgeMovements.find((s) => s.kind === 'disposed')?.volumeM3 ?? 0;
     const rem = rep.sludgeMovements.find((s) => s.kind === 'remaining')?.volumeM3 ?? 0;
-    const acts = rep.activities.map((a) => `${a.item}. ${a.activity} (${a.statusLabel})`).join(' | ');
+    const chrono = getResolvedChronologicalRows(rep);
+    const acts = chrono
+      .map((c, i) => `${String(i + 1).padStart(2, '0')}. [${c.timeRange.replace(/\n/g, ' ')}] ${c.description}`)
+      .join('\n');
+    const statuses = chrono
+      .map((c, i) => `${String(i + 1).padStart(2, '0')}. ${c.statusAdvance.replace(/\n/g, ' ')}`)
+      .join('\n');
     return [
       `${rep.code} (Rev.${rep.revision})\n${rep.dateLabel}`,
-      rep.asset,
+      rep.activeFrontsLabel || rep.asset,
       acts,
-      `${formatM3(ext)} ext.\n${formatM3(disp)} evac.\n${formatM3(rem)} rem.`,
-      rep.fieldEvidence.observedActivity,
+      ext > 0 || disp > 0 ? `${formatM3(ext)} ext.\n${formatM3(disp)} evac.\n${formatM3(rem)} rem.` : 'Sin movimiento',
+      statuses,
     ];
   });
 
@@ -431,8 +459,15 @@ export async function generateConsolidatedCorrectivePdfBlob(
     margin: { left: marginX, right: marginX },
     theme: 'grid',
     headStyles: { fillColor: [3, 105, 161], textColor: 255, fontSize: 7.4, fontStyle: 'bold' },
-    styles: { fontSize: 7.2, cellPadding: 1.9, textColor: [15, 23, 42], overflow: 'linebreak' },
-    head: [['Código / Fecha', 'Activo', 'Actividades Ejecutadas', 'Balance de Lodos', 'Observación de Campo']],
+    styles: { fontSize: 7.1, cellPadding: 1.9, textColor: [15, 23, 42], overflow: 'linebreak' },
+    columnStyles: {
+      0: { cellWidth: 28 },
+      1: { cellWidth: 26 },
+      2: { cellWidth: 'auto' },
+      3: { cellWidth: 26 },
+      4: { cellWidth: 32, fontStyle: 'bold' },
+    },
+    head: [['Código / Fecha', 'Activo / Frente', 'Actividades Ejecutadas', 'Balance de Lodos', 'Status / Avance']],
     body:
       sludgeRows.length > 0
         ? sludgeRows
@@ -489,7 +524,12 @@ export async function generateConsolidatedCorrectivePdfBlob(
 
         try {
           const imgFormat = p.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-          doc.addImage(p.dataUrl, imgFormat, x + 2.5, cursorY + 2.5, cardW - 5, 46);
+          const maxImgW = cardW - 5;
+          const maxImgH = 46;
+          const fitted = fitDimensionsProportionally(p.width || 960, p.height || 720, maxImgW, maxImgH);
+          const imgX = x + 2.5 + (maxImgW - fitted.width) / 2;
+          const imgY = cursorY + 2.5 + (maxImgH - fitted.height) / 2;
+          doc.addImage(p.dataUrl, imgFormat, imgX, imgY, fitted.width, fitted.height);
         } catch {
           // Skip unreadable image frames cleanly
         }
@@ -545,15 +585,19 @@ export async function generateConsolidatedCorrectivePdfBlob(
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p += 1) {
     doc.setPage(p);
-    doc.setFont('helvetica', 'normal');
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, pageHeight - 13.5, pageWidth - marginX, pageHeight - 13.5);
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(71, 85, 105);
     doc.text(
-      `${INSTITUTIONAL_META.empresa} · Reporte Consolidado Correctivo · Planificadora: ${INSTITUTIONAL_META.planificador}`,
+      `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif} · Reporte Consolidado Correctivo · ${issuedStamp}`,
       marginX,
-      pageHeight - 8
+      pageHeight - 8.5
     );
-    doc.text(`Página ${p} de ${totalPages}`, pageWidth - marginX, pageHeight - 8, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Página ${p} de ${totalPages}`, pageWidth - marginX, pageHeight - 8.5, { align: 'right' });
   }
 
   return doc.output('blob');
@@ -623,6 +667,100 @@ function makeSectionHeading(text: string): Paragraph {
   });
 }
 
+function buildCorporateDocxFooter(docReference: string, dateLabel: string): Footer {
+  const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' } as const;
+  const topLine = { style: BorderStyle.SINGLE, size: 6, color: 'CBD5E1' } as const;
+  const footerBorders = {
+    top: topLine,
+    bottom: noBorder,
+    left: noBorder,
+    right: noBorder,
+  };
+
+  return new Footer({
+    children: [
+      new Table({
+        width: { size: 9720, type: WidthType.DXA },
+        layout: TableLayoutType.FIXED,
+        columnWidths: [7320, 2400],
+        rows: [
+          new TableRow({
+            children: [
+              new TableCell({
+                width: { size: 7320, type: WidthType.DXA },
+                verticalAlign: VerticalAlign.CENTER,
+                borders: footerBorders,
+                margins: { top: 70, bottom: 0, left: 0, right: 80 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.LEFT,
+                    spacing: { before: 0, after: 0 },
+                    children: [
+                      new TextRun({
+                        text: `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif}`,
+                        font: 'Calibri',
+                        size: 15,
+                        bold: true,
+                        color: '334155',
+                      }),
+                      new TextRun({
+                        text: `  ·  ${docReference}  ·  ${dateLabel}`,
+                        font: 'Calibri',
+                        size: 15,
+                        color: '64748B',
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+              new TableCell({
+                width: { size: 2400, type: WidthType.DXA },
+                verticalAlign: VerticalAlign.CENTER,
+                borders: footerBorders,
+                margins: { top: 70, bottom: 0, left: 80, right: 0 },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 0 },
+                    children: [
+                      new TextRun({
+                        text: 'Página ',
+                        font: 'Calibri',
+                        size: 15,
+                        color: '475569',
+                      }),
+                      new TextRun({
+                        children: [PageNumber.CURRENT],
+                        font: 'Calibri',
+                        size: 15,
+                        bold: true,
+                        color: '0F172A',
+                      }),
+                      new TextRun({
+                        text: ' de ',
+                        font: 'Calibri',
+                        size: 15,
+                        color: '475569',
+                      }),
+                      new TextRun({
+                        children: [PageNumber.TOTAL_PAGES],
+                        font: 'Calibri',
+                        size: 15,
+                        bold: true,
+                        color: '0F172A',
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
 async function buildPhotoGridTableDocx(photos: ConsolidatedCorrectivePhoto[]): Promise<Table | Paragraph> {
   if (photos.length === 0) {
     return new Paragraph({
@@ -646,18 +784,36 @@ async function buildPhotoGridTableDocx(photos: ConsolidatedCorrectivePhoto[]): P
 
     for (const item of pair) {
       if (!item) {
-        cells.push(makeCell({ text: '', widthDxa: 4860 }));
+        cells.push(
+          new TableCell({
+            width: { size: 4860, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: DOCX_BORDERS,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 100, bottom: 100, left: 100, right: 100 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: `${INSTITUTIONAL_META.empresa.toUpperCase()}\n${INSTITUTIONAL_META.rif}`,
+                    font: 'Calibri',
+                    size: 16,
+                    bold: true,
+                    color: '64748B',
+                  }),
+                ],
+              }),
+            ],
+          })
+        );
         continue;
       }
 
       const cellChildren: Paragraph[] = [];
       try {
+        const fitted = fitDimensionsProportionally(item.width || 960, item.height || 720, 280, 190);
         const rawBytes = dataUrlToUint8Array(item.dataUrl);
-        const maxW = 290;
-        const maxH = 195;
-        const ratio = Math.min(maxW / (item.width || 960), maxH / (item.height || 720));
-        const imgW = Math.max(80, Math.round((item.width || 960) * ratio));
-        const imgH = Math.max(60, Math.round((item.height || 720) * ratio));
         const imgType = item.dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
 
         cellChildren.push(
@@ -668,7 +824,7 @@ async function buildPhotoGridTableDocx(photos: ConsolidatedCorrectivePhoto[]): P
               new ImageRun({
                 type: imgType,
                 data: rawBytes,
-                transformation: { width: imgW, height: imgH },
+                transformation: fitted,
               }),
             ],
           })
@@ -733,6 +889,7 @@ async function buildPhotoGridTableDocx(photos: ConsolidatedCorrectivePhoto[]): P
   return new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [4860, 4860],
     rows,
   });
 }
@@ -740,43 +897,51 @@ async function buildPhotoGridTableDocx(photos: ConsolidatedCorrectivePhoto[]): P
 async function buildDocxHeaderBanner(title: string, subtitle: string): Promise<Table> {
   const logoUrl = getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath;
   const logoBytes = logoUrl ? await rasterizeImageUrlToPngBytes(logoUrl) : null;
+  const logoFit = logoBytes
+    ? fitDimensionsProportionally(logoBytes.width, logoBytes.height, 96, 62)
+    : null;
 
-  const logoChildren: Paragraph[] = logoBytes
-    ? [
-        new Paragraph({
-          alignment: AlignmentType.RIGHT,
-          children: [
-            new ImageRun({
-              type: 'png',
-              data: logoBytes.bytes,
-              transformation: { width: 82, height: 54 },
-            }),
-          ],
-        }),
-      ]
-    : [
-        new Paragraph({
-          alignment: AlignmentType.RIGHT,
-          children: [
-            new TextRun({
-              text: INSTITUTIONAL_META.selloCodigo,
-              font: 'Calibri',
-              size: 18,
-              bold: true,
-              color: '0F172A',
-            }),
-          ],
-        }),
-      ];
+  const logoChildren: Paragraph[] =
+    logoBytes && logoFit
+      ? [
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 0, after: 0 },
+            children: [
+              new ImageRun({
+                type: 'png',
+                data: logoBytes.bytes,
+                transformation: logoFit,
+              }),
+            ],
+          }),
+        ]
+      : [
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [
+              new TextRun({
+                text: `${INSTITUTIONAL_META.empresa.toUpperCase()}\n${INSTITUTIONAL_META.rif}`,
+                font: 'Calibri',
+                size: 15,
+                bold: true,
+                color: '0F172A',
+              }),
+            ],
+          }),
+        ];
 
   return new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [7820, 1900],
     rows: [
       new TableRow({
+        cantSplit: true,
         children: [
           new TableCell({
-            width: { size: 7920, type: WidthType.DXA },
+            width: { size: 7820, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
             borders: DOCX_BORDERS,
             shading: { type: ShadingType.CLEAR, color: 'auto', fill: '0F172A' },
             margins: { top: 100, bottom: 100, left: 140, right: 120 },
@@ -819,7 +984,7 @@ async function buildDocxHeaderBanner(title: string, subtitle: string): Promise<T
             ],
           }),
           new TableCell({
-            width: { size: 1800, type: WidthType.DXA },
+            width: { size: 1900, type: WidthType.DXA },
             verticalAlign: VerticalAlign.CENTER,
             borders: DOCX_BORDERS,
             shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
@@ -836,6 +1001,7 @@ function buildDocxSignaturesTable(): Table {
   return new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [2430, 2430, 2430, 2430],
     rows: [
       new TableRow({
         cantSplit: true,
@@ -904,10 +1070,14 @@ export async function generateCorrectiveSingleDocxBlob(
 
   const logoUrl = getOfficialLogoDataUrl() ?? INSTITUTIONAL_META.officialLogoPath;
   const logoBytes = logoUrl ? await rasterizeImageUrlToPngBytes(logoUrl) : null;
+  const singleLogoFit = logoBytes
+    ? fitDimensionsProportionally(logoBytes.width, logoBytes.height, 128, 82)
+    : null;
 
   const officialHeaderTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [2420, 7300],
     rows: [
       new TableRow({
         cantSplit: true,
@@ -918,33 +1088,35 @@ export async function generateCorrectiveSingleDocxBlob(
             borders: DOCX_BORDERS,
             shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
             margins: { top: 80, bottom: 80, left: 80, right: 80 },
-            children: logoBytes
-              ? [
-                  new Paragraph({
-                    alignment: AlignmentType.CENTER,
-                    children: [
-                      new ImageRun({
-                        type: 'png',
-                        data: logoBytes.bytes,
-                        transformation: { width: 120, height: 78 },
-                      }),
-                    ],
-                  }),
-                ]
-              : [
-                  new Paragraph({
-                    alignment: AlignmentType.CENTER,
-                    children: [
-                      new TextRun({
-                        text: `${companyFull}\n${INSTITUTIONAL_META.rif}`,
-                        font: 'Calibri',
-                        size: 16,
-                        bold: true,
-                        color: '0F172A',
-                      }),
-                    ],
-                  }),
-                ],
+            children:
+              logoBytes && singleLogoFit
+                ? [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { before: 0, after: 0 },
+                      children: [
+                        new ImageRun({
+                          type: 'png',
+                          data: logoBytes.bytes,
+                          transformation: singleLogoFit,
+                        }),
+                      ],
+                    }),
+                  ]
+                : [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      children: [
+                        new TextRun({
+                          text: `${companyFull}\n${INSTITUTIONAL_META.rif}`,
+                          font: 'Calibri',
+                          size: 16,
+                          bold: true,
+                          color: '0F172A',
+                        }),
+                      ],
+                    }),
+                  ],
           }),
           new TableCell({
             width: { size: 7300, type: WidthType.DXA },
@@ -954,7 +1126,7 @@ export async function generateCorrectiveSingleDocxBlob(
             margins: { top: 100, bottom: 100, left: 150, right: 120 },
             children: [
               new Paragraph({
-                spacing: { before: 0, after: 40 },
+                spacing: { before: 0, after: 35 },
                 children: [
                   new TextRun({
                     text: `${companyFull} | ${INSTITUTIONAL_META.rif}`,
@@ -966,7 +1138,7 @@ export async function generateCorrectiveSingleDocxBlob(
                 ],
               }),
               new Paragraph({
-                spacing: { before: 0, after: 50 },
+                spacing: { before: 0, after: 45 },
                 children: [
                   new TextRun({
                     text: bannerTitle,
@@ -978,13 +1150,25 @@ export async function generateCorrectiveSingleDocxBlob(
                 ],
               }),
               new Paragraph({
-                spacing: { before: 0, after: 0 },
+                spacing: { before: 0, after: 20 },
                 children: [
                   new TextRun({
                     text: `Frentes Activos: ${activeFronts}  |  Fecha: ${weekdayLongDate}`,
                     font: 'Calibri',
                     size: 18,
                     color: '475569',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 0 },
+                children: [
+                  new TextRun({
+                    text: `Código: ${report.code}  ·  Revisión: ${report.revision}  ·  ${INSTITUTIONAL_META.sistema}`,
+                    font: 'Calibri',
+                    size: 15,
+                    bold: true,
+                    color: '64748B',
                   }),
                 ],
               }),
@@ -1022,6 +1206,7 @@ export async function generateCorrectiveSingleDocxBlob(
   const infoTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [2100, 2760, 2100, 2760],
     rows: [
       new TableRow({
         children: [
@@ -1081,6 +1266,7 @@ export async function generateCorrectiveSingleDocxBlob(
   const kpiStripTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [3240, 3240, 3240],
     rows: [
       new TableRow({
         cantSplit: true,
@@ -1146,34 +1332,60 @@ export async function generateCorrectiveSingleDocxBlob(
   const chronologicalTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [1300, 1700, 4870, 1850],
     rows: [
       new TableRow({
         tableHeader: true,
         children: [
-          makeCell({ text: 'Hora', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1350 }),
+          makeCell({ text: 'Hora', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1300 }),
           makeCell({ text: 'Frente / Equipo', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1700 }),
-          makeCell({ text: 'Descripción de la Actividad Ejecutada', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', widthDxa: 4920 }),
-          makeCell({ text: 'Status / Avance', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1750 }),
+          makeCell({ text: 'Descripción de la Actividad Ejecutada', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', widthDxa: 4870 }),
+          makeCell({ text: 'Status / Avance', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1850 }),
         ],
       }),
-      ...chronoRows.map(
-        (row) =>
-          new TableRow({
-            cantSplit: true,
-            children: [
-              makeCell({ text: row.timeRange, bold: true, align: AlignmentType.CENTER, widthDxa: 1350 }),
-              makeCell({ text: row.frontEquipment, align: AlignmentType.CENTER, widthDxa: 1700 }),
-              makeCell({ text: row.description, widthDxa: 4920 }),
-              makeCell({
-                text: row.statusAdvance,
-                bold: true,
-                align: AlignmentType.CENTER,
-                textHex: row.statusTone === 'alert' ? 'B91C1C' : '0F172A',
-                widthDxa: 1750,
-              }),
-            ],
+      ...(chronoRows.length > 0
+        ? chronoRows.map((row) => {
+            const statusTextHex =
+              row.statusTone === 'alert'
+                ? 'B91C1C'
+                : row.statusTone === 'progress'
+                  ? '92400E'
+                  : '047857';
+            const statusFillHex =
+              row.statusTone === 'alert'
+                ? 'FEF2F2'
+                : row.statusTone === 'progress'
+                  ? 'FFFBEB'
+                  : 'ECFDF5';
+            return new TableRow({
+              cantSplit: true,
+              children: [
+                makeCell({ text: row.timeRange, bold: true, align: AlignmentType.CENTER, widthDxa: 1300 }),
+                makeCell({ text: row.frontEquipment, align: AlignmentType.CENTER, widthDxa: 1700 }),
+                makeCell({ text: row.description, widthDxa: 4870 }),
+                makeCell({
+                  text: row.statusAdvance,
+                  bold: true,
+                  align: AlignmentType.CENTER,
+                  textHex: statusTextHex,
+                  fillHex: statusFillHex,
+                  widthDxa: 1850,
+                }),
+              ],
+            });
           })
-      ),
+        : [
+            new TableRow({
+              children: [
+                makeCell({
+                  text: 'Sin actividades registradas en este reporte.',
+                  colSpan: 4,
+                  align: AlignmentType.CENTER,
+                  widthDxa: 9720,
+                }),
+              ],
+            }),
+          ]),
     ],
   });
 
@@ -1184,6 +1396,7 @@ export async function generateCorrectiveSingleDocxBlob(
   const amberNoteTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [9720],
     rows: [
       new TableRow({
         cantSplit: true,
@@ -1318,11 +1531,7 @@ export async function generateCorrectiveSingleDocxBlob(
         const cellChildren: Paragraph[] = [];
         try {
           const rawBytes = dataUrlToUint8Array(item.dataUrl);
-          const maxW = 290;
-          const maxH = 200;
-          const ratio = Math.min(maxW / (item.width || 960), maxH / (item.height || 720));
-          const imgW = Math.max(80, Math.round((item.width || 960) * ratio));
-          const imgH = Math.max(60, Math.round((item.height || 720) * ratio));
+          const fitted = fitDimensionsProportionally(item.width || 960, item.height || 720, 280, 190);
           const imgType = item.dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
           cellChildren.push(
             new Paragraph({
@@ -1332,7 +1541,7 @@ export async function generateCorrectiveSingleDocxBlob(
                 new ImageRun({
                   type: imgType,
                   data: rawBytes,
-                  transformation: { width: imgW, height: imgH },
+                  transformation: fitted,
                 }),
               ],
             })
@@ -1387,6 +1596,7 @@ export async function generateCorrectiveSingleDocxBlob(
   const photosTableDocx = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [4860, 4860],
     rows: photoRows,
   });
 
@@ -1409,6 +1619,7 @@ export async function generateCorrectiveSingleDocxBlob(
     const sludgeTable = new Table({
       width: { size: 9720, type: WidthType.DXA },
       layout: TableLayoutType.FIXED,
+      columnWidths: [4320, 1500, 1400, 2500],
       rows: [
         new TableRow({
           tableHeader: true,
@@ -1440,12 +1651,20 @@ export async function generateCorrectiveSingleDocxBlob(
   }
 
   const doc = new Document({
+    creator: companyFull,
+    title: `${bannerTitle} - ${report.code}`,
     sections: [
       {
         properties: {
           page: {
-            margin: { top: 720, right: 720, bottom: 720, left: 720 },
+            margin: { top: 720, right: 720, bottom: 900, left: 720, footer: 360 },
           },
+        },
+        footers: {
+          default: buildCorporateDocxFooter(
+            `${report.code} (Rev. ${report.revision})`,
+            report.executionDateLong
+          ),
         },
         children,
       },
@@ -1486,6 +1705,7 @@ export async function generateConsolidatedCorrectiveDocxBlob(
   const metaTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [2100, 2760, 2100, 2760],
     rows: [
       new TableRow({
         children: [
@@ -1527,17 +1747,19 @@ export async function generateConsolidatedCorrectiveDocxBlob(
   const otTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [1180, 860, 660, 2520, 680, 720, 1720, 1380],
     rows: [
       new TableRow({
         tableHeader: true,
         children: [
-          makeCell({ text: 'Código OT', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 1300 }),
-          makeCell({ text: 'Tanque', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 950 }),
-          makeCell({ text: 'EDT', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 750 }),
-          makeCell({ text: 'Actividad Correctiva', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 2620 }),
-          makeCell({ text: 'HH', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.RIGHT, widthDxa: 800 }),
-          makeCell({ text: 'Firmas', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 800 }),
-          makeCell({ text: 'Estado y Bitácora', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 2500 }),
+          makeCell({ text: 'Código OT', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 1180 }),
+          makeCell({ text: 'Tanque', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 860 }),
+          makeCell({ text: 'EDT', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 660 }),
+          makeCell({ text: 'Actividad Correctiva', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 2520 }),
+          makeCell({ text: 'HH', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.RIGHT, widthDxa: 680 }),
+          makeCell({ text: 'Firmas', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 720 }),
+          makeCell({ text: 'Bitácora / Notas', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 1720 }),
+          makeCell({ text: 'Status / Avance', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1380 }),
         ],
       }),
       ...(scopedCorrectiveOrders.length > 0
@@ -1549,18 +1771,26 @@ export async function generateConsolidatedCorrectiveDocxBlob(
               arch ?? ({ checklist: [], code: wo.archetypeCode } as unknown as ActivityArchetype),
               st
             );
+            const pct = prog.total > 0 ? Math.round((prog.checked / prog.total) * 100) : status === 'Completada' ? 100 : 0;
+            const statusHex = status === 'Completada' ? '047857' : status === 'En Ejecución' ? '92400E' : 'B91C1C';
+            const statusBg = status === 'Completada' ? 'ECFDF5' : status === 'En Ejecución' ? 'FFFBEB' : 'FEF2F2';
             return new TableRow({
               cantSplit: true,
               children: [
-                makeCell({ text: wo.otCode, bold: true, widthDxa: 1300 }),
-                makeCell({ text: wo.tank, widthDxa: 950 }),
-                makeCell({ text: wo.edt, widthDxa: 750 }),
-                makeCell({ text: wo.name, widthDxa: 2620 }),
-                makeCell({ text: `${wo.hh}`, align: AlignmentType.RIGHT, widthDxa: 800 }),
-                makeCell({ text: `${prog.signatures}/4`, align: AlignmentType.CENTER, widthDxa: 800 }),
+                makeCell({ text: wo.otCode, bold: true, widthDxa: 1180 }),
+                makeCell({ text: wo.tank, widthDxa: 860 }),
+                makeCell({ text: wo.edt, widthDxa: 660 }),
+                makeCell({ text: wo.name, widthDxa: 2520 }),
+                makeCell({ text: `${wo.hh}`, align: AlignmentType.RIGHT, widthDxa: 680 }),
+                makeCell({ text: `${prog.signatures}/4`, align: AlignmentType.CENTER, widthDxa: 720 }),
+                makeCell({ text: st?.notes?.trim() || 'Sin novedades', widthDxa: 1720 }),
                 makeCell({
-                  text: `${status}${st?.notes?.trim() ? `\n${st.notes.trim()}` : ''}`,
-                  widthDxa: 2500,
+                  text: `${status}\n${pct}%`,
+                  bold: true,
+                  align: AlignmentType.CENTER,
+                  textHex: statusHex,
+                  fillHex: statusBg,
+                  widthDxa: 1380,
                 }),
               ],
             });
@@ -1570,7 +1800,7 @@ export async function generateConsolidatedCorrectiveDocxBlob(
               children: [
                 makeCell({
                   text: 'No existen órdenes de trabajo correctivas registradas en el alcance seleccionado.',
-                  colSpan: 7,
+                  colSpan: 8,
                   widthDxa: 9720,
                   align: AlignmentType.CENTER,
                 }),
@@ -1583,15 +1813,17 @@ export async function generateConsolidatedCorrectiveDocxBlob(
   const reportsTable = new Table({
     width: { size: 9720, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
+    columnWidths: [1480, 1140, 2740, 1460, 1400, 1500],
     rows: [
       new TableRow({
         tableHeader: true,
         children: [
-          makeCell({ text: 'Código / Fecha', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 1700 }),
-          makeCell({ text: 'Activo', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 1200 }),
-          makeCell({ text: 'Actividades Ejecutadas', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 2920 }),
-          makeCell({ text: 'Balance Lodos', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 1800 }),
-          makeCell({ text: 'Evidencia de Campo', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 2100 }),
+          makeCell({ text: 'Código / Fecha', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 1480 }),
+          makeCell({ text: 'Activo / Frente', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 1140 }),
+          makeCell({ text: 'Actividades Ejecutadas', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 2740 }),
+          makeCell({ text: 'Balance Lodos', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 1460 }),
+          makeCell({ text: 'Evidencia Campo', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', widthDxa: 1400 }),
+          makeCell({ text: 'Status / Avance', bold: true, fillHex: '0369A1', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1500 }),
         ],
       }),
       ...(scopedReports.length > 0
@@ -1599,20 +1831,39 @@ export async function generateConsolidatedCorrectiveDocxBlob(
             const ext = rep.sludgeMovements.find((s) => s.kind === 'extracted')?.volumeM3 ?? 0;
             const disp = rep.sludgeMovements.find((s) => s.kind === 'disposed')?.volumeM3 ?? 0;
             const rem = rep.sludgeMovements.find((s) => s.kind === 'remaining')?.volumeM3 ?? 0;
+            const chrono = getResolvedChronologicalRows(rep);
+            const activitiesText = chrono
+              .map((c, idx) => `${String(idx + 1).padStart(2, '0')}. [${c.timeRange.replace(/\n/g, ' ')}] ${c.description}`)
+              .join('\n');
+            const statusText = chrono
+              .map((c, idx) => `${String(idx + 1).padStart(2, '0')}. ${c.statusAdvance.replace(/\n/g, ' ')}`)
+              .join('\n');
             return new TableRow({
               cantSplit: true,
               children: [
-                makeCell({ text: `${rep.code} (Rev.${rep.revision})\n${rep.dateLabel}`, bold: true, widthDxa: 1700 }),
-                makeCell({ text: rep.asset, widthDxa: 1200 }),
+                makeCell({ text: `${rep.code} (Rev.${rep.revision})\n${rep.dateLabel}`, bold: true, widthDxa: 1480 }),
+                makeCell({ text: rep.activeFrontsLabel || rep.asset, widthDxa: 1140 }),
                 makeCell({
-                  text: rep.activities.map((a) => `${a.item}. ${a.activity}: ${a.statusLabel}`).join('\n'),
-                  widthDxa: 2920,
+                  text: activitiesText || 'Sin actividades registradas.',
+                  fontSizeHalfPt: 16,
+                  widthDxa: 2740,
                 }),
                 makeCell({
-                  text: `Ext: ${formatM3(ext)}\nEvac: ${formatM3(disp)}\nRem: ${formatM3(rem)}`,
-                  widthDxa: 1800,
+                  text:
+                    ext > 0 || disp > 0
+                      ? `Ext: ${formatM3(ext)}\nEvac: ${formatM3(disp)}\nRem: ${formatM3(rem)}`
+                      : 'Sin movimiento de lodos',
+                  fontSizeHalfPt: 16,
+                  widthDxa: 1460,
                 }),
-                makeCell({ text: rep.fieldEvidence.observedActivity, widthDxa: 2100 }),
+                makeCell({ text: rep.fieldEvidence.observedActivity, fontSizeHalfPt: 16, widthDxa: 1400 }),
+                makeCell({
+                  text: statusText || rep.keyProgressValue || 'En ejecución',
+                  bold: true,
+                  fontSizeHalfPt: 16,
+                  fillHex: 'F8FAFC',
+                  widthDxa: 1500,
+                }),
               ],
             });
           })
@@ -1620,7 +1871,74 @@ export async function generateConsolidatedCorrectiveDocxBlob(
             new TableRow({
               children: [
                 makeCell({
-                  text: 'Sin reportes diarios de movimiento de lodos para este filtro.',
+                  text: 'Sin reportes diarios de actividades o movimiento de lodos para este filtro.',
+                  colSpan: 6,
+                  widthDxa: 9720,
+                  align: AlignmentType.CENTER,
+                }),
+              ],
+            }),
+          ]),
+    ],
+  });
+
+  const flattenedChronoRows = scopedReports.flatMap((rep) =>
+    getResolvedChronologicalRows(rep).map((row) => ({ rep, row }))
+  );
+
+  const detailedChronoTable = new Table({
+    width: { size: 9720, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [1400, 1120, 1520, 4080, 1600],
+    rows: [
+      new TableRow({
+        tableHeader: true,
+        children: [
+          makeCell({ text: 'Reporte / Fecha', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', widthDxa: 1400 }),
+          makeCell({ text: 'Hora', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1120 }),
+          makeCell({ text: 'Frente / Equipo', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1520 }),
+          makeCell({ text: 'Descripción de la Actividad Ejecutada', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', widthDxa: 4080 }),
+          makeCell({ text: 'Status / Avance', bold: true, fillHex: '1E1E1E', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1600 }),
+        ],
+      }),
+      ...(flattenedChronoRows.length > 0
+        ? flattenedChronoRows.map(({ rep, row }) => {
+            const statusTextHex =
+              row.statusTone === 'alert'
+                ? 'B91C1C'
+                : row.statusTone === 'progress'
+                  ? '92400E'
+                  : '047857';
+            const statusFillHex =
+              row.statusTone === 'alert'
+                ? 'FEF2F2'
+                : row.statusTone === 'progress'
+                  ? 'FFFBEB'
+                  : 'ECFDF5';
+            return new TableRow({
+              cantSplit: true,
+              children: [
+                makeCell({ text: `${rep.code}\n${rep.dateLabel}`, bold: true, fontSizeHalfPt: 16, widthDxa: 1400 }),
+                makeCell({ text: row.timeRange, bold: true, align: AlignmentType.CENTER, fontSizeHalfPt: 16, widthDxa: 1120 }),
+                makeCell({ text: row.frontEquipment, align: AlignmentType.CENTER, fontSizeHalfPt: 16, widthDxa: 1520 }),
+                makeCell({ text: row.description, fontSizeHalfPt: 16, widthDxa: 4080 }),
+                makeCell({
+                  text: row.statusAdvance,
+                  bold: true,
+                  align: AlignmentType.CENTER,
+                  textHex: statusTextHex,
+                  fillHex: statusFillHex,
+                  fontSizeHalfPt: 16,
+                  widthDxa: 1600,
+                }),
+              ],
+            });
+          })
+        : [
+            new TableRow({
+              children: [
+                makeCell({
+                  text: 'Sin actividades diarias detalladas para este filtro.',
                   colSpan: 5,
                   widthDxa: 9720,
                   align: AlignmentType.CENTER,
@@ -1656,6 +1974,8 @@ export async function generateConsolidatedCorrectiveDocxBlob(
     otTable,
     makeSectionHeading(`3. REPORTES DIARIOS DE SANEAMIENTO Y BALANCE DE LODOS (${scopedReports.length})`),
     reportsTable,
+    makeSectionHeading(`3.1 DESGLOSE CRONOLÓGICO DE ACTIVIDADES Y STATUS / AVANCE (${flattenedChronoRows.length})`),
+    detailedChronoTable,
     makeSectionHeading(`4. ANEXO DE TESTIGOS FOTOGRÁFICOS DE CAMPO (${photos.length})`),
     photosBlock,
     makeSectionHeading('5. CUADRO DE FIRMAS Y VALIDACIÓN TÉCNICA'),
@@ -1663,12 +1983,20 @@ export async function generateConsolidatedCorrectiveDocxBlob(
   );
 
   const doc = new Document({
+    creator: INSTITUTIONAL_META.empresa,
+    title: `Informe Consolidado Correctivo - ${scopeAsset}`,
     sections: [
       {
         properties: {
           page: {
-            margin: { top: 720, right: 720, bottom: 720, left: 720 },
+            margin: { top: 720, right: 720, bottom: 900, left: 720, footer: 360 },
           },
+        },
+        footers: {
+          default: buildCorporateDocxFooter(
+            `Informe Consolidado Correctivo (${scopeAsset === 'Todos' ? 'Campaña T-23-01 a T-23-08' : scopeAsset})`,
+            issuedStamp
+          ),
         },
         children,
       },

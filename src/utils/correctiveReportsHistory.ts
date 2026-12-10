@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META, withBaseUrl } from '../data/activitiesData';
 import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import { OFFICIAL_LOGO_ASPECT_RATIO } from './officialLogoBase64';
 
 export const CORRECTIVE_REPORTS_STORAGE_KEY = 'sgm_api653_corrective_reports_history_v1';
 
@@ -582,39 +583,56 @@ export function generateCorrectiveReportPdfBlob(
 
   // Official 2-cell bordered header box (Logo left | Corporate Title right)
   const headerY = 12;
-  const headerH = 24;
   const logoColW = 46;
+  const rightX = marginX + logoColW + 5;
+  const rightMaxW = usableW - logoColW - 8;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  const titleLines = doc.splitTextToSize(headerBannerTitle, rightMaxW) as string[];
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  const metaLines = doc.splitTextToSize(
+    `Frentes Activos: ${activeFronts}  |  Fecha: ${weekdayLongDate}`,
+    rightMaxW
+  ) as string[];
+
+  const titleStartY = headerY + 12.2;
+  const titleLineStep = 4.8;
+  const metaStartY = titleStartY + Math.max(1, titleLines.length) * titleLineStep + 1.2;
+  const headerH = Math.max(24, metaStartY - headerY + metaLines.length * 3.8 + 2.5);
+
   doc.setDrawColor(148, 163, 184);
   doc.setLineWidth(0.35);
   doc.rect(marginX, headerY, usableW, headerH);
   doc.line(marginX + logoColW, headerY, marginX + logoColW, headerY + headerH);
 
-  drawOfficialLogoInPdf(doc, marginX + 4, headerY + 2, logoColW - 8, headerH - 4, false);
-
-  const rightX = marginX + logoColW + 5;
-  const rightMaxW = usableW - logoColW - 8;
+  const maxLogoW = logoColW - 8;
+  const maxLogoH = headerH - 4;
+  let renderLogoW = maxLogoW;
+  let renderLogoH = renderLogoW / OFFICIAL_LOGO_ASPECT_RATIO;
+  if (renderLogoH > maxLogoH) {
+    renderLogoH = maxLogoH;
+    renderLogoW = renderLogoH * OFFICIAL_LOGO_ASPECT_RATIO;
+  }
+  const logoX = marginX + (logoColW - renderLogoW) / 2;
+  const logoY = headerY + (headerH - renderLogoH) / 2;
+  drawOfficialLogoInPdf(doc, logoX, logoY, renderLogoW, renderLogoH, false);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.8);
   doc.setTextColor(185, 28, 28);
-  doc.text(`${companyFull} | ${INSTITUTIONAL_META.rif}`, rightX, headerY + 6.5);
+  doc.text(`${companyFull} | ${INSTITUTIONAL_META.rif}`, rightX, headerY + 6.2);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12.2);
+  doc.setFontSize(12);
   doc.setTextColor(15, 23, 42);
-  doc.text(doc.splitTextToSize(headerBannerTitle, rightMaxW) as string[], rightX, headerY + 13);
+  doc.text(titleLines, rightX, titleStartY);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text(
-    doc.splitTextToSize(
-      `Frentes Activos: ${activeFronts}  |  Fecha: ${weekdayLongDate}`,
-      rightMaxW
-    ) as string[],
-    rightX,
-    headerY + 19.5
-  );
+  doc.text(metaLines, rightX, metaStartY);
 
   let cursorY = headerY + headerH + 8;
 
@@ -909,7 +927,16 @@ export function generateCorrectiveReportPdfBlob(
 
         try {
           const imgFormat = w.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-          doc.addImage(w.dataUrl, imgFormat, cx + 3, cursorY + 3, colW - 6, 48);
+          const boxW = colW - 6;
+          const boxH = 48;
+          const srcW = w.width && w.width > 0 ? w.width : 4;
+          const srcH = w.height && w.height > 0 ? w.height : 3;
+          const ratio = Math.min(boxW / srcW, boxH / srcH);
+          const drawW = srcW * ratio;
+          const drawH = srcH * ratio;
+          const imgX = cx + (colW - drawW) / 2;
+          const imgY = cursorY + 3 + (boxH - drawH) / 2;
+          doc.addImage(w.dataUrl, imgFormat, imgX, imgY, drawW, drawH, undefined, 'FAST');
         } catch {
           // Ignore invalid image data URLs gracefully
         }
@@ -978,15 +1005,18 @@ export function generateCorrectiveReportPdfBlob(
   const pageCount = doc.getNumberOfPages();
   for (let p = 1; p <= pageCount; p += 1) {
     doc.setPage(p);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(marginX, pageHeight - 14, pageWidth - marginX, pageHeight - 14);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.4);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      `${report.contractor} · ${INSTITUTIONAL_META.rif} · ${report.code} · ${report.executionDateLong}`,
+      `${companyFull} · ${INSTITUTIONAL_META.rif} · ${report.code} · ${report.executionDateLong}`,
       marginX,
-      pageHeight - 10
+      pageHeight - 9.5
     );
-    doc.text(`Página ${p} de ${pageCount}`, pageWidth - marginX, pageHeight - 10, { align: 'right' });
+    doc.text(`Página ${p} de ${pageCount}`, pageWidth - marginX, pageHeight - 9.5, { align: 'right' });
   }
 
   return doc.output('blob');

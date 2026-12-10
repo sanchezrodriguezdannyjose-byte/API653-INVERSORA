@@ -61,6 +61,7 @@ import {
 } from '../../utils/correctiveReportsHistory';
 import {
   ConsolidatedCorrectivePhoto,
+  extractCanonicalTankCodes,
   fileToCorrectivePhotoWitness,
   gatherCorrectivePhotoWitnesses,
   generateConsolidatedCorrectiveDocxBlob,
@@ -310,7 +311,11 @@ export function CorrectiveReportsHistoryView({
 
   // Automatic gathering of photographic witnesses for corrective maintenance (IndexedDB + report attachments)
   useEffect(() => {
-    if (activeSection !== 'correctivo' || !accessToken) return;
+    if (activeSection !== 'correctivo' || !accessToken) {
+      setConsolidatedPhotos([]);
+      setLoadingPhotos(false);
+      return;
+    }
     let cancelled = false;
     setLoadingPhotos(true);
     void gatherCorrectivePhotoWitnesses({
@@ -327,7 +332,7 @@ export function CorrectiveReportsHistoryView({
     return () => {
       cancelled = true;
     };
-  }, [activeSection, consolidatedScope, reports, workOrders]);
+  }, [activeSection, accessToken, consolidatedScope, reports, workOrders]);
 
   const scopedCorrectiveOrders = useMemo(
     () =>
@@ -339,13 +344,14 @@ export function CorrectiveReportsHistoryView({
 
   const scopedReportsCount = useMemo(() => {
     if (consolidatedScope === 'Todos') return reports.length;
-    const normTarget = consolidatedScope.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    const normTarget = consolidatedScope.toUpperCase();
+    const numericSuffix = normTarget.replace(/^T-/, '').toLowerCase();
     return reports.filter((r) => {
-      const aNorm = r.asset.toUpperCase().replace(/TANQUE\s+/g, 'T-').replace(/[^A-Z0-9-]/g, '');
-      return (
-        aNorm.includes(normTarget) ||
-        r.asset.toLowerCase().includes(consolidatedScope.replace('T-', '').toLowerCase())
+      const codes = extractCanonicalTankCodes(
+        `${r.asset} ${r.activeFrontsLabel ?? ''} ${r.installationArea ?? ''}`
       );
+      if (codes.includes(normTarget)) return true;
+      return r.asset.toLowerCase().includes(numericSuffix);
     }).length;
   }, [reports, consolidatedScope]);
 
@@ -553,60 +559,6 @@ export function CorrectiveReportsHistoryView({
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   }, []);
 
-  const handleExportHistoryCsv = useCallback(() => {
-    const headers = [
-      'Código',
-      'Revisión',
-      'Fecha',
-      'Activo',
-      'Actividad Principal',
-      'Residencia Técnica',
-      'Gerencia',
-      'Lodos Extraídos (m3)',
-      'Lodos Evacuados (m3)',
-      'Lodos Remanentes (m3)',
-      'Actividades Ejecutadas',
-      'Objeto',
-    ];
-    const escapeCell = (val: string | number) => {
-      const s = String(val ?? '');
-      return `"${s.replace(/"/g, '""')}"`;
-    };
-    const rows = reports.map((r) => {
-      const ext = r.sludgeMovements.find((s) => s.kind === 'extracted')?.volumeM3 ?? 0;
-      const disp = r.sludgeMovements.find((s) => s.kind === 'disposed')?.volumeM3 ?? 0;
-      const rem = r.sludgeMovements.find((s) => s.kind === 'remaining')?.volumeM3 ?? 0;
-      const acts = r.activities.map((a) => `${a.item}. ${a.activity}: ${a.statusLabel}`).join(' | ');
-      return [
-        r.code,
-        r.revision,
-        r.dateLabel,
-        r.asset,
-        r.activityMain,
-        r.technicalResidency,
-        r.managementCoord,
-        ext.toFixed(2),
-        disp.toFixed(2),
-        rem.toFixed(2),
-        acts,
-        r.objective,
-      ]
-        .map(escapeCell)
-        .join(',');
-    });
-    const csv = `\uFEFF${headers.map(escapeCell).join(',')}\n${rows.join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Historial-Mantenimiento-Correctivo-SGM-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-    setFeedbackMsg('Historial consolidado exportado en formato CSV / Excel.');
-  }, [reports]);
-
   const handleAttachPdfFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -644,16 +596,25 @@ export function CorrectiveReportsHistoryView({
       async (report: CorrectiveMaintenanceReportRecord) => {
         setExportingFormat('single_docx');
         try {
-          const matchingOtPhotos = consolidatedPhotos.filter((p) => {
-            const normReport = report.asset
-              .toUpperCase()
-              .replace(/TANQUE\s+/g, 'T-')
-              .replace(/[^A-Z0-9-]/g, '');
-            const normPhoto = p.tank
-              .toUpperCase()
-              .replace(/TANQUE\s+/g, 'T-')
-              .replace(/[^A-Z0-9-]/g, '');
-            return normPhoto.includes(normReport) || normReport.includes(normPhoto);
+          const availablePhotos =
+            consolidatedPhotos.length > 0
+              ? consolidatedPhotos
+              : await gatherCorrectivePhotoWitnesses({
+                  scopeAsset: 'Todos',
+                  reports,
+                  workOrders,
+                });
+          const reportTanks = extractCanonicalTankCodes(
+            `${report.asset} ${report.activeFrontsLabel ?? ''} ${report.installationArea ?? ''}`
+          );
+          const matchingOtPhotos = availablePhotos.filter((p) => {
+            const photoTanks = extractCanonicalTankCodes(`${p.tank} ${p.location}`);
+            if (reportTanks.length > 0 && photoTanks.length > 0) {
+              return photoTanks.some((pt) => reportTanks.includes(pt));
+            }
+            const rLower = report.asset.toLowerCase();
+            const pLower = p.tank.toLowerCase();
+            return pLower.includes(rLower) || rLower.includes(pLower);
           });
           const blob = await generateCorrectiveSingleDocxBlob(report, matchingOtPhotos);
           triggerBlobDownload(
@@ -665,7 +626,7 @@ export function CorrectiveReportsHistoryView({
           setExportingFormat(null);
         }
       },
-      [consolidatedPhotos]
+      [consolidatedPhotos, reports, workOrders]
     );
 
     const handleExportConsolidated = useCallback(
@@ -1154,6 +1115,10 @@ export function CorrectiveReportsHistoryView({
               type="button"
               onClick={() => {
                 setIsNewModalOpen(false);
+                setDetailTab('resumen');
+                setConsolidatedPhotos([]);
+                setPdfDoc(null);
+                setFeedbackMsg(null);
                 setAccessToken(null);
               }}
               title="Bloquear Reportes Diarios y volver a solicitar la clave"
@@ -1161,14 +1126,6 @@ export function CorrectiveReportsHistoryView({
             >
               <Lock className="h-3.5 w-3.5 text-slate-600" />
               Bloquear
-            </button>
-            <button
-              type="button"
-              onClick={handleExportHistoryCsv}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
-            >
-              <Download className="h-3.5 w-3.5 text-sky-700" />
-              Exportar CSV
             </button>
             <button
               type="button"
@@ -1963,6 +1920,15 @@ export function CorrectiveReportsHistoryView({
                       </div>
                     </div>
                   )}
+
+                  {/* Corporate Institutional Footer Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-[11px] text-slate-500">
+                    <span className="font-semibold text-slate-700">
+                      {(selectedReport.contractor || 'INVERSORA LA EXPERTA B.G., C.A.').toUpperCase()} ·{' '}
+                      {INSTITUTIONAL_META.rif} · {selectedReport.code} · Rev. {selectedReport.revision}
+                    </span>
+                    <span className="font-mono tabular-nums">{selectedReport.executionDateLong}</span>
+                  </div>
                 </div>
               ) : (
                 /* Embedded PDF.js Canvas Viewer */
