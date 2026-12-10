@@ -27,6 +27,7 @@ const DEPLOY_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_deploy_auth.json'
 const TESTIGOS_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_testigos_auth.json');
 const BUDGET_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_budget_auth.json');
 const PROCURA_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_procura_auth.json');
+const REPORTES_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_reportes_auth.json');
 const DEPLOY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const DEPLOY_SESSION_SECRET = process.env.DEPLOY_SESSION_SECRET
   ? crypto.createHash('sha256').update(process.env.DEPLOY_SESSION_SECRET).digest()
@@ -71,6 +72,10 @@ function getEnvProcuraPasscode(): string {
   return (process.env.PROCURA_ACCESS_PASSCODE || '').trim();
 }
 
+function getEnvReportesPasscode(): string {
+  return (process.env.REPORTES_DIARIOS_ACCESS_PASSCODE || '').trim();
+}
+
 function loadClaimedAuthFile(filePath: string): StoredDeployAuth | null {
   try {
     if (!fs.existsSync(filePath)) return null;
@@ -107,6 +112,10 @@ function loadClaimedProcuraAuth(): StoredDeployAuth | null {
   return loadClaimedAuthFile(PROCURA_AUTH_FILE);
 }
 
+function loadClaimedReportesAuth(): StoredDeployAuth | null {
+  return loadClaimedAuthFile(REPORTES_AUTH_FILE);
+}
+
 function verifyPasscodeAgainstEnv(candidate: string, envPasscode: string): boolean {
   const a = crypto.createHash('sha256').update(candidate, 'utf8').digest();
   const b = crypto.createHash('sha256').update(envPasscode, 'utf8').digest();
@@ -124,7 +133,8 @@ type ScopedAuthTokenKind =
   | 'github_deploy_export'
   | 'testigos_valuacion'
   | 'presupuesto_computos'
-  | 'procura_logistica';
+  | 'procura_logistica'
+  | 'reportes_diarios';
 
 function signScopedSessionToken(scope: ScopedAuthTokenKind): string {
   const payload = Buffer.from(
@@ -206,6 +216,14 @@ function signProcuraSessionToken(): string {
 
 function verifyProcuraSessionToken(token: string): boolean {
   return verifyScopedSessionToken(token, 'procura_logistica');
+}
+
+function signReportesSessionToken(): string {
+  return signScopedSessionToken('reportes_diarios');
+}
+
+function verifyReportesSessionToken(token: string): boolean {
+  return verifyScopedSessionToken(token, 'reportes_diarios');
 }
 
 function extractBearerToken(req: Request): string {
@@ -2579,6 +2597,145 @@ async function startServer(): Promise<void> {
   app.get('/api/procura-auth/session', (req: Request, res: Response) => {
     const token = extractBearerToken(req);
     if (!verifyProcuraSessionToken(token)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Sesión bloqueada o expirada.',
+      });
+      return;
+    }
+    res.status(200).json({ ok: true });
+  });
+
+  // Reportes Diarios Module Access Control Routes
+  app.get('/api/reportes-auth/status', (_req: Request, res: Response) => {
+    const envPass = getEnvReportesPasscode();
+    const claimed = loadClaimedReportesAuth();
+    const mode = envPass
+      ? 'configured_env'
+      : claimed
+        ? 'configured_claimed'
+        : 'needs_claim';
+    res.status(200).json({
+      ok: true,
+      mode,
+    });
+  });
+
+  app.post('/api/reportes-auth/claim', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos. Espera unos minutos antes de reintentar.',
+      });
+      return;
+    }
+
+    if (getEnvReportesPasscode() || loadClaimedReportesAuth()) {
+      res.status(409).json({
+        ok: false,
+        error: 'La clave de acceso de Reportes Diarios ya fue configurada.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (rawPasscode.length < 4 || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'La clave debe tener entre 4 y 64 caracteres.',
+      });
+      return;
+    }
+
+    try {
+      const saltHex = crypto.randomBytes(16).toString('hex');
+      const hashHex = crypto.scryptSync(rawPasscode, saltHex, 64).toString('hex');
+      const record: StoredDeployAuth = {
+        saltHex,
+        hashHex,
+        createdAt: new Date().toISOString(),
+      };
+      fs.writeFileSync(REPORTES_AUTH_FILE, JSON.stringify(record), {
+        mode: 0o600,
+        flag: 'wx',
+      });
+      const token = signReportesSessionToken();
+      res.status(201).json({
+        ok: true,
+        token,
+      });
+    } catch {
+      res.status(409).json({
+        ok: false,
+        error: 'No se pudo registrar la clave inicial (ya existe o no hay permisos).',
+      });
+    }
+  });
+
+  app.post('/api/reportes-auth/verify', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos fallidos. Espera unos minutos.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (!rawPasscode || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'Ingresa una clave de acceso válida.',
+      });
+      return;
+    }
+
+    const envPass = getEnvReportesPasscode();
+    if (envPass) {
+      if (!verifyPasscodeAgainstEnv(rawPasscode, envPass)) {
+        res.status(401).json({
+          ok: false,
+          error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+        });
+        return;
+      }
+      res.status(200).json({
+        ok: true,
+        token: signReportesSessionToken(),
+      });
+      return;
+    }
+
+    const claimed = loadClaimedReportesAuth();
+    if (!claimed) {
+      res.status(409).json({
+        ok: false,
+        error: 'Aún no se ha configurado la clave inicial de Reportes Diarios.',
+      });
+      return;
+    }
+
+    if (!verifyPasscodeAgainstClaimed(rawPasscode, claimed)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      token: signReportesSessionToken(),
+    });
+  });
+
+  app.get('/api/reportes-auth/session', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!verifyReportesSessionToken(token)) {
       res.status(401).json({
         ok: false,
         error: 'Sesión bloqueada o expirada.',

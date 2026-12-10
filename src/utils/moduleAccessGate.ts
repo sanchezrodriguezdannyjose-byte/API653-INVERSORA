@@ -1,4 +1,4 @@
-export type ModuleAuthScope = 'testigos' | 'budget' | 'procura';
+export type ModuleAuthScope = 'testigos' | 'budget' | 'procura' | 'reportes';
 
 export type ModuleAuthMode =
   | 'loading'

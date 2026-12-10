@@ -15,6 +15,7 @@ import {
   FileText,
   History,
   Loader2,
+  Lock,
   Maximize2,
   Pencil,
   Plus,
@@ -69,6 +70,7 @@ import {
 import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
 import { OfficialLogo } from '../OfficialLogo';
 import { HydrostaticPtsReportsPanel } from './HydrostaticPtsReportsPanel';
+import { DailyReportsAccessGate } from './DailyReportsAccessGate';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -78,6 +80,8 @@ interface CorrectiveReportsHistoryViewProps {
   workOrders?: WorkOrder[];
   archetypes?: ActivityArchetype[];
   fieldStateMap?: FieldStateMap;
+  accessToken?: string | null;
+  onAccessTokenChange?: (token: string | null) => void;
   onReportsCountChange?: (count: number) => void;
   onPopupOpenChange?: (isOpen: boolean) => void;
 }
@@ -102,9 +106,26 @@ export function CorrectiveReportsHistoryView({
   workOrders = WORK_ORDERS,
   archetypes = ACTIVITY_ARCHETYPES,
   fieldStateMap = {},
+  accessToken: externalAccessToken,
+  onAccessTokenChange,
   onReportsCountChange,
   onPopupOpenChange,
 }: CorrectiveReportsHistoryViewProps) {
+  const [internalAccessToken, setInternalAccessToken] = useState<string | null>(null);
+  const accessToken =
+    externalAccessToken !== undefined ? externalAccessToken : internalAccessToken;
+  const setAccessToken = useCallback(
+    (next: string | null) => {
+      if (onAccessTokenChange) {
+        onAccessTokenChange(next);
+      }
+      if (externalAccessToken === undefined) {
+        setInternalAccessToken(next);
+      }
+    },
+    [externalAccessToken, onAccessTokenChange]
+  );
+
   const [activeSection, setActiveSection] = useState<'correctivo' | 'hidrostatica'>(initialSection);
   const [hydrostaticCount, setHydrostaticCount] = useState<number>(5);
   const [reports, setReports] = useState<CorrectiveMaintenanceReportRecord[]>(
@@ -289,7 +310,7 @@ export function CorrectiveReportsHistoryView({
 
   // Automatic gathering of photographic witnesses for corrective maintenance (IndexedDB + report attachments)
   useEffect(() => {
-    if (activeSection !== 'correctivo') return;
+    if (activeSection !== 'correctivo' || !accessToken) return;
     let cancelled = false;
     setLoadingPhotos(true);
     void gatherCorrectivePhotoWitnesses({
@@ -346,7 +367,7 @@ export function CorrectiveReportsHistoryView({
 
   // Load PDF document when selectedReport changes or viewer tab opens
   useEffect(() => {
-    if (!selectedReport) return;
+    if (activeSection !== 'correctivo' || !accessToken || !selectedReport) return;
 
     let cancelled = false;
     let objectUrl: string | null = null;
@@ -412,7 +433,7 @@ export function CorrectiveReportsHistoryView({
         window.setTimeout(() => URL.revokeObjectURL(toRevoke), 4000);
       }
     };
-  }, [selectedReport]);
+  }, [activeSection, accessToken, selectedReport]);
 
   // Render active PDF page on canvas
   useEffect(() => {
@@ -1101,7 +1122,10 @@ export function CorrectiveReportsHistoryView({
           onCountChange={setHydrostaticCount}
         />
       ) : (
-        <>
+        <DailyReportsAccessGate
+          accessToken={accessToken}
+          onAccessTokenChange={setAccessToken}
+        >
       {/* Executive Header & Action Strip */}
       <section className="rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1126,6 +1150,18 @@ export function CorrectiveReportsHistoryView({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsNewModalOpen(false);
+                setAccessToken(null);
+              }}
+              title="Bloquear Reportes Diarios y volver a solicitar la clave"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-rose-400 hover:bg-rose-50 hover:text-rose-800"
+            >
+              <Lock className="h-3.5 w-3.5 text-slate-600" />
+              Bloquear
+            </button>
             <button
               type="button"
               onClick={handleExportHistoryCsv}
@@ -2692,7 +2728,7 @@ export function CorrectiveReportsHistoryView({
           </div>
         </div>
       )}
-        </>
+        </DailyReportsAccessGate>
       )}
     </div>
   );

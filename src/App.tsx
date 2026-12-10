@@ -538,6 +538,7 @@ function AppWorkspace() {
   >('correctivo');
   const [areaAuthSession, setAreaAuthSession] = useState<AreaAuthSession | null>(null);
   const [procuraAccessToken, setProcuraAccessToken] = useState<string | null>(null);
+  const [dailyReportsAccessToken, setDailyReportsAccessToken] = useState<string | null>(null);
   const trackedGenInvRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
   const trackedConsumablesRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
   const procuraGenInvTimerRef = useRef<number | null>(null);
@@ -3572,6 +3573,8 @@ function AppWorkspace() {
             workOrders={allWorkOrders}
             archetypes={allArchetypes}
             fieldStateMap={fieldStateMap}
+            accessToken={dailyReportsAccessToken}
+            onAccessTokenChange={setDailyReportsAccessToken}
             onReportsCountChange={setCorrectiveReportsCount}
             onPopupOpenChange={setInnerPopupOpen}
           />
