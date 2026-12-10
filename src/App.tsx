@@ -2761,7 +2761,7 @@ function AppWorkspace() {
       group: 'ingenieria',
       title: 'Planos 3D / 2D Tanques',
       subtitle: 'Dimensiones y Modelos Técnicos',
-      meta: `${INSTITUTIONAL_META.tanques.length} Tanques · Guatire`,
+      meta: `${INSTITUTIONAL_META.tanques.length} Tanques + Frac Tank T 23-03`,
       icon: <Box className="h-7 w-7" />,
       windowIcon: <Box className="h-5 w-5" />,
       onActivate: () => openTankDimensionsStudio(INSTITUTIONAL_META.tanques[0]),

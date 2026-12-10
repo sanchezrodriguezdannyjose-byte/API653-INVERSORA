@@ -1,0 +1,1429 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Eye,
+  Layers,
+  Maximize2,
+  RotateCcw,
+  Ruler,
+  Scissors,
+} from 'lucide-react';
+import { FracTankTechMetadata } from '../data/fracTankData';
+
+interface FracTankThreeDViewerProps {
+  fracTank: FracTankTechMetadata;
+  className?: string;
+}
+
+type FracCameraPresetId = 'iso' | 'side' | 'endA' | 'endB' | 'top';
+
+const _targetVec = new THREE.Vector3();
+const _camGoalPos = new THREE.Vector3();
+const _camGoalTarget = new THREE.Vector3();
+const _dummyObj = new THREE.Object3D();
+
+function probeSoftwareWebGL(): boolean {
+  if (typeof document === 'undefined') return true;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+function drawCorporateStencil(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  // Dark crimson stencil matching the field photos
+  const stencilColor = 'rgba(105, 22, 22, 0.88)';
+  ctx.strokeStyle = stencilColor;
+  ctx.fillStyle = stencilColor;
+  ctx.lineWidth = 3.2;
+
+  // Stylized industrial towers + semi-gear motif
+  ctx.strokeRect(-22, -34, 16, 26);
+  ctx.strokeRect(-6, -42, 18, 34);
+  ctx.strokeRect(12, -26, 12, 18);
+
+  // Horizontal base bar + half-gear arc
+  ctx.fillRect(-38, -8, 76, 3.5);
+  ctx.beginPath();
+  ctx.arc(0, -8, 22, Math.PI, 0, false);
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  // Corporate text
+  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('INVERSORA LA EXPERTA B.G., C.A.', 0, 11);
+
+  ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText('RIF: J-410856882', 0, 27);
+
+  ctx.restore();
+}
+
+function createLongSideOxideTexture(
+  baysCount: number,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Matte/satin reddish-brown industrial oxide primer
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, '#9e5446');
+    grad.addColorStop(0.5, '#8c493d');
+    grad.addColorStop(1, '#753b31');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 2048, 512);
+
+    // 5 welded steel plate bays (2.00 m each) with subtle weathering
+    const bayW = 2048 / baysCount;
+    for (let i = 0; i < baysCount; i += 1) {
+      const shade = ((i * 11) % 5) * 4;
+      ctx.fillStyle = `rgba(255, 210, 195, ${0.02 + shade * 0.003})`;
+      ctx.fillRect(i * bayW + 3, 4, bayW - 6, 504);
+
+      if (i > 0) {
+        // Subtle vertical weld seam
+        ctx.fillStyle = 'rgba(54, 24, 19, 0.55)';
+        ctx.fillRect(i * bayW - 2, 0, 4, 512);
+        ctx.fillStyle = 'rgba(218, 145, 130, 0.22)';
+        ctx.fillRect(i * bayW + 2, 0, 2, 512);
+      }
+    }
+
+    // Subtle primer micro-texture & lower soil/dust splash near skid
+    for (let n = 0; n < 3200; n += 1) {
+      const x = (n * 193) % 2048;
+      const y = (n * 97) % 512;
+      const dark = n % 2 === 0;
+      ctx.fillStyle = dark ? 'rgba(42, 18, 14, 0.07)' : 'rgba(220, 150, 135, 0.05)';
+      ctx.fillRect(x, y, 3, 2);
+    }
+
+    const dustGrad = ctx.createLinearGradient(0, 445, 0, 512);
+    dustGrad.addColorStop(0, 'rgba(62, 42, 34, 0)');
+    dustGrad.addColorStop(1, 'rgba(52, 36, 28, 0.36)');
+    ctx.fillStyle = dustGrad;
+    ctx.fillRect(0, 445, 2048, 67);
+
+    // Top and bottom flange shadow stripes
+    ctx.fillStyle = 'rgba(45, 20, 16, 0.42)';
+    ctx.fillRect(0, 0, 2048, 8);
+    ctx.fillRect(0, 502, 2048, 10);
+
+    // Centered corporate stencil matching Photo 1 & Photo 4
+    drawCorporateStencil(ctx, 1024, 196, 1.08);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = Math.max(1, Math.min(8, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createEndWallOxideTexture(
+  stencilPosition: 'top-left' | 'top-right',
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, '#9d5345');
+    grad.addColorStop(0.5, '#8b483c');
+    grad.addColorStop(1, '#73392f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Center plate weld seam
+    ctx.fillStyle = 'rgba(54, 24, 19, 0.45)';
+    ctx.fillRect(254, 0, 4, 512);
+
+    for (let n = 0; n < 1200; n += 1) {
+      const x = (n * 131) % 512;
+      const y = (n * 73) % 512;
+      ctx.fillStyle = n % 2 === 0 ? 'rgba(42, 18, 14, 0.06)' : 'rgba(220, 150, 135, 0.05)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    const dustGrad = ctx.createLinearGradient(0, 445, 0, 512);
+    dustGrad.addColorStop(0, 'rgba(62, 42, 34, 0)');
+    dustGrad.addColorStop(1, 'rgba(52, 36, 28, 0.34)');
+    ctx.fillStyle = dustGrad;
+    ctx.fillRect(0, 445, 512, 67);
+
+    // Corporate corner stencil verified in Photos 2 & 3
+    const sx = stencilPosition === 'top-left' ? 128 : 384;
+    drawCorporateStencil(ctx, sx, 130, 0.72);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = Math.max(1, Math.min(8, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createRoofOxideTexture(
+  baysCount: number,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Slightly sun-bleached top roof primer seen in Photo 1
+    ctx.fillStyle = '#aa5e4f';
+    ctx.fillRect(0, 0, 2048, 512);
+
+    const bayW = 2048 / baysCount;
+    for (let i = 0; i < baysCount; i += 1) {
+      const shade = ((i * 7) % 4) * 5;
+      ctx.fillStyle = `rgba(255, 225, 210, ${0.03 + shade * 0.004})`;
+      ctx.fillRect(i * bayW + 2, 2, bayW - 4, 508);
+
+      if (i > 0) {
+        ctx.fillStyle = 'rgba(64, 28, 22, 0.58)';
+        ctx.fillRect(i * bayW - 2, 0, 4, 512);
+      }
+    }
+
+    // Longitudinal centerline weld seam
+    ctx.fillStyle = 'rgba(64, 28, 22, 0.55)';
+    ctx.fillRect(0, 254, 2048, 4);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = Math.max(1, Math.min(8, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createYardGroundTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 4200; i += 1) {
+      const x = (i * 109) % 512;
+      const y = (i * 179) % 512;
+      const v = 76 + ((i * 29) % 34);
+      ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 1;
+    for (let g = 0; g <= 512; g += 64) {
+      ctx.beginPath();
+      ctx.moveTo(g, 0);
+      ctx.lineTo(g, 512);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, g);
+      ctx.lineTo(512, g);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 3);
+  tex.anisotropy = Math.max(1, Math.min(8, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createDimensionSprite(
+  label: string,
+  accentColor: string,
+  maxAnisotropy: number
+): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 440;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    ctx.beginPath();
+    ctx.roundRect(6, 6, 428, 84, 14);
+    ctx.fill();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 30px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 220, 49);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, Math.min(4, maxAnisotropy));
+  tex.needsUpdate = true;
+
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+function disposeObject3DTree(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    const matOrArr = (obj as { material?: THREE.Material | THREE.Material[] }).material;
+    if (matOrArr) {
+      const mats = Array.isArray(matOrArr) ? matOrArr : [matOrArr];
+      mats.forEach((m) => {
+        Object.values(m).forEach((val) => {
+          if (val && typeof val === 'object' && 'isTexture' in val) {
+            (val as THREE.Texture).dispose();
+          }
+        });
+        m.dispose();
+      });
+    }
+  });
+}
+
+export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThreeDViewerProps) {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+
+  const [activePreset, setActivePreset] = useState<FracCameraPresetId>('iso');
+  const [cutawayMode, setCutawayMode] = useState(false);
+  const [showDimensions, setShowDimensions] = useState(true);
+  const [explodedView, setExplodedView] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [fillPct, setFillPct] = useState(68);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+
+  const uiStateRef = useRef({
+    cutawayMode,
+    showDimensions,
+    explodedView,
+    autoRotate,
+    fillPct,
+  });
+  uiStateRef.current = { cutawayMode, showDimensions, explodedView, autoRotate, fillPct };
+
+  const sceneControllerRef = useRef<{
+    applyPreset: (preset: FracCameraPresetId) => void;
+    requestRender: () => void;
+    syncVisibility: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const isSoftwareGl = probeSoftwareWebGL();
+    const width = Math.max(container.clientWidth, 320);
+    const height = Math.max(container.clientHeight, 300);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0b1322');
+
+    const L = fracTank.lengthM; // 10.00 m (X-axis)
+    const W = fracTank.widthM; // 2.44 m (Z-axis)
+    const H = fracTank.heightM; // 2.44 m (Y-axis total)
+    const skidH = 0.14;
+    const bodyH = H - skidH; // 2.30 m
+    const bodyCenterY = skidH + bodyH * 0.5;
+    const maxDim = Math.max(L, W, H);
+
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.15, 160);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+
+    // Environment & Lighting Rig
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envTarget.texture;
+    pmrem.dispose();
+
+    const hemiLight = new THREE.HemisphereLight('#f8fafc', '#1e293b', 0.72);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight('#fff7ed', 2.05);
+    keyLight.position.set(11, 14, 10);
+    keyLight.castShadow = !isSoftwareGl;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 42;
+    keyLight.shadow.camera.left = -8;
+    keyLight.shadow.camera.right = 8;
+    keyLight.shadow.camera.top = 8;
+    keyLight.shadow.camera.bottom = -8;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight('#93c5fd', 0.75);
+    rimLight.position.set(-10, 7, -9);
+    scene.add(rimLight);
+
+    // Textures & Calibrated Industrial Materials
+    const longSideTex = createLongSideOxideTexture(fracTank.baysCount, maxAnisotropy);
+    const endATex = createEndWallOxideTexture('top-left', maxAnisotropy);
+    const endBTex = createEndWallOxideTexture('top-right', maxAnisotropy);
+    const roofTex = createRoofOxideTexture(fracTank.baysCount, maxAnisotropy);
+    const yardTex = createYardGroundTexture(maxAnisotropy);
+
+    const oxideLongWallMat = new THREE.MeshStandardMaterial({
+      map: longSideTex,
+      roughness: 0.72,
+      metalness: 0.22,
+    });
+    const oxideEndAMat = new THREE.MeshStandardMaterial({
+      map: endATex,
+      roughness: 0.72,
+      metalness: 0.22,
+    });
+    const oxideEndBMat = new THREE.MeshStandardMaterial({
+      map: endBTex,
+      roughness: 0.72,
+      metalness: 0.22,
+    });
+    const oxidePlainMat = new THREE.MeshStandardMaterial({
+      color: '#88463a',
+      roughness: 0.74,
+      metalness: 0.24,
+      side: THREE.DoubleSide,
+    });
+    const oxideRoofMat = new THREE.MeshStandardMaterial({
+      map: roofTex,
+      roughness: 0.68,
+      metalness: 0.22,
+    });
+    const oxideSkidMat = new THREE.MeshStandardMaterial({
+      color: '#6e362c',
+      roughness: 0.76,
+      metalness: 0.34,
+    });
+    const galvPipeMat = new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
+      roughness: 0.34,
+      metalness: 0.76,
+    });
+    const darkSteelMat = new THREE.MeshStandardMaterial({
+      color: '#273244',
+      roughness: 0.42,
+      metalness: 0.78,
+    });
+    const safetyYellowMat = new THREE.MeshStandardMaterial({
+      color: '#eab308',
+      roughness: 0.38,
+      metalness: 0.22,
+    });
+    const valveRedMat = new THREE.MeshStandardMaterial({
+      color: '#dc2626',
+      roughness: 0.42,
+      metalness: 0.3,
+    });
+    const yardPadMat = new THREE.MeshStandardMaterial({
+      map: yardTex,
+      roughness: 0.92,
+      metalness: 0.05,
+    });
+    const fluidMat = new THREE.MeshPhysicalMaterial({
+      color: '#b45309',
+      roughness: 0.16,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.74,
+      transmission: 0.16,
+    });
+
+    // Root Model Group
+    const fracGroup = new THREE.Group();
+    scene.add(fracGroup);
+
+    // 1. Ground Yard Pad
+    const padMesh = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.22, 7.6), yardPadMat);
+    padMesh.position.y = -0.11;
+    padMesh.receiveShadow = true;
+    fracGroup.add(padMesh);
+
+    const padTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(15.32, 0.1, 7.72),
+      darkSteelMat
+    );
+    padTrim.position.y = -0.15;
+    fracGroup.add(padTrim);
+
+    // 2. Skid Foundation, Longitudinal Runners & End A / End B Tow Bumper Bars
+    const skidGroup = new THREE.Group();
+    [-W * 0.4, W * 0.4].forEach((zOff) => {
+      const runner = new THREE.Mesh(
+        new THREE.BoxGeometry(L + 0.3, skidH, 0.18),
+        oxideSkidMat
+      );
+      runner.position.set(0, skidH * 0.5, zOff);
+      runner.castShadow = true;
+      runner.receiveShadow = true;
+      skidGroup.add(runner);
+    });
+
+    // End A (-X) & End B (+X) tubular tow bumper bars + gusset brackets (verified in all 4 photos)
+    const bumperR = 0.055;
+    const bumperY = 0.095;
+    const bumperXOffset = L * 0.5 + fracTank.skidExtensionM; // +/- 5.40 m
+
+    [-1, 1].forEach((dir) => {
+      const bx = dir * bumperXOffset;
+      const bumperBar = new THREE.Mesh(
+        new THREE.CylinderGeometry(bumperR, bumperR, W + 0.14, 16),
+        oxideSkidMat
+      );
+      bumperBar.rotation.x = Math.PI / 2;
+      bumperBar.position.set(bx, bumperY, 0);
+      bumperBar.castShadow = true;
+      skidGroup.add(bumperBar);
+
+      // End caps on bumper pipe
+      [-W * 0.5 - 0.07, W * 0.5 + 0.07].forEach((capZ) => {
+        const cap = new THREE.Mesh(
+          new THREE.CylinderGeometry(bumperR * 1.12, bumperR * 1.12, 0.03, 12),
+          darkSteelMat
+        );
+        cap.rotation.x = Math.PI / 2;
+        cap.position.set(bx, bumperY, capZ);
+        skidGroup.add(cap);
+      });
+
+      // Twin triangular-feel welded gusset arms linking tank base to bumper bar
+      [-W * 0.4, W * 0.4].forEach((gz) => {
+        const arm = new THREE.Mesh(
+          new THREE.BoxGeometry(fracTank.skidExtensionM + 0.16, 0.11, 0.09),
+          oxideSkidMat
+        );
+        arm.position.set(dir * (L * 0.5 + fracTank.skidExtensionM * 0.48), bumperY, gz);
+        arm.castShadow = true;
+        skidGroup.add(arm);
+      });
+    });
+
+    fracGroup.add(skidGroup);
+
+    // 3. Main Rectangular 5-Bay Welded Hull (Full vs Cutaway + Internal Baffles)
+    const hullGroup = new THREE.Group();
+    const plateT = 0.05;
+
+    // 3A. Full Solid Exterior Hull
+    const fullHull = new THREE.Group();
+
+    const frontWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(L, bodyH),
+      oxideLongWallMat
+    );
+    frontWall.position.set(0, bodyCenterY, W * 0.5);
+    frontWall.castShadow = true;
+    frontWall.receiveShadow = true;
+    fullHull.add(frontWall);
+
+    const backWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(L, bodyH),
+      oxideLongWallMat
+    );
+    backWall.rotation.y = Math.PI;
+    backWall.position.set(0, bodyCenterY, -W * 0.5);
+    backWall.castShadow = true;
+    backWall.receiveShadow = true;
+    fullHull.add(backWall);
+
+    const endAWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(W, bodyH),
+      oxideEndAMat
+    );
+    endAWall.rotation.y = -Math.PI / 2;
+    endAWall.position.set(-L * 0.5, bodyCenterY, 0);
+    endAWall.castShadow = true;
+    endAWall.receiveShadow = true;
+    fullHull.add(endAWall);
+
+    const endBWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(W, bodyH),
+      oxideEndBMat
+    );
+    endBWall.rotation.y = Math.PI / 2;
+    endBWall.position.set(L * 0.5, bodyCenterY, 0);
+    endBWall.castShadow = true;
+    endBWall.receiveShadow = true;
+    fullHull.add(endBWall);
+
+    // Bottom floor plate + perimeter structural angle irons
+    const floorPlate = new THREE.Mesh(
+      new THREE.BoxGeometry(L, 0.04, W),
+      oxidePlainMat
+    );
+    floorPlate.position.set(0, skidH + 0.02, 0);
+    fullHull.add(floorPlate);
+
+    // Side latch ear on front wall near End B (seen in Photo 1)
+    const sideEar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.18, 0.05),
+      darkSteelMat
+    );
+    sideEar.position.set(L * 0.5 - 0.35, 1.38, W * 0.5 + 0.025);
+    fullHull.add(sideEar);
+
+    hullGroup.add(fullHull);
+
+    // 3B. Cutaway Hull (reveals internal transverse stiffener frames & fluid volume)
+    const cutHull = new THREE.Group();
+
+    const cutBackWall = new THREE.Mesh(
+      new THREE.BoxGeometry(L, bodyH, plateT),
+      oxidePlainMat
+    );
+    cutBackWall.position.set(0, bodyCenterY, -W * 0.5 + plateT * 0.5);
+    cutHull.add(cutBackWall);
+
+    const cutFrontSkirt = new THREE.Mesh(
+      new THREE.BoxGeometry(L, 0.28, plateT),
+      oxidePlainMat
+    );
+    cutFrontSkirt.position.set(0, skidH + 0.14, W * 0.5 - plateT * 0.5);
+    cutHull.add(cutFrontSkirt);
+
+    const cutEndA = new THREE.Mesh(
+      new THREE.BoxGeometry(plateT, bodyH, W),
+      oxidePlainMat
+    );
+    cutEndA.position.set(-L * 0.5 + plateT * 0.5, bodyCenterY, 0);
+    cutHull.add(cutEndA);
+
+    const cutEndB = new THREE.Mesh(
+      new THREE.BoxGeometry(plateT, bodyH, W),
+      oxidePlainMat
+    );
+    cutEndB.position.set(L * 0.5 - plateT * 0.5, bodyCenterY, 0);
+    cutHull.add(cutEndB);
+
+    const cutFloor = new THREE.Mesh(
+      new THREE.BoxGeometry(L, 0.04, W),
+      darkSteelMat
+    );
+    cutFloor.position.set(0, skidH + 0.02, 0);
+    cutHull.add(cutFloor);
+
+    // 4 Internal Transverse Stiffener / Baffle Bulkheads (at 2m bay seams: -3, -1, +1, +3)
+    const bayWidthM = L / fracTank.baysCount;
+    for (let b = 1; b < fracTank.baysCount; b += 1) {
+      const bx = -L * 0.5 + b * bayWidthM;
+      // Top beam + side verticals + bottom sill forming internal structural ring
+      const leftPost = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, bodyH - 0.12, 0.16),
+        darkSteelMat
+      );
+      leftPost.position.set(bx, bodyCenterY, -W * 0.5 + 0.11);
+      cutHull.add(leftPost);
+
+      const rightPost = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, bodyH - 0.12, 0.16),
+        darkSteelMat
+      );
+      rightPost.position.set(bx, bodyCenterY, W * 0.5 - 0.11);
+      cutHull.add(rightPost);
+
+      const topBeam = new THREE.Mesh(
+        new THREE.BoxGeometry(0.07, 0.14, W - 0.14),
+        darkSteelMat
+      );
+      topBeam.position.set(bx, H - 0.1, 0);
+      cutHull.add(topBeam);
+
+      // Sloped gusset/baffle corner web
+      const lowBaffle = new THREE.Mesh(
+        new THREE.BoxGeometry(0.05, 0.55, W - 0.16),
+        oxideSkidMat
+      );
+      lowBaffle.position.set(bx, skidH + 0.28, 0);
+      cutHull.add(lowBaffle);
+    }
+
+    hullGroup.add(cutHull);
+
+    // 4. End A (-X = -5.00 m): Gooseneck Vent/Fill Pipe + ANSI Flange + Bolted Square Cleanout Manway
+    const endAGroup = new THREE.Group();
+
+    // Bolted Square Cleanout Hatch (bottom-left of End A, verified in Photo 2 & Photo 4)
+    const manwayZ = -0.66;
+    const manwayY = 0.50;
+    const manwayFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.58, 0.58),
+      oxideSkidMat
+    );
+    manwayFrame.position.set(-L * 0.5 - 0.025, manwayY, manwayZ);
+    endAGroup.add(manwayFrame);
+
+    const manwayCover = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.46, 0.46),
+      oxidePlainMat
+    );
+    manwayCover.position.set(-L * 0.5 - 0.05, manwayY, manwayZ);
+    endAGroup.add(manwayCover);
+
+    // Instanced perimeter bolts around the square cleanout hatch (16 bolts)
+    const boltGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.04, 6);
+    boltGeo.rotateZ(Math.PI / 2);
+    const manwayBolts = new THREE.InstancedMesh(boltGeo, darkSteelMat, 16);
+    const boltCoords: Array<[number, number]> = [];
+    for (let i = 0; i < 4; i += 1) {
+      const t = -0.24 + i * 0.16;
+      boltCoords.push([manwayY + 0.24, manwayZ + t]);
+      boltCoords.push([manwayY - 0.24, manwayZ - t]);
+      boltCoords.push([manwayY - t, manwayZ + 0.24]);
+      boltCoords.push([manwayY + t, manwayZ - 0.24]);
+    }
+    boltCoords.forEach(([by, bz], idx) => {
+      _dummyObj.position.set(-L * 0.5 - 0.06, by, bz);
+      _dummyObj.rotation.set(0, 0, 0);
+      _dummyObj.scale.set(1, 1, 1);
+      _dummyObj.updateMatrix();
+      manwayBolts.setMatrixAt(idx, _dummyObj.matrix);
+    });
+    manwayBolts.instanceMatrix.needsUpdate = true;
+    manwayBolts.computeBoundingSphere();
+    endAGroup.add(manwayBolts);
+
+    // Light-gray Gooseneck Pipe rising near top center-right of End A and dropping to bottom flange
+    const pipeZ = 0.26;
+    const pipeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-L * 0.5 + 0.04, H - 0.22, pipeZ),
+      new THREE.Vector3(-L * 0.5 - 0.22, H - 0.15, pipeZ),
+      new THREE.Vector3(-L * 0.5 - 0.28, H - 0.36, pipeZ),
+      new THREE.Vector3(-L * 0.5 - 0.28, 0.62, pipeZ),
+      new THREE.Vector3(-L * 0.5 - 0.38, 0.52, pipeZ),
+      new THREE.Vector3(-L * 0.5 - 0.5, 0.52, pipeZ),
+    ]);
+    const gooseneckMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(pipeCurve, 36, 0.078, 14, false),
+      galvPipeMat
+    );
+    gooseneckMesh.castShadow = true;
+    endAGroup.add(gooseneckMesh);
+
+    // Wall standoff clamp holding gooseneck pipe
+    const pipeClamp = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.08, 0.24),
+      darkSteelMat
+    );
+    pipeClamp.position.set(-L * 0.5 - 0.14, 1.38, pipeZ);
+    endAGroup.add(pipeClamp);
+
+    // Circular ANSI End Flange
+    const flangeDisc = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.15, 0.04, 20),
+      galvPipeMat
+    );
+    flangeDisc.rotation.z = Math.PI / 2;
+    flangeDisc.position.set(-L * 0.5 - 0.51, 0.52, pipeZ);
+    endAGroup.add(flangeDisc);
+
+    // 8 instanced flange bolts
+    const flangeBoltGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.05, 6);
+    flangeBoltGeo.rotateZ(Math.PI / 2);
+    const flangeBolts = new THREE.InstancedMesh(flangeBoltGeo, darkSteelMat, 8);
+    for (let i = 0; i < 8; i += 1) {
+      const ang = (i / 8) * Math.PI * 2;
+      _dummyObj.position.set(
+        -L * 0.5 - 0.515,
+        0.52 + Math.cos(ang) * 0.115,
+        pipeZ + Math.sin(ang) * 0.115
+      );
+      _dummyObj.rotation.set(0, 0, 0);
+      _dummyObj.scale.set(1, 1, 1);
+      _dummyObj.updateMatrix();
+      flangeBolts.setMatrixAt(i, _dummyObj.matrix);
+    }
+    flangeBolts.instanceMatrix.needsUpdate = true;
+    flangeBolts.computeBoundingSphere();
+    endAGroup.add(flangeBolts);
+
+    hullGroup.add(endAGroup);
+
+    // 5. End B (+X = +5.00 m): Safety-Yellow Vertical Ladder + Roof Loop Grab-Rails + Discharge Valve
+    const endBGroup = new THREE.Group();
+
+    const ladderZ1 = -0.02;
+    const ladderZ2 = 0.46;
+    const ladderX = L * 0.5 + 0.18;
+    const ladderBottomY = 0.24;
+
+    // Two side rails curving gracefully up and over the roof deck (matching Photos 1 & 3)
+    [ladderZ1, ladderZ2].forEach((lz) => {
+      const railCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(ladderX, ladderBottomY, lz),
+        new THREE.Vector3(ladderX, H - 0.05, lz),
+        new THREE.Vector3(ladderX, H + 0.34, lz),
+        new THREE.Vector3(L * 0.5 - 0.04, H + 0.36, lz),
+        new THREE.Vector3(L * 0.5 - 0.34, H + 0.02, lz),
+      ]);
+      const railMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(railCurve, 28, 0.024, 10, false),
+        safetyYellowMat
+      );
+      railMesh.castShadow = true;
+      endBGroup.add(railMesh);
+    });
+
+    // Top cross bar uniting loop rails
+    const topLoopCross = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, ladderZ2 - ladderZ1, 10),
+      safetyYellowMat
+    );
+    topLoopCross.rotation.x = Math.PI / 2;
+    topLoopCross.position.set(ladderX - 0.02, H + 0.35, (ladderZ1 + ladderZ2) * 0.5);
+    endBGroup.add(topLoopCross);
+
+    // 8 Instanced yellow rungs + 4 standoff mounting brackets
+    const rungCount = 8;
+    const rungGeo = new THREE.CylinderGeometry(0.017, 0.017, ladderZ2 - ladderZ1, 8);
+    rungGeo.rotateX(Math.PI / 2);
+    const ladderRungs = new THREE.InstancedMesh(rungGeo, safetyYellowMat, rungCount);
+    for (let r = 0; r < rungCount; r += 1) {
+      const ry = ladderBottomY + 0.16 + r * 0.27;
+      _dummyObj.position.set(ladderX, ry, (ladderZ1 + ladderZ2) * 0.5);
+      _dummyObj.rotation.set(0, 0, 0);
+      _dummyObj.scale.set(1, 1, 1);
+      _dummyObj.updateMatrix();
+      ladderRungs.setMatrixAt(r, _dummyObj.matrix);
+    }
+    ladderRungs.instanceMatrix.needsUpdate = true;
+    ladderRungs.computeBoundingSphere();
+    endBGroup.add(ladderRungs);
+
+    [0.45, 2.05].forEach((by) => {
+      [ladderZ1, ladderZ2].forEach((lz) => {
+        const bracket = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 0.04, 0.04),
+          safetyYellowMat
+        );
+        bracket.position.set(L * 0.5 + 0.09, by, lz);
+        endBGroup.add(bracket);
+      });
+    });
+
+    // Bottom-right Discharge / Drain Valve + Camlock Coupler (verified in Photo 3)
+    const valveZ = -0.68;
+    const valveY = 0.44;
+    const valvePipe = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.07, 0.07, 0.28, 16),
+      darkSteelMat
+    );
+    valvePipe.rotation.z = Math.PI / 2;
+    valvePipe.position.set(L * 0.5 + 0.14, valveY, valveZ);
+    endBGroup.add(valvePipe);
+
+    const valveBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.17, 0.17),
+      darkSteelMat
+    );
+    valveBody.position.set(L * 0.5 + 0.25, valveY, valveZ);
+    endBGroup.add(valveBody);
+
+    const valveLever = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.04, 0.22),
+      valveRedMat
+    );
+    valveLever.position.set(L * 0.5 + 0.25, valveY + 0.11, valveZ + 0.06);
+    endBGroup.add(valveLever);
+
+    const camlockEnd = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, 0.09, 16),
+      galvPipeMat
+    );
+    camlockEnd.rotation.z = Math.PI / 2;
+    camlockEnd.position.set(L * 0.5 + 0.34, valveY, valveZ);
+    endBGroup.add(camlockEnd);
+
+    hullGroup.add(endBGroup);
+    fracGroup.add(hullGroup);
+
+    // 6. Internal Fluid Volume Box (scales along Y with fillPct)
+    const fluidMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(L - 0.14, 1, W - 0.16),
+      fluidMat
+    );
+    fluidMesh.position.y = skidH + 0.5;
+    fracGroup.add(fluidMesh);
+
+    // 7. Roof Assembly (Top Deck + 2 Hinged Inspection Hatches + Circular Weld Patch)
+    const roofGroup = new THREE.Group();
+    const roofDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(L + 0.06, 0.045, W + 0.06),
+      oxideRoofMat
+    );
+    roofDeck.position.y = 0;
+    roofDeck.castShadow = true;
+    roofDeck.receiveShadow = true;
+    roofGroup.add(roofDeck);
+
+    // 2 Raised Square Hinged Inspection Hatches along back edge (-Z), matching Photos 1, 2, 4
+    [-4.25, 4.15].forEach((hx) => {
+      const collar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.07, 0.56),
+        oxideSkidMat
+      );
+      collar.position.set(hx, 0.05, -0.58);
+      collar.castShadow = true;
+      roofGroup.add(collar);
+
+      const lid = new THREE.Mesh(
+        new THREE.BoxGeometry(0.60, 0.03, 0.60),
+        oxidePlainMat
+      );
+      lid.position.set(hx, 0.095, -0.58);
+      lid.castShadow = true;
+      roofGroup.add(lid);
+
+      const latch = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.04, 0.12),
+        darkSteelMat
+      );
+      latch.position.set(hx, 0.115, -0.29);
+      roofGroup.add(latch);
+    });
+
+    // Circular roof patch near End B ladder corner (verified in Photo 1 & Photo 3)
+    const roofPatch = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.33, 0.025, 24),
+      oxideSkidMat
+    );
+    roofPatch.position.set(4.55, 0.03, 0.48);
+    roofGroup.add(roofPatch);
+
+    fracGroup.add(roofGroup);
+
+    // 8. 3D CAD Dimension Lines & Floating Sprites (L = 10.00 m, A = 2.44 m, H = 2.44 m)
+    const dimGroup = new THREE.Group();
+    const dimLenMat = new THREE.LineBasicMaterial({ color: '#38bdf8' });
+    const dimWidthMat = new THREE.LineBasicMaterial({ color: '#fbbf24' });
+    const dimHeightMat = new THREE.LineBasicMaterial({ color: '#34d399' });
+
+    // Length (L = 10.00 m) above roof
+    const yDimLen = H + 0.95;
+    const lenLines = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-L * 0.5, yDimLen, 0),
+        new THREE.Vector3(L * 0.5, yDimLen, 0),
+        new THREE.Vector3(-L * 0.5, H + 0.1, 0),
+        new THREE.Vector3(-L * 0.5, yDimLen + 0.25, 0),
+        new THREE.Vector3(L * 0.5, H + 0.1, 0),
+        new THREE.Vector3(L * 0.5, yDimLen + 0.25, 0),
+      ]),
+      dimLenMat
+    );
+    dimGroup.add(lenLines);
+
+    const lenSprite = createDimensionSprite(
+      `L = ${L.toFixed(2)} m`,
+      '#38bdf8',
+      maxAnisotropy
+    );
+    lenSprite.position.set(0, yDimLen + 0.65, 0);
+    lenSprite.scale.set(2.8, 0.64, 1);
+    dimGroup.add(lenSprite);
+
+    // Width (A = 2.44 m) at ground level front-right
+    const xDimW = L * 0.5 + 1.05;
+    const wLines = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(xDimW, 0.05, -W * 0.5),
+        new THREE.Vector3(xDimW, 0.05, W * 0.5),
+        new THREE.Vector3(L * 0.5 + 0.45, 0.05, -W * 0.5),
+        new THREE.Vector3(xDimW + 0.25, 0.05, -W * 0.5),
+        new THREE.Vector3(L * 0.5 + 0.45, 0.05, W * 0.5),
+        new THREE.Vector3(xDimW + 0.25, 0.05, W * 0.5),
+      ]),
+      dimWidthMat
+    );
+    dimGroup.add(wLines);
+
+    const widthSprite = createDimensionSprite(
+      `A = ${W.toFixed(2)} m`,
+      '#fbbf24',
+      maxAnisotropy
+    );
+    widthSprite.position.set(xDimW + 1.25, 0.5, 0);
+    widthSprite.scale.set(2.6, 0.6, 1);
+    dimGroup.add(widthSprite);
+
+    // Height (H = 2.44 m) along front-left corner
+    const xDimH = -L * 0.5 - 1.05;
+    const zDimH = W * 0.5 + 0.35;
+    const hLines = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(xDimH, 0, zDimH),
+        new THREE.Vector3(xDimH, H, zDimH),
+        new THREE.Vector3(-L * 0.5, 0, zDimH),
+        new THREE.Vector3(xDimH - 0.25, 0, zDimH),
+        new THREE.Vector3(-L * 0.5, H, zDimH),
+        new THREE.Vector3(xDimH - 0.25, H, zDimH),
+      ]),
+      dimHeightMat
+    );
+    dimGroup.add(hLines);
+
+    const heightSprite = createDimensionSprite(
+      `H = ${H.toFixed(2)} m`,
+      '#34d399',
+      maxAnisotropy
+    );
+    heightSprite.position.set(xDimH - 1.25, H * 0.5, zDimH);
+    heightSprite.scale.set(2.6, 0.6, 1);
+    dimGroup.add(heightSprite);
+
+    fracGroup.add(dimGroup);
+
+    // OrbitControls & Camera Presets
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 3.2;
+    controls.maxDistance = maxDim * 3.6;
+
+    const getPresetVectors = (preset: FracCameraPresetId) => {
+      const midY = H * 0.48;
+      if (preset === 'side') {
+        return {
+          pos: new THREE.Vector3(0, midY * 1.15, maxDim * 1.15),
+          target: new THREE.Vector3(0, midY, 0),
+        };
+      }
+      if (preset === 'endA') {
+        return {
+          pos: new THREE.Vector3(-L * 0.98, H * 0.85, W * 1.15),
+          target: new THREE.Vector3(-L * 0.38, midY, 0),
+        };
+      }
+      if (preset === 'endB') {
+        return {
+          pos: new THREE.Vector3(L * 0.98, H * 0.85, W * 1.15),
+          target: new THREE.Vector3(L * 0.38, midY, 0),
+        };
+      }
+      if (preset === 'top') {
+        return {
+          pos: new THREE.Vector3(0, maxDim * 1.32, 0.01),
+          target: new THREE.Vector3(0, midY * 0.5, 0),
+        };
+      }
+      // Default Isometric matching Photo 1 panoramic perspective
+      return {
+        pos: new THREE.Vector3(-L * 0.66, H * 2.25, maxDim * 0.95),
+        target: new THREE.Vector3(0, midY, 0),
+      };
+    };
+
+    const initPose = getPresetVectors('iso');
+    camera.position.copy(initPose.pos);
+    controls.target.copy(initPose.target);
+    controls.update();
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
+    let frameId = 0;
+    let disposed = false;
+    let renderBusy = false;
+    let renderDirty = false;
+    let cameraTransitionActive = false;
+    let currentExplode = 0;
+    let currentFluidRatio = uiStateRef.current.fillPct / 100;
+    let lastTimeMs = performance.now();
+
+    const syncStaticToggles = () => {
+      const st = uiStateRef.current;
+      fullHull.visible = !st.cutawayMode;
+      cutHull.visible = st.cutawayMode;
+      fluidMesh.visible = st.cutawayMode || st.explodedView;
+      dimGroup.visible = st.showDimensions;
+      controls.autoRotate = st.autoRotate && !isSoftwareGl;
+      controls.autoRotateSpeed = 1.05;
+    };
+    syncStaticToggles();
+
+    const afterDraw = (cb: () => void) => {
+      if (disposed) return;
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (typeof gl.fenceSync === 'function') {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        const poll = () => {
+          if (disposed) {
+            if (sync) gl.deleteSync(sync);
+            return;
+          }
+          const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+          if (state === gl.UNSIGNALED) {
+            frameId = window.setTimeout(poll, 5);
+          } else {
+            if (sync) gl.deleteSync(sync);
+            frameId = window.setTimeout(cb, 80);
+          }
+        };
+        frameId = window.setTimeout(poll, 5);
+      } else {
+        frameId = window.setTimeout(cb, 80);
+      }
+    };
+
+    const requestRender = () => {
+      if (disposed) return;
+      if (renderBusy) {
+        renderDirty = true;
+        return;
+      }
+      renderBusy = true;
+      frameId = window.requestAnimationFrame(() => {
+        if (disposed) return;
+        renderDirty = false;
+        const now = performance.now();
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTimeMs) / 1000));
+        lastTimeMs = now;
+
+        syncStaticToggles();
+        const st = uiStateRef.current;
+
+        const targetExplode = st.explodedView ? 1 : 0;
+        currentExplode = THREE.MathUtils.damp(currentExplode, targetExplode, 7, dt);
+
+        const targetFluid = Math.max(0.08, Math.min(0.95, st.fillPct / 100));
+        currentFluidRatio = THREE.MathUtils.damp(currentFluidRatio, targetFluid, 8, dt);
+
+        // Exploded assembly separation across skid, hull, piping, ladder, and roof
+        const sep = currentExplode * 1.15;
+        hullGroup.position.y = sep * 0.45;
+        endAGroup.position.x = -sep * 0.65;
+        endBGroup.position.x = sep * 0.65;
+        roofGroup.position.y = H + sep * 1.25;
+
+        const usableFluidH = Math.max(0.18, (bodyH - 0.14) * currentFluidRatio);
+        fluidMesh.scale.set(1, usableFluidH, 1);
+        fluidMesh.position.y = skidH + 0.05 + sep * 0.45 + usableFluidH * 0.5;
+
+        let keepAnimating =
+          Math.abs(currentExplode - targetExplode) > 0.003 ||
+          Math.abs(currentFluidRatio - targetFluid) > 0.003 ||
+          (st.autoRotate && !isSoftwareGl);
+
+        if (cameraTransitionActive) {
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoalPos.x, 7, dt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoalPos.y, 7, dt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoalPos.z, 7, dt);
+          controls.target.x = THREE.MathUtils.damp(controls.target.x, _camGoalTarget.x, 7, dt);
+          controls.target.y = THREE.MathUtils.damp(controls.target.y, _camGoalTarget.y, 7, dt);
+          controls.target.z = THREE.MathUtils.damp(controls.target.z, _camGoalTarget.z, 7, dt);
+
+          _targetVec.copy(camera.position).sub(_camGoalPos);
+          if (_targetVec.lengthSq() < 0.015) {
+            cameraTransitionActive = false;
+          } else {
+            keepAnimating = true;
+          }
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+
+        const done = () => {
+          renderBusy = false;
+          if (!disposed && (renderDirty || keepAnimating)) {
+            requestRender();
+          }
+        };
+        if (isSoftwareGl) afterDraw(done);
+        else done();
+      });
+    };
+
+    const handleControlsStart = () => {
+      cameraTransitionActive = false;
+    };
+    const handleControlsChange = () => {
+      requestRender();
+    };
+    controls.addEventListener('start', handleControlsStart);
+    controls.addEventListener('change', handleControlsChange);
+
+    sceneControllerRef.current = {
+      applyPreset: (preset: FracCameraPresetId) => {
+        const pose = getPresetVectors(preset);
+        _camGoalPos.copy(pose.pos);
+        _camGoalTarget.copy(pose.target);
+        cameraTransitionActive = true;
+        requestRender();
+      },
+      requestRender,
+      syncVisibility: () => {
+        syncStaticToggles();
+        requestRender();
+      },
+    };
+
+    const handleResize = () => {
+      if (!container || disposed) return;
+      const w = Math.max(container.clientWidth, 280);
+      const h = Math.max(container.clientHeight, 260);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      requestRender();
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(container);
+    window.addEventListener('resize', handleResize);
+
+    requestRender();
+
+    return () => {
+      disposed = true;
+      sceneControllerRef.current = null;
+      window.cancelAnimationFrame(frameId);
+      window.clearTimeout(frameId);
+      window.removeEventListener('resize', handleResize);
+      resizeObserver?.disconnect();
+      controls.removeEventListener('start', handleControlsStart);
+      controls.removeEventListener('change', handleControlsChange);
+      controls.dispose();
+      envTarget.dispose();
+      disposeObject3DTree(scene);
+      renderer.dispose();
+      if (container.contains(renderer.domElement)) {
+        container.removeChild(renderer.domElement);
+      }
+    };
+  }, [fracTank]);
+
+  useEffect(() => {
+    sceneControllerRef.current?.syncVisibility();
+  }, [cutawayMode, showDimensions, explodedView, autoRotate, fillPct]);
+
+  const handleSelectPreset = (preset: FracCameraPresetId) => {
+    setActivePreset(preset);
+    sceneControllerRef.current?.applyPreset(preset);
+  };
+
+  return (
+    <div
+      className={`relative w-full overflow-hidden rounded-xl border border-slate-800 bg-[#0b1322] select-none ${
+        className || 'h-[430px] sm:h-[520px]'
+      }`}
+    >
+      {/* Isolated WebGL Canvas Container */}
+      <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+
+      {/* Minimal Top-Left Spec Badge (Zero Center Occlusion) */}
+      <div className="pointer-events-none absolute left-3 top-3 max-w-[calc(100%-24px)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 text-xs text-slate-100 shadow-lg">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono font-extrabold text-amber-300">{fracTank.displayCode}</span>
+          <span className="text-slate-500">·</span>
+          <span className="font-semibold text-white">5 Paños Soldados · Patín</span>
+          <span className="text-slate-500">·</span>
+          <span className="font-semibold text-sky-300">Asoc. {fracTank.linkedTankId}</span>
+        </div>
+        <div className="mt-0.5 font-mono text-[11px] text-slate-300 tabular-nums">
+          L {fracTank.lengthM.toFixed(2)}m · A {fracTank.widthM.toFixed(2)}m · H {fracTank.heightM.toFixed(2)}m ·{' '}
+          {fracTank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
+        </div>
+      </div>
+
+      {/* Collapsible Unified Bottom Control Dock */}
+      <div
+        className="absolute bottom-3 left-1/2 z-10 w-[min(940px,95%)] -translate-x-1/2 transition-transform duration-300"
+        style={{
+          transform: dockCollapsed ? 'translate(-50%, calc(100% - 34px))' : 'translate(-50%, 0)',
+        }}
+      >
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => setDockCollapsed((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-slate-700 bg-slate-900/95 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            {dockCollapsed ? (
+              <>
+                <ChevronUp className="h-3.5 w-3.5" />
+                <span>Mostrar Controles 3D</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-3.5 w-3.5" />
+                <span>Ocultar Controles</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-slate-700/90 bg-slate-950/95 p-2.5 text-xs text-slate-100 shadow-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Camera Presets */}
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { id: 'iso', label: 'Isométrica', icon: Compass },
+                  { id: 'side', label: 'Lateral 10m', icon: ArrowLeftRight },
+                  { id: 'endA', label: 'Cabezal A · Brida', icon: Eye },
+                  { id: 'endB', label: 'Cabezal B · Escalera', icon: Eye },
+                  { id: 'top', label: 'Planta', icon: Maximize2 },
+                ] as const
+              ).map((preset) => {
+                const Icon = preset.icon;
+                const active = activePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectPreset(preset.id)}
+                    className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* CAD Inspection Toggles */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCutawayMode((v) => !v)}
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  cutawayMode
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                <Scissors className="h-3.5 w-3.5" />
+                <span>Corte Interior</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExplodedView((v) => !v)}
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  explodedView
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>Despiece</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowDimensions((v) => !v)}
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  showDimensions
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                <Ruler className="h-3.5 w-3.5" />
+                <span>Cotas</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAutoRotate((v) => !v)}
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  autoRotate
+                    ? 'bg-sky-700 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Rotar</span>
+              </button>
+            </div>
+
+            {/* Product Fill Level Slider */}
+            <label className="flex items-center gap-2 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200">
+              <span>Nivel: {fillPct}%</span>
+              <input
+                type="range"
+                min={10}
+                max={95}
+                value={fillPct}
+                onChange={(e) => setFillPct(Number(e.target.value))}
+                className="h-1.5 w-20 cursor-pointer accent-amber-500"
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

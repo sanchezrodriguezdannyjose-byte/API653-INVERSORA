@@ -59,6 +59,7 @@ import {
   WorkOrder,
   getTankWindowsForStart,
 } from '../../data/activitiesData';
+import { StudioAssetId } from '../../data/fracTankData';
 import {
   ORG_CHART_NODES,
   ORG_CHART_NODE_BY_ID,
@@ -148,7 +149,7 @@ interface TanksModuleViewProps {
   tankApi653Evaluations?: TankApi653EvaluationsMap;
   onSelectWorkOrder: (wo: WorkOrder) => void;
   onOpenApi653Calculator?: (target?: Api653CalculatorContextTarget) => void;
-  onOpenTankDimensionsStudio?: (tankId: TankId) => void;
+  onOpenTankDimensionsStudio?: (tankId: StudioAssetId) => void;
 }
 
 export function TanksModuleView({
@@ -264,6 +265,16 @@ export function TanksModuleView({
               >
                 <Box className="h-3.5 w-3.5 text-sky-300" />
                 <span>Ver Dibujo 3D / 2D y Capacidades ({info.displayCode})</span>
+              </button>
+            )}
+            {onOpenTankDimensionsStudio && activeTank === 'T-23-03' && (
+              <button
+                type="button"
+                onClick={() => onOpenTankDimensionsStudio('FRAC-T23-03')}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-amber-600 bg-amber-700 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-amber-800"
+              >
+                <Box className="h-3.5 w-3.5 text-amber-200" />
+                <span>Ver Frac Tank T 23-03 (3D / 2D)</span>
               </button>
             )}
             <span className="text-[11px] font-medium text-slate-500">

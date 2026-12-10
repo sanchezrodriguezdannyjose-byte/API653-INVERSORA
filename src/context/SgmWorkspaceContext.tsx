@@ -9,6 +9,7 @@ import {
   useRef,
 } from 'react';
 import { ActivityArchetype, Modality, TankId, WorkOrder } from '../data/activitiesData';
+import { StudioAssetId } from '../data/fracTankData';
 import {
   EMPTY_ORDER_STATE,
   FieldStateMap,
@@ -131,7 +132,7 @@ export type SecondaryModalState =
   | { kind: 'guided_execution'; initialOtCode?: string }
   | { kind: 'qr_sync'; initialTab?: 'generar' | 'escanear' }
   | { kind: 'api653_calculator'; target?: Api653CalculatorContextTarget }
-  | { kind: 'tank_dimensions_studio'; initialTank?: TankId }
+  | { kind: 'tank_dimensions_studio'; initialTank?: StudioAssetId }
   | { kind: Exclude<SimpleSecondaryModalKind, 'api653_calculator'> }
   | {
       kind: 'device_print';
@@ -285,7 +286,7 @@ export type SgmWorkspaceAction =
     }
   | {
       type: 'OPEN_TANK_DIMENSIONS_STUDIO';
-      initialTank?: TankId;
+      initialTank?: StudioAssetId;
     }
   | {
       type: 'OPEN_SIMPLE_MODAL';
@@ -1005,7 +1006,7 @@ export interface SgmWorkspaceContextValue {
   openGuidedExecution: (initialOtCode?: string) => void;
   openQrSync: (initialTab?: 'generar' | 'escanear') => void;
   openApi653Calculator: (target?: Api653CalculatorContextTarget) => void;
-  openTankDimensionsStudio: (initialTank?: TankId) => void;
+  openTankDimensionsStudio: (initialTank?: StudioAssetId) => void;
   openSimpleModal: (kind: SimpleSecondaryModalKind) => void;
   openDevicePrint: (
     reportType: DevicePrintReportType,
@@ -1414,7 +1415,7 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const openTankDimensionsStudio = useCallback((initialTank?: TankId) => {
+  const openTankDimensionsStudio = useCallback((initialTank?: StudioAssetId) => {
     dispatch({ type: 'OPEN_TANK_DIMENSIONS_STUDIO', initialTank });
   }, []);
 

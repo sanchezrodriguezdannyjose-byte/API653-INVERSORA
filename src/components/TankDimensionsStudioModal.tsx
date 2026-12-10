@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Box,
+  Camera,
+  ChevronDown,
+  ChevronUp,
   Columns2,
   Download,
   FileText,
@@ -8,15 +11,18 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { INSTITUTIONAL_META, TANK_INFO, TankId } from '../data/activitiesData';
+import { INSTITUTIONAL_META, TANK_INFO } from '../data/activitiesData';
+import { FRAC_TANK_T2303, StudioAssetId } from '../data/fracTankData';
 import { DesignerCredit } from './DesignerCredit';
+import { FracTankThreeDViewer } from './FracTankThreeDViewer';
+import { FracTankTwoDBlueprint } from './FracTankTwoDBlueprint';
 import { OfficialLogo } from './OfficialLogo';
 import { TankThreeDViewer } from './TankThreeDViewer';
 import { TankTwoDBlueprint } from './TankTwoDBlueprint';
 
 interface TankDimensionsStudioModalProps {
   isOpen: boolean;
-  initialTank?: TankId;
+  initialTank?: StudioAssetId;
   onOpenPdfDoc?: () => void;
   onClose: () => void;
 }
@@ -29,17 +35,21 @@ export function TankDimensionsStudioModal({
   onOpenPdfDoc,
   onClose,
 }: TankDimensionsStudioModalProps) {
-  const [selectedTankId, setSelectedTankId] = useState<TankId>(
+  const [selectedAssetId, setSelectedAssetId] = useState<StudioAssetId>(
     initialTank ?? INSTITUTIONAL_META.tanques[0]
   );
   const [viewMode, setViewMode] = useState<StudioViewMode>('split');
   const [sharedFillPct, setSharedFillPct] = useState<number>(68);
+  const [showFracPhotos, setShowFracPhotos] = useState<boolean>(false);
 
   useEffect(() => {
     if (isOpen && initialTank) {
-      setSelectedTankId(initialTank);
+      setSelectedAssetId(initialTank);
+      if (initialTank === 'FRAC-T23-03' && viewMode === 'table') {
+        setViewMode('split');
+      }
     }
-  }, [isOpen, initialTank]);
+  }, [isOpen, initialTank, viewMode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -70,7 +80,11 @@ export function TankDimensionsStudioModal({
 
   if (!isOpen) return null;
 
-  const activeTank = TANK_INFO[selectedTankId] ?? TANK_INFO[INSTITUTIONAL_META.tanques[0]];
+  const isFracSelected = selectedAssetId === FRAC_TANK_T2303.id;
+  const activeTank =
+    selectedAssetId === FRAC_TANK_T2303.id
+      ? TANK_INFO[INSTITUTIONAL_META.tanques[0]]
+      : (TANK_INFO[selectedAssetId] ?? TANK_INFO[INSTITUTIONAL_META.tanques[0]]);
 
   return (
     <div
@@ -95,7 +109,7 @@ export function TankDimensionsStudioModal({
                 Dimensiones, Capacidades y Planos 3D / 2D — Tanques Planta Guatire
               </h2>
               <p className="truncate text-[11px] text-slate-300">
-                Planta de Distribución y Llenado Guatire, Edo. Miranda · 8 Tanques (T 23-01 a T 23-08) · Modelo CAD 3D y Plano Ortogonal 2D
+                Planta de Distribución y Llenado Guatire, Edo. Miranda · 8 Tanques (T 23-01 a T 23-08) + Frac Tank T 23-03 · Modelo CAD 3D y Plano Ortogonal 2D
               </p>
             </div>
           </div>
@@ -134,15 +148,15 @@ export function TankDimensionsStudioModal({
 
         {/* Tank Selector & View Mode Bar */}
         <div className="flex flex-col gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
-          {/* Tank Strip (8 Tanks) */}
+          {/* Tank Strip (8 Tanks + Unified Frac Tank T 23-03) */}
           <div className="flex flex-wrap items-center gap-1.5">
             {allTanks.map((t) => {
-              const active = t.id === selectedTankId;
+              const active = t.id === selectedAssetId;
               return (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setSelectedTankId(t.id)}
+                  onClick={() => setSelectedAssetId(t.id)}
                   className={`flex min-h-[36px] flex-col items-start justify-center rounded-md border px-2.5 py-1 text-left transition-colors ${
                     active
                       ? 'border-sky-600 bg-sky-700 text-white shadow-sm'
@@ -169,6 +183,38 @@ export function TankDimensionsStudioModal({
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedAssetId(FRAC_TANK_T2303.id);
+                if (viewMode === 'table') setViewMode('split');
+              }}
+              className={`flex min-h-[36px] flex-col items-start justify-center rounded-md border px-2.5 py-1 text-left transition-colors ${
+                isFracSelected
+                  ? 'border-amber-600 bg-amber-700 text-white shadow-sm'
+                  : 'border-amber-300 bg-amber-50/70 text-amber-950 hover:border-amber-500 hover:bg-amber-100'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                <span className="font-mono">{FRAC_TANK_T2303.displayCode}</span>
+                <span
+                  className={`text-[10px] font-semibold ${
+                    isFracSelected ? 'text-amber-100' : 'text-amber-700'
+                  }`}
+                >
+                  Frac Tank
+                </span>
+              </div>
+              <div
+                className={`font-mono text-[10px] tabular-nums ${
+                  isFracSelected ? 'text-amber-100' : 'text-amber-800'
+                }`}
+              >
+                {FRAC_TANK_T2303.lengthM.toFixed(0)}×{FRAC_TANK_T2303.widthM.toFixed(2)}×{FRAC_TANK_T2303.heightM.toFixed(2)}m ·{' '}
+                {Math.round(FRAC_TANK_T2303.volumeBarrels).toLocaleString('es-VE')} Bbl
+              </div>
+            </button>
           </div>
 
           {/* View Mode Switcher */}
@@ -205,78 +251,208 @@ export function TankDimensionsStudioModal({
         {/* Scrollable Workspace Content */}
         <div className="min-h-0 flex-1 overflow-y-auto bg-slate-100/70 p-3 sm:p-5">
           <div className="space-y-4">
-            {/* Selected Tank Quick Dimension & Capacity Strip */}
-            <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white text-xs sm:grid-cols-4 lg:grid-cols-8 lg:divide-y-0 tabular-nums">
-              <div className="px-3.5 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Tanque / Techo</div>
-                <div className="mt-0.5 font-mono font-bold text-slate-900">
-                  {activeTank.displayCode} · {activeTank.roofType}
+            {/* Selected Asset Quick Dimension & Capacity Strip */}
+            {isFracSelected ? (
+              <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-amber-200 bg-white text-xs sm:grid-cols-4 lg:grid-cols-8 lg:divide-y-0 tabular-nums">
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Equipo / Asoc.</div>
+                  <div className="mt-0.5 font-mono font-bold text-amber-900">
+                    {FRAC_TANK_T2303.displayCode} · {FRAC_TANK_T2303.linkedTankId}
+                  </div>
                 </div>
-              </div>
-              <div className="px-3.5 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Combustible</div>
-                <div className="mt-0.5 font-bold text-amber-800">{activeTank.fuelType}</div>
-              </div>
-              <div className="px-3.5 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Diámetro (m)</div>
-                <div className="mt-0.5 font-mono font-bold text-sky-800">
-                  {activeTank.diameterM} m
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Servicio</div>
+                  <div className="mt-0.5 truncate font-bold text-slate-900" title={FRAC_TANK_T2303.serviceType}>
+                    Saneamiento / Lodos
+                  </div>
                 </div>
-              </div>
-              <div className="px-3.5 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Radio (m)</div>
-                <div className="mt-0.5 font-mono font-bold text-amber-700">
-                  {activeTank.radiusM} m
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Largo (X)</div>
+                  <div className="mt-0.5 font-mono font-bold text-sky-800">
+                    {FRAC_TANK_T2303.lengthM.toFixed(2)} m
+                  </div>
                 </div>
-              </div>
-              <div className="px-3.5 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Altura (m)</div>
-                <div className="mt-0.5 font-mono font-bold text-emerald-700">
-                  {activeTank.heightM} m
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Ancho (Z)</div>
+                  <div className="mt-0.5 font-mono font-bold text-amber-700">
+                    {FRAC_TANK_T2303.widthM.toFixed(2)} m
+                  </div>
                 </div>
-              </div>
-              <div className="px-3.5 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Volumen m³</div>
-                <div className="mt-0.5 font-mono font-bold text-slate-900">
-                  {activeTank.volumeM3.toLocaleString('es-VE', { maximumFractionDigits: 5 })} m³
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Alto (Y)</div>
+                  <div className="mt-0.5 font-mono font-bold text-emerald-700">
+                    {FRAC_TANK_T2303.heightM.toFixed(2)} m
+                  </div>
                 </div>
-              </div>
-              <div className="px-3.5 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Volumen Litros</div>
-                <div className="mt-0.5 font-mono font-bold text-slate-900">
-                  {activeTank.volumeLiters.toLocaleString('es-VE', { maximumFractionDigits: 4 })} L
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Volumen m³</div>
+                  <div className="mt-0.5 font-mono font-bold text-slate-900">
+                    {FRAC_TANK_T2303.volumeM3.toLocaleString('es-VE', { maximumFractionDigits: 3 })} m³
+                  </div>
                 </div>
-              </div>
-              <div className="px-3.5 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Volumen Barriles</div>
-                <div className="mt-0.5 font-mono font-bold text-emerald-800">
-                  {activeTank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 5 })} Bbl
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Volumen Litros</div>
+                  <div className="mt-0.5 font-mono font-bold text-slate-900">
+                    {FRAC_TANK_T2303.volumeLiters.toLocaleString('es-VE', { maximumFractionDigits: 0 })} L
+                  </div>
                 </div>
-              </div>
-            </section>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Capacidad Bbl</div>
+                  <div className="mt-0.5 font-mono font-bold text-emerald-800">
+                    {FRAC_TANK_T2303.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <section className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white text-xs sm:grid-cols-4 lg:grid-cols-8 lg:divide-y-0 tabular-nums">
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Tanque / Techo</div>
+                  <div className="mt-0.5 font-mono font-bold text-slate-900">
+                    {activeTank.displayCode} · {activeTank.roofType}
+                  </div>
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Combustible</div>
+                  <div className="mt-0.5 font-bold text-amber-800">{activeTank.fuelType}</div>
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Diámetro (m)</div>
+                  <div className="mt-0.5 font-mono font-bold text-sky-800">
+                    {activeTank.diameterM} m
+                  </div>
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Radio (m)</div>
+                  <div className="mt-0.5 font-mono font-bold text-amber-700">
+                    {activeTank.radiusM} m
+                  </div>
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Altura (m)</div>
+                  <div className="mt-0.5 font-mono font-bold text-emerald-700">
+                    {activeTank.heightM} m
+                  </div>
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Volumen m³</div>
+                  <div className="mt-0.5 font-mono font-bold text-slate-900">
+                    {activeTank.volumeM3.toLocaleString('es-VE', { maximumFractionDigits: 5 })} m³
+                  </div>
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Volumen Litros</div>
+                  <div className="mt-0.5 font-mono font-bold text-slate-900">
+                    {activeTank.volumeLiters.toLocaleString('es-VE', { maximumFractionDigits: 4 })} L
+                  </div>
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Volumen Barriles</div>
+                  <div className="mt-0.5 font-mono font-bold text-emerald-800">
+                    {activeTank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 5 })} Bbl
+                  </div>
+                </div>
+              </section>
+            )}
 
             {/* Primary Visualizers */}
             {viewMode === 'split' && (
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                <TankThreeDViewer tank={activeTank} className="h-[430px] sm:h-[510px]" />
+                {isFracSelected ? (
+                  <>
+                    <FracTankThreeDViewer fracTank={FRAC_TANK_T2303} className="h-[430px] sm:h-[510px]" />
+                    <FracTankTwoDBlueprint
+                      fracTank={FRAC_TANK_T2303}
+                      fillPct={sharedFillPct}
+                      onChangeFillPct={setSharedFillPct}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <TankThreeDViewer tank={activeTank} className="h-[430px] sm:h-[510px]" />
+                    <TankTwoDBlueprint
+                      tank={activeTank}
+                      fillPct={sharedFillPct}
+                      onChangeFillPct={setSharedFillPct}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+
+            {viewMode === '3d' &&
+              (isFracSelected ? (
+                <FracTankThreeDViewer fracTank={FRAC_TANK_T2303} className="h-[500px] sm:h-[620px]" />
+              ) : (
+                <TankThreeDViewer tank={activeTank} className="h-[500px] sm:h-[620px]" />
+              ))}
+
+            {viewMode === '2d' &&
+              (isFracSelected ? (
+                <FracTankTwoDBlueprint
+                  fracTank={FRAC_TANK_T2303}
+                  fillPct={sharedFillPct}
+                  onChangeFillPct={setSharedFillPct}
+                />
+              ) : (
                 <TankTwoDBlueprint
                   tank={activeTank}
                   fillPct={sharedFillPct}
                   onChangeFillPct={setSharedFillPct}
                 />
-              </div>
-            )}
+              ))}
 
-            {viewMode === '3d' && (
-              <TankThreeDViewer tank={activeTank} className="h-[500px] sm:h-[620px]" />
-            )}
-
-            {viewMode === '2d' && (
-              <TankTwoDBlueprint
-                tank={activeTank}
-                fillPct={sharedFillPct}
-                onChangeFillPct={setSharedFillPct}
-              />
+            {/* Reference Photos Strip (Collapsible, only for Frac Tank T 23-03) */}
+            {isFracSelected && viewMode !== 'table' && (
+              <section className="overflow-hidden rounded-xl border border-amber-200 bg-white">
+                <button
+                  type="button"
+                  onClick={() => setShowFracPhotos((v) => !v)}
+                  className="flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors hover:bg-amber-50/70"
+                >
+                  <div className="flex items-center gap-2">
+                    <Camera className="h-4 w-4 text-amber-700" />
+                    <span className="text-xs font-bold text-slate-900">
+                      Fotos Base del Levantamiento — Frac Tank T 23-03 (4 Ángulos Unificados en 3D / 2D)
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
+                    {showFracPhotos ? (
+                      <>
+                        <span>Ocultar Fotos</span>
+                        <ChevronUp className="h-4 w-4" />
+                      </>
+                    ) : (
+                      <>
+                        <span>Ver 4 Ángulos</span>
+                        <ChevronDown className="h-4 w-4" />
+                      </>
+                    )}
+                  </span>
+                </button>
+                {showFracPhotos && (
+                  <div className="grid grid-cols-1 gap-3 border-t border-amber-100 bg-slate-50/60 p-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {FRAC_TANK_T2303.referencePhotos.map((photo) => (
+                      <figure
+                        key={photo.id}
+                        className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs"
+                      >
+                        <img
+                          src={photo.src}
+                          alt={photo.angleLabel}
+                          className="h-36 w-full object-cover"
+                          loading="lazy"
+                        />
+                        <figcaption className="p-2.5">
+                          <div className="text-[11px] font-bold text-slate-900">{photo.angleLabel}</div>
+                          <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">
+                            {photo.caption}
+                          </p>
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                )}
+              </section>
             )}
 
             {/* Complete Official PDF Table (Always visible in 'table' and below 'split' for full verification) */}
@@ -313,12 +489,12 @@ export function TankDimensionsStudioModal({
                     </thead>
                     <tbody className="divide-y divide-slate-200">
                       {allTanks.map((t) => {
-                        const isSelected = t.id === selectedTankId;
+                        const isSelected = t.id === selectedAssetId;
                         return (
                           <tr
                             key={t.id}
                             onClick={() => {
-                              setSelectedTankId(t.id);
+                              setSelectedAssetId(t.id);
                               if (viewMode === 'table') setViewMode('split');
                             }}
                             className={`cursor-pointer transition-colors ${
