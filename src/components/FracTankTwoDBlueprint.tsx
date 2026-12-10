@@ -457,22 +457,22 @@ export function FracTankTwoDBlueprint({
             );
           })}
 
-          {/* Center Stencil Emblem */}
+          {/* Center Stencil Emblem (White High-Contrast) */}
           <rect
-            x={geom.sideLeft + geom.sideW * 0.5 - 52}
-            y={geom.sideTopY + 26}
-            width={104}
-            height={28}
+            x={geom.sideLeft + geom.sideW * 0.5 - 56}
+            y={geom.sideTopY + 24}
+            width={112}
+            height={30}
             rx="3"
-            fill="none"
-            stroke={palette.oxideAccent}
-            strokeWidth="1.1"
+            fill={isBlueprint ? 'rgba(0, 0, 0, 0.22)' : '#7b3b31'}
+            stroke="#ffffff"
+            strokeWidth="1.2"
           />
           <text
             x={geom.sideLeft + geom.sideW * 0.5}
-            y={geom.sideTopY + 38}
+            y={geom.sideTopY + 37}
             textAnchor="middle"
-            fill={palette.oxideAccent}
+            fill="#ffffff"
             fontSize="7.5"
             fontWeight="700"
             fontFamily="system-ui, sans-serif"
@@ -481,9 +481,9 @@ export function FracTankTwoDBlueprint({
           </text>
           <text
             x={geom.sideLeft + geom.sideW * 0.5}
-            y={geom.sideTopY + 49}
+            y={geom.sideTopY + 48}
             textAnchor="middle"
-            fill={palette.oxideAccent}
+            fill="#ffffff"
             fontSize="7"
             fontWeight="700"
             fontFamily="ui-monospace, monospace"
@@ -933,13 +933,23 @@ export function FracTankTwoDBlueprint({
             stroke={palette.pipeGray}
             strokeWidth="2.5"
           />
-          {/* Stencil Logo End A */}
+          {/* Stencil Logo End A (White) */}
+          <rect
+            x={geom.endALeft + 10}
+            y={geom.endATopY + 35}
+            width={52}
+            height={14}
+            rx="2"
+            fill={isBlueprint ? 'rgba(0, 0, 0, 0.22)' : '#7b3b31'}
+            stroke="#ffffff"
+            strokeWidth="0.9"
+          />
           <text
             x={geom.endALeft + 36}
-            y={geom.endATopY + 46}
+            y={geom.endATopY + 44.5}
             textAnchor="middle"
-            fill={palette.oxideAccent}
-            fontSize="7"
+            fill="#ffffff"
+            fontSize="6.8"
             fontWeight="700"
           >
             LA EXPERTA
@@ -1019,6 +1029,28 @@ export function FracTankTwoDBlueprint({
               );
             })}
           </g>
+
+          {/* Stencil Logo End B (White) */}
+          <rect
+            x={geom.endBLeft + geom.endBoxW - 58}
+            y={geom.endBTopY + 14}
+            width={48}
+            height={14}
+            rx="2"
+            fill={isBlueprint ? 'rgba(0, 0, 0, 0.22)' : '#7b3b31'}
+            stroke="#ffffff"
+            strokeWidth="0.9"
+          />
+          <text
+            x={geom.endBLeft + geom.endBoxW - 34}
+            y={geom.endBTopY + 23.5}
+            textAnchor="middle"
+            fill="#ffffff"
+            fontSize="6.5"
+            fontWeight="700"
+          >
+            LA EXPERTA
+          </text>
 
           {/* Bottom-Right Discharge Valve + Coupler */}
           <circle

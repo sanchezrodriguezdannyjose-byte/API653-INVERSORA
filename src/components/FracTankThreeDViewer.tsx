@@ -54,8 +54,13 @@ function drawCorporateStencil(
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
 
-  // Dark crimson stencil matching the field photos
-  const stencilColor = 'rgba(105, 22, 22, 0.88)';
+  // Crisp white corporate stencil over reddish-brown oxide primer
+  const stencilColor = 'rgba(255, 255, 255, 0.96)';
+  ctx.shadowColor = 'rgba(20, 8, 6, 0.52)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 1.5;
+
   ctx.strokeStyle = stencilColor;
   ctx.fillStyle = stencilColor;
   ctx.lineWidth = 3.2;
