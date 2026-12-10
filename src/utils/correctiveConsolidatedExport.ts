@@ -40,6 +40,7 @@ import {
   formatYmdToSpanishWithWeekday,
   getResolvedChronologicalRows,
   getResolvedKpiHighlights,
+  resolveImageSourceToDataUrl,
 } from './correctiveReportsHistory';
 import { listAllEvidences, optimizeCapturedImage } from './evidenceStorage';
 import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
@@ -203,9 +204,10 @@ export async function gatherCorrectivePhotoWitnesses(params: {
   const seenIds = new Set<string>();
 
   const scopedReports = reports.filter((r) => doesReportMatchScope(r, scopeAsset));
-  scopedReports.forEach((rep) => {
-    (rep.photoWitnesses ?? []).forEach((w) => {
-      if (seenIds.has(w.id)) return;
+  for (const rep of scopedReports) {
+    for (const w of rep.photoWitnesses ?? []) {
+      if (seenIds.has(w.id)) continue;
+      const resolvedDataUrl = (await resolveImageSourceToDataUrl(w.dataUrl)) ?? w.dataUrl;
       seenIds.add(w.id);
       collected.push({
         id: w.id,
@@ -216,12 +218,12 @@ export async function gatherCorrectivePhotoWitnesses(params: {
         tank: rep.asset,
         otCode: w.otCode,
         capturedAt: w.capturedAt,
-        dataUrl: w.dataUrl,
+        dataUrl: resolvedDataUrl,
         width: w.width ?? 960,
         height: w.height ?? 720,
       });
-    });
-  });
+    }
+  }
 
   const correctiveOtCodes = new Set(
     workOrders
@@ -1044,8 +1046,8 @@ export async function generateCorrectiveSingleDocxBlob(
   report: CorrectiveMaintenanceReportRecord,
   extraPhotos: ConsolidatedCorrectivePhoto[] = []
 ): Promise<Blob> {
-  const reportPhotos: ConsolidatedCorrectivePhoto[] = [
-    ...(report.photoWitnesses ?? []).map((w) => ({
+  const resolvedWitnessPhotos: ConsolidatedCorrectivePhoto[] = await Promise.all(
+    (report.photoWitnesses ?? []).map(async (w) => ({
       id: w.id,
       source: 'report_attachment' as const,
       title: w.title,
@@ -1054,13 +1056,24 @@ export async function generateCorrectiveSingleDocxBlob(
       tank: report.asset,
       otCode: w.otCode,
       capturedAt: w.capturedAt,
-      dataUrl: w.dataUrl,
+      dataUrl: (await resolveImageSourceToDataUrl(w.dataUrl)) ?? w.dataUrl,
       width: w.width ?? 960,
       height: w.height ?? 720,
-    })),
-    ...extraPhotos.filter(
-      (ep) => !(report.photoWitnesses ?? []).some((w) => w.id === ep.id)
-    ),
+    }))
+  );
+
+  const resolvedExtraPhotos: ConsolidatedCorrectivePhoto[] = await Promise.all(
+    extraPhotos
+      .filter((ep) => !(report.photoWitnesses ?? []).some((w) => w.id === ep.id))
+      .map(async (ep) => ({
+        ...ep,
+        dataUrl: (await resolveImageSourceToDataUrl(ep.dataUrl)) ?? ep.dataUrl,
+      }))
+  );
+
+  const reportPhotos: ConsolidatedCorrectivePhoto[] = [
+    ...resolvedWitnessPhotos,
+    ...resolvedExtraPhotos,
   ];
 
   const companyFull = (report.contractor || 'INVERSORA LA EXPERTA B.G., C.A.').toUpperCase();
@@ -1608,11 +1621,46 @@ export async function generateCorrectiveSingleDocxBlob(
     kpiStripTable,
     makeOfficialSectionHeading('2. DESGLOSE CRONOLÓGICO DE ACTIVIDADES Y AVANCES'),
     chronologicalTable,
+  ];
+
+  if (report.technicalInventory && report.technicalInventory.rows.length > 0) {
+    const invTable = new Table({
+      width: { size: 9720, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [700, 2320, 2400, 4300],
+      rows: [
+        new TableRow({
+          tableHeader: true,
+          children: [
+            makeCell({ text: 'N°', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 700 }),
+            makeCell({ text: 'Componente / Accesorio', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 2320 }),
+            makeCell({ text: 'Especificación Identificada', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 2400 }),
+            makeCell({ text: 'Condición Física y Acción Requerida', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 4300 }),
+          ],
+        }),
+        ...report.technicalInventory.rows.map(
+          (r) =>
+            new TableRow({
+              cantSplit: true,
+              children: [
+                makeCell({ text: r.item, bold: true, align: AlignmentType.CENTER, widthDxa: 700 }),
+                makeCell({ text: r.component, bold: true, fontSizeHalfPt: 17, widthDxa: 2320 }),
+                makeCell({ text: r.specification, fontSizeHalfPt: 17, widthDxa: 2400 }),
+                makeCell({ text: r.conditionAction, fontSizeHalfPt: 17, widthDxa: 4300 }),
+              ],
+            })
+        ),
+      ],
+    });
+    children.push(makeOfficialSectionHeading(report.technicalInventory.title), invTable);
+  }
+
+  children.push(
     new Paragraph({ spacing: { before: 100, after: 40 }, children: [] }),
     amberNoteTable,
     makeOfficialSectionHeading('3. REGISTRO FOTOGRÁFICO DE ACTIVIDADES'),
-    photosTableDocx,
-  ];
+    photosTableDocx
+  );
 
   const hasSludgeData = report.sludgeMovements.some((s) => s.volumeM3 > 0);
   if (hasSludgeData) {
@@ -1647,6 +1695,48 @@ export async function generateCorrectiveSingleDocxBlob(
     children.push(
       makeOfficialSectionHeading('4. BALANCE VOLUMÉTRICO DE MOVIMIENTO DE LODOS'),
       sludgeTable
+    );
+  }
+
+  if (report.includeApprovalSignatures) {
+    const planningSignatory =
+      report.planningSihoLabel || report.plannerCoord || INSTITUTIONAL_META.planificador;
+    const approvalTable = new Table({
+      width: { size: 9720, type: WidthType.DXA },
+      layout: TableLayoutType.FIXED,
+      columnWidths: [3240, 3240, 3240],
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [
+            makeCell({
+              text: `Elaborado por:\n\n\n___________________________\n${report.technicalResidency}\nIngeniero Residente en Planta\n${report.contractor}`,
+              bold: false,
+              fontSizeHalfPt: 16,
+              align: AlignmentType.CENTER,
+              widthDxa: 3240,
+            }),
+            makeCell({
+              text: `Revisado por (Planificación / SIHO):\n\n\n___________________________\n${planningSignatory}\nPlanificación y Seguridad Industrial\n${report.contractor}`,
+              bold: false,
+              fontSizeHalfPt: 16,
+              align: AlignmentType.CENTER,
+              widthDxa: 3240,
+            }),
+            makeCell({
+              text: `Aprobado por:\n\n\n___________________________\n${report.managementCoord}\nGerente de Operaciones\n${report.contractor}`,
+              bold: false,
+              fontSizeHalfPt: 16,
+              align: AlignmentType.CENTER,
+              widthDxa: 3240,
+            }),
+          ],
+        }),
+      ],
+    });
+    children.push(
+      new Paragraph({ spacing: { before: 140, after: 40 }, children: [] }),
+      approvalTable
     );
   }
 

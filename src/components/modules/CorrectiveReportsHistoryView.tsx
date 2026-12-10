@@ -400,7 +400,7 @@ export function CorrectiveReportsHistoryView({
           blob = new Blob([buffer], { type: 'application/pdf' });
           bytes = new Uint8Array(buffer.slice(0));
         } else {
-          blob = generateCorrectiveReportPdfBlob(selectedReport);
+          blob = await generateCorrectiveReportPdfBlob(selectedReport);
           const arrBuf = await blob.arrayBuffer();
           bytes = new Uint8Array(arrBuf);
         }
@@ -503,7 +503,7 @@ export function CorrectiveReportsHistoryView({
     };
   }, [detailTab, pdfDoc, pdfCurrentPage, pdfZoomScale, stageWidth]);
 
-  const handleDownloadReportPdf = useCallback((report: CorrectiveMaintenanceReportRecord) => {
+  const handleDownloadReportPdf = useCallback(async (report: CorrectiveMaintenanceReportRecord) => {
     const filename =
       report.pdfFilename || `${report.code}-${report.asset.replace(/\s+/g, '_')}.pdf`;
 
@@ -522,33 +522,24 @@ export function CorrectiveReportsHistoryView({
     }
 
     if (report.pdfPath) {
-      void fetchPdfWithOfflineCache(report.pdfPath)
-        .then(({ buffer }) => {
-          const blob = new Blob([buffer], { type: 'application/pdf' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-        })
-        .catch(() => {
-          const fallback = generateCorrectiveReportPdfBlob(report);
-          const url = URL.createObjectURL(fallback);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-        });
-      return;
+      try {
+        const { buffer } = await fetchPdfWithOfflineCache(report.pdfPath);
+        const blob = new Blob([buffer], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+        return;
+      } catch {
+        // Fallback to generated official PDF below
+      }
     }
 
-    const generated = generateCorrectiveReportPdfBlob(report);
+    const generated = await generateCorrectiveReportPdfBlob(report);
     const url = URL.createObjectURL(generated);
     const a = document.createElement('a');
     a.href = url;
@@ -608,6 +599,7 @@ export function CorrectiveReportsHistoryView({
             `${report.asset} ${report.activeFrontsLabel ?? ''} ${report.installationArea ?? ''}`
           );
           const matchingOtPhotos = availablePhotos.filter((p) => {
+            if (p.source !== 'ot_evidence') return false;
             const photoTanks = extractCanonicalTankCodes(`${p.tank} ${p.location}`);
             if (reportTanks.length > 0 && photoTanks.length > 0) {
               return photoTanks.some((pt) => reportTanks.includes(pt));
@@ -978,6 +970,8 @@ export function CorrectiveReportsHistoryView({
       kpiHighlights: formKpiCards.slice(0, 3),
       chronologicalActivities: cleanChronoRows,
       environmentalContinuityNote: formEnvironmentalNote.trim(),
+      technicalInventory: existing?.technicalInventory,
+      includeApprovalSignatures: existing?.includeApprovalSignatures,
       referencePdfPath: existing?.referencePdfPath,
       activities: derivedActivities,
       sludgeMovements,
@@ -995,6 +989,7 @@ export function CorrectiveReportsHistoryView({
         formAttachedPdfName ||
         `${formCode.trim()}-${formAsset.trim().replace(/[^A-Za-z0-9_-]+/g, '_')}.pdf`,
       isOfficialSeed: existing?.isOfficialSeed ?? false,
+      seedVersion: existing?.seedVersion,
       createdAt: existing?.createdAt ?? nowIso,
       updatedAt: nowIso,
     };
@@ -1018,7 +1013,7 @@ export function CorrectiveReportsHistoryView({
     );
 
     if (afterSave === 'pdf') {
-      handleDownloadReportPdf(built);
+      await handleDownloadReportPdf(built);
     } else if (afterSave === 'docx') {
       await handleDownloadReportWord(built);
     }
@@ -1471,7 +1466,7 @@ export function CorrectiveReportsHistoryView({
                     )}
                     <button
                       type="button"
-                      onClick={() => handleDownloadReportPdf(selectedReport)}
+                      onClick={() => void handleDownloadReportPdf(selectedReport)}
                       className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800"
                     >
                       <Download className="h-3.5 w-3.5" />
@@ -1733,6 +1728,53 @@ export function CorrectiveReportsHistoryView({
                       </table>
                     </div>
 
+                    {selectedReport.technicalInventory &&
+                      selectedReport.technicalInventory.rows.length > 0 && (
+                        <div className="space-y-2.5 pt-2">
+                          <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                            {selectedReport.technicalInventory.title}
+                          </h4>
+                          <div className="overflow-x-auto rounded border border-slate-300">
+                            <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+                              <thead>
+                                <tr className="bg-sky-950 text-[11px] font-bold text-white">
+                                  <th className="w-12 border-r border-sky-800 px-3 py-2 text-center">
+                                    N°
+                                  </th>
+                                  <th className="w-56 border-r border-sky-800 px-3 py-2">
+                                    Componente / Accesorio
+                                  </th>
+                                  <th className="w-56 border-r border-sky-800 px-3 py-2">
+                                    Especificación Identificada
+                                  </th>
+                                  <th className="px-3 py-2">
+                                    Condición Física y Acción Requerida
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200 bg-white">
+                                {selectedReport.technicalInventory.rows.map((row) => (
+                                  <tr key={`${row.item}-${row.component}`}>
+                                    <td className="border-r border-slate-200 px-3 py-2 text-center font-mono font-bold text-slate-800">
+                                      {row.item}
+                                    </td>
+                                    <td className="border-r border-slate-200 px-3 py-2 font-semibold text-slate-900">
+                                      {row.component}
+                                    </td>
+                                    <td className="border-r border-slate-200 px-3 py-2 font-mono text-[11px] text-slate-800">
+                                      {row.specification}
+                                    </td>
+                                    <td className="px-3 py-2 leading-relaxed text-slate-700">
+                                      {row.conditionAction}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
                     {(selectedReport.environmentalContinuityNote ||
                       selectedReport.fieldEvidence.sihoConditions) && (
                       <div className="rounded border border-amber-600 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
@@ -1917,6 +1959,53 @@ export function CorrectiveReportsHistoryView({
                             ))}
                           </tbody>
                         </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedReport.includeApprovalSignatures && (
+                    <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50/70 text-center text-xs sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                      <div className="px-4 py-4">
+                        <div className="text-[11px] font-semibold text-slate-600">
+                          Elaborado por:
+                        </div>
+                        <div className="mt-7 border-t border-slate-400 pt-1.5 font-bold text-slate-900">
+                          {selectedReport.technicalResidency}
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          Ingeniero Residente en Planta
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {selectedReport.contractor}
+                        </div>
+                      </div>
+                      <div className="px-4 py-4">
+                        <div className="text-[11px] font-semibold text-slate-600">
+                          Revisado por (Planificación / SIHO):
+                        </div>
+                        <div className="mt-7 border-t border-slate-400 pt-1.5 font-bold text-slate-900">
+                          {selectedReport.planningSihoLabel ||
+                            selectedReport.plannerCoord ||
+                            INSTITUTIONAL_META.planificador}
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          Planificación y Seguridad Industrial
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {selectedReport.contractor}
+                        </div>
+                      </div>
+                      <div className="px-4 py-4">
+                        <div className="text-[11px] font-semibold text-slate-600">
+                          Aprobado por:
+                        </div>
+                        <div className="mt-7 border-t border-slate-400 pt-1.5 font-bold text-slate-900">
+                          {selectedReport.managementCoord}
+                        </div>
+                        <div className="text-[11px] text-slate-600">Gerente de Operaciones</div>
+                        <div className="text-[10px] text-slate-500">
+                          {selectedReport.contractor}
+                        </div>
                       </div>
                     </div>
                   )}

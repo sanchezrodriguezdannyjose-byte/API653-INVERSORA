@@ -14,6 +14,36 @@ export const OFFICIAL_DAILY_ACTIVITIES_PDF_PATH = withBaseUrl(
   'assets/aistudio/REPORTE_DIARIO_DE_ACTIVIDADES__c2ce25a9.pdf'
 );
 
+export const OFFICIAL_DAILY_ACTIVITIES_2026_12_10_PDF_PATH = withBaseUrl(
+  'assets/aistudio/REPORTE_DIARIO_ACTIVIDADES_10_12_2026__1__2287e739.pdf'
+);
+
+const imageDataUrlCache = new Map<string, string>();
+
+export async function resolveImageSourceToDataUrl(src: string): Promise<string | null> {
+  if (!src) return null;
+  if (src.startsWith('data:')) return src;
+  const cached = imageDataUrlCache.get(src);
+  if (cached) return cached;
+  try {
+    const res = await fetch(src);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const dataUrl = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    if (dataUrl) {
+      imageDataUrlCache.set(src, dataUrl);
+    }
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
 export interface CorrectiveActivityItem {
   item: string;
   activity: string;
@@ -36,6 +66,18 @@ export interface DailyKpiHighlightCard {
   title: string;
   subtitle: string;
   tone?: 'alert' | 'ok' | 'neutral';
+}
+
+export interface TechnicalInventoryRow {
+  item: string;
+  component: string;
+  specification: string;
+  conditionAction: string;
+}
+
+export interface TechnicalInventorySection {
+  title: string;
+  rows: TechnicalInventoryRow[];
 }
 
 export interface SludgeMovementRow {
@@ -93,6 +135,8 @@ export interface CorrectiveMaintenanceReportRecord {
   kpiHighlights?: DailyKpiHighlightCard[];
   chronologicalActivities?: ChronologicalDailyActivityRow[];
   environmentalContinuityNote?: string;
+  technicalInventory?: TechnicalInventorySection;
+  includeApprovalSignatures?: boolean;
   referencePdfPath?: string;
   // Legacy / Sludge fields
   activities: CorrectiveActivityItem[];
@@ -104,11 +148,304 @@ export interface CorrectiveMaintenanceReportRecord {
   pdfFilename?: string;
   pdfDataUrl?: string;
   isOfficialSeed?: boolean;
+  seedVersion?: number;
   createdAt: string;
   updatedAt: string;
 }
 
+const REPORT_2026_12_10_PHOTOS: CorrectivePhotoWitness[] = [
+  { id: 'rep-20261210-f01', title: 'Logística y Seguridad Vial (T23-01)', location: 'Logística y Seguridad Vial (T23-01)', description: 'Personal con EPP completo verificando conos viales, barreras de seguridad y termos en camión de plataforma junto al tanque.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_01.jpg'), width: 214, height: 380 },
+  { id: 'rep-20261210-f02', title: 'Remoción Mecánica Fibra de Vidrio (T23-01)', location: 'Remoción Mecánica Fibra de Vidrio (T23-01)', description: 'Detalle del picado y escarificación mecánica del revestimiento de fibra de vidrio en el fondo interno del Tanque T23-01.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_02.jpg'), width: 214, height: 380 },
+  { id: 'rep-20261210-f03', title: 'Cuadrilla en Fondo Interno (T23-01)', location: 'Cuadrilla en Fondo Interno (T23-01)', description: 'Operarios con braga ignífuga, casco y mascarilla ejecutando remoción alrededor de columnas internas bajo iluminación artificial.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_03.jpg'), width: 214, height: 380 },
+  { id: 'rep-20261210-f04', title: 'Avance de Escarificación en Piso (T23-01)', location: 'Avance de Escarificación en Piso (T23-01)', description: 'Vista del área de trabajo iluminada con reflectores y extracción forzada durante el picado continuo de fibra de vidrio.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_04.jpg'), width: 214, height: 380 },
+  { id: 'rep-20261210-f05', title: 'Limpieza Perimetral y Recolección (T23-01)', location: 'Limpieza Perimetral y Recolección (T23-01)', description: 'Operarios recolectando residuos escarificados en tobos junto a la envolvente interna y tubería del Tanque T23-01.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_05.jpg'), width: 214, height: 380 },
+  { id: 'rep-20261210-f06', title: 'Patio de Unidades (Flota Vacuum)', location: 'Patio de Unidades (Flota Vacuum)', description: 'Vista general de unidades cisterna vacuum roja/plata y batea naranja durante jornada de limpieza con personal en traje Tyvek.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_06.jpg'), width: 507, height: 380 },
+  { id: 'rep-20261210-f07', title: 'Identificación Unidad Vacuum (RACDA)', location: 'Identificación Unidad Vacuum (RACDA)', description: 'Cisterna vacuum de Inversora La Experta B.G., C.A. (RIF J-410856882, RACDA N° 03-04-RTMDP-2025-12949) tras lavado a presión.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_07.jpg'), width: 520, height: 293 },
+  { id: 'rep-20261210-f08', title: 'Batea Naranja Placa A94CT1D', location: 'Batea Naranja Placa A94CT1D', description: 'Vista trasera de unidad batea con registro RACDA N° 03-04-RTMDP-2025-12949, placas A94CT1D y señalización vial reglamentaria.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_08.jpg'), width: 507, height: 380 },
+  { id: 'rep-20261210-f09', title: 'Interior de Tolva (Antes de Limpieza)', location: 'Interior de Tolva (Antes de Limpieza)', description: 'Inspección interna de la batea evidenciando acumulación de residuos sólidos y sedimentos adheridos previo al saneamiento.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_09.jpg'), width: 285, height: 380 },
+  { id: 'rep-20261210-f10', title: 'Remoción Manual de Sedimentos en Tolva', location: 'Remoción Manual de Sedimentos en Tolva', description: 'Extracción y rascado manual con pala de residuos sólidos acumulados en el piso interno de la batea A94CT1D.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_10.jpg'), width: 285, height: 380 },
+  { id: 'rep-20261210-f11', title: 'Lavado y Fregado Externo (Tyvek)', location: 'Lavado y Fregado Externo (Tyvek)', description: 'Operario equipado con traje Tyvek aplicando solución desengrasante y cepillado manual sobre paneles laterales de la batea.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_11.jpg'), width: 507, height: 380 },
+  { id: 'rep-20261210-f12', title: 'Enjuague a Presión en Batea A94CT1D', location: 'Enjuague a Presión en Batea A94CT1D', description: 'Drenaje y enjuague externo de compuertas laterales, bastidor y tren de rodaje de la batea naranja.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_12.jpg'), width: 520, height: 293 },
+  { id: 'rep-20261210-f13', title: 'Inspección Tren Trasero Batea A94CT1D', location: 'Inspección Tren Trasero Batea A94CT1D', description: 'Verificación de limpieza en ejes, neumáticos, guardabarros y mecanismo de cierre de compuerta trasera de la batea.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_13.jpg'), width: 507, height: 380 },
+  { id: 'rep-20261210-f14', title: 'Señalización NFPA y RACDA en Batea', location: 'Señalización NFPA y RACDA en Batea', description: 'Verificación de rombo de seguridad NFPA (1-1-0-9) y marcaje RACDA tras culminar el lavado externo de la unidad.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_14.jpg'), width: 507, height: 380 },
+  { id: 'rep-20261210-f15', title: 'Descontaminación Unidad Vacuum Negra', location: 'Descontaminación Unidad Vacuum Negra', description: 'Cuadrilla de tres operarios con trajes Tyvek y guantes químicos realizando limpieza en compuerta trasera y mangueras.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_15.jpg'), width: 507, height: 380 },
+  { id: 'rep-20261210-f16', title: 'Lavado Superior Unidad Vacuum Negra', location: 'Lavado Superior Unidad Vacuum Negra', description: 'Operario con traje Tyvek inspeccionando y lavando válvulas superiores y conexiones de carga desde plataforma trasera.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_16.jpg'), width: 507, height: 380 },
+  { id: 'rep-20261210-f17', title: 'Tanque T23-04 (Vista General Exterior)', location: 'Tanque T23-04 (Vista General Exterior)', description: 'Identificación exterior del Tanque T-23-04, escalera helicoidal de acceso, plataforma superior y boca de visita inferior.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_17.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f18', title: 'Línea Vertical y Unión Bridada (T23-04)', location: 'Línea Vertical y Unión Bridada (T23-04)', description: 'Tubería vertical naranja adosada a la envolvente del Tanque T23-04 con soporte, unión bridada y codos de 90° en la base.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_18.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f19', title: 'Cajetín y Línea Galvanizada Auxiliar', location: 'Cajetín y Línea Galvanizada Auxiliar', description: 'Cajetín metálico con oxidación interna, tubería galvanizada roscada con codo de 90° y acople hacia válvula bridada.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_19.jpg'), width: 520, height: 234 },
+  { id: 'rep-20261210-f20', title: 'Válvula Compuerta OS&Y Auxiliar', location: 'Válvula Compuerta OS&Y Auxiliar', description: 'Válvula de compuerta vástago saliente (OS&Y) con volante metálico en línea galvanizada auxiliar; corrosión en vástago.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_20.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f21', title: 'Vista Superior Válvula OS&Y Roscada', location: 'Vista Superior Válvula OS&Y Roscada', description: 'Inspección superior de válvula de compuerta roscada evidenciando oxidación en bonete, pernos y volante de maniobra.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_21.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f22', title: 'Válvula Compuerta MAP ANACO con Cadena', location: 'Válvula Compuerta MAP ANACO con Cadena', description: 'Válvula de compuerta bridada marca MAP ANACO con operador de cadena; signos de oxidación en bonete y espárragos.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_22.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f23', title: 'Válvula de Bola Bridada en Boquilla', location: 'Válvula de Bola Bridada en Boquilla', description: 'Válvula esférica bridada con palanca acoplada a boquilla inferior del Tanque T23-04 con placa de refuerzo.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_23.jpg'), width: 520, height: 234 },
+  { id: 'rep-20261210-f24', title: 'Marcaje Fundición Válvula ACV (DN 150)', location: 'Marcaje Fundición Válvula ACV (DN 150)', description: 'Detalle de cuerpo fundido indicando marca ACV, material acero al carbono WCB y diámetro nominal DN 150 (6").', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_24.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f25', title: 'Especificación Clase 150 WCB (Válvula Bola)', location: 'Especificación Clase 150 WCB (Válvula Bola)', description: 'Detalle lateral de fundición confirmando rating Clase 150 (ANSI 150#) y aleación WCB en válvula de boquilla.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_25.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f26', title: "Boquilla Drenaje 'AGUA TECHO' (T23-04)", location: "Boquilla Drenaje 'AGUA TECHO' (T23-04)", description: 'Válvula de bola bridada Clase 150 en descarga libre de drenaje de agua de techo hacia canaleta perimetral.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_26.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f27', title: 'Válvula Compuerta 20" y Bypass (Entrada)', location: 'Válvula Compuerta 20" y Bypass (Entrada)', description: 'Válvula principal bridada ACV VEN 20" Clase 150 WCB bajo plataforma metálica con circuito bypass galvanizado.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_27.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f28', title: 'Detalle Circuito Bypass y Válvulas OS&Y', location: 'Detalle Circuito Bypass y Válvulas OS&Y', description: 'Válvulas de compuerta auxiliares vástago saliente y uniones universales en línea de igualación de presiones.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_28.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f29', title: 'Línea de Entrada Principal (T23-04)', location: 'Línea de Entrada Principal (T23-04)', description: 'Vista frontal de acometida principal de entrada con válvula de compuerta OS&Y de gran diámetro y arreglos auxiliares.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_29.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f30', title: 'Línea de Salida Principal (T23-04)', location: 'Línea de Salida Principal (T23-04)', description: 'Vista general de línea de salida con válvula de compuerta bridada ACV VEN 14" Clase 150 y sistema de bypass.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_30.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f31', title: 'Identificación Fundición Válvula 20" (H69)', location: 'Identificación Fundición Válvula 20" (H69)', description: 'Detalle en relieve del cuerpo de válvula principal: diámetro 20", Clase 150, material WCB, fabricante ACV VEN, serie H69.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_31.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f32', title: 'Identificación Fundición Válvula 14" (F02)', location: 'Identificación Fundición Válvula 14" (F02)', description: 'Detalle de válvula de salida: diámetro 14", Clase 150, WCB, ACV VEN (F02) con desprendimiento de pintura y oxidación.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_32.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f33', title: 'Sistema de Puesta a Tierra Desconectado', location: 'Sistema de Puesta a Tierra Desconectado', description: 'Conductor de cobre de puesta a tierra desprendido de su punto de conexión en la envolvente inferior del tanque.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_33.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f34', title: 'Boca de Visita (Manhole N° 1 - T23-04)', location: 'Boca de Visita (Manhole N° 1 - T23-04)', description: 'Inspección de tapa ciega de boca de visita inferior con 24 espárragos y asas; oxidación localizada en tuercas.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_34.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f35', title: 'Boca de Visita (Manhole N° 2 - T23-04)', location: 'Boca de Visita (Manhole N° 2 - T23-04)', description: 'Inspección de segunda boca de visita inferior con placa de refuerzo; corrosión en espárragos superiores y pintura.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_35.jpg'), width: 171, height: 380 },
+  { id: 'rep-20261210-f36', title: 'Detalle Lateral Brida y Empacadura Manhole', location: 'Detalle Lateral Brida y Empacadura Manhole', description: 'Verificación de luz entre caras de brida, estado de empacadura y corrosión en tuercas de cierre de boca de visita.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_36.jpg'), width: 171, height: 380 },
+];
+
 export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
+  {
+    id: 'rep-diario-2026-12-10',
+    code: 'REP-DIARIO-20261210',
+    revision: '01',
+    dateYmd: '2026-12-10',
+    dateLabel: '10/12/2026',
+    executionDateLong: '10 de diciembre de 2026',
+    asset: 'Tanque T23-01, Tanque T23-04 y Patio de Unidades',
+    contractor: 'Inversora La Experta B.G., C.A.',
+    activityMain: 'Remoción Fibra T23-01 / Inventario Válvulas T23-04 / Descontaminación Flota',
+    technicalResidency: 'Ing. Danny Sánchez',
+    managementCoord: 'Ing. Samuel Gill',
+    plannerCoord: 'Ing. Yrania Blanco / Juan Álvarez',
+    objective:
+      'Durante la jornada del jueves 10 de diciembre de 2026 se ejecutaron labores técnicas y operativas en tres frentes principales: remoción mecánica de fibra de vidrio en el Tanque T23-01 (73,5 % de avance acumulado; 8 1/4 Big-Bags llenos + material apilado), levantamiento e inventario físico técnico al 100% de válvulas, manholes y puesta a tierra del Tanque T23-04, y limpieza y descontaminación externa con trajes Tyvek de batea A94CT1D y flota vacuum en el Patio de Unidades.',
+    useOfficialDailyFormat: true,
+    reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
+    activeFrontsLabel: 'Tanque T23-01, Tanque T23-04 (Inventario Técnico) y Patio de Unidades',
+    installationArea: 'Patio de Tanques (T23-01 / T23-04) y Patio Unidades',
+    planningSihoLabel: 'Ing. Yrania Blanco / Juan Álvarez',
+    weatherCondition: 'Parcialmente nublado; favorable para obra',
+    keyProgressLabel: 'Avance Fibra T23-01:',
+    keyProgressValue: '73,5 % Ejecutado',
+    operationalSynthesis:
+      'Durante la jornada del jueves 10 de diciembre de 2026 se inició a las 07:30 a. m. con la charla interna de seguridad (SIHO) y de 08:00 a. m. a 08:36 a. m. con la charla de seguridad PDVSA, ejecutando posteriormente labores hasta las 04:00 p. m. en tres frentes principales: (1) En el Tanque T23-01 se dio continuidad al picado, escarificación mecánica y recolección en tobos del revestimiento de fibra de vidrio en el fondo interno bajo ventilación forzada, iluminación artificial y EPP completo, alcanzando un 73,5 % de avance acumulado con 8 1/4 Big-Bags llenos más material apilado para el día de hoy (disponiendo en existencia en el galpón de aproximadamente 18 Big-Bags para la colecta de fibra de vidrio del T23-01; control de lodos: 295 m³ enviados / 300 m³ extraídos y 5 m³ por disponer); (2) En el Tanque T23-04 se efectuó el levantamiento e inventario físico detallado de válvulas principales (ACV VEN 20" y 14" Clase 150 WCB con bypass, MAP ANACO con cadena, válvulas de bola Clase 150 WCB DN 150 y válvulas OS&Y auxiliares), bocas de visita y puesta a tierra desconectada para programar mantenimiento correctivo; y (3) En el Patio de Unidades se realizó la limpieza interna con pala y lavado/descontaminación externa con detergente y agua a presión de la batea naranja (Placa A94CT1D / RACDA 03-04-RTMDP-2025-12949) y unidades vacuum por personal con trajes Tyvek.',
+    kpiHighlights: [
+      {
+        value: '73,5 %',
+        title: 'Remoción Fibra de Vidrio (T23-01)',
+        subtitle: '8 1/4 Big-Bags llenos + material apilado | ~18 Big-Bags disp. en galpón',
+        tone: 'alert',
+      },
+      {
+        value: '100% Inventario',
+        title: 'Tanque T23-04 y Patio Unidades',
+        subtitle: 'Válvulas (20", 14", 6"), manholes y descontaminación flota',
+        tone: 'ok',
+      },
+      {
+        value: '295 m³ / 300 m³',
+        title: 'Control de Lodos (T23-01)',
+        subtitle: '295 m³ enviados; 5 m³ por disponer',
+        tone: 'neutral',
+      },
+    ],
+    chronologicalActivities: [
+      {
+        id: 'chr-20261210-1',
+        timeRange: '07:30 a. m.\n07:55 a. m.',
+        frontEquipment: 'General / SIHO\nCharla Interna',
+        description:
+          'Charla interna de seguridad (SIHO), apertura de permisos de trabajo, revisión de análisis de riesgos en sitio y verificación de equipos de protección personal (EPP) previo al inicio de jornada.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261210-2',
+        timeRange: '08:00 a. m.\n08:36 a. m.',
+        frontEquipment: 'General / SIHO\nCharla PDVSA y Logística',
+        description:
+          'Participación en charla de seguridad industrial dictada por PDVSA (08:00 a. m. a 08:36 a. m.) y traslado logístico de conos viales, barreras plásticas de seguridad y termos de hidratación en camión de plataforma hacia el área de tanques.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261210-3',
+        timeRange: '08:45 a. m.\n11:30 a. m.',
+        frontEquipment: 'Tanque T23-01\nFondo Interno',
+        description:
+          'Continuación del picado y escarificación mecánica del revestimiento de fibra de vidrio en piso interno y perímetro de columnas de soporte mediante rotomartillos eléctricos, con iluminación artificial, extracción/ventilación forzada, recolección en tobos y uso completo de EPP.',
+        statusAdvance: '73,5 % Ejecutado',
+        statusTone: 'alert',
+      },
+      {
+        id: 'chr-20261210-4',
+        timeRange: '11:30 a. m.\n01:15 p. m.',
+        frontEquipment: 'Tanque T23-04\nInventario Válvulas\nPrincipales',
+        description:
+          'Inspección técnica y registro fotográfico de válvulas de compuerta vástago saliente (OS&Y) bridadas en líneas de entrada y salida: válvulas marca ACV VEN en acero fundido WCB, Clase 150, diámetros nominales 20" (H69) y 14" (F02) equipadas con sistema de bypass de tubería galvanizada y válvulas auxiliares; más válvula bridada MAP ANACO accionada por cadena.',
+        statusAdvance: 'Inventariado\n(100%)',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261210-5',
+        timeRange: '01:15 p. m.\n02:15 p. m.',
+        frontEquipment: 'Tanque T23-04\nBoquillas, Manholes\ny Aterramiento',
+        description:
+          'Levantamiento de válvulas de bola bridadas marca ACV (WCB, Clase 150, DN 150 / 6") con palanca en boquilla inferior y descarga de drenaje (\'AGUA TECHO\'); inspección de dos (2) bocas de visita (manholes) circulares de 24 espárragos con corrosión superficial en pernería/juntas y verificación de conductor de puesta a tierra desconectado en la base del cuerpo del tanque.',
+        statusAdvance: 'Requiere Mant.\nCorrectivo',
+        statusTone: 'alert',
+      },
+      {
+        id: 'chr-20261210-6',
+        timeRange: '02:15 p. m.\n03:05 p. m.',
+        frontEquipment: 'Patio de Unidades\nBatea A94CT1D',
+        description:
+          'Remoción manual con pala de residuos sólidos y sedimentos acumulados en el interior de la tolva de la batea naranja (Placa A94CT1D / RACDA N° 03-04-RTMDP-2025-12949), seguido de fregado con cepillo, detergente desengrasante y enjuague externo por personal equipado con traje Tyvek.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261210-7',
+        timeRange: '03:05 p. m.\n03:45 p. m.',
+        frontEquipment: 'Patio de Unidades\nFlota Vacuum',
+        description:
+          'Lavado externo a presión y descontaminación de unidades cisterna vacuum (unidad roja/plata con RACDA N° 03-04-RTMDP-2025-12949 y unidad vacuum negra), incluyendo limpieza de compuertas traseras, mangueras y accesorios por cuadrilla con protección química Tyvek.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261210-8',
+        timeRange: '03:45 p. m.\n04:00 p. m.',
+        frontEquipment: 'Tanque T23-01\nAcopio y Ambiente',
+        description:
+          'Contabilización al cierre de jornada de 8 1/4 Big-Bags llenos de fibra de vidrio más material apilado para el día de hoy en el Tanque T23-01; verificación de existencia en el galpón con aproximadamente 18 Big-Bags disponibles para la colecta de fibra de vidrio del T23-01 y cierre formal de permisos de trabajo.',
+        statusAdvance: '8 1/4 Big-Bags\n+ Apilado',
+        statusTone: 'progress',
+      },
+    ],
+    technicalInventory: {
+      title: 'RESUMEN DE INVENTARIO TÉCNICO — TANQUE T23-04 (MANTENIMIENTO CORRECTIVO)',
+      rows: [
+        {
+          item: '1',
+          component: 'Válvula Compuerta Bridada (Línea Principal Entrada)',
+          specification: 'ACV VEN (H69) | 20" | Clase 150 | Acero WCB',
+          conditionAction:
+            'Vástago saliente (OS&Y) con volante manual y circuito bypass galvanizado. Pintura desgastada y corrosión superficial en pernería.',
+        },
+        {
+          item: '2',
+          component: 'Válvula Compuerta Bridada (Línea Principal Salida)',
+          specification: 'ACV VEN (F02) | 14" | Clase 150 | Acero WCB',
+          conditionAction:
+            'Vástago saliente (OS&Y) con volante manual y circuito bypass. Desprendimiento localizado de recubrimiento y oxidación en cuerpo.',
+        },
+        {
+          item: '3',
+          component: 'Válvula Compuerta Bridada con Operador de Cadena',
+          specification: 'MAP ANACO | Bridada Clase 150',
+          conditionAction:
+            'Operador de cadena instalado en volante; puntos de corrosión en bonete, espárragos y tuercas de unión bridada.',
+        },
+        {
+          item: '4',
+          component: 'Válvulas de Bola Bridadas (Drenaje / Agua Techo)',
+          specification: 'ACV | DN 150 (6") | Clase 150 | Acero WCB',
+          conditionAction:
+            "Accionamiento por palanca manual; una acoplada en boquilla inferior y otra en descarga libre 'AGUA TECHO'. Requieren servicio y pintura.",
+        },
+        {
+          item: '5',
+          component: 'Válvulas Auxiliares en Bypass y Cajetín',
+          specification: 'Compuerta OS&Y Roscadas (1/2" - 2")',
+          conditionAction:
+            'Corrosión avanzada en vástagos roscados, volantes y prensaestopas; cajetín metálico con oxidación interna.',
+        },
+        {
+          item: '6',
+          component: 'Bocas de Visita (Manholes) y Puesta a Tierra',
+          specification: '2 Manholes Circulares (24 espárragos c/u) + Cable Cu',
+          conditionAction:
+            'Espárragos y tuercas con oxidación; cable de puesta a tierra desprendido de su conector en la envolvente inferior del tanque.',
+        },
+      ],
+    },
+    environmentalContinuityNote:
+      'Se dispone en existencia en el galpón aproximadamente 18 Big-Bags disponibles para la colecta de la fibra de vidrio del T23-01, contabilizándose 8 1/4 Big-Bags llenos + material apilado para el día de hoy (73,5 % de avance acumulado en remoción; control de lodos T23-01: 295 m³ enviados / 300 m³ extraídos, 5 m³ por disponer). Se mantiene estricto cumplimiento de los protocolos SIHO y RACDA en el lavado de unidades de transporte de desechos y en la remoción confinada de fibra de vidrio. Con base en el inventario físico levantado en el Tanque T23-04, se procederá a elaborar el cómputo de repuestos (empacaduras, espárragos, pintura epóxica y conectores de aterramiento) para ejecutar su mantenimiento correctivo.',
+    includeApprovalSignatures: true,
+    activities: [
+      {
+        item: '01',
+        activity: 'Charla Interna SIHO y Permisología (07:30 a. m.)',
+        description:
+          'Charla interna de seguridad (SIHO), apertura de permisos de trabajo y verificación de EPP previo al inicio de jornada.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '02',
+        activity: 'Charla de Seguridad PDVSA y Logística (08:00 - 08:36 a. m.)',
+        description:
+          'Participación en charla de seguridad dictada por PDVSA (08:00 a 08:36 a. m.) y traslado de conos viales, barreras plásticas y termos al área de tanques.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '03',
+        activity: 'Remoción Fibra de Vidrio Tanque T23-01 (08:45 - 11:30 a. m.)',
+        description:
+          'Picado y escarificación mecánica de fibra de vidrio en piso y columnas bajo ventilación forzada, reflectores y EPP (8 1/4 Big-Bags llenos + material apilado; ~18 Big-Bags disp. en galpón).',
+        statusLabel: '73,5 % Ejecutado',
+        progressPct: 73.5,
+      },
+      {
+        item: '04',
+        activity: 'Tanque T23-04 — Inventario Válvulas Principales (11:30 a. m. - 01:15 p. m.)',
+        description:
+          'Levantamiento de válvulas ACV VEN 20" (H69) y 14" (F02) Clase 150 WCB con bypass y válvula MAP ANACO con cadena.',
+        statusLabel: 'Inventariado (100%)',
+        progressPct: 100,
+      },
+      {
+        item: '05',
+        activity: 'Tanque T23-04 — Boquillas, Manholes y Aterramiento (01:15 - 02:15 p. m.)',
+        description:
+          'Levantamiento de válvulas de bola ACV DN 150 (6"), 2 manholes de 24 espárragos y verificación de puesta a tierra desconectada.',
+        statusLabel: 'Requiere Mant. Correctivo',
+        progressPct: 100,
+      },
+      {
+        item: '06',
+        activity: 'Patio de Unidades — Batea A94CT1D (02:15 - 03:05 p. m.)',
+        description:
+          'Remoción manual de residuos en tolva, fregado con detergente desengrasante y enjuague externo con traje Tyvek.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '07',
+        activity: 'Patio de Unidades — Flota Vacuum (03:05 - 03:45 p. m.)',
+        description:
+          'Lavado externo a presión y descontaminación de unidades cisterna vacuum roja/plata y negra con protección Tyvek.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '08',
+        activity: 'Acopio Big-Bags T23-01 y Cierre de Jornada (03:45 - 04:00 p. m.)',
+        description:
+          'Registro de 8 1/4 Big-Bags llenos + material apilado, verificación de ~18 Big-Bags disponibles en galpón para colecta de fibra de vidrio del T23-01 y cierre de permisos.',
+        statusLabel: '8 1/4 Big-Bags + Apilado',
+        progressPct: 100,
+      },
+    ],
+    sludgeMovements: [],
+    fieldEvidence: {
+      front: 'Patio de Tanques (T23-01 / T23-04) y Patio Unidades',
+      observedActivity:
+        'Remoción mecánica continua de fibra de vidrio en Tanque T23-01 (73,5 %; 8 1/4 Big-Bags llenos + material apilado; ~18 Big-Bags en galpón), inventario técnico completo en Tanque T23-04 y descontaminación de batea A94CT1D y flota vacuum.',
+      sihoConditions:
+        'Charla interna SIHO (07:30 a. m.), charla PDVSA (08:00-08:36 a. m.), permisos vigentes hasta las 04:00 p. m., protocolo RACDA N° 03-04-RTMDP-2025-12949, ventilación forzada y trajes Tyvek.',
+      recordDateLabel: '10/12/2026',
+      caption: 'Reporte Diario Oficial — T23-01, T23-04 (Inventario Técnico) y Patio de Unidades (10/12/2026)',
+    },
+    photoWitnesses: REPORT_2026_12_10_PHOTOS,
+    referencePdfPath: OFFICIAL_DAILY_ACTIVITIES_2026_12_10_PDF_PATH,
+    pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_10_12_2026_SGM.pdf',
+    isOfficialSeed: true,
+    seedVersion: 2,
+    createdAt: '2026-12-10T18:00:00.000Z',
+    updatedAt: '2026-12-10T22:10:00.000Z',
+  },
   {
     id: 'rep-diario-2026-12-09',
     code: 'REP-DIARIO-20261209',
@@ -400,14 +737,34 @@ function ensureOfficialSeeds(
       byId.set(seed.id, seed);
     } else {
       const existing = byId.get(seed.id)!;
-      byId.set(seed.id, {
-        ...seed,
-        ...existing,
-        pdfPath: existing.pdfPath || seed.pdfPath,
-        referencePdfPath: existing.referencePdfPath || seed.referencePdfPath,
-        pdfFilename: existing.pdfFilename || seed.pdfFilename,
-        isOfficialSeed: true,
-      });
+      const shouldUpgradeSeed =
+        seed.seedVersion !== undefined && (existing.seedVersion ?? 1) < seed.seedVersion;
+      if (shouldUpgradeSeed) {
+        byId.set(seed.id, {
+          ...seed,
+          photoWitnesses:
+            existing.photoWitnesses && existing.photoWitnesses.length > 0
+              ? existing.photoWitnesses
+              : seed.photoWitnesses,
+          isOfficialSeed: true,
+        });
+      } else {
+        byId.set(seed.id, {
+          ...seed,
+          ...existing,
+          pdfPath: existing.pdfPath || seed.pdfPath,
+          referencePdfPath: existing.referencePdfPath || seed.referencePdfPath,
+          pdfFilename: existing.pdfFilename || seed.pdfFilename,
+          technicalInventory: existing.technicalInventory || seed.technicalInventory,
+          includeApprovalSignatures:
+            existing.includeApprovalSignatures ?? seed.includeApprovalSignatures,
+          photoWitnesses:
+            existing.photoWitnesses && existing.photoWitnesses.length > 0
+              ? existing.photoWitnesses
+              : seed.photoWitnesses,
+          isOfficialSeed: true,
+        });
+      }
     }
   });
   return Array.from(byId.values()).sort((a, b) =>
@@ -567,9 +924,9 @@ export function getResolvedKpiHighlights(
   ];
 }
 
-export function generateCorrectiveReportPdfBlob(
+export async function generateCorrectiveReportPdfBlob(
   report: CorrectiveMaintenanceReportRecord
-): Blob {
+): Promise<Blob> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -704,19 +1061,34 @@ export function generateCorrectiveReportPdfBlob(
 
   cursorY += 2.5;
 
-  // 3-Column KPI Highlight Strip
+  // 3-Column KPI Highlight Strip (dynamic height to prevent multiline clipping)
   const kpiCards = getResolvedKpiHighlights(report);
-  const kpiH = 20.5;
   const kpiW = usableW / 3;
+  const kpiMeta = kpiCards.map((card) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    const titleLines = doc.splitTextToSize(card.title, kpiW - 5) as string[];
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    const subLines = doc.splitTextToSize(card.subtitle, kpiW - 5) as string[];
+    return { card, titleLines, subLines };
+  });
+  const maxTitleLines = Math.max(1, ...kpiMeta.map((m) => m.titleLines.length));
+  const maxSubLines = Math.max(1, ...kpiMeta.map((m) => m.subLines.length));
+  const titleStartOff = 12.2;
+  const subStartOff = titleStartOff + maxTitleLines * 3.4 + 0.8;
+  const kpiH = Math.max(21, subStartOff + maxSubLines * 3.1 + 2.4);
+
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.25);
 
   for (let i = 0; i < 3; i += 1) {
-    const card = kpiCards[i];
+    const meta = kpiMeta[i];
     const cx = marginX + i * kpiW;
     doc.setFillColor(248, 250, 252);
     doc.rect(cx, cursorY, kpiW, kpiH, 'FD');
-    if (!card) continue;
+    if (!meta) continue;
+    const { card, titleLines, subLines } = meta;
 
     const centerX = cx + kpiW / 2;
     doc.setFont('helvetica', 'bold');
@@ -733,12 +1105,12 @@ export function generateCorrectiveReportPdfBlob(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(30, 41, 59);
-    doc.text(card.title, centerX, cursorY + 12.6, { align: 'center', maxWidth: kpiW - 4 });
+    doc.text(titleLines, centerX, cursorY + titleStartOff, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.9);
+    doc.setFontSize(6.8);
     doc.setTextColor(100, 116, 139);
-    doc.text(card.subtitle, centerX, cursorY + 17.2, { align: 'center', maxWidth: kpiW - 4 });
+    doc.text(subLines, centerX, cursorY + subStartOff, { align: 'center' });
   }
 
   cursorY += kpiH + 8;
@@ -852,6 +1224,57 @@ export function generateCorrectiveReportPdfBlob(
     cursorY += boxH + 7;
   }
 
+  // Optional Technical Inventory Section (e.g., Tanque T23-04 Valve / Manhole / Grounding Lifting)
+  if (report.technicalInventory && report.technicalInventory.rows.length > 0) {
+    if (cursorY > pageHeight - 58) {
+      doc.addPage();
+      cursorY = 18;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(report.technicalInventory.title, marginX, cursorY);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.3);
+    doc.line(marginX, cursorY + 1.8, pageWidth - marginX, cursorY + 1.8);
+
+    autoTable(doc, {
+      startY: cursorY + 4,
+      margin: { left: marginX, right: marginX },
+      head: [['N°', 'Componente / Accesorio', 'Especificación Identificada', 'Condición Física y Acción Requerida']],
+      body: report.technicalInventory.rows.map((r) => [
+        r.item,
+        r.component,
+        r.specification,
+        r.conditionAction,
+      ]),
+      theme: 'grid',
+      headStyles: {
+        fillColor: [15, 55, 95],
+        textColor: 255,
+        fontSize: 8.2,
+        fontStyle: 'bold',
+        valign: 'middle',
+      },
+      styles: {
+        fontSize: 7.9,
+        cellPadding: 2.3,
+        textColor: [30, 41, 59],
+        lineColor: [203, 213, 225],
+        lineWidth: 0.25,
+        valign: 'middle',
+      },
+      columnStyles: {
+        0: { cellWidth: 10, halign: 'center', fontStyle: 'bold' },
+        1: { cellWidth: 44, fontStyle: 'bold' },
+        2: { cellWidth: 46 },
+        3: { cellWidth: 'auto' },
+      },
+    });
+
+    cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  }
+
   // Section 3: 3. REGISTRO FOTOGRÁFICO DE ACTIVIDADES
   if (cursorY > pageHeight - 85) {
     doc.addPage();
@@ -867,7 +1290,14 @@ export function generateCorrectiveReportPdfBlob(
   doc.line(marginX, cursorY + 1.8, pageWidth - marginX, cursorY + 1.8);
   cursorY += 5;
 
-  const witnesses = report.photoWitnesses ?? [];
+  const rawWitnesses = report.photoWitnesses ?? [];
+  const resolvedDataUrls = await Promise.all(
+    rawWitnesses.map((w) => resolveImageSourceToDataUrl(w.dataUrl))
+  );
+  const witnesses = rawWitnesses.map((w, idx) => ({
+    ...w,
+    dataUrl: resolvedDataUrls[idx] ?? w.dataUrl,
+  }));
   const colW = usableW / 2;
   const rowCardH = 74;
 
@@ -998,6 +1428,37 @@ export function generateCorrectiveReportPdfBlob(
         1: { cellWidth: 28, halign: 'right' },
         2: { cellWidth: 24, halign: 'right' },
         3: { cellWidth: 48 },
+      },
+    });
+    cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  }
+
+  if (report.includeApprovalSignatures) {
+    if (cursorY > pageHeight - 40) {
+      doc.addPage();
+      cursorY = 20;
+    }
+    const planningSignatory =
+      report.planningSihoLabel || report.plannerCoord || INSTITUTIONAL_META.planificador;
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: marginX, right: marginX },
+      body: [
+        [
+          `Elaborado por:\n\n\n___________________________\n${report.technicalResidency}\nIngeniero Residente en Planta\n${report.contractor}`,
+          `Revisado por (Planificación / SIHO):\n\n\n___________________________\n${planningSignatory}\nPlanificación y Seguridad Industrial\n${report.contractor}`,
+          `Aprobado por:\n\n\n___________________________\n${report.managementCoord}\nGerente de Operaciones\n${report.contractor}`,
+        ],
+      ],
+      theme: 'grid',
+      styles: {
+        fontSize: 7.8,
+        cellPadding: 3,
+        halign: 'center',
+        valign: 'middle',
+        textColor: [30, 41, 59],
+        lineColor: [203, 213, 225],
+        lineWidth: 0.25,
       },
     });
   }
