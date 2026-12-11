@@ -192,7 +192,213 @@ const REPORT_2026_12_10_PHOTOS: CorrectivePhotoWitness[] = [
   { id: 'rep-20261210-f36', title: 'Detalle Lateral Brida y Empacadura Manhole', location: 'Detalle Lateral Brida y Empacadura Manhole', description: 'Verificación de luz entre caras de brida, estado de empacadura y corrosión en tuercas de cierre de boca de visita.', capturedAt: '10/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-10/foto_36.jpg'), width: 171, height: 380 },
 ];
 
+const REPORT_2026_12_11_PHOTOS: CorrectivePhotoWitness[] = [
+  { id: 'rep-20261211-f01', title: 'Charla Interna SIHO en Galpón (Post-Sismo 4.9)', location: 'Área de Galpón / SIHO', description: 'Formación matutina del personal operativo con bragas ignífugas y cascos dentro del galpón techado bajo piso húmedo por lluvias, recibiendo inducción sobre actuación ante movimientos sísmicos.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_01.jpg'), width: 570, height: 760 },
+  { id: 'rep-20261211-f02', title: 'Conversatorio SIHO y Registro en Sitio', location: 'Área de Galpón / SIHO', description: 'Supervisor SIHO (Juan Álvarez) dirigiendo análisis de riesgos y medidas preventivas mientras el personal asienta sus firmas en los formatos diarios de seguridad.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_02.jpg'), width: 572, height: 760 },
+  { id: 'rep-20261211-f03', title: 'Capacitación SIHO en Patio de Tanques (Bajo Toldo)', location: 'Patio de Tanques (Toldo SIHO)', description: 'Inducción grupal de seguridad y salud laboral en área operativa sobre protocolos ante sismos y trabajos en altura junto al talud del dique de contención.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_03.jpg'), width: 760, height: 570 },
+  { id: 'rep-20261211-f04', title: 'Conversatorio Técnico: Trabajos en Altura', location: 'Patio de Tanques (Toldo SIHO)', description: 'Instrucción presencial sobre procedimientos seguros para trabajos en altura, uso de sistemas contra caídas y prevención de incidentes en planta.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_04.jpg'), width: 760, height: 570 },
+  { id: 'rep-20261211-f05', title: 'Verificación de EPP para Trabajos en Altura', location: 'Patio Operativo / Galpón', description: 'Operario equipado con arnés de cuerpo completo, casco de seguridad, lentes, protección auditiva y respirador doble filtro previo al inicio de actividades.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_05.jpg'), width: 570, height: 760 },
+  { id: 'rep-20261211-f06', title: 'Control Médico Preventivo y Evaluación Anexo C', location: 'Estación SIHO / Galpón', description: 'Monitoreo preventivo de tensión arterial con tensiómetro digital y recopilación de datos y firmas de campo para la Evaluación de Desempeño Anexo C.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_06.jpg'), width: 572, height: 760 },
+  { id: 'rep-20261211-f07', title: 'Formalización de Planillas SIHO y Permisología', location: 'Estación SIHO / Galpón', description: 'Revisión y firma de formatos de control diario, verificación de credenciales y soporte documental de seguridad industrial.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_07.jpg'), width: 572, height: 760 },
+  { id: 'rep-20261211-f08', title: 'Continuidad Remoción de Fibra (Tanque T23-01)', location: 'Interior Tanque T23-01', description: 'Operario con braga ignífuga y cintas reflectivas ejecutando desprendimiento y limpieza de revestimiento de fibra de vidrio en pared/piso interno del T23-01.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_08.jpg'), width: 428, height: 760 },
+  { id: 'rep-20261211-f09', title: 'Barrido y Recolección Interna (Tanque T23-01)', location: 'Interior Tanque T23-01', description: 'Operario con casco, mascarilla y reflector en el fondo interno realizando barrido y acopio de residuos sueltos de fibra de vidrio durante ventana climática.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_09.jpg'), width: 428, height: 760 },
+  { id: 'rep-20261211-f10', title: 'Condición Climática Lluviosa en Patio de Tanques', location: 'Vialidad y Diques de Tanques', description: 'Acumulación de agua de lluvia en vialidad interna frente a diques y tanques de planta, originando las pausas preventivas de seguridad (09:55 a. m. y 02:08 - 02:53 p. m.).', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_10.jpg'), width: 428, height: 760 },
+  { id: 'rep-20261211-f11', title: 'Unidad Supervacuum — Ciclones y Cabina', location: 'Patio de Unidades', description: 'Vista lateral delantera de la unidad Supervacuum de Inversora La Experta B.G., C.A. (RIF J-410856882) tras jornada de limpieza en patio.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_11.jpg'), width: 640, height: 360 },
+  { id: 'rep-20261211-f12', title: 'Compuerta Trasera y Rombo NFPA del Supervacuum', location: 'Patio de Unidades', description: 'Detalle posterior tras lavado completo de la parte trasera de la unidad Supervacuum, mostrando boquilla de descarga, cierres y rombo NFPA Clase 3 limpios.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_12.jpg'), width: 640, height: 360 },
+  { id: 'rep-20261211-f13', title: 'Vista Lateral/Posterior Supervacuum (Placa A89ED9D)', location: 'Patio de Unidades', description: 'Panorámica del cuerpo cisterna, tuberías laterales, tren trasero y placa A89ED9D luego de culminar la descontaminación bajo lluvia recurrente.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_13.jpg'), width: 640, height: 360 },
+  { id: 'rep-20261211-f14', title: 'Entrega de Reconocimiento al Trabajador del Mes', location: 'Patio de Tanques (Toldo SIHO)', description: 'Acto formal ante la cuadrilla de planta donde se hace entrega del certificado de reconocimiento como Trabajador del Mes al Sr. José Subero.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_14.jpg'), width: 760, height: 570 },
+  { id: 'rep-20261211-f15', title: 'Trabajador del Mes: Sr. José Subero', location: 'Patio de Tanques (Toldo SIHO)', description: 'Registro oficial del Sr. José Subero portando su certificado «Trabajador del Mes — Inversora La Experta B.G., C.A.» en reconocimiento a su desempeño.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_15.jpg'), width: 572, height: 760 },
+  { id: 'rep-20261211-f16', title: 'Camión Plataforma Dongfeng (Placa A91BH1R)', location: 'Patio de Unidades', description: 'Vista frontal de la unidad Dongfeng placa A91BH1R con rotulación corporativa (RIF J-410856882, RACDA N° 03-04-RTMDP-2025-12949) en área de lavado.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_16.jpg'), width: 570, height: 760 },
+  { id: 'rep-20261211-f17', title: 'Lavado a Presión Cabina y Puerta (A91BH1R)', location: 'Patio de Unidades', description: 'Operario aplicando hidrolavadora sobre lateral izquierdo, guardabarro y puerta rotulada con registro RACDA del camión plataforma Dongfeng.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_17.jpg'), width: 570, height: 760 },
+  { id: 'rep-20261211-f18', title: 'Limpieza Lateral de Plataforma con Hidrolavadora', location: 'Patio de Unidades', description: 'Cuadrilla ejecutando lavado a presión en bastidor lateral, barandas negras y zona inferior de la unidad Dongfeng placa A91BH1R.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_18.jpg'), width: 570, height: 760 },
+  { id: 'rep-20261211-f19', title: 'Cepillado con Detergente en Piso de Plataforma', location: 'Patio de Unidades', description: 'Operario fregando con cepillo y solución desengrasante la lámina estriada y barandas internas de la plataforma del camión Dongfeng.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_19.jpg'), width: 570, height: 760 },
+  { id: 'rep-20261211-f20', title: 'Lavado de Tanque de Combustible y Lateral (A91BH1R)', location: 'Patio de Unidades', description: 'Descontaminación y enjuague de costado derecho, tanque de combustible y defensas laterales con señalización reflectiva.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_20.jpg'), width: 570, height: 760 },
+  { id: 'rep-20261211-f21', title: 'Limpieza Posterior y Tren Trasero (A91BH1R)', location: 'Patio de Unidades', description: 'Verificación de lavado en compuerta trasera, luces reglamentarias, guardabarro ORINOCO y neumáticos traseros del camión Dongfeng.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_21.jpg'), width: 570, height: 760 },
+  { id: 'rep-20261211-f22', title: 'Acondicionamiento de Cabina y Tren Delantero', location: 'Patio de Unidades', description: 'Culminación de limpieza interior de cabina, estribos y rueda delantera derecha de la unidad Dongfeng plataforma A91BH1R.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_22.jpg'), width: 570, height: 760 },
+];
+
 export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
+  {
+    id: 'rep-diario-2026-12-11',
+    code: 'REP-DIARIO-20261211',
+    revision: '01',
+    dateYmd: '2026-12-11',
+    dateLabel: '11/12/2026',
+    executionDateLong: '11 de diciembre de 2026',
+    asset: 'Tanque T23-01, Patio de Unidades y Gestión SIHO',
+    contractor: 'Inversora La Experta B.G., C.A.',
+    activityMain: 'Continuidad T23-01 / Lavado Supervacuum y Dongfeng A91BH1R / Capacitación SIHO',
+    technicalResidency: 'Ing. Danny Sánchez',
+    managementCoord: 'Ing. Samuel Gill',
+    plannerCoord: 'Ing. Yrania Blanco / Juan Álvarez',
+    objective:
+      'Durante la jornada del viernes 11 de diciembre de 2026, condicionada por lluvias intermitentes y precipitaciones fuertes en horas de la tarde, se ejecutaron actividades preventivas y de gestión SIHO en planta y patio de unidades: charla de inducción sobre movimientos sísmicos (post-sismo 4.9 del 10/12), conversatorio y capacitación de trabajos en altura, recopilación de datos para la Evaluación de Desempeño Anexo C, entrega de reconocimiento al Trabajador del Mes (Sr. José Subero), continuidad operativa en el frente del Tanque T23-01 entre pausas por lluvia, lavado integral de la parte trasera del Supervacuum y limpieza de la unidad camión plataforma Dongfeng placa A91BH1R.',
+    useOfficialDailyFormat: true,
+    reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
+    activeFrontsLabel: 'Tanque T23-01, Patio de Unidades (Flota) y Gestión SIHO',
+    installationArea: 'Patio de Tanques (T23-01) y Patio de Unidades',
+    planningSihoLabel: 'Ing. Yrania Blanco / Juan Álvarez',
+    weatherCondition: 'Lluvioso intermitente (pausa 09:55 a. m. y lluvia fuerte 02:08 - 02:53 p. m.)',
+    keyProgressLabel: 'Frentes / Capacitación:',
+    keyProgressValue: 'Limp. Flota + Inducción SIHO',
+    operationalSynthesis:
+      'La jornada del viernes 11 de diciembre de 2026 estuvo marcada por condiciones meteorológicas adversas de lluvia recurrente en el área de planta. Desde las 07:00 a. m. se realizó la coordinación pre-jornada y se confirmó la operatividad segura tras el sismo de magnitud 4.9 registrado el 10/12/2026 (5:25 p. m.), impartiendo a las 07:29 a. m. la charla de capacitación SIHO sobre actuación ante movimientos sísmicos/telúricos y el conversatorio técnico de Trabajos en Altura, además de continuar el levantamiento de evidencias de campo para la Evaluación de Desempeño Anexo C. En el frente del Tanque T23-01 (alcance de Mantenimiento Preventivo: Limpieza e Inspección), el Ing. Danny Sánchez lideró la apertura matutina, debiendo aplicar pausas preventivas de seguridad por precipitaciones a las 09:55 a. m. y entre las 02:08 y 02:53 p. m. (manteniendo la línea base acumulada de 73,5 % de remoción de fibra, 8 1/4 Big-Bags llenos, ~18 Big-Bags disponibles en galpón y control de lodos de 295 m³ enviados de 300 m³ extraídos). En el Patio de Unidades, pese a la lluvia, se completó el lavado integral de toda la parte trasera de la unidad Supervacuum (02:51 p. m.) y se ejecutó la limpieza del camión plataforma Dongfeng placa A91BH1R (04:58 p. m.).',
+    kpiHighlights: [
+      {
+        value: '2 Unidades',
+        title: 'Descontaminación Flota (Patio)',
+        subtitle: 'Parte trasera Supervacuum y plataforma Dongfeng A91BH1R',
+        tone: 'ok',
+      },
+      {
+        value: 'SIHO + Anexo C',
+        title: 'Sismo 4.9 / Altura / Reconocimiento',
+        subtitle: 'Charlas preventivas y Trabajador del Mes: José Subero',
+        tone: 'ok',
+      },
+      {
+        value: '295 m³ / 300 m³',
+        title: 'Control de Lodos y Fibra (T23-01)',
+        subtitle: 'Base 73,5 % fibra (8 1/4 Big-Bags) · 5 m³ por disponer',
+        tone: 'neutral',
+      },
+    ],
+    chronologicalActivities: [
+      {
+        id: 'chr-20261211-1',
+        timeRange: '07:00 a. m.',
+        frontEquipment: 'General / Gerencia\ny Coordinación SIHO',
+        description:
+          'Coordinación pre-jornada entre Gerencia (Ing. Samuel Gill), Residencia (Ing. Danny Sánchez), SIHO (Juan Álvarez) y Logística (Sr. Franklin). Verificación de condiciones seguras tras sismo de 4.9 del 10/12/2026 y alerta preventiva por pronóstico lluvioso en planta.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261211-2',
+        timeRange: '07:29 a. m.',
+        frontEquipment: 'General / SIHO\nCapacitación y Anexo C',
+        description:
+          'Ejecución de charla de capacitación e inducción SIHO sobre «Movimiento Sísmico / Movimientos Telúricos: cómo debemos actuar», conversatorio y capacitación sobre «Trabajos en Altura» con respaldo audiovisual, y recopilación de datos en campo para la Evaluación de Desempeño Anexo C.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261211-3',
+        timeRange: '07:38 a. m.',
+        frontEquipment: 'Tanque T23-01\nFrente de Obra',
+        description:
+          'Inicio y desarrollo matutino de labores en el frente del Tanque T23-01 bajo alcance de Mantenimiento Preventivo (Limpieza e Inspección) con supervisión en sitio del Ing. Danny Sánchez y registro audiovisual de campo.',
+        statusAdvance: 'En Ejecución\n(Base 73,5 %)',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261211-4',
+        timeRange: '09:55 a. m.\n11:32 a. m.',
+        frontEquipment: 'Tanque T23-01\nControl Climático',
+        description:
+          'Pausa operativa preventiva por precipitaciones sobre el patio de tanques, resguardando equipos eléctricos y personal bajo protocolo SIHO hasta mejorar la condición climática.',
+        statusAdvance: 'Pausa Preventiva\npor Lluvia',
+        statusTone: 'alert',
+      },
+      {
+        id: 'chr-20261211-5',
+        timeRange: '10:20 a. m.\n10:43 a. m.',
+        frontEquipment: 'Patio de Unidades\nAcondicionamiento Flota',
+        description:
+          'Desarrollo de jornada continua de limpieza, lavado y descontaminación de unidades asignadas en el Patio de Unidades por cuadrilla operativa (Sr. Franklin).',
+        statusAdvance: 'En Proceso',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261211-6',
+        timeRange: '11:33 a. m.',
+        frontEquipment: 'Tanque T23-01\nVentana Operativa',
+        description:
+          'Reanudación de actividades en el frente del Tanque T23-01 aprovechando ventana de cese temporal de lluvia, dando continuidad a las labores preventivas programadas con soporte en sitio.',
+        statusAdvance: 'Reanudado',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261211-7',
+        timeRange: '02:08 p. m.\n02:53 p. m.',
+        frontEquipment: 'Patio de Unidades\nSupervacuum y T23-01',
+        description:
+          'A pesar de lluvias fuertes y recurrentes en planta (02:08 p. m. y 02:53 p. m.) que motivaron nueva restricción en frentes abiertos del T23-01, la cuadrilla de Patio de Unidades culminó exitosamente el lavado completo de toda la parte trasera de la unidad Supervacuum (02:51 p. m.).',
+        statusAdvance: 'Supervacuum\nLavado / Lluvia',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261211-9',
+        timeRange: '04:58 p. m.',
+        frontEquipment: 'Patio de Unidades\nDongfeng A91BH1R',
+        description:
+          'Ejecución de limpieza y lavado integral de la unidad camión plataforma Dongfeng, placa A91BH1R, en el Patio de Unidades al cierre de la jornada vespertina.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+    ],
+    environmentalContinuityNote:
+      'Jornada condicionada por precipitaciones intermitentes y lluvia fuerte vespertina en planta; se priorizó el resguardo preventivo del personal en espacios expuestos del Tanque T23-01 (manteniendo la línea base de 73,5 % en remoción de fibra, 8 1/4 Big-Bags llenos, ~18 Big-Bags en existencia en galpón y balance de lodos de 295 m³ enviados / 300 m³ extraídos, 5 m³ por disponer). Se reforzó la cultura preventiva mediante las charlas de Movimiento Sísmico y Trabajos en Altura, la recopilación de soportes para Evaluación de Desempeño Anexo C, el reconocimiento al Trabajador del Mes (Sr. José Subero) y la limpieza ejecutada en las unidades Supervacuum y plataforma Dongfeng placa A91BH1R.',
+    includeApprovalSignatures: true,
+    activities: [
+      {
+        item: '01',
+        activity: 'Coordinación Pre-Jornada y Alerta Climática (07:00 a. m.)',
+        description:
+          'Verificación de operatividad segura tras sismo de 4.9 del 10/12/2026 y medidas preventivas por jornada lluviosa en planta.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '02',
+        activity: 'Capacitaciones SIHO: Movimiento Sísmico y Trabajos en Altura (07:29 a. m.)',
+        description:
+          'Inducción ante movimientos sísmicos/telúricos, conversatorio de Trabajos en Altura y recopilación de datos para Evaluación de Desempeño Anexo C.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '03',
+        activity: 'Continuidad Frente Tanque T23-01 con Pausas por Lluvia (07:38 a. m. - 02:53 p. m.)',
+        description:
+          'Ejecución de labores preventivas en ventana climática (07:38 a. m. y 11:33 a. m.) con pausas de seguridad por precipitaciones (09:55 a. m. y 02:08-02:53 p. m.); línea base 73,5 % fibra y 8 1/4 Big-Bags.',
+        statusLabel: 'Condicionado por Lluvia',
+        progressPct: 73.5,
+      },
+      {
+        item: '04',
+        activity: 'Patio de Unidades — Lavado Trasero Supervacuum (10:20 a. m. - 02:51 p. m.)',
+        description:
+          'Acondicionamiento en patio y culminación del lavado integral de toda la parte trasera de la unidad Supervacuum pese a lluvias recurrentes.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '05',
+        activity: 'Patio de Unidades — Limpieza Dongfeng Plataforma A91BH1R (04:58 p. m.)',
+        description:
+          'Ejecución de lavado y acondicionamiento de la unidad camión plataforma Dongfeng, placa A91BH1R, al cierre de jornada.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+    ],
+    sludgeMovements: [],
+    fieldEvidence: {
+      front: 'Patio de Tanques (T23-01), Patio de Unidades y Área SIHO',
+      observedActivity:
+        'Charlas SIHO (Movimiento Sísmico y Trabajos en Altura), Evaluación Anexo C, reconocimiento al Trabajador del Mes (Sr. José Subero), continuidad T23-01 entre pausas por lluvia, lavado trasero del Supervacuum y limpieza de camión Dongfeng placa A91BH1R.',
+      sihoConditions:
+        'Protocolos post-sismo 4.9 activos, pausas preventivas de seguridad por lluvias intensas (09:55 a. m. y 02:08 - 02:53 p. m.), capacitación en Trabajos en Altura y registro Anexo C.',
+      recordDateLabel: '11/12/2026',
+      caption: 'Reporte Diario Oficial — T23-01, Patio de Unidades (Supervacuum / Dongfeng A91BH1R) y SIHO (11/12/2026)',
+    },
+    photoWitnesses: REPORT_2026_12_11_PHOTOS,
+    pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_11_12_2026_SGM.pdf',
+    isOfficialSeed: true,
+    seedVersion: 4,
+    createdAt: '2026-12-11T17:30:00.000Z',
+    updatedAt: '2026-12-11T18:40:00.000Z',
+  },
   {
     id: 'rep-diario-2026-12-10',
     code: 'REP-DIARIO-20261210',
