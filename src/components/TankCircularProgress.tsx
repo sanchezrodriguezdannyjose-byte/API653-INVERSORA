@@ -82,14 +82,14 @@ export function TankCircularProgress({
               onSelectTank?.(isActiveFilter ? 'Todos' : tankId)
             }
             aria-pressed={isActiveFilter}
-            className={`flex w-full min-w-0 items-center gap-3 rounded-lg border bg-white px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 ${
+            className={`sgm-tank-card-interactive flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 ${
               isActiveFilter
-                ? 'border-sky-700 bg-sky-50/30'
-                : 'border-slate-200 hover:border-sky-600'
+                ? 'border-sky-700 bg-sky-50/60 shadow-[0_8px_20px_-8px_rgba(3,105,161,0.35)] ring-1 ring-sky-600/35'
+                : 'border-slate-200 bg-white hover:border-sky-600 hover:shadow-md'
             }`}
           >
             {/* Circular SVG Progress Ring */}
-            <div className="relative flex h-[68px] w-[68px] shrink-0 items-center justify-center">
+            <div className="relative flex h-[68px] w-[68px] shrink-0 items-center justify-center transition-transform duration-300 ease-out group-hover:scale-105">
               <svg
                 width={size}
                 height={size}
@@ -115,7 +115,7 @@ export function TankCircularProgress({
                   strokeLinecap="round"
                   strokeDasharray={circumference}
                   strokeDashoffset={strokeDashoffset}
-                  className="transition-[stroke-dashoffset,stroke] duration-300 ease-out"
+                  className="transition-[stroke-dashoffset,stroke] duration-500 ease-out"
                 />
               </svg>
               <span className="absolute font-mono text-sm font-bold text-slate-900 tabular-nums">

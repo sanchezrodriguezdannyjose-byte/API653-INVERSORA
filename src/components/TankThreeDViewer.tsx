@@ -1,18 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import {
-  ChevronDown,
-  ChevronUp,
-  Compass,
-  Eye,
-  Layers,
-  Maximize2,
-  RotateCcw,
-  Ruler,
-  Scissors,
-} from 'lucide-react';
 import { TankTechMetadata } from '../data/activitiesData';
 
 interface TankThreeDViewerProps {
@@ -237,28 +226,13 @@ function disposeObject3DTree(root: THREE.Object3D): void {
 export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
-  const [cutawayMode, setCutawayMode] = useState(false);
-  const [showDimensions, setShowDimensions] = useState(true);
-  const [explodedView, setExplodedView] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [fillPct, setFillPct] = useState(68);
-  const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [activePreset, setActivePreset] = useState<CameraPresetId>('iso');
-
   const uiStateRef = useRef({
-    cutawayMode,
-    showDimensions,
-    explodedView,
-    autoRotate,
-    fillPct,
+    cutawayMode: false,
+    showDimensions: true,
+    explodedView: false,
+    autoRotate: false,
+    fillPct: 68,
   });
-  uiStateRef.current = {
-    cutawayMode,
-    showDimensions,
-    explodedView,
-    autoRotate,
-    fillPct,
-  };
 
   const sceneControllerRef = useRef<{
     applyPreset: (preset: CameraPresetId) => void;
@@ -1047,16 +1021,6 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
     };
   }, [tank]);
 
-  // Trigger re-render when React HUD toggles change without recreating WebGL context
-  useEffect(() => {
-    sceneControllerRef.current?.syncVisibility();
-  }, [cutawayMode, showDimensions, explodedView, autoRotate, fillPct]);
-
-  const handleSelectPreset = (preset: CameraPresetId) => {
-    setActivePreset(preset);
-    sceneControllerRef.current?.applyPreset(preset);
-  };
-
   return (
     <div
       className={`relative w-full overflow-hidden rounded-xl border border-slate-800 bg-[#0b1322] select-none ${
@@ -1078,136 +1042,6 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
         <div className="mt-0.5 font-mono text-[11px] text-slate-300 tabular-nums">
           Ø {tank.diameterM}m · R {tank.radiusM}m · H {tank.heightM}m ·{' '}
           {tank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
-        </div>
-      </div>
-
-      {/* Collapsible Unified Bottom Control Dock */}
-      <div
-        className="absolute bottom-3 left-1/2 z-10 w-[min(920px,95%)] -translate-x-1/2 transition-transform duration-300"
-        style={{
-          transform: dockCollapsed ? 'translate(-50%, calc(100% - 34px))' : 'translate(-50%, 0)',
-        }}
-      >
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={() => setDockCollapsed((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-slate-700 bg-slate-900/95 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800"
-          >
-            {dockCollapsed ? (
-              <>
-                <ChevronUp className="h-3.5 w-3.5" />
-                <span>Mostrar Controles 3D</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown className="h-3.5 w-3.5" />
-                <span>Ocultar Controles</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        <div className="rounded-xl border border-slate-700/90 bg-slate-950/95 p-2.5 text-xs text-slate-100 shadow-2xl">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Camera Presets */}
-            <div className="flex flex-wrap items-center gap-1">
-              {(
-                [
-                  { id: 'iso', label: 'Isométrica', icon: Compass },
-                  { id: 'front', label: 'Alzado', icon: Eye },
-                  { id: 'top', label: 'Planta', icon: Maximize2 },
-                  { id: 'detail', label: 'Boquillas', icon: RotateCcw },
-                ] as const
-              ).map((preset) => {
-                const Icon = preset.icon;
-                const active = activePreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectPreset(preset.id)}
-                    className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-sky-600 text-white'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* CAD Inspection Toggles */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCutawayMode((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  cutawayMode
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <Scissors className="h-3.5 w-3.5" />
-                <span>Corte Interior</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setExplodedView((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  explodedView
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                <span>Despiece</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowDimensions((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  showDimensions
-                    ? 'bg-emerald-700 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <Ruler className="h-3.5 w-3.5" />
-                <span>Cotas</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAutoRotate((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  autoRotate
-                    ? 'bg-sky-700 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Rotar</span>
-              </button>
-            </div>
-
-            {/* Product Fill Level Slider */}
-            <label className="flex items-center gap-2 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200">
-              <span>Nivel: {fillPct}%</span>
-              <input
-                type="range"
-                min={10}
-                max={95}
-                value={fillPct}
-                onChange={(e) => setFillPct(Number(e.target.value))}
-                className="h-1.5 w-20 accent-sky-500 cursor-pointer"
-              />
-            </label>
-          </div>
         </div>
       </div>
     </div>

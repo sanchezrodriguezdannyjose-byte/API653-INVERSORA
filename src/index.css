@@ -110,6 +110,41 @@
   .sgm-page-stack {
     @apply min-w-0 space-y-4 sm:space-y-5;
   }
+
+  .sgm-tank-filter-btn {
+    transition:
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 220ms ease,
+      border-color 220ms ease,
+      color 220ms ease,
+      box-shadow 220ms ease;
+    will-change: transform;
+  }
+
+  .sgm-tank-filter-btn:hover {
+    transform: translateY(-1px);
+  }
+
+  .sgm-tank-filter-btn:active {
+    transform: scale(0.965);
+  }
+
+  .sgm-tank-card-interactive {
+    transition:
+      transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 220ms ease,
+      background-color 220ms ease,
+      box-shadow 240ms ease;
+    will-change: transform;
+  }
+
+  .sgm-tank-card-interactive:hover {
+    transform: translateY(-2px);
+  }
+
+  .sgm-tank-card-interactive:active {
+    transform: scale(0.985);
+  }
 }
 
 /* 3D Technological Module Tile Utilities & Click Motion Keyframes */
@@ -119,6 +154,28 @@
 
 .module-3d-stage {
   transform-style: preserve-3d;
+}
+
+@keyframes tankContentFade {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes filterChipIn {
+  0% {
+    opacity: 0;
+    transform: translateX(-6px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
 }
 
 @keyframes techScanSweep {
@@ -216,6 +273,14 @@
   }
 }
 
+.animate-tank-content-fade {
+  animation: tankContentFade 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-filter-chip-in {
+  animation: filterChipIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 .animate-tech-scan {
   animation: techScanSweep 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -249,6 +314,20 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sgm-tank-filter-btn,
+  .sgm-tank-card-interactive {
+    transition: none;
+  }
+
+  .sgm-tank-filter-btn:hover,
+  .sgm-tank-filter-btn:active,
+  .sgm-tank-card-interactive:hover,
+  .sgm-tank-card-interactive:active {
+    transform: none;
+  }
+
+  .animate-tank-content-fade,
+  .animate-filter-chip-in,
   .animate-tech-scan,
   .animate-tech-pulse-ring,
   .animate-tech-launch,

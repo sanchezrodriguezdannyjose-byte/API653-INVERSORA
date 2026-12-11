@@ -492,6 +492,8 @@ export function ModuleTile3D({
     ly: 25,
   });
   const [isHovered, setIsHovered] = useState(false);
+  const [isPressed, setIsPressed] = useState(false);
+  const [isPointerTracking, setIsPointerTracking] = useState(false);
   const [isLaunching, setIsLaunching] = useState(false);
   const timerRef = useRef<number | null>(null);
 
@@ -509,6 +511,7 @@ export function ModuleTile3D({
     const py = (e.clientY - rect.top) / Math.max(1, rect.height);
     const ry = (px - 0.5) * 16; // -8deg .. +8deg
     const rx = (0.5 - py) * 16; // -8deg .. +8deg
+    setIsPointerTracking(true);
     setTilt({
       rx,
       ry,
@@ -519,11 +522,14 @@ export function ModuleTile3D({
 
   const handleMouseLeave = () => {
     setIsHovered(false);
+    setIsPressed(false);
+    setIsPointerTracking(false);
     setTilt({ rx: 3, ry: -3, lx: 50, ly: 25 });
   };
 
   const handleClick = () => {
     if (isLaunching) return;
+    setIsPressed(false);
     setIsLaunching(true);
     timerRef.current = window.setTimeout(() => {
       setIsLaunching(false);
@@ -531,22 +537,43 @@ export function ModuleTile3D({
     }, 300);
   };
 
-  const tileTransform = `translateY(${isHovered ? -4 : 0}px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${isHovered ? 1.03 : 1})`;
-  const prismTransform = `rotateY(${isHovered ? 10 : 0}deg) scale(${isHovered ? 1.08 : 1})`;
+  const liftY = isPressed ? 2 : isHovered ? -5 : 0;
+  const tileScale = isPressed ? 0.975 : isHovered ? 1.032 : 1;
+  const tileTransform = `translateY(${liftY}px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${tileScale})`;
+  const prismTransform = `translateY(${isHovered && !isPressed ? -2 : 0}px) rotateY(${
+    isHovered ? 10 : 0
+  }deg) scale(${isPressed ? 0.95 : isHovered ? 1.09 : 1})`;
+  const slabTransform = isPressed
+    ? 'translate3d(2px, 3px, -10px)'
+    : isHovered
+      ? 'translate3d(6px, 10px, -22px)'
+      : 'translate3d(4px, 7px, -16px)';
 
   return (
     <div className="module-3d-perspective relative pt-1 pb-2 pr-1">
       <button
         type="button"
         onClick={handleClick}
-        onMouseEnter={() => setIsHovered(true)}
+        onMouseEnter={() => {
+          setIsHovered(true);
+          setIsPointerTracking(false);
+        }}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
+        onMouseDown={() => setIsPressed(true)}
+        onMouseUp={() => setIsPressed(false)}
+        onTouchStart={() => setIsPressed(true)}
+        onTouchEnd={() => setIsPressed(false)}
+        onTouchCancel={() => setIsPressed(false)}
         aria-label={`Abrir módulo ${title}`}
         style={{
           transformStyle: 'preserve-3d',
           transform: isLaunching ? undefined : tileTransform,
-          transition: isLaunching ? undefined : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+          transition: isLaunching
+            ? undefined
+            : isPointerTracking && !isPressed
+              ? 'transform 110ms cubic-bezier(0.22, 1, 0.36, 1)'
+              : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
         className={`group relative flex h-full w-full min-w-0 cursor-pointer flex-col items-center justify-between text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 ${
           isLaunching ? 'animate-tech-launch' : ''
@@ -555,19 +582,26 @@ export function ModuleTile3D({
         {/* Extruded 3D Chassis Base (gives real physical 3D slab depth) */}
         <div
           aria-hidden="true"
-          style={{ transform: 'translate3d(4px, 7px, -16px)' }}
-          className={`pointer-events-none absolute inset-0 rounded-2xl border ${palette.slabBorder} ${palette.slabBg} opacity-90 transition-opacity group-hover:opacity-100`}
+          style={{
+            transform: slabTransform,
+            transition:
+              'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
+          }}
+          className={`pointer-events-none absolute inset-0 rounded-2xl border ${palette.slabBorder} ${palette.slabBg} opacity-90 group-hover:opacity-100`}
         />
 
         {/* Main 3D Architectural Module Card Face */}
         <div
           style={{
             transformStyle: 'preserve-3d',
-            boxShadow: isHovered
-              ? `0 18px 34px -10px ${palette.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.22)`
-              : '0 10px 20px -8px rgba(15, 23, 42, 0.45), inset 0 1px 0 rgba(255,255,255,0.16)',
+            boxShadow: isPressed
+              ? `0 6px 14px -6px ${palette.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.14)`
+              : isHovered
+                ? `0 20px 38px -10px ${palette.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.26)`
+                : '0 10px 20px -8px rgba(15, 23, 42, 0.45), inset 0 1px 0 rgba(255,255,255,0.16)',
+            transition: 'box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 240ms ease',
           }}
-          className={`relative flex h-full w-full flex-col items-center justify-between gap-2.5 overflow-hidden rounded-2xl border bg-gradient-to-br ${palette.surfaceGradient} ${palette.borderIdle} ${palette.borderHover} px-3 py-4 transition-colors sm:px-4 sm:py-5`}
+          className={`relative flex h-full w-full flex-col items-center justify-between gap-2.5 overflow-hidden rounded-2xl border bg-gradient-to-br ${palette.surfaceGradient} ${palette.borderIdle} ${palette.borderHover} px-3 py-4 sm:px-4 sm:py-5`}
         >
           {/* Specular Metallic Sheen Tracking Cursor */}
           <div
@@ -575,7 +609,7 @@ export function ModuleTile3D({
             style={{
               background: `radial-gradient(circle at ${tilt.lx}% ${tilt.ly}%, ${palette.glowRgba}, transparent 68%)`,
             }}
-            className="pointer-events-none absolute inset-0 opacity-75 transition-opacity group-hover:opacity-100"
+            className="pointer-events-none absolute inset-0 opacity-75 transition-opacity duration-300 ease-out group-hover:opacity-100"
           />
 
           {/* Subtle Tech Micro-Grid Pattern */}
@@ -593,17 +627,17 @@ export function ModuleTile3D({
           <div
             aria-hidden="true"
             style={{ backgroundColor: palette.accentHex }}
-            className="pointer-events-none absolute inset-x-6 top-0 h-0.5 rounded-full opacity-85"
+            className="pointer-events-none absolute inset-x-6 top-0 h-0.5 rounded-full opacity-80 transition-all duration-300 ease-out group-hover:inset-x-3 group-hover:opacity-100"
           />
           <span
             aria-hidden="true"
             style={{ borderColor: palette.accentHex }}
-            className="pointer-events-none absolute left-2.5 top-2.5 h-2 w-2 border-l-2 border-t-2 opacity-60 transition-opacity group-hover:opacity-100"
+            className="pointer-events-none absolute left-2.5 top-2.5 h-2 w-2 border-l-2 border-t-2 opacity-60 transition-all duration-250 ease-out group-hover:-translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
           />
           <span
             aria-hidden="true"
             style={{ borderColor: palette.accentHex }}
-            className="pointer-events-none absolute right-2.5 top-2.5 h-2 w-2 border-r-2 border-t-2 opacity-60 transition-opacity group-hover:opacity-100"
+            className="pointer-events-none absolute right-2.5 top-2.5 h-2 w-2 border-r-2 border-t-2 opacity-60 transition-all duration-250 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
           />
 
           {/* Technological Laser Scan & Holographic Ring Burst on Click */}
@@ -629,7 +663,7 @@ export function ModuleTile3D({
             style={{ transform: 'translateZ(18px)' }}
             className="relative z-10 flex w-full items-center justify-center"
           >
-            <span className={`font-mono text-[9.5px] font-bold tracking-[0.14em] ${palette.metaTextClass}`}>
+            <span className={`font-mono text-[9.5px] font-bold tracking-[0.14em] transition-colors duration-250 ${palette.metaTextClass}`}>
               {palette.tagLabel}
             </span>
           </div>
@@ -643,13 +677,15 @@ export function ModuleTile3D({
             <div
               aria-hidden="true"
               style={{ transform: 'translate3d(3px, 4px, -10px)' }}
-              className="pointer-events-none absolute inset-0 rounded-xl bg-black/55 blur-[1px]"
+              className="pointer-events-none absolute inset-0 rounded-xl bg-black/55 blur-[1px] transition-transform duration-250 ease-out group-hover:scale-105"
             />
 
             <div
               style={{
                 transform: isLaunching ? undefined : prismTransform,
-                transition: isLaunching ? undefined : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+                transition: isLaunching
+                  ? undefined
+                  : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
               className={`relative flex h-13 w-13 shrink-0 items-center justify-center rounded-xl border border-white/30 bg-gradient-to-br ${palette.prismGradient} text-white ${palette.prismShadow} sm:h-14 sm:w-14 ${
                 isLaunching ? 'animate-tech-prism-spin' : ''
@@ -663,7 +699,7 @@ export function ModuleTile3D({
                 title={badgeLabel}
                 aria-label={badgeLabel}
                 style={{ transform: 'translateZ(16px)' }}
-                className={`absolute -right-2.5 -top-2.5 flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-bold text-white ring-2 ring-slate-950 tabular-nums ${
+                className={`absolute -right-2.5 -top-2.5 flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-bold text-white ring-2 ring-slate-950 transition-transform duration-200 ease-out group-hover:scale-110 tabular-nums ${
                   isRedBadge ? 'bg-rose-600' : 'bg-amber-600'
                 }`}
               >
@@ -680,7 +716,7 @@ export function ModuleTile3D({
             <div className="break-words text-xs font-bold leading-tight text-white sm:text-sm">
               {title}
             </div>
-            <div className="break-words text-[11px] leading-snug text-slate-300">
+            <div className="break-words text-[11px] leading-snug text-slate-300 transition-colors duration-250 group-hover:text-slate-200">
               {subtitle}
             </div>
             <div className={`truncate font-mono text-[11px] font-semibold tabular-nums ${palette.metaTextClass}`}>

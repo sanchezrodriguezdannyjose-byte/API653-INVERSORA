@@ -195,6 +195,7 @@ export function TanksModuleView({
         }}
       />
 
+      <div key={`tank-detail-${activeTank}`} className="animate-tank-content-fade space-y-5">
       {activeTankApi653Summary && (
         <section className="flex flex-col gap-3 rounded-lg border border-sky-200 bg-sky-50/60 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1 text-xs">
@@ -391,6 +392,7 @@ export function TanksModuleView({
           </table>
         </div>
       </section>
+      </div>
     </div>
   );
 }

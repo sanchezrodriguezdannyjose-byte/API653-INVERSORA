@@ -335,7 +335,7 @@ export function ScheduleView({
             value={tankFilter}
             onChange={(e) => setTankFilter(e.target.value as 'Todos' | TankId)}
             aria-label="Filtrar por tanque"
-            className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-sky-600 focus:outline-none"
+            className="w-full min-w-0 cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition-[border-color,box-shadow,background-color] duration-200 hover:border-sky-500 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           >
             <option value="Todos">Todos los Tanques ({workOrders.length} OT)</option>
             {INSTITUTIONAL_META.tanques.map((t) => (
@@ -434,7 +434,7 @@ export function ScheduleView({
                   <th className="no-print px-4 py-2.5 text-right">Ficha</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody key={`table-tank-${tankFilter}`} className="animate-tank-content-fade divide-y divide-slate-200">
                 {filteredOrders.map((wo) => {
                   const state = fieldStateMap[wo.otCode];
                   const status = getOrderStatus(state);
@@ -650,7 +650,10 @@ export function ScheduleView({
                 Filtro Rápido por Tanque (Gantt)
               </span>
               {tankFilter !== 'Todos' && (
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-sky-900 tabular-nums">
+                <div
+                  key={`isolated-${tankFilter}`}
+                  className="animate-filter-chip-in flex flex-wrap items-center gap-2 text-[11px] text-sky-900 tabular-nums"
+                >
                   <span className="font-semibold">
                     Tanque aislado: <span className="font-mono font-bold">{tankFilter}</span> · Ventana:{' '}
                     {tankWindows[tankFilter].ventanaInicio} → {tankWindows[tankFilter].ventanaFin} (+
@@ -660,7 +663,7 @@ export function ScheduleView({
                   <button
                     type="button"
                     onClick={() => setTankFilter('Todos')}
-                    className="whitespace-nowrap rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 transition-colors hover:bg-sky-100"
+                    className="sgm-tank-filter-btn whitespace-nowrap rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"
                   >
                     Ver todos
                   </button>
@@ -677,9 +680,9 @@ export function ScheduleView({
                 type="button"
                 onClick={() => setTankFilter('Todos')}
                 aria-pressed={tankFilter === 'Todos'}
-                className={`whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors tabular-nums ${
+                className={`sgm-tank-filter-btn whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums ${
                   tankFilter === 'Todos'
-                    ? 'border-slate-900 bg-slate-900 text-white'
+                    ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
                     : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-sky-600 hover:text-sky-800'
                 }`}
               >
@@ -696,9 +699,9 @@ export function ScheduleView({
                     onClick={() => setTankFilter(active ? 'Todos' : t)}
                     aria-pressed={active}
                     title={`Aislar actividades de ${t} (${tankWindows[t].ventanaInicio} → ${tankWindows[t].ventanaFin})`}
-                    className={`whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors tabular-nums ${
+                    className={`sgm-tank-filter-btn whitespace-nowrap rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums ${
                       active
-                        ? 'border-sky-700 bg-sky-700 text-white shadow-sm'
+                        ? 'border-sky-700 bg-sky-700 text-white shadow-[0_6px_14px_-4px_rgba(3,105,161,0.45)] ring-2 ring-sky-200'
                         : 'border-slate-300 bg-white text-slate-700 hover:border-sky-600 hover:bg-sky-50 hover:text-sky-800'
                     }`}
                   >
@@ -732,7 +735,7 @@ export function ScheduleView({
               </div>
 
               {/* Gantt Rows */}
-              <div className="divide-y divide-slate-200">
+              <div key={`gantt-tank-${tankFilter}`} className="animate-tank-content-fade divide-y divide-slate-200">
                 {filteredOrders.map((wo) => {
                   const arch = archetypeByCode.get(wo.archetypeCode);
                   const status = getOrderStatus(fieldStateMap[wo.otCode]);

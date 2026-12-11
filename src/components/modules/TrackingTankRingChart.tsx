@@ -213,9 +213,10 @@ export function TrackingTankRingChart({
             </h4>
             {selectedTank !== 'Todos' && (
               <button
+                key={`ring-chip-${selectedTank}`}
                 type="button"
                 onClick={() => onSelectTank('Todos')}
-                className="inline-flex items-center gap-1 rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-900 hover:bg-sky-100"
+                className="animate-filter-chip-in sgm-tank-filter-btn inline-flex items-center gap-1 rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-900 hover:bg-sky-100"
               >
                 <FilterX className="h-3 w-3" />
                 Filtro activo: {selectedTank} (Limpiar)
@@ -323,6 +324,10 @@ export function TrackingTankRingChart({
                         fillOpacity={isDimmed ? 0.35 : 1}
                         stroke={isSelected ? '#0F172A' : '#FFFFFF'}
                         strokeWidth={isSelected ? 2.5 : 1.5}
+                        style={{
+                          transition:
+                            'fill-opacity 240ms ease, stroke 220ms ease, stroke-width 220ms ease',
+                        }}
                       />
                     );
                   })}
@@ -416,10 +421,10 @@ export function TrackingTankRingChart({
                 onMouseEnter={() => setHoveredTank(t.tankId)}
                 onMouseLeave={() => setHoveredTank(null)}
                 aria-pressed={isActive}
-                className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-all ${
+                className={`sgm-tank-card-interactive flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left ${
                   isActive
-                    ? 'border-slate-900 bg-sky-50/70 ring-1 ring-slate-900'
-                    : 'border-slate-200 bg-slate-50/50 hover:border-sky-600 hover:bg-white'
+                    ? 'border-slate-900 bg-sky-50/75 shadow-[0_8px_18px_-8px_rgba(15,23,42,0.3)] ring-1 ring-slate-900'
+                    : 'border-slate-200 bg-slate-50/50 hover:border-sky-600 hover:bg-white hover:shadow-sm'
                 }`}
               >
                 <div className="relative flex h-[54px] w-[54px] shrink-0 items-center justify-center">

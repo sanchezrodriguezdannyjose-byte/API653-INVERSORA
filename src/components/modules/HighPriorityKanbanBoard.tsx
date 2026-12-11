@@ -350,10 +350,10 @@ export function HighPriorityKanbanBoard({
                 key={t}
                 type="button"
                 onClick={() => setTankFilter(t)}
-                className={`whitespace-nowrap rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
+                className={`sgm-tank-filter-btn whitespace-nowrap rounded px-2.5 py-1 text-xs font-semibold ${
                   tankFilter === t
-                    ? 'bg-sky-700 text-white'
-                    : 'text-slate-700 hover:text-slate-900'
+                    ? 'bg-sky-700 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-white hover:text-slate-900'
                 }`}
               >
                 {t === 'Todos' ? 'Todos' : t}
@@ -404,7 +404,10 @@ export function HighPriorityKanbanBoard({
       </div>
 
       {/* 4-Column Kanban Grid */}
-      <div className="grid grid-cols-1 gap-3 bg-slate-50/70 p-3 sm:p-4 md:grid-cols-2 xl:grid-cols-4">
+      <div
+        key={`kanban-tank-${tankFilter}`}
+        className="animate-tank-content-fade grid grid-cols-1 gap-3 bg-slate-50/70 p-3 sm:p-4 md:grid-cols-2 xl:grid-cols-4"
+      >
         {COLUMN_META.map((col) => {
           const colItems = itemsByColumn[col.id];
           const colHh = colItems.reduce((sum, i) => sum + i.wo.hh, 0);

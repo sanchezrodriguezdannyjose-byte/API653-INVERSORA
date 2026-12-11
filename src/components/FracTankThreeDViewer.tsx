@@ -1,20 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import {
-  ArrowLeftRight,
-  ChevronDown,
-  ChevronUp,
-  Compass,
-  Eye,
-  Layers,
-  Maximize2,
-  RotateCcw,
-  Ruler,
-  Scissors,
-} from 'lucide-react';
 import { FracTankTechMetadata } from '../data/fracTankData';
+import {
+  OFFICIAL_LOGO_ASPECT_RATIO,
+  OFFICIAL_LOGO_DATA_URL,
+} from '../utils/officialLogoBase64';
 
 interface FracTankThreeDViewerProps {
   fracTank: FracTankTechMetadata;
@@ -44,106 +36,231 @@ function probeSoftwareWebGL(): boolean {
   }
 }
 
-function drawCorporateStencil(
+let cachedWhiteLogoCanvas: HTMLCanvasElement | null = null;
+let whiteLogoPromise: Promise<HTMLCanvasElement | null> | null = null;
+
+function getWhiteOfficialLogoCanvas(): Promise<HTMLCanvasElement | null> {
+  if (cachedWhiteLogoCanvas) {
+    return Promise.resolve(cachedWhiteLogoCanvas);
+  }
+  if (whiteLogoPromise) {
+    return whiteLogoPromise;
+  }
+  if (typeof window === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve(null);
+  }
+
+  whiteLogoPromise = new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || 677;
+        const h = img.naturalHeight || 462;
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const octx = off.getContext('2d');
+        if (!octx) {
+          resolve(null);
+          return;
+        }
+        octx.drawImage(img, 0, 0, w, h);
+        const imgData = octx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const srcA = data[i + 3] / 255;
+
+          // Measure ink density across both black linework and crimson corporate lettering
+          const minChannel = Math.min(r, g, b);
+          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          const inkStrength = Math.max(255 - minChannel, (255 - luma) * 1.15);
+
+          if (inkStrength <= 22 || srcA === 0) {
+            data[i + 3] = 0;
+          } else {
+            data[i] = 255;
+            data[i + 1] = 255;
+            data[i + 2] = 255;
+            data[i + 3] = Math.min(
+              255,
+              Math.round((inkStrength - 22) * 1.65 * srcA)
+            );
+          }
+        }
+
+        octx.putImageData(imgData, 0, 0);
+        cachedWhiteLogoCanvas = off;
+        resolve(off);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = OFFICIAL_LOGO_DATA_URL;
+  });
+
+  return whiteLogoPromise;
+}
+
+if (typeof window !== 'undefined') {
+  void getWhiteOfficialLogoCanvas();
+}
+
+function drawCorporateStencilFallback(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  scale: number
+  targetWidth: number
 ) {
+  const scale = targetWidth / 220;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
 
-  // Crisp white corporate stencil over reddish-brown oxide primer
   const stencilColor = 'rgba(255, 255, 255, 0.96)';
-  ctx.shadowColor = 'rgba(20, 8, 6, 0.52)';
+  ctx.shadowColor = 'rgba(20, 8, 6, 0.48)';
   ctx.shadowBlur = 4;
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 1.5;
 
   ctx.strokeStyle = stencilColor;
   ctx.fillStyle = stencilColor;
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 2.4;
 
-  // Stylized industrial towers + semi-gear motif
-  ctx.strokeRect(-22, -34, 16, 26);
-  ctx.strokeRect(-6, -42, 18, 34);
-  ctx.strokeRect(12, -26, 12, 18);
-
-  // Horizontal base bar + half-gear arc
-  ctx.fillRect(-38, -8, 76, 3.5);
+  // Warehouse gable + tall spire tower silhouette matching official logo
   ctx.beginPath();
-  ctx.arc(0, -8, 22, Math.PI, 0, false);
-  ctx.lineWidth = 2.6;
+  ctx.moveTo(-48, 22);
+  ctx.lineTo(-48, -22);
+  ctx.lineTo(-14, -42);
+  ctx.lineTo(2, -33);
+  ctx.moveTo(-54, -19);
+  ctx.lineTo(-14, -42);
   ctx.stroke();
 
+  // Tall right tower + floor lines
+  ctx.strokeRect(2, -62, 44, 84);
+  ctx.beginPath();
+  ctx.moveTo(10, -76);
+  ctx.lineTo(10, -24);
+  ctx.moveTo(-36, -46);
+  ctx.lineTo(-36, 4);
+  ctx.stroke();
+  for (let fy = -52; fy <= -10; fy += 10) {
+    ctx.beginPath();
+    ctx.moveTo(10, fy);
+    ctx.lineTo(38, fy);
+    ctx.stroke();
+  }
+
+  // Twin ground bars
+  ctx.fillRect(-66, 26, 130, 2.4);
+  ctx.fillRect(-52, 32, 102, 2.2);
+
   // Corporate text
-  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+  ctx.font = 'bold 15px "Arial Narrow", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('INVERSORA LA EXPERTA B.G., C.A.', 0, 11);
+  ctx.fillText('INVERSORA LA EXPERTA B.G, C.A', 0, 50);
 
-  ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText('RIF: J-410856882', 0, 27);
+  ctx.font = 'bold 12px "Arial Narrow", system-ui, sans-serif';
+  ctx.fillText('RIF J-410856882', 0, 66);
 
   ctx.restore();
 }
 
+function stampOfficialLogoStencil(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  targetWidth: number
+) {
+  if (!cachedWhiteLogoCanvas) {
+    drawCorporateStencilFallback(ctx, cx, cy, targetWidth);
+    return;
+  }
+  const targetHeight = targetWidth / OFFICIAL_LOGO_ASPECT_RATIO;
+  ctx.save();
+  ctx.shadowColor = 'rgba(20, 8, 6, 0.5)';
+  ctx.shadowBlur = 5;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 1.5;
+  ctx.drawImage(
+    cachedWhiteLogoCanvas,
+    cx - targetWidth / 2,
+    cy - targetHeight / 2,
+    targetWidth,
+    targetHeight
+  );
+  ctx.restore();
+}
+
+function paintLongSideOxideWall(
+  ctx: CanvasRenderingContext2D,
+  baysCount: number
+) {
+  // Matte/satin reddish-brown industrial oxide primer
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#9e5446');
+  grad.addColorStop(0.5, '#8c493d');
+  grad.addColorStop(1, '#753b31');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 2048, 512);
+
+  // 5 welded steel plate bays (2.00 m each) with subtle weathering
+  const bayW = 2048 / baysCount;
+  for (let i = 0; i < baysCount; i += 1) {
+    const shade = ((i * 11) % 5) * 4;
+    ctx.fillStyle = `rgba(255, 210, 195, ${0.02 + shade * 0.003})`;
+    ctx.fillRect(i * bayW + 3, 4, bayW - 6, 504);
+
+    if (i > 0) {
+      // Subtle vertical weld seam
+      ctx.fillStyle = 'rgba(54, 24, 19, 0.55)';
+      ctx.fillRect(i * bayW - 2, 0, 4, 512);
+      ctx.fillStyle = 'rgba(218, 145, 130, 0.22)';
+      ctx.fillRect(i * bayW + 2, 0, 2, 512);
+    }
+  }
+
+  // Subtle primer micro-texture & lower soil/dust splash near skid
+  for (let n = 0; n < 3200; n += 1) {
+    const x = (n * 193) % 2048;
+    const y = (n * 97) % 512;
+    const dark = n % 2 === 0;
+    ctx.fillStyle = dark ? 'rgba(42, 18, 14, 0.07)' : 'rgba(220, 150, 135, 0.05)';
+    ctx.fillRect(x, y, 3, 2);
+  }
+
+  const dustGrad = ctx.createLinearGradient(0, 445, 0, 512);
+  dustGrad.addColorStop(0, 'rgba(62, 42, 34, 0)');
+  dustGrad.addColorStop(1, 'rgba(52, 36, 28, 0.36)');
+  ctx.fillStyle = dustGrad;
+  ctx.fillRect(0, 445, 2048, 67);
+
+  // Top and bottom flange shadow stripes
+  ctx.fillStyle = 'rgba(45, 20, 16, 0.42)';
+  ctx.fillRect(0, 0, 2048, 8);
+  ctx.fillRect(0, 502, 2048, 10);
+
+  // Centered official white corporate stencil
+  stampOfficialLogoStencil(ctx, 1024, 206, 242);
+}
+
 function createLongSideOxideTexture(
   baysCount: number,
-  maxAnisotropy: number
+  maxAnisotropy: number,
+  onReady?: () => void
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Matte/satin reddish-brown industrial oxide primer
-    const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, '#9e5446');
-    grad.addColorStop(0.5, '#8c493d');
-    grad.addColorStop(1, '#753b31');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 2048, 512);
-
-    // 5 welded steel plate bays (2.00 m each) with subtle weathering
-    const bayW = 2048 / baysCount;
-    for (let i = 0; i < baysCount; i += 1) {
-      const shade = ((i * 11) % 5) * 4;
-      ctx.fillStyle = `rgba(255, 210, 195, ${0.02 + shade * 0.003})`;
-      ctx.fillRect(i * bayW + 3, 4, bayW - 6, 504);
-
-      if (i > 0) {
-        // Subtle vertical weld seam
-        ctx.fillStyle = 'rgba(54, 24, 19, 0.55)';
-        ctx.fillRect(i * bayW - 2, 0, 4, 512);
-        ctx.fillStyle = 'rgba(218, 145, 130, 0.22)';
-        ctx.fillRect(i * bayW + 2, 0, 2, 512);
-      }
-    }
-
-    // Subtle primer micro-texture & lower soil/dust splash near skid
-    for (let n = 0; n < 3200; n += 1) {
-      const x = (n * 193) % 2048;
-      const y = (n * 97) % 512;
-      const dark = n % 2 === 0;
-      ctx.fillStyle = dark ? 'rgba(42, 18, 14, 0.07)' : 'rgba(220, 150, 135, 0.05)';
-      ctx.fillRect(x, y, 3, 2);
-    }
-
-    const dustGrad = ctx.createLinearGradient(0, 445, 0, 512);
-    dustGrad.addColorStop(0, 'rgba(62, 42, 34, 0)');
-    dustGrad.addColorStop(1, 'rgba(52, 36, 28, 0.36)');
-    ctx.fillStyle = dustGrad;
-    ctx.fillRect(0, 445, 2048, 67);
-
-    // Top and bottom flange shadow stripes
-    ctx.fillStyle = 'rgba(45, 20, 16, 0.42)';
-    ctx.fillRect(0, 0, 2048, 8);
-    ctx.fillRect(0, 502, 2048, 10);
-
-    // Centered corporate stencil matching Photo 1 & Photo 4
-    drawCorporateStencil(ctx, 1024, 196, 1.08);
+    paintLongSideOxideWall(ctx, baysCount);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -152,45 +269,63 @@ function createLongSideOxideTexture(
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = Math.max(1, Math.min(8, maxAnisotropy));
   tex.needsUpdate = true;
+
+  if (!cachedWhiteLogoCanvas && ctx) {
+    void getWhiteOfficialLogoCanvas().then((logoCanvas) => {
+      if (!logoCanvas) return;
+      paintLongSideOxideWall(ctx, baysCount);
+      tex.needsUpdate = true;
+      onReady?.();
+    });
+  }
+
   return tex;
+}
+
+function paintEndWallOxide(
+  ctx: CanvasRenderingContext2D,
+  stencilPosition: 'top-left' | 'top-right'
+) {
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#9d5345');
+  grad.addColorStop(0.5, '#8b483c');
+  grad.addColorStop(1, '#73392f');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Center plate weld seam
+  ctx.fillStyle = 'rgba(54, 24, 19, 0.45)';
+  ctx.fillRect(254, 0, 4, 512);
+
+  for (let n = 0; n < 1200; n += 1) {
+    const x = (n * 131) % 512;
+    const y = (n * 73) % 512;
+    ctx.fillStyle = n % 2 === 0 ? 'rgba(42, 18, 14, 0.06)' : 'rgba(220, 150, 135, 0.05)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const dustGrad = ctx.createLinearGradient(0, 445, 0, 512);
+  dustGrad.addColorStop(0, 'rgba(62, 42, 34, 0)');
+  dustGrad.addColorStop(1, 'rgba(52, 36, 28, 0.34)');
+  ctx.fillStyle = dustGrad;
+  ctx.fillRect(0, 445, 512, 67);
+
+  // Corporate corner stencil verified in Photos 2 & 3
+  const sx = stencilPosition === 'top-left' ? 128 : 384;
+  stampOfficialLogoStencil(ctx, sx, 134, 158);
 }
 
 function createEndWallOxideTexture(
   stencilPosition: 'top-left' | 'top-right',
-  maxAnisotropy: number
+  maxAnisotropy: number,
+  onReady?: () => void
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, '#9d5345');
-    grad.addColorStop(0.5, '#8b483c');
-    grad.addColorStop(1, '#73392f');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 512);
-
-    // Center plate weld seam
-    ctx.fillStyle = 'rgba(54, 24, 19, 0.45)';
-    ctx.fillRect(254, 0, 4, 512);
-
-    for (let n = 0; n < 1200; n += 1) {
-      const x = (n * 131) % 512;
-      const y = (n * 73) % 512;
-      ctx.fillStyle = n % 2 === 0 ? 'rgba(42, 18, 14, 0.06)' : 'rgba(220, 150, 135, 0.05)';
-      ctx.fillRect(x, y, 2, 2);
-    }
-
-    const dustGrad = ctx.createLinearGradient(0, 445, 0, 512);
-    dustGrad.addColorStop(0, 'rgba(62, 42, 34, 0)');
-    dustGrad.addColorStop(1, 'rgba(52, 36, 28, 0.34)');
-    ctx.fillStyle = dustGrad;
-    ctx.fillRect(0, 445, 512, 67);
-
-    // Corporate corner stencil verified in Photos 2 & 3
-    const sx = stencilPosition === 'top-left' ? 128 : 384;
-    drawCorporateStencil(ctx, sx, 130, 0.72);
+    paintEndWallOxide(ctx, stencilPosition);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -199,6 +334,16 @@ function createEndWallOxideTexture(
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = Math.max(1, Math.min(8, maxAnisotropy));
   tex.needsUpdate = true;
+
+  if (!cachedWhiteLogoCanvas && ctx) {
+    void getWhiteOfficialLogoCanvas().then((logoCanvas) => {
+      if (!logoCanvas) return;
+      paintEndWallOxide(ctx, stencilPosition);
+      tex.needsUpdate = true;
+      onReady?.();
+    });
+  }
+
   return tex;
 }
 
@@ -342,22 +487,13 @@ function disposeObject3DTree(root: THREE.Object3D) {
 export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThreeDViewerProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
-  const [activePreset, setActivePreset] = useState<FracCameraPresetId>('iso');
-  const [cutawayMode, setCutawayMode] = useState(false);
-  const [showDimensions, setShowDimensions] = useState(true);
-  const [explodedView, setExplodedView] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [fillPct, setFillPct] = useState(68);
-  const [dockCollapsed, setDockCollapsed] = useState(false);
-
   const uiStateRef = useRef({
-    cutawayMode,
-    showDimensions,
-    explodedView,
-    autoRotate,
-    fillPct,
+    cutawayMode: false,
+    showDimensions: true,
+    explodedView: false,
+    autoRotate: false,
+    fillPct: 68,
   });
-  uiStateRef.current = { cutawayMode, showDimensions, explodedView, autoRotate, fillPct };
 
   const sceneControllerRef = useRef<{
     applyPreset: (preset: FracCameraPresetId) => void;
@@ -427,10 +563,27 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     rimLight.position.set(-10, 7, -9);
     scene.add(rimLight);
 
+    let textureReadyRerender: (() => void) | null = null;
+    const onLogoTextureReady = () => {
+      textureReadyRerender?.();
+    };
+
     // Textures & Calibrated Industrial Materials
-    const longSideTex = createLongSideOxideTexture(fracTank.baysCount, maxAnisotropy);
-    const endATex = createEndWallOxideTexture('top-left', maxAnisotropy);
-    const endBTex = createEndWallOxideTexture('top-right', maxAnisotropy);
+    const longSideTex = createLongSideOxideTexture(
+      fracTank.baysCount,
+      maxAnisotropy,
+      onLogoTextureReady
+    );
+    const endATex = createEndWallOxideTexture(
+      'top-left',
+      maxAnisotropy,
+      onLogoTextureReady
+    );
+    const endBTex = createEndWallOxideTexture(
+      'top-right',
+      maxAnisotropy,
+      onLogoTextureReady
+    );
     const roofTex = createRoofOxideTexture(fracTank.baysCount, maxAnisotropy);
     const yardTex = createYardGroundTexture(maxAnisotropy);
 
@@ -1206,6 +1359,8 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
       });
     };
 
+    textureReadyRerender = requestRender;
+
     const handleControlsStart = () => {
       cameraTransitionActive = false;
     };
@@ -1266,15 +1421,6 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     };
   }, [fracTank]);
 
-  useEffect(() => {
-    sceneControllerRef.current?.syncVisibility();
-  }, [cutawayMode, showDimensions, explodedView, autoRotate, fillPct]);
-
-  const handleSelectPreset = (preset: FracCameraPresetId) => {
-    setActivePreset(preset);
-    sceneControllerRef.current?.applyPreset(preset);
-  };
-
   return (
     <div
       className={`relative w-full overflow-hidden rounded-xl border border-slate-800 bg-[#0b1322] select-none ${
@@ -1296,137 +1442,6 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
         <div className="mt-0.5 font-mono text-[11px] text-slate-300 tabular-nums">
           L {fracTank.lengthM.toFixed(2)}m · A {fracTank.widthM.toFixed(2)}m · H {fracTank.heightM.toFixed(2)}m ·{' '}
           {fracTank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
-        </div>
-      </div>
-
-      {/* Collapsible Unified Bottom Control Dock */}
-      <div
-        className="absolute bottom-3 left-1/2 z-10 w-[min(940px,95%)] -translate-x-1/2 transition-transform duration-300"
-        style={{
-          transform: dockCollapsed ? 'translate(-50%, calc(100% - 34px))' : 'translate(-50%, 0)',
-        }}
-      >
-        <div className="flex justify-center">
-          <button
-            type="button"
-            onClick={() => setDockCollapsed((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-slate-700 bg-slate-900/95 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-800"
-          >
-            {dockCollapsed ? (
-              <>
-                <ChevronUp className="h-3.5 w-3.5" />
-                <span>Mostrar Controles 3D</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown className="h-3.5 w-3.5" />
-                <span>Ocultar Controles</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        <div className="rounded-xl border border-slate-700/90 bg-slate-950/95 p-2.5 text-xs text-slate-100 shadow-2xl">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Camera Presets */}
-            <div className="flex flex-wrap items-center gap-1">
-              {(
-                [
-                  { id: 'iso', label: 'Isométrica', icon: Compass },
-                  { id: 'side', label: 'Lateral 10m', icon: ArrowLeftRight },
-                  { id: 'endA', label: 'Cabezal A · Brida', icon: Eye },
-                  { id: 'endB', label: 'Cabezal B · Escalera', icon: Eye },
-                  { id: 'top', label: 'Planta', icon: Maximize2 },
-                ] as const
-              ).map((preset) => {
-                const Icon = preset.icon;
-                const active = activePreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectPreset(preset.id)}
-                    className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-amber-600 text-white'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* CAD Inspection Toggles */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCutawayMode((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  cutawayMode
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <Scissors className="h-3.5 w-3.5" />
-                <span>Corte Interior</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setExplodedView((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  explodedView
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                <span>Despiece</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowDimensions((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  showDimensions
-                    ? 'bg-emerald-700 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <Ruler className="h-3.5 w-3.5" />
-                <span>Cotas</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAutoRotate((v) => !v)}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  autoRotate
-                    ? 'bg-sky-700 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Rotar</span>
-              </button>
-            </div>
-
-            {/* Product Fill Level Slider */}
-            <label className="flex items-center gap-2 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-200">
-              <span>Nivel: {fillPct}%</span>
-              <input
-                type="range"
-                min={10}
-                max={95}
-                value={fillPct}
-                onChange={(e) => setFillPct(Number(e.target.value))}
-                className="h-1.5 w-20 cursor-pointer accent-amber-500"
-              />
-            </label>
-          </div>
         </div>
       </div>
     </div>

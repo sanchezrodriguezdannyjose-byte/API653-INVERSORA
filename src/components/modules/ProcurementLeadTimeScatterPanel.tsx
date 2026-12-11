@@ -322,9 +322,9 @@ export function ProcurementLeadTimeScatterPanel({
                 key={t}
                 type="button"
                 onClick={() => setTankFilter(t)}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                className={`sgm-tank-filter-btn rounded-md px-2.5 py-1 text-[11px] font-semibold ${
                   tankFilter === t
-                    ? 'bg-sky-700 text-white'
+                    ? 'bg-sky-700 text-white shadow-sm'
                     : 'text-slate-700 hover:bg-slate-200/70'
                 }`}
               >

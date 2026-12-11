@@ -1,6 +1,10 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Download, Moon, Sun } from 'lucide-react';
 import { FracTankTechMetadata } from '../data/fracTankData';
+import {
+  OFFICIAL_LOGO_ASPECT_RATIO,
+  OFFICIAL_LOGO_DATA_URL,
+} from '../utils/officialLogoBase64';
 
 interface FracTankTwoDBlueprintProps {
   fracTank: FracTankTechMetadata;
@@ -294,6 +298,19 @@ export function FracTankTwoDBlueprint({
             >
               <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill={palette.dimWidth} />
             </marker>
+
+            <filter id={`frac-white-logo-${uid}`} colorInterpolationFilters="sRGB">
+              <feColorMatrix
+                type="matrix"
+                values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -0.5 -1.35 -1.35 3.05 0"
+              />
+            </filter>
+            <filter id={`frac-paper-logo-${uid}`} colorInterpolationFilters="sRGB">
+              <feColorMatrix
+                type="matrix"
+                values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -0.5 -1.35 -1.35 3.05 0"
+              />
+            </filter>
           </defs>
 
           {/* Outer Sheet Frame */}
@@ -457,39 +474,24 @@ export function FracTankTwoDBlueprint({
             );
           })}
 
-          {/* Center Stencil Emblem (White High-Contrast) */}
-          <rect
-            x={geom.sideLeft + geom.sideW * 0.5 - 56}
-            y={geom.sideTopY + 24}
-            width={112}
-            height={30}
-            rx="3"
-            fill={isBlueprint ? 'rgba(0, 0, 0, 0.22)' : '#7b3b31'}
-            stroke="#ffffff"
-            strokeWidth="1.2"
-          />
-          <text
-            x={geom.sideLeft + geom.sideW * 0.5}
-            y={geom.sideTopY + 37}
-            textAnchor="middle"
-            fill="#ffffff"
-            fontSize="7.5"
-            fontWeight="700"
-            fontFamily="system-ui, sans-serif"
-          >
-            INVERSORA LA EXPERTA B.G.
-          </text>
-          <text
-            x={geom.sideLeft + geom.sideW * 0.5}
-            y={geom.sideTopY + 48}
-            textAnchor="middle"
-            fill="#ffffff"
-            fontSize="7"
-            fontWeight="700"
-            fontFamily="ui-monospace, monospace"
-          >
-            RIF J-410856882
-          </text>
+          {/* Center Official Corporate Logo Stencil (Exact Artwork, Transparent Bg) */}
+          {(() => {
+            const logoW = 86;
+            const logoH = logoW / OFFICIAL_LOGO_ASPECT_RATIO;
+            const logoX = geom.sideLeft + geom.sideW * 0.5 - logoW / 2;
+            const logoY = geom.sideTopY + (geom.sideH - geom.skidRailH - logoH) * 0.42;
+            return (
+              <image
+                href={OFFICIAL_LOGO_DATA_URL}
+                x={logoX}
+                y={logoY}
+                width={logoW}
+                height={logoH}
+                preserveAspectRatio="xMidYMid meet"
+                filter={`url(#${isBlueprint ? `frac-white-logo-${uid}` : `frac-paper-logo-${uid}`})`}
+              />
+            );
+          })()}
 
           {/* Left End Gooseneck Pipe Profile (Side View) */}
           <path
@@ -933,27 +935,22 @@ export function FracTankTwoDBlueprint({
             stroke={palette.pipeGray}
             strokeWidth="2.5"
           />
-          {/* Stencil Logo End A (White) */}
-          <rect
-            x={geom.endALeft + 10}
-            y={geom.endATopY + 35}
-            width={52}
-            height={14}
-            rx="2"
-            fill={isBlueprint ? 'rgba(0, 0, 0, 0.22)' : '#7b3b31'}
-            stroke="#ffffff"
-            strokeWidth="0.9"
-          />
-          <text
-            x={geom.endALeft + 36}
-            y={geom.endATopY + 44.5}
-            textAnchor="middle"
-            fill="#ffffff"
-            fontSize="6.8"
-            fontWeight="700"
-          >
-            LA EXPERTA
-          </text>
+          {/* Stencil Logo End A (Official Artwork) */}
+          {(() => {
+            const wA = 46;
+            const hA = wA / OFFICIAL_LOGO_ASPECT_RATIO;
+            return (
+              <image
+                href={OFFICIAL_LOGO_DATA_URL}
+                x={geom.endALeft + 12}
+                y={geom.endATopY + 26}
+                width={wA}
+                height={hA}
+                preserveAspectRatio="xMidYMid meet"
+                filter={`url(#${isBlueprint ? `frac-white-logo-${uid}` : `frac-paper-logo-${uid}`})`}
+              />
+            );
+          })()}
 
           {/* Annotations on Cabezal A */}
           <text x={geom.endALeft + geom.endBoxW + 14} y={geom.endATopY + 26} fill={palette.textPrimary} fontSize="9.5" fontWeight="600">
@@ -1030,27 +1027,22 @@ export function FracTankTwoDBlueprint({
             })}
           </g>
 
-          {/* Stencil Logo End B (White) */}
-          <rect
-            x={geom.endBLeft + geom.endBoxW - 58}
-            y={geom.endBTopY + 14}
-            width={48}
-            height={14}
-            rx="2"
-            fill={isBlueprint ? 'rgba(0, 0, 0, 0.22)' : '#7b3b31'}
-            stroke="#ffffff"
-            strokeWidth="0.9"
-          />
-          <text
-            x={geom.endBLeft + geom.endBoxW - 34}
-            y={geom.endBTopY + 23.5}
-            textAnchor="middle"
-            fill="#ffffff"
-            fontSize="6.5"
-            fontWeight="700"
-          >
-            LA EXPERTA
-          </text>
+          {/* Stencil Logo End B (Official Artwork) */}
+          {(() => {
+            const wB = 46;
+            const hB = wB / OFFICIAL_LOGO_ASPECT_RATIO;
+            return (
+              <image
+                href={OFFICIAL_LOGO_DATA_URL}
+                x={geom.endBLeft + geom.endBoxW - wB - 10}
+                y={geom.endBTopY + 12}
+                width={wB}
+                height={hB}
+                preserveAspectRatio="xMidYMid meet"
+                filter={`url(#${isBlueprint ? `frac-white-logo-${uid}` : `frac-paper-logo-${uid}`})`}
+              />
+            );
+          })()}
 
           {/* Bottom-Right Discharge Valve + Coupler */}
           <circle
