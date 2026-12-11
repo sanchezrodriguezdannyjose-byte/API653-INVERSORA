@@ -61,7 +61,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: [
-            '**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2,pdf,mjs}',
+            '**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2,mjs}',
           ],
           globIgnores: ['**/node_modules/**/*'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
