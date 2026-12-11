@@ -108,7 +108,6 @@ function buildSystemSummaryStats(input: Iso9001ExportInput) {
 
   const prevCount = input.workOrders.filter((w) => w.modality === 'Preventivo').length;
   const predCount = input.workOrders.filter((w) => w.modality === 'Predictivo').length;
-  const corrCount = input.workOrders.filter((w) => w.modality === 'Correctivo').length;
 
   return {
     totalOt,
@@ -119,7 +118,6 @@ function buildSystemSummaryStats(input: Iso9001ExportInput) {
     pctGlobal: totalHh > 0 ? Math.round((earnedHh / totalHh) * 100) : 0,
     prevCount,
     predCount,
-    corrCount,
   };
 }
 
@@ -229,7 +227,7 @@ export function generateIso9001MasterPdfBlob(input: Iso9001ExportInput): Blob {
     body: [
       [
         `${input.archetypes.length} Actividades Maestras\n${stats.totalOt} Órdenes de Trabajo (${INSTITUTIONAL_META.tanques.length} tanques Guatire)`,
-        `Preventivo: ${stats.prevCount} OT\nPredictivo: ${stats.predCount} OT\nCorrectivo: ${stats.corrCount} OT`,
+        `Preventivo: ${stats.prevCount} OT\nPredictivo: ${stats.predCount} OT\nAlcance: Limpieza e Inspección`,
         `Total: ${stats.totalHh.toLocaleString('es-VE')} HH\nGanadas: ${stats.earnedHh.toLocaleString('es-VE')} HH (${stats.pctGlobal}%)\nCompletadas: ${stats.completedOt}/${stats.totalOt} OT`,
         `${SYSTEM_COMPONENTS.length} Subsistemas / Componentes\n${COMPLEMENTARY_MAINTENANCE_TASKS.length} Programas Complementarios\nCapítulos 4–10 ISO 9001:2026 + API 653`,
       ],

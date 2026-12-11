@@ -643,7 +643,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     executionDateLong: '30 de noviembre de 2026',
     asset: 'Tanque 23-01',
     contractor: 'Inversora La Experta B.G',
-    activityMain: 'Mantenimiento Correctivo / Saneamiento',
+    activityMain: 'Mantenimiento Preventivo / Saneamiento (Limpieza e Inspección)',
     technicalResidency: 'Ing. Danny José Sánchez Rodríguez',
     managementCoord: 'Ing. Samuel Gill',
     plannerCoord: INSTITUTIONAL_META.planificador,

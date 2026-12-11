@@ -805,7 +805,6 @@ export function DigitalTechnicalManualView({
               <option value="Todas">Todas las Modalidades</option>
               <option value="Preventivo">Preventivo</option>
               <option value="Predictivo">Predictivo (CBM)</option>
-              <option value="Correctivo">Correctivo</option>
             </select>
           )}
         </div>

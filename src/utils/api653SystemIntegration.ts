@@ -736,9 +736,9 @@ export function deriveRecommendedActionsFromEvaluations(
       recs.push({
         id: `rec-corr-${tankId}`,
         tankId,
-        modality: 'Correctivo',
+        modality: 'Preventivo',
         severity: 'CRITICA',
-        title: `${tankId}: Requiere Rehabilitacion Mecanica Correctiva (Fase III + Secc. 12)`,
+        title: `${tankId}: Atención Prioritaria Mantenimiento Preventivo (Limpieza e Inspección API 653)`,
         detail: `Desviacion critica detectada en calculadora API 653 (Envolvente: ${res.shellStatus}, Distorsiones: ${res.shellDistortionStatus}, MRT Fondo: ${res.bottomMrtStatus}, Zona 3 in: ${res.criticalZoneStatus}). Programar ${findOt('P11')}, ${findOt('P12')}, ${findOt('P13')} y verificacion Secc. 12 (${findOt('P22')}).`,
         targetArchetypeCodes: ['P11', 'P12', 'P13', 'P22', 'P24'],
         targetFormat: 'FMT-SGM-SOL-653IX',

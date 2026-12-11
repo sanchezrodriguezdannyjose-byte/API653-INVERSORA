@@ -667,7 +667,6 @@ export function TpmVideoWorkflowRecorder({
             <option value="Todas">Todas Mod.</option>
             <option value="Preventivo">Preventivo</option>
             <option value="Predictivo">Predictivo</option>
-            <option value="Correctivo">Correctivo</option>
           </select>
           <select
             value={selectedOrder?.otCode ?? ''}

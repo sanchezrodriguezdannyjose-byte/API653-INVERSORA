@@ -51,6 +51,7 @@ import {
   buildCampaignWorkOrders,
   diffDaysYmd,
   getCampaignEndDate,
+  normalizeModality,
 } from './data/activitiesData';
 import {
   Api653ClosureOverride,
@@ -347,7 +348,10 @@ function loadCustomActivities(): CustomActivityRecord[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
-      return parsed as CustomActivityRecord[];
+      return (parsed as CustomActivityRecord[]).map((rec) => ({
+        ...rec,
+        modality: normalizeModality(rec.modality),
+      }));
     }
     return [];
   } catch {
@@ -727,13 +731,11 @@ function AppWorkspace() {
     let totalHh = 0;
     let prevOt = 0;
     let predOt = 0;
-    let corrOt = 0;
 
     allWorkOrders.forEach((wo) => {
       totalHh += wo.hh;
       if (wo.modality === 'Preventivo') prevOt += 1;
       else if (wo.modality === 'Predictivo') predOt += 1;
-      else if (wo.modality === 'Correctivo') corrOt += 1;
 
       const state = fieldStateMap[wo.otCode];
       const status = getOrderStatus(state);
@@ -752,7 +754,6 @@ function AppWorkspace() {
       totalHh,
       prevOt,
       predOt,
-      corrOt,
     };
   }, [allWorkOrders, fieldStateMap]);
 
@@ -2289,11 +2290,11 @@ function AppWorkspace() {
       id: 'programa',
       group: 'operativo',
       title: 'Programa de Mantenimiento',
-      subtitle: 'Preventivo · Predictivo · Correctivo',
-      meta: `${campaignProgress.prevOt} / ${campaignProgress.predOt} / ${campaignProgress.corrOt} OT`,
+      subtitle: 'Preventivo (Limpieza e Insp.) · Predictivo',
+      meta: `${campaignProgress.prevOt} / ${campaignProgress.predOt} OT`,
       icon: <CalendarCheck2 className="h-7 w-7" />,
       windowIcon: <CalendarCheck2 className="h-5 w-5" />,
-      windowSubtitle: `Clasificación normativa y actividades complementarias: Preventivo (${campaignProgress.prevOt} OT), Predictivo (${campaignProgress.predOt} OT) y Correctivo (${campaignProgress.corrOt} OT)`,
+      windowSubtitle: `Clasificación normativa y actividades complementarias: Preventivo — Limpieza e Inspección (${campaignProgress.prevOt} OT) y Predictivo (${campaignProgress.predOt} OT)`,
     },
     {
       id: 'planificacion',
@@ -2368,25 +2369,25 @@ function AppWorkspace() {
       id: 'historial_correctivo',
       group: 'operativo',
       title: 'Reportes e Historial',
-      subtitle: 'Correctivo · Prueba Hidrostática PTS',
+      subtitle: 'Preventivo · Prueba Hidrostática PTS',
       meta: `${correctiveReportsCount} Diarios · 5 PTS PDF/Word`,
       badgeCount: correctiveReportsCount,
-      badgeLabel: `${correctiveReportsCount} reporte(s) diarios de mantenimiento correctivo y reportes PTS de Prueba Hidrostática (PDF/Word)`,
+      badgeLabel: `${correctiveReportsCount} reporte(s) diarios de mantenimiento preventivo (limpieza e inspección) y reportes PTS de Prueba Hidrostática (PDF/Word)`,
       icon: <History className="h-7 w-7" />,
       windowIcon: <History className="h-5 w-5" />,
       windowSubtitle:
-        'Reportes diarios de mantenimiento correctivo (Lodos / SIHO-A) y Reportes PTS de Prueba Hidrostática en PDF y Word con Testigos Fotográficos',
+        'Reportes diarios de mantenimiento preventivo (Limpieza e Inspección, Lodos / SIHO-A) y Reportes PTS de Prueba Hidrostática en PDF y Word con Testigos Fotográficos',
     },
     {
       id: 'mantenimiento_correctivo_pdf',
       group: 'operativo',
-      title: 'Mantenimiento Correctivo PDF',
-      subtitle: 'GTEC-IM-ET-2023-009 Rev. 4 · Filtro',
+      title: 'Especificación Técnica GTEC PDF',
+      subtitle: 'GTEC-IM-ET-2023-009 Rev. 4 · Limpieza e Insp.',
       meta: '20 Cap. · 109 Partidas · PIE',
       icon: <Wrench className="h-7 w-7" />,
       windowIcon: <Wrench className="h-5 w-5" />,
       windowSubtitle:
-        'Visor detallado y filtro avanzado del Mantenimiento Correctivo PDVSA (GTEC-IM-ET-2023-009 Rev. 4): 20 capítulos (6.1–6.20), 109 partidas, PIE, pintura 9B/14B y PDF anexo',
+        'Visor detallado y filtro avanzado de Especificación Técnica PDVSA (GTEC-IM-ET-2023-009 Rev. 4) para Mantenimiento Preventivo: 20 capítulos (6.1–6.20), 109 partidas, PIE, pintura 9B/14B y PDF anexo',
     },
     {
       id: 'seguimiento',
@@ -2928,7 +2929,7 @@ function AppWorkspace() {
         return {
           title: `Informe Mensual Consolidado de Indicadores (${formatMonthKeyLabel(monthKey)})`,
           subtitle:
-            'Estadísticas comparativas (Preventivo · Predictivo · Correctivo), desglose HH por tanque (T-23-01 a T-23-08) y cumplimiento de objetivos de mantenimiento',
+            'Estadísticas comparativas (Preventivo · Predictivo), desglose HH por tanque (T-23-01 a T-23-08) y cumplimiento de objetivos de mantenimiento',
           documentName: `SGM-API653-Reporte-Mensual-KPIs-${monthKey}`,
           buildPdfBlob: () =>
             generateMonthlyKpiPdfBlob({

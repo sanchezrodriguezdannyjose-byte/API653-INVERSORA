@@ -3167,8 +3167,8 @@ export function buildMonthlyKpiReportSummary({
     };
   });
 
-  // Comparative Statistics: Preventive, Predictive & Corrective Maintenance
-  const modalityIndicators = (['Preventivo', 'Predictivo', 'Correctivo'] as Modality[]).map(
+  // Comparative Statistics: Preventive & Predictive Maintenance
+  const modalityIndicators = (['Preventivo', 'Predictivo'] as Modality[]).map(
     (modality) => {
       const modAll = allEvaluated.filter((i) => i.wo.modality === modality);
       const modMonth = monthEvaluated.filter((i) => i.wo.modality === modality);
@@ -3286,7 +3286,6 @@ export function buildMonthlyKpiReportSummary({
 
   const prevMod = modalityIndicators.find((m) => m.modality === 'Preventivo');
   const predMod = modalityIndicators.find((m) => m.modality === 'Predictivo');
-  const corrMod = modalityIndicators.find((m) => m.modality === 'Correctivo');
 
   const resolveObjectiveStatus = (
     pct: number,
@@ -3353,7 +3352,7 @@ export function buildMonthlyKpiReportSummary({
     },
     {
       id: 'obj-preventivo',
-      objective: 'Mantenimiento Preventivo (Saneamiento, LOTO, Sellos y Epóxico)',
+      objective: 'Mantenimiento Preventivo (Limpieza, Inspección, Sellos y Epóxico)',
       category: 'Confiabilidad Preventiva',
       target: '≥ 90% cumplimiento',
       actual: `${prevMod?.compliancePct ?? 0}% (${prevMod?.completedAll ?? 0}/${prevMod?.totalOt ?? 0} OT)`,
@@ -3380,18 +3379,18 @@ export function buildMonthlyKpiReportSummary({
       notes: `${(predMod?.plannedHh ?? 0).toLocaleString('es-VE')} HH asignadas (${predMod?.hhSharePct ?? 0}% de carga).`,
     },
     {
-      id: 'obj-correctivo',
-      objective: 'Mantenimiento Correctivo (Soldadura ASME IX e Hidrostática)',
-      category: 'Reparación Mayor',
-      target: '≥ 85% sin retrabajos',
-      actual: `${corrMod?.compliancePct ?? 0}% (${corrMod?.completedAll ?? 0}/${corrMod?.totalOt ?? 0} OT)`,
-      progressPct: corrMod?.compliancePct ?? 0,
+      id: 'obj-inspeccion-pts',
+      objective: 'Limpieza Integral, Pruebas Hidrostáticas y Cierre API 653',
+      category: 'Alcance Preventivo',
+      target: '≥ 90% liberación sin desviaciones',
+      actual: `${prevMod?.compliancePct ?? 0}% (${prevMod?.completedAll ?? 0}/${prevMod?.totalOt ?? 0} OT)`,
+      progressPct: prevMod?.compliancePct ?? 0,
       status: resolveObjectiveStatus(
-        corrMod?.compliancePct ?? 0,
-        85,
-        (corrMod?.completedAll ?? 0) > 0 || (corrMod?.inProgressAll ?? 0) > 0
+        prevMod?.compliancePct ?? 0,
+        90,
+        (prevMod?.completedAll ?? 0) > 0 || (prevMod?.inProgressAll ?? 0) > 0
       ),
-      notes: `${(corrMod?.plannedHh ?? 0).toLocaleString('es-VE')} HH asignadas (${corrMod?.hhSharePct ?? 0}% de carga).`,
+      notes: `Cobertura preventiva inicial (Limpieza e Inspección) sobre ${(prevMod?.totalOt ?? 0)} OT.`,
     },
     {
       id: 'obj-qaqc-sigs',
@@ -3617,7 +3616,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
     ],
   });
 
-  // 1. Comparative Statistics: Preventive / Predictive / Corrective
+  // 1. Comparative Statistics: Preventive / Predictive
   let modY = (doc.lastAutoTable?.finalY ?? 48) + 5;
   if (modY > pageHeight - 48) {
     doc.addPage();
@@ -3627,7 +3626,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
   const modHeading = doc.splitTextToSize(
-    '1. ESTADÍSTICAS COMPARATIVAS POR MODALIDAD (PREVENTIVO · PREDICTIVO · CORRECTIVO)',
+    '1. ESTADÍSTICAS COMPARATIVAS POR MODALIDAD (PREVENTIVO · PREDICTIVO)',
     contentWidth
   ) as string[];
   doc.text(modHeading, marginX, modY);
@@ -3689,7 +3688,7 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
     ]),
   });
 
-  // Compact vector comparative bar chart for Preventivo / Predictivo / Correctivo
+  // Compact vector comparative bar chart for Preventivo / Predictivo
   let barBoxY = (doc.lastAutoTable?.finalY ?? 85) + 3;
   if (barBoxY + 23 > pageHeight - 20) {
     doc.addPage();
@@ -3713,7 +3712,6 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   const modalityColors: Record<Modality, [number, number, number]> = {
     Preventivo: [3, 105, 161],
     Predictivo: [79, 70, 229],
-    Correctivo: [217, 119, 6],
   };
 
   summary.modalityIndicators.forEach((m, idx) => {
@@ -4189,7 +4187,7 @@ export function generateMonthlyKpiPrintHtml(input: MonthlyKpiReportInput): strin
         } / ${summary.objectivesSummary.totalCount} · ${escapeHtml(summary.objectivesSummary.overallVerdict)}</div></div>
       </div>
 
-      <h3 style="margin:12px 0 6px;font-size:12px;text-transform:uppercase;">1. Estadísticas Comparativas: Preventivo, Predictivo y Correctivo</h3>
+      <h3 style="margin:12px 0 6px;font-size:12px;text-transform:uppercase;">1. Estadísticas Comparativas: Preventivo (Limpieza e Inspección) y Predictivo</h3>
       <div class="overflow-x-auto">
         <table>
           <thead><tr><th>Modalidad</th><th>OT Mes/Tot</th><th>Realiz. (Mes/Tot)</th><th>% Carga HH</th><th>HH Plan. Mes</th><th>HH Plan. Tot</th><th>HH Gan.</th><th>HH Reales</th><th>% Cumpl.</th><th>Firmas</th><th>Estado</th></tr></thead>

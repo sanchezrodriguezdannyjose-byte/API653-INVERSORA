@@ -173,14 +173,12 @@ export function ScheduleView({
 
   const modalityCounts = useMemo(() => {
     let prev = 0;
-    let corr = 0;
     let pred = 0;
     workOrders.forEach((wo) => {
       if (wo.modality === 'Preventivo') prev += 1;
-      else if (wo.modality === 'Correctivo') corr += 1;
       else if (wo.modality === 'Predictivo') pred += 1;
     });
-    return { prev, corr, pred };
+    return { prev, pred };
   }, [workOrders]);
 
   const tankOrderCounts = useMemo(() => {
@@ -367,7 +365,6 @@ export function ScheduleView({
           >
             <option value="Todas">Todas las Modalidades</option>
             <option value="Preventivo">Preventivo ({modalityCounts.prev} OT)</option>
-            <option value="Correctivo">Correctivo ({modalityCounts.corr} OT)</option>
             <option value="Predictivo">Predictivo ({modalityCounts.pred} OT)</option>
           </select>
 
@@ -539,11 +536,9 @@ export function ScheduleView({
                       <td className="whitespace-nowrap px-4 py-2.5">
                         <span
                           className={`font-semibold ${
-                            wo.modality === 'Correctivo'
-                              ? 'text-amber-700'
-                              : wo.modality === 'Predictivo'
-                                ? 'text-indigo-700'
-                                : 'text-sky-700'
+                            wo.modality === 'Predictivo'
+                              ? 'text-indigo-700'
+                              : 'text-sky-700'
                           }`}
                         >
                           {wo.modality}
@@ -630,9 +625,6 @@ export function ScheduleView({
             <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm bg-sky-700" /> Preventivo
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-amber-600" /> Correctivo
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" /> Predictivo
@@ -748,11 +740,9 @@ export function ScheduleView({
                   const barColor =
                     status === 'Completada'
                       ? 'bg-emerald-600'
-                      : wo.modality === 'Correctivo'
-                        ? 'bg-amber-600'
-                        : wo.modality === 'Predictivo'
-                          ? 'bg-indigo-600'
-                          : 'bg-sky-700';
+                      : wo.modality === 'Predictivo'
+                        ? 'bg-indigo-600'
+                        : 'bg-sky-700';
 
                   return (
                     <div

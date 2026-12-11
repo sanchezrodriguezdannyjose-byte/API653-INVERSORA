@@ -280,7 +280,7 @@ export const ISO_9001_CLAUSES: Iso9001ClauseSpec[] = [
     requirements: [
       '10.1 Mejora continua: actualización de frecuencias de inspección basada en riesgo (RBI API 653 Sec. 6.4.3), incorporación de recubrimientos de mayor desempeño y digitalización de campo.',
       '10.2 No conformidad y acción correctiva: apertura de Reporte de No Conformidad (NCR) ante poros en Vacuum Box, fallas Holiday, vibración Zona C/D ISO 10816, ΔT > 15 °C en CCM o potencial catódico < -850 mV; análisis de causa raíz (5 Porqués / Ishikawa) y verificación de eficacia.',
-      '10.3 Retroalimentación al Programa de Mantenimiento: conversión de hallazgos predictivos (CBM) y rutinas mensuales en órdenes preventivas/correctivas planificadas antes de que ocurra falla funcional.',
+      '10.3 Retroalimentación al Programa de Mantenimiento: conversión de hallazgos predictivos (CBM) y rutinas mensuales en órdenes preventivas planificadas (Limpieza e Inspección) antes de que ocurra falla funcional.',
     ],
     maintenanceApplication:
       'Las alertas de revisión en campo, las desviaciones de HH y las soluciones propuestas por Zona A del Diagrama de Pareto alimentan directamente la actualización de los procedimientos y del plan de mantenimiento complementario.',
@@ -811,7 +811,7 @@ export const COMPLEMENTARY_MAINTENANCE_TASKS: ComplementaryMaintenanceTask[] = [
     norma: 'ISO 18434-1 · NFPA 70B · NETA MTS',
     scopeAndProcedure:
       'Inspección termográfica trimestral sobre barras, interruptores y contactores de bombas de crudo/SCI con carga ≥ 40%; mantenimiento anual sin tensión (LOTO + EPP Arc-Flash) para aspirado dieléctrico, prueba de disparo de relés y torqueo de bornes.',
-    acceptanceCriteria: 'ΔT < 10 °C entre fases (ΔT > 15 °C genera orden correctiva inmediata); 100% bornes torqueados.',
+    acceptanceCriteria: 'ΔT < 10 °C entre fases (ΔT > 15 °C genera orden preventiva programada inmediata); 100% bornes torqueados.',
     responsible: 'Termógrafo Nivel I/II + Electricista Alta/Baja Tensión',
     requiredInstruments: 'Cámara termográfica IR ≥ 320×240 px, pinza amperimétrica, torquímetro aislado 1000V',
   },
@@ -1510,7 +1510,7 @@ export const EFFICIENCY_PILLARS: EfficiencyPillarSpec[] = [
     summary:
       'Equilibrar la inversión en mantenimiento preventivo/predictivo frente al costo de falla catastrófica o lucro cesante por parada.',
     practices: [
-      'Analizar mensualmente la relación HH Preventivas+Predictivas vs. HH Correctivas buscando desplazar el esfuerzo hacia prevención temprana.',
+      'Analizar mensualmente la relación HH Preventivas (Limpieza e Inspección) vs. HH Predictivas fortaleciendo la detección temprana y conservación continua.',
       'Cerrar toda No Conformidad (NCR) mediante análisis de causa raíz (5 Porqués) verificando que la solución implementada evitó recurrencia en los 8 tanques.',
       'Actualizar anualmente el presupuesto de mantenimiento con base en históricos reales de consumo de materiales y rendimiento de cuadrillas.',
     ],

@@ -213,10 +213,10 @@ export function DailyReportsAccessGate({
             <Lock className="h-5 w-5" />
           </div>
           <h2 className="text-base font-bold text-slate-900">
-            Acceso Protegido · Reportes Diarios e Historial Correctivo
+            Acceso Protegido · Reportes Diarios e Historial Preventivo
           </h2>
           <p className="mt-1 text-xs text-slate-600">
-            Registro Oficial de Actividades Diarias, Historial de Mantenimiento Correctivo, Movimiento de Lodos y Descarga PDF/Word
+            Registro Oficial de Actividades Diarias, Historial de Mantenimiento Preventivo (Limpieza e Inspección), Movimiento de Lodos y Descarga PDF/Word
           </p>
         </div>
 

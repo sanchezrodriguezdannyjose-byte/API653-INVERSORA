@@ -705,11 +705,12 @@ export function evaluateTpmAuditSystem(params: {
     }
   });
 
-  const correctiveOrders = workOrders.filter((wo) => wo.modality === 'Correctivo');
+  const preventiveInFieldOrders = workOrders.filter(
+    (wo) => wo.modality === 'Preventivo' && getOrderStatus(fieldStateMap[wo.otCode]) !== 'Programada'
+  );
   const correctiveEventsCount = Math.max(
     1,
-    correctiveReports.length +
-      correctiveOrders.filter((w) => getOrderStatus(fieldStateMap[w.otCode]) !== 'Programada').length
+    correctiveReports.length + preventiveInFieldOrders.length
   );
   const totalScheduledHours = prevPredOrders.reduce((s, w) => s + w.hh, 0);
   const mtbfHours = Math.max(48, Math.round((totalScheduledHours + 720) / correctiveEventsCount));

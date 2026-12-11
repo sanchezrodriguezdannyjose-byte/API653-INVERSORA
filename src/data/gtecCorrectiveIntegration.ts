@@ -105,7 +105,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.2',
     tituloCorto: 'Desgasificación, Saneamiento, Extracción y Disposición de Lodos',
     phaseId: 'FASE_I',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P02', 'P03', 'P04', 'P05'],
     linkedFormatIds: ['IR-S-04', 'IR-S-17', 'CERT-EC', 'SAP-PM'],
     linkedFmtSgmCodes: ['FMT-SGM-SIAHO-2015', 'FMT-SGM-LOTO-1910'],
@@ -153,7 +153,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.3',
     tituloCorto: 'Suministros Varios (Espárragos, Empacaduras, Válvulas y Juntas)',
     phaseId: 'FASE_IV',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P15', 'P16'],
     linkedFormatIds: ['IR-S-04', 'PI-02-09-01', 'SAP-PM', 'PSSR'],
     linkedFmtSgmCodes: ['FMT-SGM-MEC-650H'],
@@ -193,7 +193,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.4',
     tituloCorto: 'Mantenimiento General, Cambio de Sellos y Reparación Boca de Visita',
     phaseId: 'FASE_IV',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P15', 'P16'],
     linkedFormatIds: ['IR-S-04', 'IR-S-17', 'PI-02-09-01', 'PI-02-02-01', 'SAP-PM'],
     linkedFmtSgmCodes: ['FMT-SGM-MEC-650H'],
@@ -273,7 +273,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.6',
     tituloCorto: 'Suministro e Instalación de Accesorios, Boquillas y Válvulas PV',
     phaseId: 'FASE_IV',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P15', 'P16', 'RUT-INS01'],
     linkedFormatIds: ['IR-S-04', 'PI-02-09-01', 'PI-02-02-01', 'SAP-PM', 'PSSR'],
     linkedFmtSgmCodes: ['FMT-SGM-MEC-650H', 'FMT-SGM-SOL-653IX'],
@@ -313,7 +313,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.7',
     tituloCorto: 'Desmontaje, Limpieza y Mantenimiento de Tubería de Drenaje y Enfriamiento',
     phaseId: 'FASE_IV',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P15', 'P17', 'RUT-SCI01'],
     linkedFormatIds: ['IR-S-04', 'PI-02-09-01', 'PI-02-02-01', 'SAP-PM'],
     linkedFmtSgmCodes: ['FMT-SGM-MEC-650H', 'FMT-SGM-SCI-NFPA'],
@@ -401,7 +401,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.9',
     tituloCorto: 'Desarmado de Estructura de Techo, Limpieza y Andamios',
     phaseId: 'FASE_III',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P11', 'P14'],
     linkedFormatIds: ['IR-S-04', 'IR-S-17', 'CERT-EC', 'PI-02-02-01', 'SAP-PM'],
     linkedFmtSgmCodes: ['FMT-SGM-SOL-653IX', 'FMT-SGM-SIAHO-2015'],
@@ -489,7 +489,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.11',
     tituloCorto: 'Reparación, Sustitución Parcial y Recubrimiento de Techo',
     phaseId: 'FASE_III',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P14', 'P18', 'P19'],
     linkedFormatIds: ['IR-S-04', 'IR-S-17', 'PI-02-02-01', 'PDVSA-O201', 'SAP-PM'],
     linkedFmtSgmCodes: ['FMT-SGM-SOL-653IX', 'FMT-SGM-REC-SSPC'],
@@ -569,7 +569,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.13',
     tituloCorto: 'Reparación / Fabricación de Escalera Helicoidal, Pasarelas y Barandas',
     phaseId: 'FASE_IV',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P16'],
     linkedFormatIds: ['IR-S-04', 'IR-S-17', 'PI-02-02-01', 'PDVSA-O201', 'SAP-PM'],
     linkedFmtSgmCodes: ['FMT-SGM-MEC-650H', 'FMT-SGM-REC-SSPC'],
@@ -609,7 +609,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.14',
     tituloCorto: 'Suministro e Instalación de Láminas / Membrana de Piso y Parches',
     phaseId: 'FASE_III',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P11', 'P12', 'P13'],
     linkedFormatIds: ['IR-S-04', 'IR-S-17', 'CERT-EC', 'PI-02-02-01', 'SAP-PM'],
     linkedFmtSgmCodes: ['FMT-SGM-SOL-653IX', 'FMT-SGM-NDT-653'],
@@ -753,7 +753,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.17',
     tituloCorto: 'Sistema Contra Incendio (SCI · Rev. 4: Cámaras de Espuma y Anillos)',
     phaseId: 'FASE_IV',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P17', 'RUT-SCI01'],
     linkedFormatIds: ['IR-S-04', 'IR-S-17', 'PI-02-09-01', 'PI-02-02-01', 'PDVSA-O201', 'SAP-PM', 'PSSR'],
     linkedFmtSgmCodes: ['FMT-SGM-SCI-NFPA'],
@@ -833,7 +833,7 @@ export const GTEC_CHAPTER_PROFILES: Record<string, GtecChapterProfile> = {
     capituloCodigo: '6.19',
     tituloCorto: 'Obras Civiles (Anillo de Concreto, Dique de Contención y Drenajes)',
     phaseId: 'FASE_V',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     linkedArchetypeCodes: ['P06', 'P21', 'P22'],
     linkedFormatIds: ['IR-S-04', 'PI-02-09-01', 'API653-ASENT', 'SAP-PM', 'PSSR'],
     linkedFmtSgmCodes: ['FMT-SGM-ENT-653', 'FMT-SGM-NDT-653'],
@@ -1171,11 +1171,9 @@ export function buildAutoPopulatedPackageForGtec(input: {
       numeroAviso: `AV-${tankCode}-${profile.capituloCodigo.replace('.', '')}`,
       numeroOrdenSap: otRef,
       claseOrden:
-        profile.modality === 'Correctivo'
-          ? 'PM01 Correctivo'
-          : profile.modality === 'Preventivo'
-            ? 'PM02 Preventivo'
-            : 'PM03 Parada Mayor',
+        profile.modality === 'Preventivo'
+          ? 'PM02 Preventivo'
+          : 'PM03 Parada Mayor',
       materialesConsumidos: profile.materialesEquiposBase,
       descripcionTrabajos: `${activityLabel}. ${specSummary}${item?.formaPagoNota ? ` Forma de pago/medición: ${item.formaPagoNota}` : ''}`,
       planificadorNombre: INSTITUTIONAL_META.planificador,
@@ -1272,7 +1270,7 @@ export function buildCorrectiveReportPresetFromGtec(
     : `${profile.capituloCodigo} · ${chapter?.titulo ?? profile.tituloCorto}`;
 
   return {
-    activityMain: `Mantenimiento Correctivo · Cap. ${profile.capituloCodigo} (${profile.tituloCorto})`,
+    activityMain: `Mantenimiento Preventivo (Limpieza e Inspección) · Cap. ${profile.capituloCodigo} (${profile.tituloCorto})`,
     objective: `Ejecutar y documentar el avance técnico, controles SIHO-A y criterios de aceptación PIE de la partida ${item?.codigo ?? profile.capituloCodigo} en ${assetLabel} conforme a ${COMPUTOS_DOCUMENT_META.codigoDocumento} (${COMPUTOS_DOCUMENT_META.revision}).`,
     activityTitle: actTitle,
     activityDesc: `${item?.alcanceTecnico || chapter?.descripcionCapitulo || profile.tituloCorto} Normativa aplicable: ${profile.normasAplicables}.`,
@@ -1549,7 +1547,7 @@ export function buildGtecPartidaFormatPacketPdfBlob(input: {
 
     doc.setFontSize(7.8);
     doc.setTextColor(15, 23, 42);
-    doc.text('EXPEDIENTE DE MANTENIMIENTO CORRECTIVO Y FORMATOS PIE', centerX, headerTop + 14.3, {
+    doc.text('EXPEDIENTE TÉCNICO GTEC PREVENTIVO Y FORMATOS PIE', centerX, headerTop + 14.3, {
       align: 'center',
       maxWidth: centerColW - 4,
     });

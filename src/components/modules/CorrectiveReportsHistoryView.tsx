@@ -179,7 +179,7 @@ export function CorrectiveReportsHistoryView({
     'Patio de Tanques (T23-01 / T23-07)'
   );
   const [formActivityMain, setFormActivityMain] = useState<string>(
-    'Mantenimiento Correctivo y Actividades Diarias'
+    'Mantenimiento Preventivo (Limpieza e Inspección) y Actividades Diarias'
   );
   const [formResidency, setFormResidency] = useState<string>('Ing. Danny Sánchez');
   const [formCoord, setFormCoord] = useState<string>('Ing. Samuel Gill');
@@ -337,7 +337,7 @@ export function CorrectiveReportsHistoryView({
   const scopedCorrectiveOrders = useMemo(
     () =>
       workOrders.filter(
-        (wo) => wo.modality === 'Correctivo' && (consolidatedScope === 'Todos' || wo.tank === consolidatedScope)
+        (wo) => wo.modality === 'Preventivo' && (consolidatedScope === 'Todos' || wo.tank === consolidatedScope)
       ),
     [workOrders, consolidatedScope]
   );
@@ -647,15 +647,15 @@ export function CorrectiveReportsHistoryView({
           const scopeTag = consolidatedScope === 'Todos' ? 'Campana_T23' : consolidatedScope;
           if (format === 'pdf') {
             const blob = await generateConsolidatedCorrectivePdfBlob(payload);
-            triggerBlobDownload(blob, `Informe-Consolidado-Correctivo-${scopeTag}-${dateTag}.pdf`);
+            triggerBlobDownload(blob, `Informe-Consolidado-Preventivo-${scopeTag}-${dateTag}.pdf`);
             setFeedbackMsg(
-              `Informe consolidado correctivo PDF generado (${photos.length} testigos fotográficos incluidos).`
+              `Informe consolidado preventivo PDF generado (${photos.length} testigos fotográficos incluidos).`
             );
           } else {
             const blob = await generateConsolidatedCorrectiveDocxBlob(payload);
-            triggerBlobDownload(blob, `Informe-Consolidado-Correctivo-${scopeTag}-${dateTag}.docx`);
+            triggerBlobDownload(blob, `Informe-Consolidado-Preventivo-${scopeTag}-${dateTag}.docx`);
             setFeedbackMsg(
-              `Informe consolidado correctivo Word (.docx) generado (${photos.length} testigos fotográficos incluidos).`
+              `Informe consolidado preventivo Word (.docx) generado (${photos.length} testigos fotográficos incluidos).`
             );
           }
         } finally {
@@ -677,7 +677,7 @@ export function CorrectiveReportsHistoryView({
         for (const file of files) {
           const converted = await fileToCorrectivePhotoWitness(file, {
             title: file.name.replace(/\.[^.]+$/, ''),
-            description: `Testigo fotográfico de mantenimiento correctivo en ${target.asset}.`,
+            description: `Testigo fotográfico de mantenimiento preventivo (limpieza e inspección) en ${target.asset}.`,
             location: target.fieldEvidence.front || target.asset,
           });
           if (converted) added.push(converted);
@@ -748,7 +748,7 @@ export function CorrectiveReportsHistoryView({
     setFormContractor('Inversora La Experta B.G., C.A.');
     setFormAsset('Tanque T23-01 y Tanque T23-07');
     setFormInstallationArea('Patio de Tanques (T23-01 / T23-07)');
-    setFormActivityMain('Mantenimiento Correctivo y Actividades Diarias');
+    setFormActivityMain('Mantenimiento Preventivo (Limpieza e Inspección) y Actividades Diarias');
     setFormResidency('Ing. Danny Sánchez');
     setFormCoord('Ing. Samuel Gill');
     setFormPlanningSiho('Ing. Yrania Blanco / Juan Álvarez');
@@ -953,7 +953,7 @@ export function CorrectiveReportsHistoryView({
       executionDateLong: longDate,
       asset: formAsset.trim(),
       contractor: formContractor.trim() || 'Inversora La Experta B.G., C.A.',
-      activityMain: formActivityMain.trim() || 'Mantenimiento Correctivo y Actividades Diarias',
+      activityMain: formActivityMain.trim() || 'Mantenimiento Preventivo (Limpieza e Inspección) y Actividades Diarias',
       technicalResidency: formResidency.trim() || activeUserName,
       managementCoord: formCoord.trim() || 'Ing. Samuel Gill',
       plannerCoord: INSTITUTIONAL_META.planificador,
@@ -1091,7 +1091,7 @@ export function CorrectiveReportsHistoryView({
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
                   <History className="h-4 w-4 text-sky-700" />
-                  Historial de Reportes de Mantenimiento Correctivo
+                  Historial de Reportes de Mantenimiento Preventivo
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>Inversora La Experta B.G., C.A.</span>
@@ -1099,7 +1099,7 @@ export function CorrectiveReportsHistoryView({
                 <span>Control SIHO-A y Movimiento de Lodos</span>
               </div>
               <p className="text-xs text-slate-600">
-                Repositorio cronológico de reportes diarios de mantenimiento correctivo, saneamiento,
+                Repositorio cronológico de reportes diarios de mantenimiento preventivo (limpieza e inspección), saneamiento,
                 seguridad SIHO-A y balance volumétrico de lodos con respaldo PDF integrado.
               </p>
             </div>
@@ -1190,14 +1190,14 @@ export function CorrectiveReportsHistoryView({
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded bg-sky-700 px-2 py-0.5 text-[11px] font-bold text-white">
                 <Sparkles className="h-3.5 w-3.5" />
-                Generador Automático Consolidado Correctivo
+                Generador Automático Consolidado Preventivo
               </span>
               <span className="text-[11px] font-semibold text-slate-700">
                 Planificadora Principal: {INSTITUTIONAL_META.planificador}
               </span>
             </div>
             <p className="text-xs text-slate-600">
-              Consolida automáticamente todas las OT Correctivas en campo, reportes diarios de movimiento de lodos y testigos fotográficos capturados, exportando en formato oficial PDF o Word (.docx).
+              Consolida automáticamente las OT Preventivas (Limpieza e Inspección) en campo, reportes diarios de movimiento de lodos y testigos fotográficos capturados, exportando en formato oficial PDF o Word (.docx).
             </p>
           </div>
 
@@ -1279,7 +1279,7 @@ export function CorrectiveReportsHistoryView({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-3 text-xs">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700 tabular-nums">
             <span>
-              <strong className="text-slate-900">{scopedCorrectiveOrders.length}</strong> OT Correctivas en alcance
+              <strong className="text-slate-900">{scopedCorrectiveOrders.length}</strong> OT Preventivas en alcance
             </span>
             <span>
               <strong className="text-slate-900">{scopedReportsCount}</strong> Reportes diarios
@@ -1295,7 +1295,7 @@ export function CorrectiveReportsHistoryView({
             )}
           </div>
           <span className="text-[11px] text-slate-500">
-            Estructura estandarizada: Identificación · OT Correctivas · Lodos · Matriz Fotográfica · 4 Firmas
+            Estructura estandarizada: Identificación · OT Preventivas · Lodos · Matriz Fotográfica · 4 Firmas
           </span>
         </div>
 

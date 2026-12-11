@@ -1047,7 +1047,7 @@ export function evaluateSystemProcurementNeeds(params: {
         id: `sys-alert-api653-${tankId}`,
         severity: summary.nonCompliantCount > 0 ? 'critica' : 'alta',
         sourceModule: 'Calculadora API 653',
-        title: `Procura correctiva requerida en ${tankId} (${summary.status})`,
+        title: `Procura preventiva/técnica requerida en ${tankId} (${summary.status})`,
         detail: `Evaluación API 653 (${summary.evaluatedCount}/5 pasos) reporta ${summary.nonCompliantCount} no conformidades y ${summary.warningCount} advertencias. Verificar suministro de planchas ASTM A516 + MTR 3.1 y recubrimiento API 652.`,
         normaRef: 'API 653 Sec. 4, 7 & 9',
         suggestedPackageId: 'aceros_mtr',

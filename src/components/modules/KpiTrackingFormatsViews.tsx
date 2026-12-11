@@ -1216,7 +1216,6 @@ export function KpiModuleView({
       { total: number; completed: number; hhTotal: number; hhEarned: number }
     > = {
       Preventivo: { total: 0, completed: 0, hhTotal: 0, hhEarned: 0 },
-      Correctivo: { total: 0, completed: 0, hhTotal: 0, hhEarned: 0 },
       Predictivo: { total: 0, completed: 0, hhTotal: 0, hhEarned: 0 },
     };
 
@@ -1494,7 +1493,7 @@ export function KpiModuleView({
                   </div>
                   <p className="mt-0.5 text-xs text-slate-600">
                     Consolidado de {monthlyReportPreview.monthLabel}: estadísticas comparativas
-                    (Preventivo / Predictivo / Correctivo), desglose de HH por tanque (T-23-01 a
+                    (Preventivo / Predictivo), desglose de HH por tanque (T-23-01 a
                     T-23-08) y cumplimiento de objetivos de mantenimiento.
                   </p>
                 </div>
@@ -1526,7 +1525,7 @@ export function KpiModuleView({
 
               {/* Vista previa en vivo del mes seleccionado antes de exportar */}
               <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 lg:grid-cols-3">
-                {/* 1. Comparativa Preventivo / Predictivo / Correctivo */}
+                {/* 1. Comparativa Preventivo / Predictivo */}
                 <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
@@ -2354,7 +2353,7 @@ export function KpiModuleView({
             </div>
           </div>
           <div className="divide-y divide-slate-200 p-5">
-            {(['Preventivo', 'Predictivo', 'Correctivo'] as Modality[]).map((mod) => {
+            {(['Preventivo', 'Predictivo'] as Modality[]).map((mod) => {
               const d = kpis.byModality[mod];
               const pct = d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0;
               return (

@@ -666,8 +666,6 @@ export function ExecutiveSystemHealthDashboard({
     let prevTotal = 0;
     let predCompleted = 0;
     let predTotal = 0;
-    let corrCompleted = 0;
-    let corrTotal = 0;
 
     const tankWindows = getTankWindowsForStart(programStartDate);
     const perTank = INSTITUTIONAL_META.tanques.map((tankId) => {
@@ -717,7 +715,6 @@ export function ExecutiveSystemHealthDashboard({
 
       if (wo.modality === 'Preventivo') prevTotal += 1;
       else if (wo.modality === 'Predictivo') predTotal += 1;
-      else if (wo.modality === 'Correctivo') corrTotal += 1;
 
       if (status === 'Completada') {
         completedOt += 1;
@@ -727,7 +724,6 @@ export function ExecutiveSystemHealthDashboard({
             : wo.hh;
         if (wo.modality === 'Preventivo') prevCompleted += 1;
         else if (wo.modality === 'Predictivo') predCompleted += 1;
-        else if (wo.modality === 'Correctivo') corrCompleted += 1;
       } else if (status === 'En Ejecución') {
         inProgressOt += 1;
         totalHhExecuted +=
@@ -808,8 +804,6 @@ export function ExecutiveSystemHealthDashboard({
       prevTotal,
       predCompleted,
       predTotal,
-      corrCompleted,
-      corrTotal,
       perTank,
       campaignEnd,
       currentDay,
@@ -924,8 +918,7 @@ export function ExecutiveSystemHealthDashboard({
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums">
             <span>
               Preventivo: <strong className="font-mono text-slate-900">{summary.prevCompleted}/{summary.prevTotal}</strong>{' '}
-              · Predictivo: <strong className="font-mono text-slate-900">{summary.predCompleted}/{summary.predTotal}</strong>{' '}
-              · Correctivo: <strong className="font-mono text-slate-900">{summary.corrCompleted}/{summary.corrTotal}</strong>
+              · Predictivo: <strong className="font-mono text-slate-900">{summary.predCompleted}/{summary.predTotal}</strong>
             </span>
             <span className="font-mono">
               Pendientes: {summary.pendingOt} OT · Vigencia API 653 ({INSTITUTIONAL_META.totalCampanaDias} días)

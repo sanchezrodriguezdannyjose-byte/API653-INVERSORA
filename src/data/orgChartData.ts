@@ -65,7 +65,7 @@ export const OPERATIONAL_PROFILE_META: Array<{
     key: 'reportes',
     label: 'Reportes',
     shortLabel: 'Reportes',
-    description: 'Reportes Correctivos, Hidrostática PTS, Testigos Fotográficos PDF/Word, QA/QC y KPIs.',
+    description: 'Reportes Diarios Preventivos (Limpieza e Inspección), Hidrostática PTS, Testigos Fotográficos PDF/Word, QA/QC y KPIs.',
   },
 ];
 

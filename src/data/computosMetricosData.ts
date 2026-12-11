@@ -64,7 +64,7 @@ export interface ComputoDocumentMetadata {
 export const COMPUTOS_DOCUMENT_META: ComputoDocumentMetadata = {
   organizacion: 'PDVSA — Gerencia Técnica (DECYSN)',
   gerencia: 'Gerencia Técnica · Ingeniería de Mantenimiento',
-  titulo: 'MANTENIMIENTO CORRECTIVO DEL TANQUE T23-01 PD GUATIRE, ESTADO MIRANDA',
+  titulo: 'ESPECIFICACIÓN TÉCNICA GTEC — MANTENIMIENTO PREVENTIVO (LIMPIEZA E INSPECCIÓN) TK 23-01 PD GUATIRE, ESTADO MIRANDA',
   codigoDocumento: 'GTEC-IM-ET-2023-009',
   revision: 'Rev. 4',
   revisionDescripcion: 'Incorporación de partidas sistema contra incendio',

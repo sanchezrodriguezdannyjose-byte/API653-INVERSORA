@@ -439,7 +439,6 @@ export function MaintenanceProgramModuleView({
     const counts: Record<Modality, { arch: number; ot: number; hh: number }> = {
       Preventivo: { arch: 0, ot: 0, hh: 0 },
       Predictivo: { arch: 0, ot: 0, hh: 0 },
-      Correctivo: { arch: 0, ot: 0, hh: 0 },
     };
     archetypes.forEach((a) => {
       counts[a.modality].arch += 1;
@@ -480,9 +479,9 @@ export function MaintenanceProgramModuleView({
 
   return (
     <div className="min-w-0 space-y-5">
-      {/* 3 Modality Summary Cards */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {(['Preventivo', 'Predictivo', 'Correctivo'] as Modality[]).map((mod) => {
+      {/* 2 Modality Summary Cards */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {(['Preventivo', 'Predictivo'] as Modality[]).map((mod) => {
           const isSelected = selectedModality === mod;
           const stats = modalityCounts[mod];
           return (
@@ -599,7 +598,7 @@ export function MaintenanceProgramModuleView({
                 className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
               >
                 <History className="h-3.5 w-3.5 text-sky-700" />
-                Historial Correctivo
+                Historial Reportes Diarios
               </button>
             )}
 

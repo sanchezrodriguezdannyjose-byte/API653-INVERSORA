@@ -196,7 +196,7 @@ const PHASE_SOLUTIONS: Record<
     solutionTitle: 'Inspección API 653 Digitalizada y Mapeo MFL en Paralelo',
     solutionActions: [
       'Aplicar mapeo MFL de piso en cuadrículas simultáneas con la medición de asentamientos periféricos (Anexo B) para comprimir la ruta de diagnóstico.',
-      'Estandarizar plantillas digitales de espesores mínimos t_min (Sección 4 y 6 API 653) para emitir órdenes correctivas sin demoras de gabinete.',
+      'Estandarizar plantillas digitales de espesores mínimos t_min (Sección 4 y 6 API 653) para emitir órdenes preventivas sin demoras de gabinete.',
       'Pre-calibrar bloques patrón IIW/AWS y transductores PAUT 24 horas antes del ingreso a fondo.',
     ],
     ownerRole: 'Nivel III (Inspector QA/QC API 653)',

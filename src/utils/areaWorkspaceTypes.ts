@@ -113,12 +113,12 @@ export const AREA_DEFINITIONS: AreaDefinition[] = [
   },
   {
     id: 'reportes',
-    label: 'Reportes, QA/QC y Correctivo',
+    label: 'Reportes, QA/QC y Preventivo',
     shortLabel: 'Reportes',
     description:
-      'Historial de mantenimiento correctivo, movimiento de lodos, dosieres QA/QC, ultrasonido y archivador global.',
+      'Historial de reportes diarios preventivos (limpieza e inspección), movimiento de lodos, dosieres QA/QC, ultrasonido y archivador global.',
     linkedModules: [
-      { id: 'historial_correctivo', label: 'Historial Correctivo' },
+      { id: 'historial_correctivo', label: 'Historial Preventivo' },
       { id: 'indicadores', label: 'Reportes KPI' },
       { id: 'archivador_registro', label: 'Archivador Global' },
       { id: 'galeria_multimedia', label: 'Galería Testigos' },

@@ -2468,9 +2468,9 @@ export function OperationalFormatsSuite({
                     }
                     className="mt-1 min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
                   >
-                    <option value="PM01 Correctivo">PM01 Correctivo</option>
                     <option value="PM02 Preventivo">PM02 Preventivo</option>
                     <option value="PM03 Parada Mayor">PM03 Parada Mayor</option>
+                    <option value="PM01 Inspección">PM01 Inspección</option>
                   </select>
                 </div>
               </div>

@@ -184,7 +184,7 @@ export async function fileToCorrectivePhotoWitness(
     title: meta.title.trim() || file.name.replace(/\.[^.]+$/, ''),
     description:
       meta.description.trim() ||
-      'Testigo fotográfico de mantenimiento correctivo registrado en campo.',
+      'Testigo fotográfico de mantenimiento preventivo (limpieza e inspección) registrado en campo.',
     location: meta.location.trim() || 'Planta Guatire',
     capturedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
     otCode: meta.otCode?.trim() || undefined,
@@ -225,9 +225,9 @@ export async function gatherCorrectivePhotoWitnesses(params: {
     }
   }
 
-  const correctiveOtCodes = new Set(
+  const preventiveOtCodes = new Set(
     workOrders
-      .filter((wo) => wo.modality === 'Correctivo')
+      .filter((wo) => wo.modality === 'Preventivo')
       .map((wo) => wo.otCode)
   );
 
@@ -235,9 +235,9 @@ export async function gatherCorrectivePhotoWitnesses(params: {
   for (const ev of allEvidences) {
     if (ev.kind !== 'image') continue;
     if (scopeAsset !== 'Todos' && ev.tank !== scopeAsset) continue;
-    const isCorrectiveMatch =
-      ev.modality === 'Correctivo' || correctiveOtCodes.has(ev.otCode);
-    if (!isCorrectiveMatch && scopeAsset === 'Todos') continue;
+    const isPreventiveMatch =
+      ev.modality === 'Preventivo' || preventiveOtCodes.has(ev.otCode);
+    if (!isPreventiveMatch && scopeAsset === 'Todos') continue;
 
     if (seenIds.has(ev.id)) continue;
     const converted = await blobToJpegDataUrlWithSize(ev.blob);
@@ -289,8 +289,8 @@ export async function generateConsolidatedCorrectivePdfBlob(
   const contentWidth = pageWidth - marginX * 2;
   const issuedStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-  const scopedCorrectiveOrders = workOrders.filter(
-    (wo) => wo.modality === 'Correctivo' && (scopeAsset === 'Todos' || wo.tank === scopeAsset)
+  const scopedPreventiveOrders = workOrders.filter(
+    (wo) => wo.modality === 'Preventivo' && (scopeAsset === 'Todos' || wo.tank === scopeAsset)
   );
   const scopedReports = reports.filter((r) => doesReportMatchScope(r, scopeAsset));
 
@@ -314,7 +314,7 @@ export async function generateConsolidatedCorrectivePdfBlob(
   doc.setFontSize(13.5);
   doc.setTextColor(15, 23, 42);
   const titleLines = doc.splitTextToSize(
-    `INFORME CONSOLIDADO DE MANTENIMIENTO CORRECTIVO Y TESTIGOS FOTOGRÁFICOS — ${
+    `INFORME CONSOLIDADO DE MANTENIMIENTO PREVENTIVO (LIMPIEZA E INSPECCIÓN) Y TESTIGOS FOTOGRÁFICOS — ${
       scopeAsset === 'Todos' ? 'CAMPAÑA T-23-01 A T-23-08' : scopeAsset
     }`,
     hdrMaxW
@@ -362,7 +362,7 @@ export async function generateConsolidatedCorrectivePdfBlob(
       ['Empresa Contratista', INSTITUTIONAL_META.empresa, 'Planta / Sede', INSTITUTIONAL_META.planta],
       ['Alcance Activo(s)', scopeAsset === 'Todos' ? 'Todos (T-23-01 a T-23-08)' : scopeAsset, 'Fecha de Emisión', issuedStamp],
       ['Ing. Residente', INSTITUTIONAL_META.residente, 'Planificadora Principal', INSTITUTIONAL_META.planificador],
-      ['OT Correctivas', `${scopedCorrectiveOrders.length} Órdenes`, 'Testigos Fotográficos', `${photos.length} Registro(s) / Reportes: ${scopedReports.length}`],
+      ['OT Preventivas', `${scopedPreventiveOrders.length} Órdenes`, 'Testigos Fotográficos', `${photos.length} Registro(s) / Reportes: ${scopedReports.length}`],
       ['Emitido / Revisado por', generatedByName, 'Normativa Rectora', INSTITUTIONAL_META.normativaRectora],
     ],
   });
@@ -378,12 +378,12 @@ export async function generateConsolidatedCorrectivePdfBlob(
     cursorY += noteLines.length * 4 + 3;
   }
 
-  // Section 2: Órdenes de Mantenimiento Correctivo
+  // Section 2: Órdenes de Mantenimiento Preventivo (Limpieza e Inspección)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
   doc.text(
-    `2. CONSOLIDADO DE ÓRDENES DE MANTENIMIENTO CORRECTIVO (${scopedCorrectiveOrders.length} OT)`,
+    `2. CONSOLIDADO DE ÓRDENES DE MANTENIMIENTO PREVENTIVO — LIMPIEZA E INSPECCIÓN (${scopedPreventiveOrders.length} OT)`,
     marginX,
     cursorY
   );
@@ -394,10 +394,10 @@ export async function generateConsolidatedCorrectivePdfBlob(
     theme: 'grid',
     headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.4, fontStyle: 'bold' },
     styles: { fontSize: 7.2, cellPadding: 1.8, textColor: [15, 23, 42], overflow: 'linebreak' },
-    head: [['Código OT', 'Tanque', 'EDT', 'Actividad Correctiva', 'HH Plan', 'Firmas', 'Notas de Campo', 'Status / Avance']],
+    head: [['Código OT', 'Tanque', 'EDT', 'Actividad Preventiva (Limpieza e Insp.)', 'HH Plan', 'Firmas', 'Notas de Campo', 'Status / Avance']],
     body:
-      scopedCorrectiveOrders.length > 0
-        ? scopedCorrectiveOrders.map((wo) => {
+      scopedPreventiveOrders.length > 0
+        ? scopedPreventiveOrders.map((wo) => {
             const st = fieldStateMap[wo.otCode];
             const status = getOrderStatus(st);
             const arch = archetypeMap.get(wo.archetypeCode);
@@ -417,7 +417,7 @@ export async function generateConsolidatedCorrectivePdfBlob(
               `${status} (${pct}%)`,
             ];
           })
-        : [['—', scopeAsset, '—', 'Sin órdenes correctivas en este alcance', '0 HH', '—', '—', '—']],
+        : [['—', scopeAsset, '—', 'Sin órdenes preventivas en este alcance', '0 HH', '—', '—', '—']],
   });
 
   cursorY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
@@ -431,7 +431,7 @@ export async function generateConsolidatedCorrectivePdfBlob(
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
   doc.text(
-    `3. REPORTES DIARIOS DE MANTENIMIENTO CORRECTIVO Y MOVIMIENTO DE LODOS (${scopedReports.length})`,
+    `3. REPORTES DIARIOS DE MANTENIMIENTO PREVENTIVO Y MOVIMIENTO DE LODOS (${scopedReports.length})`,
     marginX,
     cursorY
   );
@@ -487,7 +487,7 @@ export async function generateConsolidatedCorrectivePdfBlob(
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
   doc.text(
-    `4. ANEXO DE TESTIGOS FOTOGRÁFICOS DE MANTENIMIENTO CORRECTIVO (${photos.length})`,
+    `4. ANEXO DE TESTIGOS FOTOGRÁFICOS DE MANTENIMIENTO PREVENTIVO (${photos.length})`,
     marginX,
     cursorY
   );
@@ -594,7 +594,7 @@ export async function generateConsolidatedCorrectivePdfBlob(
     doc.setFontSize(7.2);
     doc.setTextColor(71, 85, 105);
     doc.text(
-      `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif} · Reporte Consolidado Correctivo · ${issuedStamp}`,
+      `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif} · Reporte Consolidado Preventivo · ${issuedStamp}`,
       marginX,
       pageHeight - 8.5
     );
@@ -1779,14 +1779,14 @@ export async function generateConsolidatedCorrectiveDocxBlob(
   } = input;
 
   const archetypeMap = new Map(archetypes.map((a) => [a.code, a]));
-  const scopedCorrectiveOrders = workOrders.filter(
-    (wo) => wo.modality === 'Correctivo' && (scopeAsset === 'Todos' || wo.tank === scopeAsset)
+  const scopedPreventiveOrders = workOrders.filter(
+    (wo) => wo.modality === 'Preventivo' && (scopeAsset === 'Todos' || wo.tank === scopeAsset)
   );
   const scopedReports = reports.filter((r) => doesReportMatchScope(r, scopeAsset));
   const issuedStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
   const headerBanner = await buildDocxHeaderBanner(
-    `INFORME CONSOLIDADO DE MANTENIMIENTO CORRECTIVO Y TESTIGOS FOTOGRÁFICOS — ${
+    `INFORME CONSOLIDADO DE MANTENIMIENTO PREVENTIVO (LIMPIEZA E INSPECCIÓN) Y TESTIGOS FOTOGRÁFICOS — ${
       scopeAsset === 'Todos' ? 'CAMPAÑA T-23-01 A T-23-08' : scopeAsset
     }`,
     `Documento: ${INSTITUTIONAL_META.documentoMaster} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${issuedStamp}`
@@ -1825,7 +1825,7 @@ export async function generateConsolidatedCorrectiveDocxBlob(
         children: [
           makeCell({ text: 'Totales Consolidados', bold: true, fillHex: 'F1F5F9', widthDxa: 2100 }),
           makeCell({
-            text: `${scopedCorrectiveOrders.length} Órdenes Correctivas · ${scopedReports.length} Reportes Diarios · ${photos.length} Testigos Fotográficos`,
+            text: `${scopedPreventiveOrders.length} Órdenes Preventivas · ${scopedReports.length} Reportes Diarios · ${photos.length} Testigos Fotográficos`,
             colSpan: 3,
             widthDxa: 7620,
           }),
@@ -1845,15 +1845,15 @@ export async function generateConsolidatedCorrectiveDocxBlob(
           makeCell({ text: 'Código OT', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 1180 }),
           makeCell({ text: 'Tanque', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 860 }),
           makeCell({ text: 'EDT', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 660 }),
-          makeCell({ text: 'Actividad Correctiva', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 2520 }),
+          makeCell({ text: 'Actividad Preventiva (Limpieza e Insp.)', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 2520 }),
           makeCell({ text: 'HH', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.RIGHT, widthDxa: 680 }),
           makeCell({ text: 'Firmas', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 720 }),
           makeCell({ text: 'Bitácora / Notas', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', widthDxa: 1720 }),
           makeCell({ text: 'Status / Avance', bold: true, fillHex: '0F172A', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 1380 }),
         ],
       }),
-      ...(scopedCorrectiveOrders.length > 0
-        ? scopedCorrectiveOrders.map((wo) => {
+      ...(scopedPreventiveOrders.length > 0
+        ? scopedPreventiveOrders.map((wo) => {
             const st = fieldStateMap[wo.otCode];
             const status = getOrderStatus(st);
             const arch = archetypeMap.get(wo.archetypeCode);
@@ -1889,7 +1889,7 @@ export async function generateConsolidatedCorrectiveDocxBlob(
             new TableRow({
               children: [
                 makeCell({
-                  text: 'No existen órdenes de trabajo correctivas registradas en el alcance seleccionado.',
+                  text: 'No existen órdenes de trabajo preventivas registradas en el alcance seleccionado.',
                   colSpan: 8,
                   widthDxa: 9720,
                   align: AlignmentType.CENTER,
@@ -2060,7 +2060,7 @@ export async function generateConsolidatedCorrectiveDocxBlob(
   }
 
   children.push(
-    makeSectionHeading(`2. CONSOLIDADO DE ÓRDENES DE MANTENIMIENTO CORRECTIVO (${scopedCorrectiveOrders.length} OT)`),
+    makeSectionHeading(`2. CONSOLIDADO DE ÓRDENES DE MANTENIMIENTO PREVENTIVO — LIMPIEZA E INSPECCIÓN (${scopedPreventiveOrders.length} OT)`),
     otTable,
     makeSectionHeading(`3. REPORTES DIARIOS DE SANEAMIENTO Y BALANCE DE LODOS (${scopedReports.length})`),
     reportsTable,
@@ -2074,7 +2074,7 @@ export async function generateConsolidatedCorrectiveDocxBlob(
 
   const doc = new Document({
     creator: INSTITUTIONAL_META.empresa,
-    title: `Informe Consolidado Correctivo - ${scopeAsset}`,
+    title: `Informe Consolidado Preventivo - ${scopeAsset}`,
     sections: [
       {
         properties: {
@@ -2084,7 +2084,7 @@ export async function generateConsolidatedCorrectiveDocxBlob(
         },
         footers: {
           default: buildCorporateDocxFooter(
-            `Informe Consolidado Correctivo (${scopeAsset === 'Todos' ? 'Campaña T-23-01 a T-23-08' : scopeAsset})`,
+            `Informe Consolidado Preventivo (${scopeAsset === 'Todos' ? 'Campaña T-23-01 a T-23-08' : scopeAsset})`,
             issuedStamp
           ),
         },

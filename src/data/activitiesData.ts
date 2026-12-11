@@ -46,8 +46,12 @@ export type PhaseId =
   | 'FASE_VI'
   | 'RUTINAS';
 
-export type Modality = 'Preventivo' | 'Correctivo' | 'Predictivo';
+export type Modality = 'Preventivo' | 'Predictivo';
 export type Priority = 'Crítica' | 'Alta' | 'Media';
+
+export function normalizeModality(raw?: string | null): Modality {
+  return raw === 'Predictivo' ? 'Predictivo' : 'Preventivo';
+}
 
 export interface PhaseGroupMeta {
   id: PhaseId;
@@ -200,8 +204,8 @@ export const INSTITUTIONAL_META = {
   normasAuxiliares:
     'API 510/570 · API 2000 · API RP 575/2003/2350 · API 2015/2016 · OSHA 1910.147 · ISA-5.1 · IEC 61511 · SSPC-NACE SP0169 · NFPA 11/15/25/30/70B/326/780 · ISO 18434-1 · ISO 10816-3',
   totalOrdenes: 256,
-  distribucionModalidad: '152 / 40 / 64',
-  distribucionDetalle: 'Preventivo / Correctivo / Predictivo',
+  distribucionModalidad: '192 / 64',
+  distribucionDetalle: 'Preventivo (Limpieza e Inspección) / Predictivo',
   totalHhCampana: 21632,
   jornada: 'Jornada 8h–11h · Fast-Tracking cada 14 días (8 Tanques Guatire)',
   rutaCriticaBaseDias: 55,
@@ -771,7 +775,7 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
       'Inspeccionar estado de escaleras, plataformas, válvulas de bloqueo, puesta a tierra y pintura externa buscando ampollamiento o delaminación.',
       'Verificar desde plataforma de techo el libre movimiento de platos y guías de válvulas P-V y limpiar mallas/celdas de arrestallamas.',
       'Confirmar operatividad del drenaje de agua pluvial del techo flotante y verificar brechas visibles de sellos primarios/secundarios.',
-      'Registrar hallazgos en formato mensual API 653 Anexo C escalando desviaciones a mantenimiento correctivo.',
+      'Registrar hallazgos en formato mensual API 653 Anexo C para programación preventiva (Limpieza e Inspección).',
     ],
     criterioQaQc:
       'Equipos calibrados con bloque patrón certificado; mapeo 100% MFL/UT/MT/PT y cálculo de tasa de corrosión RCA emitido.',
@@ -971,7 +975,7 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     formatoDescripcion:
       'Formato Normativo de Rehabilitación Estructural y Soldeo Calificado (API 653 Sec. 9 / ASME Sec. IX)',
     bannerTipo: 'PARADA MAYOR FAST-TRACKING',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     priority: 'Crítica',
     days: 6,
     predecessors: '2.4',
@@ -1018,7 +1022,7 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     formatoDescripcion:
       'Formato Normativo de Rehabilitación Estructural y Soldeo Calificado (API 653 Sec. 9 / ASME Sec. IX)',
     bannerTipo: 'PARADA MAYOR FAST-TRACKING',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     priority: 'Alta',
     days: 5,
     predecessors: '3.1',
@@ -1063,7 +1067,7 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     formatoDescripcion:
       'Formato Normativo de Rehabilitación Estructural y Soldeo Calificado (API 653 Sec. 9 / ASME Sec. IX)',
     bannerTipo: 'PARADA MAYOR FAST-TRACKING',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     priority: 'Crítica',
     days: 4,
     predecessors: '2.5',
@@ -1109,7 +1113,7 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     formatoDescripcion:
       'Formato Normativo de Rehabilitación Estructural y Soldeo Calificado (API 653 Sec. 9 / ASME Sec. IX)',
     bannerTipo: 'PARADA MAYOR FAST-TRACKING',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     priority: 'Media',
     days: 3,
     predecessors: '3.3',
@@ -1203,7 +1207,7 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
     formatoDescripcion:
       'Formato Normativo de Sellos de Techo Flotante y Drenaje Articulado (API 650 Anexo H)',
     bannerTipo: 'PARADA MAYOR FAST-TRACKING',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     priority: 'Alta',
     days: 2,
     predecessors: '3.3',
@@ -1661,7 +1665,7 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
       'Inspeccionar estado de escaleras, plataformas, válvulas de bloqueo, puesta a tierra y pintura externa buscando ampollamiento o delaminación.',
       'Verificar desde plataforma de techo el libre movimiento de platos y guías de válvulas P-V y limpiar mallas/celdas de arrestallamas.',
       'Confirmar operatividad del drenaje de agua pluvial del techo flotante y verificar brechas visibles de sellos primarios/secundarios.',
-      'Registrar hallazgos en formato mensual API 653 Anexo C escalando desviaciones a mantenimiento correctivo.',
+      'Registrar hallazgos en formato mensual API 653 Anexo C para programación preventiva (Limpieza e Inspección).',
     ],
     criterioQaQc:
       'Lista de chequeo API 653 Anexo C completa, válvulas P-V operando sin trabamiento y dique libre de hidrocarburo.',
@@ -1708,7 +1712,7 @@ const BASE_ACTIVITY_ARCHETYPES: ActivityArchetype[] = [
       'Realizar barrido termográfico del primer anillo externo del tanque al amanecer o atardecer (evitando radiación solar directa) para mapear interfaz térmica crudo/borra.',
       'Abrir cubiertas con visor o puertas de tableros CCM de bombas de trasiego/SCI con al menos 40% de carga operativa.',
       'Capturar termogramas comparativos de contactores, interruptores, bornes de motores y cajas de paso registrando ΔT entre fases.',
-      'Clasificar anomalías según severidad NETA (ΔT > 15 °C crítico) y generar orden preventiva/correctiva programada.',
+      'Clasificar anomalías según severidad NETA (ΔT > 15 °C crítico) y generar orden preventiva programada.',
     ],
     criterioQaQc:
       'Termogramas calibrados con ΔT < 10 °C en tableros CCM y perfil térmico de interfaz de borra documentado.',
@@ -2490,7 +2494,7 @@ export const PHASE_TECH_SPECS: PhaseTechSpec[] = [
 
 export const SIAHO_PROTOCOLS = {
   protocoloCritico:
-    'Ninguna actividad preventiva, predictiva o correctiva iniciará sin Permiso de Trabajo (Frío / Caliente / Espacio Confinado / Altura) firmado por Operaciones, Ing. Residente y Supervisor SIAHO, acompañado de Análisis de Riesgos en el Trabajo (ART) divulgado al personal ejecutor, prueba atmosférica calibrada y aplicación estricta de barreras LOTO y control de electricidad estática (MM-MANT-API-001 Sec. 5).',
+    'Ninguna actividad preventiva o predictiva iniciará sin Permiso de Trabajo (Frío / Caliente / Espacio Confinado / Altura) firmado por Operaciones, Ing. Residente y Supervisor SIAHO, acompañado de Análisis de Riesgos en el Trabajo (ART) divulgado al personal ejecutor, prueba atmosférica calibrada y aplicación estricta de barreras LOTO y control de electricidad estática (MM-MANT-API-001 Sec. 5).',
   medidasPreventivas: [
     {
       titulo: 'Bloqueo y Etiquetado (LOTO — OSHA 1910.147)',

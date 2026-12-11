@@ -336,7 +336,7 @@ export interface SapPmData {
   numeroAviso: string;
   numeroOrdenSap: string;
   ubicacionTecnica: string;
-  claseOrden: 'PM01 Correctivo' | 'PM02 Preventivo' | 'PM03 Parada Mayor';
+  claseOrden: 'PM02 Preventivo' | 'PM03 Parada Mayor' | 'PM01 Inspección';
   puestoTrabajo: string;
   hhPlanificadas: string;
   hhReales: string;

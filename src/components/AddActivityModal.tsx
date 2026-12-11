@@ -48,12 +48,7 @@ export function AddActivityModal({
   const [phaseId, setPhaseId] = useState<PhaseId>('FASE_III');
   const [edt, setEdt] = useState<string>('3.5');
   const [code, setCode] = useState<string>(() => {
-    const prefix =
-      defaultModality === 'Correctivo'
-        ? 'COR'
-        : defaultModality === 'Predictivo'
-          ? 'CBM'
-          : 'PRV';
+    const prefix = defaultModality === 'Predictivo' ? 'CBM' : 'PRV';
     let num = 1;
     while (existingCodes.includes(`${prefix}-${String(num).padStart(2, '0')}`)) {
       num += 1;
@@ -116,8 +111,8 @@ export function AddActivityModal({
     setEquipos(preset.equipos);
     setMateriales(preset.materiales);
     setCuadrilla(
-      prof.modality === 'Correctivo'
-        ? '1 Sup. Mecánico / Soldadura + 3 Técnicos + Insp. QA/QC'
+      prof.modality === 'Preventivo'
+        ? '1 Sup. Mecánico / Limpieza e Inspección + 3 Técnicos + Insp. QA/QC'
         : '1 Supervisor + 2 Técnicos Especialistas'
     );
     setHh(Math.max(16, prof.pieMatrix.length * 16));
@@ -317,7 +312,6 @@ export function AddActivityModal({
               >
                 <option value="Preventivo">Preventivo</option>
                 <option value="Predictivo">Predictivo</option>
-                <option value="Correctivo">Correctivo</option>
               </select>
             </div>
 

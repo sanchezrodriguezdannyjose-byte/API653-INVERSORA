@@ -99,7 +99,7 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
       computos_metricos: {
         title: 'Cómputos Métricos y Especificaciones Técnicas (GTEC-IM-ET-2023-009 · Rev. 4)',
         subtitle:
-          'Mantenimiento Correctivo TK 23-01 PD Guatire: 20 Capítulos (6.1–6.20), 109 Partidas, Alcance, Medición y Forma de Pago',
+          'Especificación Técnica GTEC TK 23-01 PD Guatire (Limpieza e Inspección): 20 Capítulos (6.1–6.20), 109 Partidas, Alcance, Medición y Forma de Pago',
         pages: '250 páginas',
         path: INSTITUTIONAL_META.pdfComputosMetricosPath,
         filename: 'Computos_Metricos_Especificaciones_GTEC_IM_ET_2023_009_Rev4.pdf',

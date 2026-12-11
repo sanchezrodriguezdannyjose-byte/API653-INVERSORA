@@ -195,30 +195,30 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
     ],
   },
 
-  // CORRECTIVO
+  // PREVENTIVO — LIMPIEZA E INSPECCIÓN / PRUEBAS API 653
   {
     id: 'corr-img-1',
     kind: 'image',
-    modality: 'Correctivo',
-    phaseLabel: 'Fase III · Reparaciones Estructurales',
+    modality: 'Preventivo',
+    phaseLabel: 'Fase III · Mantenimiento Preventivo de Cuerpo y Fondo',
     tanks: [...INSTITUTIONAL_META.tanques],
     relatedOtCode: 'OT-23-05-P11',
     title: 'Soldadura Estructural SMAW de Parches Rasantes y Virola Inferior',
     description:
-      'Ejecución de reparaciones correctivas mayores con soldadores calificados bajo ASME Sec. IX: ajuste de biseles, pase de raíz/relleno con electrodos E7018 y control de distorsión.',
+      'Ejecución de actividades preventivas programadas con soldadores calificados bajo ASME Sec. IX: ajuste de biseles, pase de raíz/relleno con electrodos E7018 y control de distorsión.',
     norma: 'API 653 Sec. 9 / ASME Sec. IX / AWS D1.1',
     imageSrc: correctiveWeldImg,
   },
   {
     id: 'corr-vid-1',
     kind: 'video',
-    modality: 'Correctivo',
-    phaseLabel: 'Fase III · Secuencia de Soldadura Mayor',
+    modality: 'Preventivo',
+    phaseLabel: 'Fase III · Secuencia Preventiva de Cuerpo y Boquillas',
     tanks: [...INSTITUTIONAL_META.tanques],
     relatedOtCode: 'OT-23-05-P10',
-    title: 'Vídeo Técnico: Reparación de Cuerpo, Anillo Anular y Boquillas API 653',
+    title: 'Vídeo Técnico: Mantenimiento de Cuerpo, Anillo Anular y Boquillas API 653',
     description:
-      'Secuencia técnica correctiva: permiso en caliente SIAHO, precalentamiento controlado, soldadura SMAW multipase y calificación final con Líquidos Penetrantes (PT) y Radiografía (RT).',
+      'Secuencia técnica preventiva: permiso en caliente SIAHO, precalentamiento controlado, soldadura SMAW multipase y calificación final con Líquidos Penetrantes (PT) y Radiografía (RT).',
     norma: 'API 653 Sec. 9 & 12 / ASME Sec. IX',
     imageSrc: correctiveWeldImg,
     durationSec: 16,
@@ -232,7 +232,7 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
   {
     id: 'corr-img-2',
     kind: 'image',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     phaseLabel: 'Fase V · Prueba Hidrostática y Asentamiento',
     tanks: [...INSTITUTIONAL_META.tanques],
     relatedOtCode: 'OT-23-06-P21',
@@ -245,13 +245,13 @@ export const MEDIA_ITEMS: TankMediaItem[] = [
   {
     id: 'corr-vid-2',
     kind: 'video',
-    modality: 'Correctivo',
+    modality: 'Preventivo',
     phaseLabel: 'Fase V · Secuencia Hidrostática y Cierre',
     tanks: [...INSTITUTIONAL_META.tanques],
     relatedOtCode: 'OT-23-07-P23',
     title: 'Vídeo Técnico: Llenado Hidrostático por Etapas y Entrega QA/QC',
     description:
-      'Monitoreo continuo de presiones, estanqueidad de reparaciones y lecturas topográficas a 25%, 50%, 75% y 100% de nivel previo al cierre del dossier API 653.',
+      'Monitoreo continuo de presiones, estanqueidad e integridad estructural y lecturas topográficas a 25%, 50%, 75% y 100% de nivel previo al cierre del dossier API 653.',
     norma: 'API 653 Sec. 12 / API 650',
     imageSrc: correctiveHydroImg,
     durationSec: 15,
@@ -868,7 +868,6 @@ export function MediaGalleryModuleView({
       videos: MEDIA_ITEMS.filter((i) => i.kind === 'video').length,
       preventivo: MEDIA_ITEMS.filter((i) => i.modality === 'Preventivo').length,
       predictivo: MEDIA_ITEMS.filter((i) => i.modality === 'Predictivo').length,
-      correctivo: MEDIA_ITEMS.filter((i) => i.modality === 'Correctivo').length,
     };
   }, []);
 
@@ -1085,7 +1084,7 @@ export function MediaGalleryModuleView({
               <h3 className="text-sm font-bold text-slate-900">
                 {sectionTab === 'testigos'
                   ? 'Testigos Fotográficos y Vídeos Almacenados por OT'
-                  : 'Archivo Multimedia: Fases Preventivas, Predictivas y Correctivas'}
+                  : 'Archivo Multimedia: Fases Preventivas (Limpieza e Inspección) y Predictivas'}
               </h3>
             </div>
             <p className="mt-0.5 text-xs text-slate-600">
@@ -1112,7 +1111,7 @@ export function MediaGalleryModuleView({
         {/* Segmented Filters */}
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
           <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
-            {(['Todas', 'Preventivo', 'Predictivo', 'Correctivo'] as const).map((mod) => (
+            {(['Todas', 'Preventivo', 'Predictivo'] as const).map((mod) => (
               <button
                 key={mod}
                 type="button"
