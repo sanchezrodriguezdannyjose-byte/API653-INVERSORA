@@ -123,7 +123,8 @@ export type SimpleSecondaryModalKind =
   | 'pdf_docs'
   | 'printable_status'
   | 'tutorial'
-  | 'api653_calculator';
+  | 'api653_calculator'
+  | 'publish_optimizer';
 
 export type SecondaryModalState =
   | { kind: 'none' }

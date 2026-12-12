@@ -33,6 +33,10 @@ const TESTIGOS_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_testigos_auth.j
 const BUDGET_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_budget_auth.json');
 const PROCURA_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_procura_auth.json');
 const REPORTES_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_reportes_auth.json');
+const PUBLISH_OPTIMIZER_AUTH_FILE = path.resolve(
+  os.tmpdir(),
+  'sgm_api653_publish_optimizer_auth.json'
+);
 const DEPLOY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const DEPLOY_SESSION_SECRET = process.env.DEPLOY_SESSION_SECRET
   ? crypto.createHash('sha256').update(process.env.DEPLOY_SESSION_SECRET).digest()
@@ -81,6 +85,10 @@ function getEnvReportesPasscode(): string {
   return (process.env.REPORTES_DIARIOS_ACCESS_PASSCODE || '').trim();
 }
 
+function getEnvPublishOptimizerPasscode(): string {
+  return (process.env.PUBLISH_OPTIMIZER_PASSCODE || '').trim();
+}
+
 function loadClaimedAuthFile(filePath: string): StoredDeployAuth | null {
   try {
     if (!fs.existsSync(filePath)) return null;
@@ -121,6 +129,10 @@ function loadClaimedReportesAuth(): StoredDeployAuth | null {
   return loadClaimedAuthFile(REPORTES_AUTH_FILE);
 }
 
+function loadClaimedPublishOptimizerAuth(): StoredDeployAuth | null {
+  return loadClaimedAuthFile(PUBLISH_OPTIMIZER_AUTH_FILE);
+}
+
 function verifyPasscodeAgainstEnv(candidate: string, envPasscode: string): boolean {
   const a = crypto.createHash('sha256').update(candidate, 'utf8').digest();
   const b = crypto.createHash('sha256').update(envPasscode, 'utf8').digest();
@@ -139,7 +151,8 @@ type ScopedAuthTokenKind =
   | 'testigos_valuacion'
   | 'presupuesto_computos'
   | 'procura_logistica'
-  | 'reportes_diarios';
+  | 'reportes_diarios'
+  | 'publish_optimizer';
 
 function signScopedSessionToken(scope: ScopedAuthTokenKind): string {
   const payload = Buffer.from(
@@ -231,6 +244,14 @@ function verifyReportesSessionToken(token: string): boolean {
   return verifyScopedSessionToken(token, 'reportes_diarios');
 }
 
+function signPublishOptimizerSessionToken(): string {
+  return signScopedSessionToken('publish_optimizer');
+}
+
+function verifyPublishOptimizerSessionToken(token: string): boolean {
+  return verifyScopedSessionToken(token, 'publish_optimizer');
+}
+
 function extractBearerToken(req: Request): string {
   const authHeader = req.headers.authorization;
   if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
@@ -238,6 +259,369 @@ function extractBearerToken(req: Request): string {
   }
   return '';
 }
+
+const optimizerActionsByIp = new Map<string, { count: number; resetAtMs: number }>();
+
+function checkOptimizerActionRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const existing = optimizerActionsByIp.get(ip);
+  if (!existing || existing.resetAtMs <= now) {
+    optimizerActionsByIp.set(ip, { count: 1, resetAtMs: now + 5 * 60 * 1000 });
+    return true;
+  }
+  if (existing.count >= 40) {
+    return false;
+  }
+  existing.count += 1;
+  return true;
+}
+
+interface PublishOptimizerFileEntry {
+  relPath: string;
+  name: string;
+  sizeBytes: number;
+  category: string;
+  referenced: boolean;
+  recommendedCleanup: boolean;
+  modifiedAt: string;
+}
+
+interface PublishWorkspaceInspection {
+  measuredAt: string;
+  sizes: {
+    srcBytes: number;
+    publicBytes: number;
+    publicUnusedBytes: number;
+    distBytes: number;
+    aistudioBytes: number;
+    nodeModulesBytes: number;
+    prodDepsBytes: number;
+    serverFileBytes: number;
+    unoptimizedBuildBytes: number;
+    optimizedImageEstimateBytes: number;
+    cloudRunLimitBytes: number;
+    targetBytes: number;
+  };
+  configs: {
+    gitignoreHasAistudio: boolean;
+    gitignoreHasDevDist: boolean;
+    dockerfileExists: boolean;
+    dockerfileOptimized: boolean;
+    dockerignoreHasAistudio: boolean;
+    dockerignoreHasDist: boolean;
+  };
+  publicFiles: PublishOptimizerFileEntry[];
+}
+
+function getPathTotalBytesSafe(targetPath: string): number {
+  try {
+    if (!fs.existsSync(targetPath)) return 0;
+    const stat = fs.lstatSync(targetPath);
+    if (stat.isSymbolicLink()) return 0;
+    if (stat.isFile()) return stat.size;
+    if (!stat.isDirectory()) return 0;
+
+    let total = 0;
+    const entries = fs.readdirSync(targetPath, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const fullPath = path.join(targetPath, entry.name);
+      if (entry.isDirectory()) {
+        total += getPathTotalBytesSafe(fullPath);
+      } else if (entry.isFile()) {
+        try {
+          total += fs.lstatSync(fullPath).size;
+        } catch {
+          // ignore unreadable entry
+        }
+      }
+    }
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
+function measureProductionDependenciesBytes(rootDir: string): number {
+  const pkgPath = path.join(rootDir, 'package.json');
+  const nodeModulesDir = path.join(rootDir, 'node_modules');
+  if (!fs.existsSync(pkgPath) || !fs.existsSync(nodeModulesDir)) return 0;
+
+  try {
+    const rootPkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    const queue = Object.keys(rootPkg.dependencies || {});
+    const visited = new Set<string>();
+    let total = 0;
+
+    while (queue.length > 0) {
+      const pkgName = queue.shift();
+      if (!pkgName || visited.has(pkgName)) continue;
+      visited.add(pkgName);
+
+      const pkgDir = path.resolve(nodeModulesDir, pkgName);
+      if (!pkgDir.startsWith(nodeModulesDir + path.sep) || !fs.existsSync(pkgDir)) {
+        continue;
+      }
+
+      // Measure package files excluding nested node_modules (traversed via BFS if needed)
+      const measurePkgFiles = (dir: string) => {
+        try {
+          const entries = fs.readdirSync(dir, { withFileTypes: true });
+          for (const entry of entries) {
+            if (entry.isSymbolicLink()) continue;
+            if (entry.name === 'node_modules') continue;
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+              measurePkgFiles(full);
+            } else if (entry.isFile()) {
+              total += fs.lstatSync(full).size;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      };
+      measurePkgFiles(pkgDir);
+
+      try {
+        const subPkgRaw = fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8');
+        const subPkg = JSON.parse(subPkgRaw) as {
+          dependencies?: Record<string, string>;
+          optionalDependencies?: Record<string, string>;
+        };
+        for (const dep of Object.keys(subPkg.dependencies || {})) {
+          if (!visited.has(dep)) queue.push(dep);
+        }
+        for (const optDep of Object.keys(subPkg.optionalDependencies || {})) {
+          if (!visited.has(optDep) && fs.existsSync(path.join(nodeModulesDir, optDep))) {
+            queue.push(optDep);
+          }
+        }
+      } catch {
+        // ignore missing sub-package.json
+      }
+    }
+
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
+const REFERENCE_SCAN_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.html', '.css', '.json']);
+
+function collectReferenceCorpus(rootDir: string): string {
+  const chunks: string[] = [];
+  const walkSrc = (dir: string) => {
+    try {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walkSrc(full);
+        } else if (entry.isFile() && REFERENCE_SCAN_EXTS.has(path.extname(entry.name).toLowerCase())) {
+          try {
+            chunks.push(fs.readFileSync(full, 'utf8'));
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  walkSrc(path.join(rootDir, 'src'));
+  for (const rootFile of ['index.html', 'vite.config.ts', 'server.ts']) {
+    const p = path.join(rootDir, rootFile);
+    if (fs.existsSync(p)) {
+      try {
+        chunks.push(fs.readFileSync(p, 'utf8'));
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return chunks.join('\n');
+}
+
+const PROTECTED_PWA_REL_PATHS = new Set([
+  '.nojekyll',
+  'favicon.ico',
+  'favicon.png',
+  'apple-touch-icon.png',
+  'icon.svg',
+  'pwa-192x192.png',
+  'pwa-512x512.png',
+  'pwa-maskable-512x512.png',
+]);
+
+function inspectPublishWorkspace(rootDirInput: string): PublishWorkspaceInspection {
+  const rootDir = path.resolve(rootDirInput);
+  const publicDir = path.resolve(rootDir, 'public');
+  const corpus = collectReferenceCorpus(rootDir);
+
+  const publicFiles: PublishOptimizerFileEntry[] = [];
+  const walkPublic = (dir: string) => {
+    if (!fs.existsSync(dir)) return;
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const fullPath = path.resolve(dir, entry.name);
+      if (!fullPath.startsWith(publicDir + path.sep)) continue;
+      if (entry.isDirectory()) {
+        walkPublic(fullPath);
+      } else if (entry.isFile()) {
+        try {
+          const stat = fs.lstatSync(fullPath);
+          const relPath = path.relative(publicDir, fullPath).split(path.sep).join('/');
+          const name = path.basename(relPath);
+          const ext = path.extname(name).toLowerCase();
+          const isScreenshotOrChat =
+            name.startsWith('Screenshot_') || name.startsWith('Chat_de_WhatsApp');
+          const referenced =
+            PROTECTED_PWA_REL_PATHS.has(relPath) ||
+            corpus.includes(relPath) ||
+            corpus.includes(name);
+
+          let category = 'Archivo estático';
+          if (isScreenshotOrChat) {
+            category = 'Captura / Adjunto de chat';
+          } else if (PROTECTED_PWA_REL_PATHS.has(relPath)) {
+            category = 'Icono / PWA';
+          } else if (ext === '.pdf') {
+            category = 'Documento PDF';
+          } else if (['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif'].includes(ext)) {
+            category = 'Imagen de Proyecto';
+          }
+
+          publicFiles.push({
+            relPath,
+            name,
+            sizeBytes: stat.size,
+            category,
+            referenced,
+            recommendedCleanup: !referenced,
+            modifiedAt: stat.mtime.toISOString(),
+          });
+        } catch {
+          // ignore unreadable entry
+        }
+      }
+    }
+  };
+  walkPublic(publicDir);
+
+  publicFiles.sort((a, b) => {
+    if (a.recommendedCleanup !== b.recommendedCleanup) {
+      return a.recommendedCleanup ? -1 : 1;
+    }
+    return b.sizeBytes - a.sizeBytes;
+  });
+
+  const srcBytes = getPathTotalBytesSafe(path.join(rootDir, 'src'));
+  const publicBytes = getPathTotalBytesSafe(publicDir);
+  const publicUnusedBytes = publicFiles
+    .filter((f) => f.recommendedCleanup)
+    .reduce((acc, f) => acc + f.sizeBytes, 0);
+  const distBytes = getPathTotalBytesSafe(path.join(rootDir, 'dist'));
+  const aistudioBytes = getPathTotalBytesSafe(path.join(rootDir, '.aistudio'));
+  const nodeModulesBytes = getPathTotalBytesSafe(path.join(rootDir, 'node_modules'));
+  const prodDepsBytes = measureProductionDependenciesBytes(rootDir);
+  const serverFileBytes = getPathTotalBytesSafe(path.join(rootDir, 'server.ts'));
+
+  const bundlePayloadBytes = distBytes > 0 ? distBytes : srcBytes + publicBytes;
+  const unoptimizedBuildBytes = bundlePayloadBytes + nodeModulesBytes + aistudioBytes;
+  const optimizedImageEstimateBytes = bundlePayloadBytes + prodDepsBytes + serverFileBytes;
+
+  const gitignorePath = path.join(rootDir, '.gitignore');
+  const gitignoreLines = fs.existsSync(gitignorePath)
+    ? fs
+        .readFileSync(gitignorePath, 'utf8')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+    : [];
+  const gitignoreHasAistudio = gitignoreLines.some(
+    (l) => l === '.aistudio' || l === '.aistudio/'
+  );
+  const gitignoreHasDevDist = gitignoreLines.some(
+    (l) => l === 'dev-dist' || l === 'dev-dist/'
+  );
+
+  const dockerfilePath = path.join(rootDir, 'Dockerfile');
+  const dockerfileExists = fs.existsSync(dockerfilePath);
+  const dockerfileContent = dockerfileExists ? fs.readFileSync(dockerfilePath, 'utf8') : '';
+  const dockerfileOptimized =
+    dockerfileExists &&
+    dockerfileContent.includes('--omit=dev') &&
+    dockerfileContent.includes('AS builder');
+
+  const dockerignorePath = path.join(rootDir, '.dockerignore');
+  const dockerignoreLines = fs.existsSync(dockerignorePath)
+    ? fs
+        .readFileSync(dockerignorePath, 'utf8')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+    : [];
+  const dockerignoreHasAistudio = dockerignoreLines.some(
+    (l) => l === '.aistudio' || l === '.aistudio/'
+  );
+  const dockerignoreHasDist = dockerignoreLines.some(
+    (l) => l === 'dist' || l === 'dist/'
+  );
+
+  return {
+    measuredAt: new Date().toISOString(),
+    sizes: {
+      srcBytes,
+      publicBytes,
+      publicUnusedBytes,
+      distBytes,
+      aistudioBytes,
+      nodeModulesBytes,
+      prodDepsBytes,
+      serverFileBytes,
+      unoptimizedBuildBytes,
+      optimizedImageEstimateBytes,
+      cloudRunLimitBytes: 250 * 1024 * 1024,
+      targetBytes: 65 * 1024 * 1024,
+    },
+    configs: {
+      gitignoreHasAistudio,
+      gitignoreHasDevDist,
+      dockerfileExists,
+      dockerfileOptimized,
+      dockerignoreHasAistudio,
+      dockerignoreHasDist,
+    },
+    publicFiles,
+  };
+}
+
+const OPTIMIZED_MULTISTAGE_DOCKERFILE = `# Etapa 1: Compilación frontend Vite (devDependencies solo en etapa temporal)
+FROM node:22-slim AS builder
+WORKDIR /app
+COPY package.json package-lock.json* ./
+RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+COPY . .
+RUN npm run build
+
+# Etapa 2: Runtime mínimo de producción para Cloud Run (< 65 MB de app + deps prod)
+FROM node:22-slim AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3000
+COPY package.json package-lock.json* ./
+RUN if [ -f package-lock.json ]; then npm ci --omit=dev --no-audit --no-fund; else npm install --omit=dev --no-audit --no-fund; fi && npm cache clean --force
+COPY --from=builder /app/dist ./dist
+COPY server.ts ./server.ts
+EXPOSE 3000
+CMD ["node", "server.ts"]
+`;
 
 interface ExportedZipFileMeta {
   relativePath: string;
@@ -2748,6 +3132,381 @@ async function startServer(): Promise<void> {
       return;
     }
     res.status(200).json({ ok: true });
+  });
+
+  // Publish Optimizer & Cleanup Auth + API Routes
+  app.get('/api/publish-optimizer/auth/status', (_req: Request, res: Response) => {
+    const envPass = getEnvPublishOptimizerPasscode();
+    const claimed = loadClaimedPublishOptimizerAuth();
+    const mode = envPass
+      ? 'configured_env'
+      : claimed
+        ? 'configured_claimed'
+        : 'needs_claim';
+    res.status(200).json({
+      ok: true,
+      mode,
+    });
+  });
+
+  app.post('/api/publish-optimizer/auth/claim', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos. Espera unos minutos antes de reintentar.',
+      });
+      return;
+    }
+
+    if (getEnvPublishOptimizerPasscode() || loadClaimedPublishOptimizerAuth()) {
+      res.status(409).json({
+        ok: false,
+        error: 'La clave del optimizador ya fue configurada.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (rawPasscode.length < 4 || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'La clave debe tener entre 4 y 64 caracteres.',
+      });
+      return;
+    }
+
+    try {
+      const saltHex = crypto.randomBytes(16).toString('hex');
+      const hashHex = crypto.scryptSync(rawPasscode, saltHex, 64).toString('hex');
+      const record: StoredDeployAuth = {
+        saltHex,
+        hashHex,
+        createdAt: new Date().toISOString(),
+      };
+      fs.writeFileSync(PUBLISH_OPTIMIZER_AUTH_FILE, JSON.stringify(record), {
+        mode: 0o600,
+        flag: 'wx',
+      });
+      const token = signPublishOptimizerSessionToken();
+      res.status(201).json({
+        ok: true,
+        token,
+      });
+    } catch {
+      res.status(409).json({
+        ok: false,
+        error: 'No se pudo registrar la clave inicial (ya existe o no hay permisos).',
+      });
+    }
+  });
+
+  app.post('/api/publish-optimizer/auth/verify', (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiados intentos fallidos. Espera unos minutos.',
+      });
+      return;
+    }
+
+    const body = req.body as { passcode?: unknown } | null;
+    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
+    if (!rawPasscode || rawPasscode.length > 64) {
+      res.status(400).json({
+        ok: false,
+        error: 'Ingresa una clave válida.',
+      });
+      return;
+    }
+
+    const envPass = getEnvPublishOptimizerPasscode();
+    if (envPass) {
+      if (!verifyPasscodeAgainstEnv(rawPasscode, envPass)) {
+        res.status(401).json({
+          ok: false,
+          error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+        });
+        return;
+      }
+      res.status(200).json({
+        ok: true,
+        token: signPublishOptimizerSessionToken(),
+      });
+      return;
+    }
+
+    const claimed = loadClaimedPublishOptimizerAuth();
+    if (!claimed) {
+      res.status(409).json({
+        ok: false,
+        error: 'Aún no se ha configurado la clave inicial.',
+      });
+      return;
+    }
+
+    if (!verifyPasscodeAgainstClaimed(rawPasscode, claimed)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      token: signPublishOptimizerSessionToken(),
+    });
+  });
+
+  app.get('/api/publish-optimizer/auth/session', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!verifyPublishOptimizerSessionToken(token)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Sesión bloqueada o expirada.',
+      });
+      return;
+    }
+    res.status(200).json({ ok: true });
+  });
+
+  app.get('/api/publish-optimizer/inspect', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!verifyPublishOptimizerSessionToken(token)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Sesión no autorizada. Ingresa la clave primero.',
+      });
+      return;
+    }
+
+    const clientIp = req.ip || 'unknown';
+    if (!checkOptimizerActionRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiadas consultas en poco tiempo. Espera unos minutos.',
+      });
+      return;
+    }
+
+    try {
+      const inspection = inspectPublishWorkspace(process.cwd());
+      res.status(200).json({
+        ok: true,
+        inspection,
+      });
+    } catch {
+      res.status(500).json({
+        ok: false,
+        error: 'No se pudo analizar el peso del proyecto.',
+      });
+    }
+  });
+
+  app.post('/api/publish-optimizer/apply', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!verifyPublishOptimizerSessionToken(token)) {
+      res.status(401).json({
+        ok: false,
+        error: 'Sesión no autorizada. Ingresa la clave primero.',
+      });
+      return;
+    }
+
+    const clientIp = req.ip || 'unknown';
+    if (!checkOptimizerActionRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Demasiadas operaciones seguidas. Espera unos minutos.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      deletePaths?: unknown;
+      updateGitignore?: unknown;
+      generateDockerfile?: unknown;
+    } | null;
+
+    const rawDeletePaths = Array.isArray(body?.deletePaths)
+      ? body.deletePaths.filter((p): p is string => typeof p === 'string').slice(0, 500)
+      : [];
+    const updateGitignore = body?.updateGitignore === true;
+    const generateDockerfile = body?.generateDockerfile === true;
+
+    const rootDir = path.resolve(process.cwd());
+    const publicDir = path.resolve(rootDir, 'public');
+    const distDir = path.resolve(rootDir, 'dist');
+
+    let publicRealRoot: string;
+    try {
+      publicRealRoot = fs.realpathSync(publicDir);
+    } catch {
+      res.status(500).json({
+        ok: false,
+        error: 'No se encontró la carpeta public/ en el servidor.',
+      });
+      return;
+    }
+
+    let distRealRoot: string | null = null;
+    try {
+      if (fs.existsSync(distDir)) {
+        distRealRoot = fs.realpathSync(distDir);
+      }
+    } catch {
+      distRealRoot = null;
+    }
+
+    const deletedPaths: string[] = [];
+    const errors: string[] = [];
+    let freedPublicBytes = 0;
+
+    for (const rawRel of rawDeletePaths) {
+      const cleanRel = rawRel.trim();
+      if (
+        !cleanRel ||
+        cleanRel.length > 320 ||
+        cleanRel.includes('\0') ||
+        cleanRel.includes('\\') ||
+        cleanRel.includes('..') ||
+        path.isAbsolute(cleanRel)
+      ) {
+        errors.push(`Ruta rechazada por seguridad: ${rawRel}`);
+        continue;
+      }
+
+      const targetPath = path.resolve(publicRealRoot, cleanRel);
+      if (!targetPath.startsWith(publicRealRoot + path.sep)) {
+        errors.push(`Ruta fuera de public/: ${cleanRel}`);
+        continue;
+      }
+
+      try {
+        if (!fs.existsSync(targetPath)) {
+          continue;
+        }
+        const stat = fs.lstatSync(targetPath);
+        if (stat.isSymbolicLink() || !stat.isFile()) {
+          errors.push(`Elemento omitido (no es archivo regular): ${cleanRel}`);
+          continue;
+        }
+        const parentReal = fs.realpathSync(path.dirname(targetPath));
+        if (parentReal !== publicRealRoot && !parentReal.startsWith(publicRealRoot + path.sep)) {
+          errors.push(`Enlace simbólico fuera de public/: ${cleanRel}`);
+          continue;
+        }
+
+        fs.unlinkSync(targetPath);
+        deletedPaths.push(cleanRel);
+        freedPublicBytes += stat.size;
+
+        // Also remove matching stale copy in dist/ if present so dist size updates immediately
+        if (distRealRoot) {
+          const distTarget = path.resolve(distRealRoot, cleanRel);
+          if (distTarget.startsWith(distRealRoot + path.sep) && fs.existsSync(distTarget)) {
+            const distStat = fs.lstatSync(distTarget);
+            if (!distStat.isSymbolicLink() && distStat.isFile()) {
+              const distParentReal = fs.realpathSync(path.dirname(distTarget));
+              if (
+                distParentReal === distRealRoot ||
+                distParentReal.startsWith(distRealRoot + path.sep)
+              ) {
+                fs.unlinkSync(distTarget);
+              }
+            }
+          }
+        }
+      } catch {
+        errors.push(`No se pudo eliminar: ${cleanRel}`);
+      }
+    }
+
+    let gitignoreUpdated = false;
+    if (updateGitignore) {
+      try {
+        const gitignorePath = path.join(rootDir, '.gitignore');
+        const current = fs.existsSync(gitignorePath)
+          ? fs.readFileSync(gitignorePath, 'utf8')
+          : '';
+        const lines = current.split(/\r?\n/).map((l) => l.trim());
+        const toAppend: string[] = [];
+        if (!lines.some((l) => l === '.aistudio' || l === '.aistudio/')) {
+          toAppend.push('.aistudio/');
+        }
+        if (!lines.some((l) => l === 'dev-dist' || l === 'dev-dist/')) {
+          toAppend.push('dev-dist/');
+        }
+        if (toAppend.length > 0) {
+          const separator = current.length > 0 && !current.endsWith('\n') ? '\n' : '';
+          const nextContent = `${current}${separator}\n# AI Studio session files & Vite PWA dev cache\n${toAppend.join('\n')}\n`;
+          fs.writeFileSync(gitignorePath, nextContent, 'utf8');
+          gitignoreUpdated = true;
+        }
+      } catch {
+        errors.push('No se pudo actualizar .gitignore.');
+      }
+    }
+
+    let dockerfileWritten = false;
+    let dockerignoreUpdated = false;
+    if (generateDockerfile) {
+      try {
+        const dockerfilePath = path.join(rootDir, 'Dockerfile');
+        fs.writeFileSync(dockerfilePath, OPTIMIZED_MULTISTAGE_DOCKERFILE, 'utf8');
+        dockerfileWritten = true;
+
+        const dockerignorePath = path.join(rootDir, '.dockerignore');
+        const currentDockerignore = fs.existsSync(dockerignorePath)
+          ? fs.readFileSync(dockerignorePath, 'utf8')
+          : '';
+        const dLines = currentDockerignore.split(/\r?\n/).map((l) => l.trim());
+        const dAppend: string[] = [];
+        if (!dLines.some((l) => l === '.aistudio' || l === '.aistudio/')) {
+          dAppend.push('.aistudio/');
+        }
+        if (!dLines.some((l) => l === 'dist' || l === 'dist/')) {
+          dAppend.push('dist/');
+        }
+        if (dAppend.length > 0) {
+          const sep =
+            currentDockerignore.length > 0 && !currentDockerignore.endsWith('\n') ? '\n' : '';
+          fs.writeFileSync(
+            dockerignorePath,
+            `${currentDockerignore}${sep}${dAppend.join('\n')}\n`,
+            'utf8'
+          );
+          dockerignoreUpdated = true;
+        }
+      } catch {
+        errors.push('No se pudo generar el archivo Dockerfile o .dockerignore.');
+      }
+    }
+
+    try {
+      const inspection = inspectPublishWorkspace(rootDir);
+      res.status(200).json({
+        ok: true,
+        applied: {
+          deletedCount: deletedPaths.length,
+          freedPublicBytes,
+          deletedPaths,
+          gitignoreUpdated,
+          dockerfileWritten,
+          dockerignoreUpdated,
+          errors,
+        },
+        inspection,
+      });
+    } catch {
+      res.status(500).json({
+        ok: false,
+        error: 'Se aplicaron cambios, pero falló la re-lectura de tamaños.',
+      });
+    }
   });
 
   // Live BCV Official Exchange Rate (Bs / USD) with in-memory cache + current date tracking

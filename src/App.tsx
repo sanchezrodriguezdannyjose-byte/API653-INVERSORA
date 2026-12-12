@@ -20,6 +20,7 @@ import {
   FolderOpen,
   Gauge,
   GitCompare,
+  HardDrive,
   HelpCircle,
   History,
   Kanban,
@@ -96,6 +97,7 @@ import {
 import { QrSystemSyncModal } from './components/QrSystemSyncModal';
 import { Api653CalculatorModal } from './components/Api653CalculatorModal';
 import { TankDimensionsStudioModal } from './components/TankDimensionsStudioModal';
+import { PublishOptimizerModal } from './components/PublishOptimizerModal';
 import {
   BudgetModuleView,
   MaintenanceProgramModuleView,
@@ -3091,6 +3093,17 @@ function AppWorkspace() {
 
             <button
               type="button"
+              onClick={() => openSimpleModal('publish_optimizer')}
+              title="Limpiar archivos sin uso, configurar .gitignore y Dockerfile optimizado (< 65 MB)"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-700 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-[#0F2942] transition-colors hover:bg-sky-100"
+            >
+              <HardDrive className="h-3.5 w-3.5 text-sky-700" />
+              <span className="hidden sm:inline">Optimizar Build</span>
+              <span className="sm:hidden">Build &lt;65MB</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveModule('centro_comunicaciones')}
               title="Abrir Centro de Comunicaciones (Chat grupal y Videollamada en línea)"
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 transition-colors hover:bg-indigo-100"
@@ -4120,6 +4133,12 @@ function AppWorkspace() {
           setPdfDocsInitialTab('medidas_tanques');
           openSimpleModal('pdf_docs');
         }}
+        onClose={closeModal}
+      />
+
+      {/* Optimizador de Publicación Cloud Run y Limpieza Selectiva (Protegido por Clave) */}
+      <PublishOptimizerModal
+        isOpen={modal.kind === 'publish_optimizer'}
         onClose={closeModal}
       />
 
