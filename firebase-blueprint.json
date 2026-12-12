@@ -468,6 +468,116 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FiberglassMaintenanceRecord": {
+      "title": "FiberglassMaintenanceRecord",
+      "description": "Orden de Trabajo de Mantenimiento Preventivo y Correctivo API 653 para remoción de fibra de vidrio en tanques T-2303, T-2208 y T-2209.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["fiberglass_api653"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "otCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "tankId": { "type": "string", "enum": ["T-2303", "T-2208", "T-2209"], "maxLength": 16 },
+        "edtCode": { "type": "string", "maxLength": 32 },
+        "phase": {
+          "type": "string",
+          "enum": ["Fase I", "Fase II", "Fase III", "Fase IV", "Fase V"],
+          "maxLength": 16
+        },
+        "maintenanceType": {
+          "type": "string",
+          "enum": ["Preventivo", "Correctivo"],
+          "maxLength": 24
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["Crítica", "Alta", "Media", "Baja"],
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Programada", "En Ejecución", "En Inspección", "Completada", "Pausada"],
+          "maxLength": 24
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "component": { "type": "string", "maxLength": 120 },
+        "specialty": { "type": "string", "maxLength": 80 },
+        "crewLead": { "type": "string", "maxLength": 120 },
+        "headcount": { "type": "number" },
+        "plannedHh": { "type": "number" },
+        "executedHh": { "type": "number" },
+        "dateYmd": { "type": "string", "maxLength": 20 },
+        "findings": { "type": "string", "maxLength": 2000 },
+        "materials": { "type": "string", "maxLength": 1200 },
+        "equipment": { "type": "string", "maxLength": 1200 },
+        "qaqc": { "type": "object" },
+        "siaho": { "type": "object" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "otCode",
+        "tankId",
+        "edtCode",
+        "phase",
+        "maintenanceType",
+        "priority",
+        "status",
+        "title",
+        "component",
+        "specialty",
+        "crewLead",
+        "headcount",
+        "plannedHh",
+        "executedHh",
+        "dateYmd",
+        "findings",
+        "materials",
+        "equipment",
+        "qaqc",
+        "siaho",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FiberglassFieldPhoto": {
+      "title": "FiberglassFieldPhoto",
+      "description": "Testigo fotográfico de campo capturado durante remoción de fibra de vidrio o inspección API 653.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["fiberglass_api653"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "otCode": { "type": "string", "maxLength": 64 },
+        "tankId": { "type": "string", "enum": ["T-2303", "T-2208", "T-2209"], "maxLength": 16 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "imageDataUrl": { "type": "string", "maxLength": 800000 },
+        "capturedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "recordId",
+        "otCode",
+        "tankId",
+        "caption",
+        "imageDataUrl",
+        "capturedAtIso",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -510,6 +620,14 @@
     "/procura_consumables/{consumableId}": {
       "schema": { "$ref": "#/entities/ProcuraConsumableStateDoc" },
       "description": "Configuración y existencias de consumibles críticos sincronizados."
+    },
+    "/fiberglass_maintenance_records/{recordId}": {
+      "schema": { "$ref": "#/entities/FiberglassMaintenanceRecord" },
+      "description": "Órdenes de trabajo API 653 para remoción de fibra de vidrio (T-2303, T-2208, T-2209)."
+    },
+    "/fiberglass_field_photos/{photoId}": {
+      "schema": { "$ref": "#/entities/FiberglassFieldPhoto" },
+      "description": "Testigos fotográficos de campo sincronizados en tiempo real."
     }
   }
 }

@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
-import { Download, Moon, Sun } from 'lucide-react';
+import { Download, Maximize2, Minimize2, Moon, Sun } from 'lucide-react';
 import { FracTankTechMetadata } from '../data/fracTankData';
+import { useFullscreenState } from '../hooks/useFullscreenState';
 import {
   OFFICIAL_LOGO_ASPECT_RATIO,
   OFFICIAL_LOGO_DATA_URL,
@@ -21,8 +22,10 @@ export function FracTankTwoDBlueprint({
 }: FracTankTwoDBlueprintProps) {
   const [internalFillPct, setInternalFillPct] = useState<number>(68);
   const [theme, setTheme] = useState<'blueprint' | 'paper'>('blueprint');
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const uid = useId().replace(/:/g, '');
+  const { isFullscreen, toggleFullscreen } = useFullscreenState(rootRef);
 
   const fillPct = externalFillPct ?? internalFillPct;
   const setFillPct = (val: number) => {
@@ -172,9 +175,12 @@ export function FracTankTwoDBlueprint({
 
   return (
     <div
-      className={`flex flex-col overflow-hidden rounded-xl border ${
-        isBlueprint ? 'border-slate-800 bg-[#071324]' : 'border-slate-300 bg-white'
-      } ${className}`}
+      ref={rootRef}
+      className={`flex flex-col overflow-hidden ${
+        isFullscreen
+          ? 'fixed inset-0 z-[80] h-[100dvh] w-screen rounded-none border-0'
+          : `rounded-xl border ${className}`
+      } ${isBlueprint ? 'border-slate-800 bg-[#071324]' : 'border-slate-300 bg-white'}`}
     >
       {/* Blueprint Toolbar */}
       <div
@@ -229,22 +235,57 @@ export function FracTankTwoDBlueprint({
           <button
             type="button"
             onClick={handleDownloadSvg}
-            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-sky-700"
+            className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-sky-700"
           >
             <Download className="h-3.5 w-3.5" />
             <span>SVG 2D</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? 'Salir de pantalla completa Plano 2D' : 'Ver Plano 2D del Frac Tank en pantalla completa'}
+            className={`inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              isFullscreen
+                ? 'bg-rose-600 text-white hover:bg-rose-700'
+                : isBlueprint
+                  ? 'border border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                  : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Salir</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Pantalla completa</span>
+              </>
+            )}
           </button>
         </div>
       </div>
 
       {/* Responsive Engineering SVG Canvas */}
-      <div className="w-full overflow-x-auto">
+      <div
+        className={
+          isFullscreen
+            ? 'flex min-h-0 w-full flex-1 items-center justify-center overflow-auto p-2 sm:p-4'
+            : 'w-full overflow-x-auto'
+        }
+      >
         <svg
           ref={svgRef}
           viewBox="0 0 1120 610"
           role="img"
           aria-label={`Plano 2D de ingeniería del ${fracTank.displayCode}: alzado lateral, vista en planta y vistas de cabezales`}
-          className="h-auto w-full min-w-[640px] select-none"
+          className={
+            isFullscreen
+              ? 'h-full max-h-full w-full select-none'
+              : 'h-auto w-full min-w-[640px] select-none'
+          }
         >
           <defs>
             <pattern id={`grid-${uid}`} width="20" height="20" patternUnits="userSpaceOnUse">

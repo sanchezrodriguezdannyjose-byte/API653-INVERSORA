@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { FracTankTechMetadata } from '../data/fracTankData';
+import { useFullscreenState } from '../hooks/useFullscreenState';
 import {
   OFFICIAL_LOGO_ASPECT_RATIO,
   OFFICIAL_LOGO_DATA_URL,
@@ -485,7 +487,9 @@ function disposeObject3DTree(root: THREE.Object3D) {
 }
 
 export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThreeDViewerProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const { isFullscreen, toggleFullscreen } = useFullscreenState(rootRef);
 
   const uiStateRef = useRef({
     cutawayMode: false,
@@ -1423,15 +1427,20 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-xl border border-slate-800 bg-[#0b1322] select-none ${
-        className || 'h-[430px] sm:h-[520px]'
-      }`}
+      ref={rootRef}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[80] h-[100dvh] w-screen overflow-hidden bg-[#0b1322] select-none'
+          : `relative w-full overflow-hidden rounded-xl border border-slate-800 bg-[#0b1322] select-none ${
+              className || 'h-[430px] sm:h-[520px]'
+            }`
+      }
     >
       {/* Isolated WebGL Canvas Container */}
       <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
 
       {/* Minimal Top-Left Spec Badge (Zero Center Occlusion) */}
-      <div className="pointer-events-none absolute left-3 top-3 max-w-[calc(100%-24px)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 text-xs text-slate-100 shadow-lg">
+      <div className="pointer-events-none absolute left-3 top-3 max-w-[calc(100%-172px)] rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 text-xs text-slate-100 shadow-lg">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono font-extrabold text-amber-300">{fracTank.displayCode}</span>
           <span className="text-slate-500">·</span>
@@ -1444,6 +1453,26 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
           {fracTank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
         </div>
       </div>
+
+      {/* Top-Right Fullscreen Toggle */}
+      <button
+        type="button"
+        onClick={toggleFullscreen}
+        aria-label={isFullscreen ? 'Salir de pantalla completa 3D' : 'Ver Frac Tank 3D en pantalla completa'}
+        className="absolute right-3 top-3 z-10 inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700/90 bg-slate-950/90 px-3 py-1.5 text-xs font-semibold text-slate-100 shadow-lg transition-colors hover:border-amber-500 hover:bg-amber-700"
+      >
+        {isFullscreen ? (
+          <>
+            <Minimize2 className="h-3.5 w-3.5" />
+            <span>Salir</span>
+          </>
+        ) : (
+          <>
+            <Maximize2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Pantalla completa</span>
+          </>
+        )}
+      </button>
     </div>
   );
 }

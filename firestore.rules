@@ -404,6 +404,101 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidFiberglassQaqc(q) {
+      return q is map &&
+        q.keys().hasAll(['ndtMethod', 'minThicknessMm', 'dryDftMicrons', 'passed']) &&
+        q.keys().hasOnly(['ndtMethod', 'minThicknessMm', 'dryDftMicrons', 'passed']) &&
+        isValidStr(q.ndtMethod, 0, 80) &&
+        isValidNonNegNum(q.minThicknessMm) &&
+        isValidNonNegNum(q.dryDftMicrons) &&
+        q.passed is bool;
+    }
+
+    function isValidFiberglassSiaho(s) {
+      return s is map &&
+        s.keys().hasAll([
+          'o2Pct', 'lelPct', 'h2sPpm', 'coPpm', 'artSigned', 'fireWatch', 'eppVerified'
+        ]) &&
+        s.keys().hasOnly([
+          'o2Pct', 'lelPct', 'h2sPpm', 'coPpm', 'artSigned', 'fireWatch', 'eppVerified'
+        ]) &&
+        isValidNonNegNum(s.o2Pct) &&
+        isValidNonNegNum(s.lelPct) &&
+        isValidNonNegNum(s.h2sPpm) &&
+        isValidNonNegNum(s.coPpm) &&
+        s.artSigned is bool &&
+        s.fireWatch is bool &&
+        s.eppVerified is bool;
+    }
+
+    function isValidFiberglassRecord(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'otCode', 'tankId', 'edtCode', 'phase',
+          'maintenanceType', 'priority', 'status', 'title', 'component',
+          'specialty', 'crewLead', 'headcount', 'plannedHh', 'executedHh',
+          'dateYmd', 'findings', 'materials', 'equipment', 'qaqc', 'siaho',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'otCode', 'tankId', 'edtCode', 'phase',
+          'maintenanceType', 'priority', 'status', 'title', 'component',
+          'specialty', 'crewLead', 'headcount', 'plannedHh', 'executedHh',
+          'dateYmd', 'findings', 'materials', 'equipment', 'qaqc', 'siaho',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'fiberglass_api653' &&
+        isValidId(data.id) &&
+        isValidStr(data.otCode, 1, 64) &&
+        data.tankId in ['T-2303', 'T-2208', 'T-2209'] &&
+        isValidStr(data.edtCode, 0, 32) &&
+        data.phase in ['Fase I', 'Fase II', 'Fase III', 'Fase IV', 'Fase V'] &&
+        data.maintenanceType in ['Preventivo', 'Correctivo'] &&
+        data.priority in ['Crítica', 'Alta', 'Media', 'Baja'] &&
+        data.status in ['Programada', 'En Ejecución', 'En Inspección', 'Completada', 'Pausada'] &&
+        isValidStr(data.title, 1, 220) &&
+        isValidStr(data.component, 0, 120) &&
+        isValidStr(data.specialty, 0, 80) &&
+        isValidStr(data.crewLead, 0, 120) &&
+        isValidNonNegNum(data.headcount) &&
+        isValidNonNegNum(data.plannedHh) &&
+        isValidNonNegNum(data.executedHh) &&
+        isValidStr(data.dateYmd, 0, 20) &&
+        isValidStr(data.findings, 0, 2000) &&
+        isValidStr(data.materials, 0, 1200) &&
+        isValidStr(data.equipment, 0, 1200) &&
+        isValidFiberglassQaqc(data.qaqc) &&
+        isValidFiberglassSiaho(data.siaho) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFiberglassPhoto(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'recordId', 'otCode', 'tankId', 'caption',
+          'imageDataUrl', 'capturedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'recordId', 'otCode', 'tankId', 'caption',
+          'imageDataUrl', 'capturedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'fiberglass_api653' &&
+        isValidId(data.id) &&
+        isValidId(data.recordId) &&
+        isValidStr(data.otCode, 0, 64) &&
+        data.tankId in ['T-2303', 'T-2208', 'T-2209'] &&
+        isValidStr(data.caption, 0, 300) &&
+        isValidStr(data.imageDataUrl, 10, 800000) &&
+        isValidStr(data.capturedAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -694,6 +789,57 @@ service cloud.firestore {
           'stockInitialized', 'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
       allow delete: if isValidId(consumableId) && isAdmin();
+    }
+
+    match /fiberglass_maintenance_records/{recordId} {
+      allow get: if isValidId(recordId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().workspaceId == 'fiberglass_api653';
+      allow create: if isValidId(recordId) &&
+        isVerifiedUser() &&
+        isValidFiberglassRecord(incoming()) &&
+        incoming().id == recordId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) &&
+        isVerifiedUser() &&
+        isValidFiberglassRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'otCode', 'tankId', 'edtCode', 'phase', 'maintenanceType', 'priority',
+          'status', 'title', 'component', 'specialty', 'crewLead', 'headcount',
+          'plannedHh', 'executedHh', 'dateYmd', 'findings', 'materials', 'equipment',
+          'qaqc', 'siaho', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && isVerifiedUser() && (
+        isAdmin() || isAuthorizedProcuraWriter() || existing().updatedByUid == request.auth.uid
+      );
+    }
+
+    match /fiberglass_field_photos/{photoId} {
+      allow get: if isValidId(photoId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().workspaceId == 'fiberglass_api653';
+      allow create: if isValidId(photoId) &&
+        isVerifiedUser() &&
+        isValidFiberglassPhoto(incoming()) &&
+        incoming().id == photoId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(photoId) &&
+        isVerifiedUser() &&
+        isValidFiberglassPhoto(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'caption', 'otCode', 'tankId', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(photoId) && isVerifiedUser() && (
+        isAdmin() || isAuthorizedProcuraWriter() || existing().updatedByUid == request.auth.uid
+      );
     }
   }
 }

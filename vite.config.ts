@@ -156,6 +156,7 @@ export default defineConfig(() => {
         output: {
           manualChunks(id: string) {
             if (!id.includes('node_modules')) return undefined;
+            if (id.includes('three')) return 'vendor-three';
             if (id.includes('pdfjs-dist') || id.includes('jspdf')) return 'vendor-pdf';
             if (id.includes('exceljs')) return 'vendor-excel';
             if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';

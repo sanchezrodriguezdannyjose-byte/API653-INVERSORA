@@ -1,18 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Camera,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Columns2,
   Download,
   FileText,
+  Maximize2,
+  Minimize2,
   Ruler,
   Table2,
   X,
 } from 'lucide-react';
 import { INSTITUTIONAL_META, TANK_INFO } from '../data/activitiesData';
 import { FRAC_TANK_T2303, StudioAssetId } from '../data/fracTankData';
+import { useFullscreenState } from '../hooks/useFullscreenState';
 import { DesignerCredit } from './DesignerCredit';
 import { FracTankThreeDViewer } from './FracTankThreeDViewer';
 import { FracTankTwoDBlueprint } from './FracTankTwoDBlueprint';
@@ -41,6 +46,22 @@ export function TankDimensionsStudioModal({
   const [viewMode, setViewMode] = useState<StudioViewMode>('split');
   const [sharedFillPct, setSharedFillPct] = useState<number>(68);
   const [showFracPhotos, setShowFracPhotos] = useState<boolean>(false);
+  const [expandedPhotoIdx, setExpandedPhotoIdx] = useState<number | null>(null);
+
+  const modalBoxRef = useRef<HTMLDivElement | null>(null);
+  const viewStageRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    isFullscreen: isModalFullscreen,
+    toggleFullscreen: toggleModalFullscreen,
+  } = useFullscreenState(modalBoxRef, { enabled: isOpen });
+
+  const {
+    isFullscreen: isViewFullscreen,
+    enterFullscreen: enterViewFullscreen,
+    exitFullscreen: exitViewFullscreen,
+    toggleFullscreen: toggleViewFullscreen,
+  } = useFullscreenState(viewStageRef, { enabled: isOpen });
 
   useEffect(() => {
     if (isOpen && initialTank) {
@@ -52,7 +73,10 @@ export function TankDimensionsStudioModal({
   }, [isOpen, initialTank, viewMode]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setExpandedPhotoIdx(null);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -61,6 +85,20 @@ export function TankDimensionsStudioModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || expandedPhotoIdx === null) return;
+    const onPhotoEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setExpandedPhotoIdx(null);
+      }
+    };
+    window.addEventListener('keydown', onPhotoEscape, true);
+    return () => window.removeEventListener('keydown', onPhotoEscape, true);
+  }, [isOpen, expandedPhotoIdx]);
 
   const allTanks = useMemo(
     () => INSTITUTIONAL_META.tanques.map((id) => TANK_INFO[id]),
@@ -91,12 +129,21 @@ export function TankDimensionsStudioModal({
       role="dialog"
       aria-modal="true"
       aria-label="Dimensiones, Capacidades y Planos 3D / 2D — Tanques Planta Guatire"
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-2 sm:p-4"
+      className={`no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 ${
+        isModalFullscreen ? 'p-0' : 'p-2 sm:p-4'
+      }`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-[94vh] w-full max-w-[1400px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+      <div
+        ref={modalBoxRef}
+        className={`flex flex-col overflow-hidden bg-white shadow-2xl ${
+          isModalFullscreen
+            ? 'h-[100dvh] w-screen max-w-none rounded-none border-0'
+            : 'h-[94vh] w-full max-w-[1400px] rounded-xl border border-slate-200'
+        }`}
+      >
         {/* Studio Header */}
         <header className="flex flex-col gap-2 border-b border-slate-200 bg-slate-900 px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
@@ -119,7 +166,7 @@ export function TankDimensionsStudioModal({
               <button
                 type="button"
                 onClick={onOpenPdfDoc}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-sky-400/40 bg-sky-600/25 px-3 py-1.5 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-600/40"
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-400/40 bg-sky-600/25 px-3 py-1.5 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-600/40"
               >
                 <FileText className="h-3.5 w-3.5" />
                 <span>Ver PDF Oficial</span>
@@ -129,11 +176,35 @@ export function TankDimensionsStudioModal({
             <a
               href={INSTITUTIONAL_META.pdfMedidasTanquesPath}
               download="MEDIDAS_TANQUES_PLANTA_GUATIRE.pdf"
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700"
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700"
             >
               <Download className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Descargar PDF</span>
             </a>
+
+            <button
+              type="button"
+              onClick={toggleModalFullscreen}
+              aria-label={isModalFullscreen ? 'Restaurar tamaño de ventana' : 'Expandir ventana a pantalla completa'}
+              title={isModalFullscreen ? 'Restaurar ventana' : 'Pantalla completa'}
+              className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                isModalFullscreen
+                  ? 'border-sky-400 bg-sky-600 text-white hover:bg-sky-700'
+                  : 'border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
+              }`}
+            >
+              {isModalFullscreen ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Restaurar</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Pantalla completa</span>
+                </>
+              )}
+            </button>
 
             <button
               type="button"
@@ -217,7 +288,7 @@ export function TankDimensionsStudioModal({
             </button>
           </div>
 
-          {/* View Mode Switcher */}
+          {/* View Mode Switcher + Active View Fullscreen */}
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -234,7 +305,7 @@ export function TankDimensionsStudioModal({
                   key={tab.id}
                   type="button"
                   onClick={() => setViewMode(tab.id)}
-                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-bold transition-colors ${
+                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-bold transition-colors ${
                     active
                       ? 'border-slate-900 bg-slate-900 text-white'
                       : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
@@ -245,6 +316,15 @@ export function TankDimensionsStudioModal({
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={toggleViewFullscreen}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-600 bg-sky-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-sky-700"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              <span>Pantalla completa</span>
+            </button>
           </div>
         </div>
 
@@ -354,125 +434,279 @@ export function TankDimensionsStudioModal({
               </section>
             )}
 
-            {/* Primary Visualizers */}
-            {viewMode === 'split' && (
-              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                {isFracSelected ? (
-                  <>
-                    <FracTankThreeDViewer fracTank={FRAC_TANK_T2303} className="h-[430px] sm:h-[510px]" />
+            {/* Fullscreen-Capable Primary Visualizers & Table Stage */}
+            <div
+              ref={viewStageRef}
+              className={
+                isViewFullscreen
+                  ? `fixed inset-0 z-[75] flex h-[100dvh] w-screen flex-col overflow-hidden ${
+                      viewMode === 'table' ? 'bg-slate-100' : 'bg-slate-950'
+                    }`
+                  : 'space-y-4'
+              }
+            >
+              {isViewFullscreen && (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 text-white">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <label htmlFor="fs-asset-select" className="sr-only">
+                      Seleccionar tanque o equipo
+                    </label>
+                    <select
+                      id="fs-asset-select"
+                      value={selectedAssetId}
+                      onChange={(e) => {
+                        const nextId = e.target.value as StudioAssetId;
+                        setSelectedAssetId(nextId);
+                        if (nextId === FRAC_TANK_T2303.id && viewMode === 'table') {
+                          setViewMode('split');
+                        }
+                      }}
+                      className="min-h-[34px] max-w-[210px] rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-bold text-white outline-none focus:border-sky-400"
+                    >
+                      {allTanks.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.displayCode} · {t.roofType} (Ø {t.diameterM}m)
+                        </option>
+                      ))}
+                      <option value={FRAC_TANK_T2303.id}>
+                        {FRAC_TANK_T2303.displayCode} · Frac Tank
+                      </option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'split', label: '3D + 2D', icon: Columns2 },
+                        { id: '3d', label: '3D', icon: Box },
+                        { id: '2d', label: '2D', icon: Ruler },
+                        { id: 'table', label: 'Tabla', icon: Table2 },
+                      ] as const
+                    ).map((tab) => {
+                      const Icon = tab.icon;
+                      const active = viewMode === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setViewMode(tab.id)}
+                          className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-bold transition-colors ${
+                            active
+                              ? 'border-sky-500 bg-sky-600 text-white'
+                              : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={exitViewFullscreen}
+                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-rose-600 px-3 py-1 text-xs font-bold text-white transition-colors hover:bg-rose-700"
+                    >
+                      <Minimize2 className="h-3.5 w-3.5" />
+                      <span>Salir</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div
+                className={
+                  isViewFullscreen
+                    ? 'min-h-0 flex-1 overflow-y-auto p-2 sm:p-3'
+                    : 'space-y-4'
+                }
+              >
+                {/* Primary Visualizers */}
+                {viewMode === 'split' && (
+                  <div
+                    className={`grid grid-cols-1 gap-4 xl:grid-cols-2 ${
+                      isViewFullscreen ? 'xl:h-full' : ''
+                    }`}
+                  >
+                    {isFracSelected ? (
+                      <>
+                        <FracTankThreeDViewer
+                          fracTank={FRAC_TANK_T2303}
+                          className={
+                            isViewFullscreen
+                              ? 'h-[48dvh] min-h-[300px] xl:h-full'
+                              : 'h-[430px] sm:h-[510px]'
+                          }
+                        />
+                        <FracTankTwoDBlueprint
+                          fracTank={FRAC_TANK_T2303}
+                          fillPct={sharedFillPct}
+                          onChangeFillPct={setSharedFillPct}
+                          className={isViewFullscreen ? 'xl:h-full' : ''}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <TankThreeDViewer
+                          tank={activeTank}
+                          className={
+                            isViewFullscreen
+                              ? 'h-[48dvh] min-h-[300px] xl:h-full'
+                              : 'h-[430px] sm:h-[510px]'
+                          }
+                        />
+                        <TankTwoDBlueprint
+                          tank={activeTank}
+                          fillPct={sharedFillPct}
+                          onChangeFillPct={setSharedFillPct}
+                          className={isViewFullscreen ? 'xl:h-full' : ''}
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {viewMode === '3d' &&
+                  (isFracSelected ? (
+                    <FracTankThreeDViewer
+                      fracTank={FRAC_TANK_T2303}
+                      className={
+                        isViewFullscreen
+                          ? 'h-full min-h-[360px]'
+                          : 'h-[500px] sm:h-[620px]'
+                      }
+                    />
+                  ) : (
+                    <TankThreeDViewer
+                      tank={activeTank}
+                      className={
+                        isViewFullscreen
+                          ? 'h-full min-h-[360px]'
+                          : 'h-[500px] sm:h-[620px]'
+                      }
+                    />
+                  ))}
+
+                {viewMode === '2d' &&
+                  (isFracSelected ? (
                     <FracTankTwoDBlueprint
                       fracTank={FRAC_TANK_T2303}
                       fillPct={sharedFillPct}
                       onChangeFillPct={setSharedFillPct}
+                      className={isViewFullscreen ? 'h-full' : ''}
                     />
-                  </>
-                ) : (
-                  <>
-                    <TankThreeDViewer tank={activeTank} className="h-[430px] sm:h-[510px]" />
+                  ) : (
                     <TankTwoDBlueprint
                       tank={activeTank}
                       fillPct={sharedFillPct}
                       onChangeFillPct={setSharedFillPct}
+                      className={isViewFullscreen ? 'h-full' : ''}
                     />
-                  </>
-                )}
-              </div>
-            )}
+                  ))}
 
-            {viewMode === '3d' &&
-              (isFracSelected ? (
-                <FracTankThreeDViewer fracTank={FRAC_TANK_T2303} className="h-[500px] sm:h-[620px]" />
-              ) : (
-                <TankThreeDViewer tank={activeTank} className="h-[500px] sm:h-[620px]" />
-              ))}
-
-            {viewMode === '2d' &&
-              (isFracSelected ? (
-                <FracTankTwoDBlueprint
-                  fracTank={FRAC_TANK_T2303}
-                  fillPct={sharedFillPct}
-                  onChangeFillPct={setSharedFillPct}
-                />
-              ) : (
-                <TankTwoDBlueprint
-                  tank={activeTank}
-                  fillPct={sharedFillPct}
-                  onChangeFillPct={setSharedFillPct}
-                />
-              ))}
-
-            {/* Reference Photos Strip (Collapsible, only for Frac Tank T 23-03) */}
-            {isFracSelected && viewMode !== 'table' && (
-              <section className="overflow-hidden rounded-xl border border-amber-200 bg-white">
-                <button
-                  type="button"
-                  onClick={() => setShowFracPhotos((v) => !v)}
-                  className="flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors hover:bg-amber-50/70"
-                >
-                  <div className="flex items-center gap-2">
-                    <Camera className="h-4 w-4 text-amber-700" />
-                    <span className="text-xs font-bold text-slate-900">
-                      Fotos Base del Levantamiento — Frac Tank T 23-03 (4 Ángulos Unificados en 3D / 2D)
-                    </span>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
-                    {showFracPhotos ? (
-                      <>
-                        <span>Ocultar Fotos</span>
-                        <ChevronUp className="h-4 w-4" />
-                      </>
-                    ) : (
-                      <>
-                        <span>Ver 4 Ángulos</span>
-                        <ChevronDown className="h-4 w-4" />
-                      </>
+                {/* Reference Photos Strip (Collapsible, only for Frac Tank T 23-03) */}
+                {!isViewFullscreen && isFracSelected && viewMode !== 'table' && (
+                  <section className="overflow-hidden rounded-xl border border-amber-200 bg-white">
+                    <button
+                      type="button"
+                      onClick={() => setShowFracPhotos((v) => !v)}
+                      className="flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors hover:bg-amber-50/70"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Camera className="h-4 w-4 text-amber-700" />
+                        <span className="text-xs font-bold text-slate-900">
+                          Fotos Base del Levantamiento — Frac Tank T 23-03 (4 Ángulos Unificados en 3D / 2D)
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
+                        {showFracPhotos ? (
+                          <>
+                            <span>Ocultar Fotos</span>
+                            <ChevronUp className="h-4 w-4" />
+                          </>
+                        ) : (
+                          <>
+                            <span>Ver 4 Ángulos</span>
+                            <ChevronDown className="h-4 w-4" />
+                          </>
+                        )}
+                      </span>
+                    </button>
+                    {showFracPhotos && (
+                      <div className="grid grid-cols-1 gap-3 border-t border-amber-100 bg-slate-50/60 p-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {FRAC_TANK_T2303.referencePhotos.map((photo, idx) => (
+                          <figure
+                            key={photo.id}
+                            className="group overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs"
+                          >
+                            <div className="relative">
+                              <img
+                                src={photo.src}
+                                alt={photo.angleLabel}
+                                className="h-36 w-full cursor-pointer object-cover"
+                                loading="lazy"
+                                onClick={() => setExpandedPhotoIdx(idx)}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setExpandedPhotoIdx(idx)}
+                                aria-label={`Ver ${photo.angleLabel} en pantalla completa`}
+                                className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-slate-900/85 px-2 py-1 text-[10px] font-semibold text-white shadow-sm transition-colors hover:bg-amber-700"
+                              >
+                                <Maximize2 className="h-3 w-3" />
+                                <span>Ampliar</span>
+                              </button>
+                            </div>
+                            <figcaption className="p-2.5">
+                              <div className="text-[11px] font-bold text-slate-900">{photo.angleLabel}</div>
+                              <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">
+                                {photo.caption}
+                              </p>
+                            </figcaption>
+                          </figure>
+                        ))}
+                      </div>
                     )}
-                  </span>
-                </button>
-                {showFracPhotos && (
-                  <div className="grid grid-cols-1 gap-3 border-t border-amber-100 bg-slate-50/60 p-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {FRAC_TANK_T2303.referencePhotos.map((photo) => (
-                      <figure
-                        key={photo.id}
-                        className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs"
-                      >
-                        <img
-                          src={photo.src}
-                          alt={photo.angleLabel}
-                          className="h-36 w-full object-cover"
-                          loading="lazy"
-                        />
-                        <figcaption className="p-2.5">
-                          <div className="text-[11px] font-bold text-slate-900">{photo.angleLabel}</div>
-                          <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">
-                            {photo.caption}
-                          </p>
-                        </figcaption>
-                      </figure>
-                    ))}
-                  </div>
+                  </section>
                 )}
-              </section>
-            )}
 
-            {/* Complete Official PDF Table (Always visible in 'table' and below 'split' for full verification) */}
-            {(viewMode === 'split' || viewMode === 'table') && (
-              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                <div className="flex flex-col gap-1 border-b border-slate-200 bg-sky-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-900 sm:text-sm">
-                      TANQUES PLANTA DE DISTRIBUCIÓN Y LLENADO GUATIRE, ESTADO MIRANDA
-                    </h3>
-                    <p className="text-[11px] text-slate-600">
-                      Datos exactos del documento oficial PDF · Haga clic en cualquier fila para inspeccionar su modelo 3D y plano 2D
-                    </p>
-                  </div>
-                  <span className="font-mono text-[11px] font-bold text-sky-800 tabular-nums">
-                    Total Capacidad: {totals.barrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
-                  </span>
-                </div>
+                {/* Complete Official PDF Table (Always visible in 'table' and below 'split' for full verification) */}
+                {(viewMode === 'table' || (viewMode === 'split' && !isViewFullscreen)) && (
+                  <section
+                    className={`overflow-hidden rounded-xl border border-slate-200 bg-white ${
+                      isViewFullscreen ? 'flex h-full flex-col' : ''
+                    }`}
+                  >
+                    <div className="flex flex-col gap-2 border-b border-slate-200 bg-sky-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-900 sm:text-sm">
+                          TANQUES PLANTA DE DISTRIBUCIÓN Y LLENADO GUATIRE, ESTADO MIRANDA
+                        </h3>
+                        <p className="text-[11px] text-slate-600">
+                          Datos exactos del documento oficial PDF · Haga clic en cualquier fila para inspeccionar su modelo 3D y plano 2D
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[11px] font-bold text-sky-800 tabular-nums">
+                          Total Capacidad: {totals.barrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
+                        </span>
+                        {!isViewFullscreen && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setViewMode('table');
+                              enterViewFullscreen();
+                            }}
+                            className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-600 bg-white px-2.5 py-1 text-[11px] font-bold text-sky-800 transition-colors hover:bg-sky-600 hover:text-white"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" />
+                            <span>Pantalla completa</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-                <div className="overflow-x-auto">
+                    <div className={isViewFullscreen ? 'min-h-0 flex-1 overflow-auto' : 'overflow-x-auto'}>
                   <table className="w-full min-w-[820px] border-collapse text-left text-xs tabular-nums">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-700">
@@ -551,9 +785,11 @@ export function TankDimensionsStudioModal({
                       </tr>
                     </tfoot>
                   </table>
-                </div>
-              </section>
-            )}
+                    </div>
+                  </section>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -562,6 +798,76 @@ export function TankDimensionsStudioModal({
           <DesignerCredit />
         </footer>
       </div>
+
+      {/* Fullscreen Lightbox for Frac Tank Reference Photos */}
+      {expandedPhotoIdx !== null && FRAC_TANK_T2303.referencePhotos[expandedPhotoIdx] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Foto de referencia en pantalla completa"
+          className="fixed inset-0 z-[90] flex h-[100dvh] w-screen flex-col bg-slate-950/95 text-white"
+          onClick={() => setExpandedPhotoIdx(null)}
+        >
+          <div
+            className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-2.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="min-w-0">
+              <div className="truncate text-xs font-bold sm:text-sm">
+                {FRAC_TANK_T2303.referencePhotos[expandedPhotoIdx].angleLabel}
+              </div>
+              <p className="truncate text-[11px] text-slate-300">
+                {FRAC_TANK_T2303.referencePhotos[expandedPhotoIdx].caption}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExpandedPhotoIdx(null)}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              <span>Salir</span>
+            </button>
+          </div>
+          <div
+            className="relative flex min-h-0 flex-1 items-center justify-center p-3 sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedPhotoIdx((prev) =>
+                  prev === null
+                    ? 0
+                    : (prev - 1 + FRAC_TANK_T2303.referencePhotos.length) %
+                      FRAC_TANK_T2303.referencePhotos.length
+                )
+              }
+              aria-label="Foto anterior"
+              className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-slate-700 bg-slate-900/85 text-white hover:bg-slate-800"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <img
+              src={FRAC_TANK_T2303.referencePhotos[expandedPhotoIdx].src}
+              alt={FRAC_TANK_T2303.referencePhotos[expandedPhotoIdx].angleLabel}
+              className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedPhotoIdx((prev) =>
+                  prev === null ? 0 : (prev + 1) % FRAC_TANK_T2303.referencePhotos.length
+                )
+              }
+              aria-label="Siguiente foto"
+              className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-slate-700 bg-slate-900/85 text-white hover:bg-slate-800"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

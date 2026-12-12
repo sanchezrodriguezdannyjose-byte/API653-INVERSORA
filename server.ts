@@ -1,11 +1,16 @@
+import { execFile } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import { promisify } from 'util';
 import zlib from 'zlib';
+import { GoogleGenAI, Type } from '@google/genai';
 import express, { type Request, type Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
+
+const execFileAsync = promisify(execFile);
 
 interface StoredTransferSession {
   sessionId: string;
@@ -3728,6 +3733,242 @@ async function startServer(): Promise<void> {
 
     res.status(200).json({ ok: true, deletedId: recordId });
   });
+
+  // ---------------------------------------------------------------------------
+  // Remoción de Fibra de Vidrio API 653 — Análisis Gemini y Conversión MP4
+  // ---------------------------------------------------------------------------
+  app.post('/api/gemini/maintenance-analysis', async (req: Request, res: Response) => {
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      res.status(503).json({
+        ok: false,
+        error: 'La clave GEMINI_API_KEY no está configurada en el servidor.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      tankScope?: string;
+      horizonMonths?: number;
+      summary?: Record<string, unknown>;
+      records?: Array<Record<string, unknown>>;
+    };
+
+    const tankScope =
+      typeof body.tankScope === 'string' && body.tankScope.trim()
+        ? body.tankScope.trim().slice(0, 32)
+        : 'Todos (T-2303, T-2208, T-2209)';
+    const horizonMonths =
+      typeof body.horizonMonths === 'number' && Number.isFinite(body.horizonMonths)
+        ? Math.min(24, Math.max(1, Math.round(body.horizonMonths)))
+        : 6;
+    const recordsSlice = Array.isArray(body.records) ? body.records.slice(0, 40) : [];
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const prompt = [
+        `Eres el Ingeniero Especialista API 653 / API 650 de Inversora La Experta B.G., C.A. (RIF J-410856882).`,
+        `Analiza la campaña de remoción mecánica/térmica controlada de recubrimiento de fibra de vidrio epóxica (FRP 6.03 mm sobre piso ASTM A36), inspección NDT, saneamiento y restitución para los tanques atmosféricos T-2303, T-2208 y T-2209.`,
+        `Alcance consultado: ${tankScope}. Horizonte de planificación: ${horizonMonths} meses.`,
+        `Resumen de métricas actuales: ${JSON.stringify(body.summary || {})}`,
+        `Muestra de órdenes de trabajo actuales (${recordsSlice.length}): ${JSON.stringify(recordsSlice)}`,
+        `Genera un informe técnico ejecutivo en español y entre 4 y 6 recomendaciones de órdenes de trabajo (Preventivo y Correctivo) accionables con códigos EDT válidos (ej. 1.2, 2.1, 3.3, 4.1, 5.2), fases (Fase I a Fase V), tanque objetivo (T-2303, T-2208 o T-2209), horas-hombre estimadas, cuadrilla sugerida, materiales y controles SIAHO (API 2015/2016).`,
+      ].join('\n\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'Responde estrictamente en JSON válido en español técnico de ingeniería de tanques API 653 y seguridad SIAHO API 2015. No inventes datos de sensores externos ni omitas controles atmosféricos.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              executiveSummary: { type: Type.STRING },
+              riskLevel: { type: Type.STRING },
+              hhForecast6Months: { type: Type.NUMBER },
+              keyFindings: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              recommendations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    tankId: { type: Type.STRING },
+                    edtCode: { type: Type.STRING },
+                    phase: { type: Type.STRING },
+                    maintenanceType: { type: Type.STRING },
+                    priority: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    component: { type: Type.STRING },
+                    specialty: { type: Type.STRING },
+                    plannedHh: { type: Type.NUMBER },
+                    headcount: { type: Type.NUMBER },
+                    justification: { type: Type.STRING },
+                    materials: { type: Type.STRING },
+                    equipment: { type: Type.STRING },
+                  },
+                  required: [
+                    'tankId',
+                    'edtCode',
+                    'phase',
+                    'maintenanceType',
+                    'priority',
+                    'title',
+                    'component',
+                    'specialty',
+                    'plannedHh',
+                    'headcount',
+                    'justification',
+                    'materials',
+                    'equipment',
+                  ],
+                },
+              },
+            },
+            required: [
+              'executiveSummary',
+              'riskLevel',
+              'hhForecast6Months',
+              'keyFindings',
+              'recommendations',
+            ],
+          },
+        },
+      });
+
+      const rawText = (response.text || '').trim();
+      if (!rawText) {
+        res.status(502).json({
+          ok: false,
+          error: 'El modelo de IA devolvió una respuesta vacía.',
+        });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText);
+      res.status(200).json({ ok: true, analysis: parsed });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error consultando el servicio Gemini.';
+      console.error('Gemini maintenance-analysis error:', err);
+      res.status(502).json({
+        ok: false,
+        error: `Error al generar análisis predictivo/correctivo: ${msg}`,
+      });
+    }
+  });
+
+  app.post(
+    '/api/convert-video-mp4',
+    express.raw({ type: ['video/webm', 'application/octet-stream', 'video/*'], limit: '95mb' }),
+    async (req: Request, res: Response) => {
+      let videoBuffer: Buffer | null = null;
+      if (Buffer.isBuffer(req.body) && req.body.length > 0) {
+        videoBuffer = req.body;
+      } else if (
+        req.body &&
+        typeof req.body === 'object' &&
+        typeof (req.body as { base64?: unknown }).base64 === 'string'
+      ) {
+        const cleaned = String((req.body as { base64: string }).base64).replace(
+          /^data:[^;]+;base64,/,
+          ''
+        );
+        videoBuffer = Buffer.from(cleaned, 'base64');
+      }
+
+      if (!videoBuffer || videoBuffer.length < 128) {
+        res.status(400).json({
+          ok: false,
+          error: 'El archivo WebM enviado está vacío o es inválido.',
+        });
+        return;
+      }
+
+      const tmpDir = path.resolve(os.tmpdir(), 'sgm_video_convert');
+      fs.mkdirSync(tmpDir, { recursive: true });
+      const jobId = crypto.randomUUID();
+      const inputPath = path.resolve(tmpDir, `in-${jobId}.webm`);
+      const outputPath = path.resolve(tmpDir, `out-${jobId}.mp4`);
+
+      if (!inputPath.startsWith(tmpDir + path.sep) || !outputPath.startsWith(tmpDir + path.sep)) {
+        res.status(400).json({ ok: false, error: 'Ruta temporal inválida.' });
+        return;
+      }
+
+      try {
+        fs.writeFileSync(inputPath, videoBuffer);
+        await execFileAsync(
+          '/usr/bin/ffmpeg',
+          [
+            '-y',
+            '-i',
+            inputPath,
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '22',
+            '-pix_fmt',
+            'yuv420p',
+            '-profile:v',
+            'baseline',
+            '-level',
+            '3.1',
+            '-vf',
+            'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-movflags',
+            '+faststart',
+            outputPath,
+          ],
+          { timeout: 120000, maxBuffer: 16 * 1024 * 1024 }
+        );
+
+        const mp4Bytes = fs.readFileSync(outputPath);
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="LaExperta_API653_WhatsApp.mp4"'
+        );
+        res.setHeader('Content-Length', String(mp4Bytes.length));
+        res.status(200).send(mp4Bytes);
+      } catch (err) {
+        console.error('FFmpeg conversion error:', err);
+        const msg = err instanceof Error ? err.message : 'Fallo en FFmpeg';
+        res.status(500).json({
+          ok: false,
+          error: `No se pudo convertir el video WebM a MP4 H.264: ${msg}`,
+        });
+      } finally {
+        try {
+          if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
+        } catch {
+          // ignore cleanup failure
+        }
+        try {
+          if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+  );
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
