@@ -85,7 +85,6 @@ import {
 } from '../../utils/officialLogoAsset';
 import { OFFICIAL_LOGO_DATA_URL } from '../../utils/officialLogoBase64';
 import { SiahoIncidentRecord, UnsafeActRecord, EppInspectionRecord } from '../../types/siaho';
-import { MEDIA_ITEMS } from './MediaGalleryModuleView';
 import {
   ARCHIVE_FILE_ACCEPT,
   ArchiveCategory,
@@ -1382,30 +1381,7 @@ export function GlobalArchiverModuleView({
         }),
     });
 
-    // 7. System Multimedia References (12 items from Galería Multimedia) in 11_evidencia_audiovisual
-    MEDIA_ITEMS.forEach((m) => {
-      items.push({
-        id: `sys-media-${m.id}`,
-        folderId: '11_evidencia_audiovisual',
-        name: `${m.relatedOtCode}_${m.id}.${m.kind === 'video' ? 'txt' : 'jpg'}`,
-        extension: m.kind === 'video' ? 'VIDEO-REF' : 'JPG',
-        fileCategory: m.kind === 'video' ? 'video' : 'image',
-        sizeLabel: m.kind === 'video' ? `${m.durationSec ?? 15}s` : 'Ref. Técnica',
-        sizeBytesApprox: 280,
-        tankTag: m.tanks.join(', '),
-        otCode: m.relatedOtCode,
-        description: `${m.title} — ${m.norma}`,
-        sourceLabel: `Galería ${m.modality}`,
-        previewKind: m.kind === 'video' ? 'image_url' : 'image_url',
-        assetUrl: m.imageSrc,
-        buildBlob: async () => {
-          const resp = await fetch(m.imageSrc);
-          return await resp.blob();
-        },
-      });
-    });
-
-    // 8. Local Camera / Field Evidences captured in OTs (from IndexedDB evidenceStorage) in 11_evidencia_audiovisual
+    // 7. Local Camera / Field Evidences captured in OTs (from IndexedDB evidenceStorage) in 11_evidencia_audiovisual
     localEvidences.forEach((ev) => {
       const ext = inferFileExtension(ev.title, ev.mimeType);
       items.push({

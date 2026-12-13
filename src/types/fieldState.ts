@@ -682,14 +682,11 @@ export function doesOrderBelongToModuleScope(
     case 'indicadores':
     case 'seguimiento':
     case 'formatos':
-    case 'galeria_multimedia':
     case 'testigos_valuacion':
     case 'manual_integral':
     case 'pareto_analisis':
     case 'kanban_critico':
       return true;
-    case 'presupuesto':
-      return wo.hh > 0;
     case 'personal':
       return wo.headcount > 0;
     case 'gestion_procura':

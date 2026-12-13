@@ -37,12 +37,10 @@ export type ExecutiveModuleId =
   | 'programa'
   | 'planificacion'
   | 'ordenes_trabajo'
-  | 'presupuesto'
   | 'personal'
   | 'indicadores'
   | 'seguimiento'
   | 'formatos'
-  | 'galeria_multimedia'
   | 'manual_integral'
   | 'pareto_analisis'
   | 'automatizacion_scada'
@@ -1775,13 +1773,6 @@ export function ExecutiveSystemHealthDashboard({
               className="inline-flex items-center gap-1 text-sky-700 hover:underline"
             >
               Procura <ArrowUpRight className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenModule('presupuesto')}
-              className="inline-flex items-center gap-1 text-slate-700 hover:text-sky-700 hover:underline"
-            >
-              Presupuesto <ArrowUpRight className="h-3 w-3" />
             </button>
             <button
               type="button"

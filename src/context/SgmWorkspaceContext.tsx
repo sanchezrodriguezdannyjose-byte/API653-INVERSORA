@@ -46,12 +46,10 @@ export type ModuleId =
   | 'programa'
   | 'planificacion'
   | 'ordenes_trabajo'
-  | 'presupuesto'
   | 'personal'
   | 'indicadores'
   | 'seguimiento'
   | 'formatos'
-  | 'galeria_multimedia'
   | 'manual_integral'
   | 'pareto_analisis'
   | 'automatizacion_scada'
@@ -76,12 +74,10 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'programa',
   'planificacion',
   'ordenes_trabajo',
-  'presupuesto',
   'personal',
   'indicadores',
   'seguimiento',
   'formatos',
-  'galeria_multimedia',
   'manual_integral',
   'pareto_analisis',
   'automatizacion_scada',

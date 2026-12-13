@@ -30,7 +30,6 @@ const SESSION_ID_REGEX = /^[a-f0-9]{16,32}$/;
 const SESSIONS_DIR = path.resolve(os.tmpdir(), 'sgm_api653_qr_sessions');
 const DEPLOY_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_deploy_auth.json');
 const TESTIGOS_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_testigos_auth.json');
-const BUDGET_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_budget_auth.json');
 const PROCURA_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_procura_auth.json');
 const REPORTES_AUTH_FILE = path.resolve(os.tmpdir(), 'sgm_api653_reportes_auth.json');
 const PUBLISH_OPTIMIZER_AUTH_FILE = path.resolve(
@@ -73,10 +72,6 @@ function getEnvTestigosPasscode(): string {
   return (process.env.TESTIGOS_ACCESS_PASSCODE || '').trim();
 }
 
-function getEnvBudgetPasscode(): string {
-  return (process.env.BUDGET_ACCESS_PASSCODE || '').trim();
-}
-
 function getEnvProcuraPasscode(): string {
   return (process.env.PROCURA_ACCESS_PASSCODE || '').trim();
 }
@@ -117,10 +112,6 @@ function loadClaimedTestigosAuth(): StoredDeployAuth | null {
   return loadClaimedAuthFile(TESTIGOS_AUTH_FILE);
 }
 
-function loadClaimedBudgetAuth(): StoredDeployAuth | null {
-  return loadClaimedAuthFile(BUDGET_AUTH_FILE);
-}
-
 function loadClaimedProcuraAuth(): StoredDeployAuth | null {
   return loadClaimedAuthFile(PROCURA_AUTH_FILE);
 }
@@ -149,7 +140,6 @@ function verifyPasscodeAgainstClaimed(candidate: string, claimed: StoredDeployAu
 type ScopedAuthTokenKind =
   | 'github_deploy_export'
   | 'testigos_valuacion'
-  | 'presupuesto_computos'
   | 'procura_logistica'
   | 'reportes_diarios'
   | 'publish_optimizer';
@@ -251,14 +241,6 @@ function signTestigosSessionToken(): string {
 
 function verifyTestigosSessionToken(token: string): boolean {
   return verifyScopedSessionToken(token, 'testigos_valuacion');
-}
-
-function signBudgetSessionToken(): string {
-  return signScopedSessionToken('presupuesto_computos');
-}
-
-function verifyBudgetSessionToken(token: string): boolean {
-  return verifyScopedSessionToken(token, 'presupuesto_computos');
 }
 
 function signProcuraSessionToken(): string {
@@ -2787,145 +2769,6 @@ async function startServer(): Promise<void> {
   app.get('/api/testigos-auth/session', (req: Request, res: Response) => {
     const token = extractBearerToken(req);
     if (!verifyTestigosSessionToken(token)) {
-      res.status(401).json({
-        ok: false,
-        error: 'Sesión bloqueada o expirada.',
-      });
-      return;
-    }
-    res.status(200).json({ ok: true });
-  });
-
-  // Presupuesto y Cómputos Métricos Module Access Control Routes
-  app.get('/api/budget-auth/status', (_req: Request, res: Response) => {
-    const envPass = getEnvBudgetPasscode();
-    const claimed = loadClaimedBudgetAuth();
-    const mode = envPass
-      ? 'configured_env'
-      : claimed
-        ? 'configured_claimed'
-        : 'needs_claim';
-    res.status(200).json({
-      ok: true,
-      mode,
-    });
-  });
-
-  app.post('/api/budget-auth/claim', (req: Request, res: Response) => {
-    const clientIp = req.ip || 'unknown';
-    if (!checkAuthRateLimit(clientIp)) {
-      res.status(429).json({
-        ok: false,
-        error: 'Demasiados intentos. Espera unos minutos antes de reintentar.',
-      });
-      return;
-    }
-
-    if (getEnvBudgetPasscode() || loadClaimedBudgetAuth()) {
-      res.status(409).json({
-        ok: false,
-        error: 'La clave de acceso del módulo ya fue configurada.',
-      });
-      return;
-    }
-
-    const body = req.body as { passcode?: unknown } | null;
-    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
-    if (rawPasscode.length < 4 || rawPasscode.length > 64) {
-      res.status(400).json({
-        ok: false,
-        error: 'La clave debe tener entre 4 y 64 caracteres.',
-      });
-      return;
-    }
-
-    try {
-      const saltHex = crypto.randomBytes(16).toString('hex');
-      const hashHex = crypto.scryptSync(rawPasscode, saltHex, 64).toString('hex');
-      const record: StoredDeployAuth = {
-        saltHex,
-        hashHex,
-        createdAt: new Date().toISOString(),
-      };
-      fs.writeFileSync(BUDGET_AUTH_FILE, JSON.stringify(record), {
-        mode: 0o600,
-        flag: 'wx',
-      });
-      const token = signBudgetSessionToken();
-      res.status(201).json({
-        ok: true,
-        token,
-      });
-    } catch {
-      res.status(409).json({
-        ok: false,
-        error: 'No se pudo registrar la clave inicial (ya existe o no hay permisos).',
-      });
-    }
-  });
-
-  app.post('/api/budget-auth/verify', (req: Request, res: Response) => {
-    const clientIp = req.ip || 'unknown';
-    if (!checkAuthRateLimit(clientIp)) {
-      res.status(429).json({
-        ok: false,
-        error: 'Demasiados intentos fallidos. Espera unos minutos.',
-      });
-      return;
-    }
-
-    const body = req.body as { passcode?: unknown } | null;
-    const rawPasscode = typeof body?.passcode === 'string' ? body.passcode.trim() : '';
-    if (!rawPasscode || rawPasscode.length > 64) {
-      res.status(400).json({
-        ok: false,
-        error: 'Ingresa una clave de acceso válida.',
-      });
-      return;
-    }
-
-    const envPass = getEnvBudgetPasscode();
-    if (envPass) {
-      if (!verifyPasscodeAgainstEnv(rawPasscode, envPass)) {
-        res.status(401).json({
-          ok: false,
-          error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
-        });
-        return;
-      }
-      res.status(200).json({
-        ok: true,
-        token: signBudgetSessionToken(),
-      });
-      return;
-    }
-
-    const claimed = loadClaimedBudgetAuth();
-    if (!claimed) {
-      res.status(409).json({
-        ok: false,
-        error: 'Aún no se ha configurado la clave inicial.',
-      });
-      return;
-    }
-
-    if (!verifyPasscodeAgainstClaimed(rawPasscode, claimed)) {
-      res.status(401).json({
-        ok: false,
-        error: 'Clave incorrecta. Verifica la clave e intenta nuevamente.',
-      });
-      return;
-    }
-
-    res.status(200).json({
-      ok: true,
-      token: signBudgetSessionToken(),
-    });
-  });
-
-  app.get('/api/budget-auth/session', (req: Request, res: Response) => {
-    const token = extractBearerToken(req);
-    if (!verifyBudgetSessionToken(token)) {
       res.status(401).json({
         ok: false,
         error: 'Sesión bloqueada o expirada.',

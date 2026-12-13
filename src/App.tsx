@@ -13,7 +13,6 @@ import {
   CalendarCheck2,
   CalendarRange,
   Camera,
-  Clapperboard,
   Cpu,
   Database,
   FileText,
@@ -97,7 +96,6 @@ import { Api653CalculatorModal } from './components/Api653CalculatorModal';
 import { TankDimensionsStudioModal } from './components/TankDimensionsStudioModal';
 import { PublishOptimizerModal } from './components/PublishOptimizerModal';
 import {
-  BudgetModuleView,
   MaintenanceProgramModuleView,
   TanksModuleView,
   loadBudgetRates,
@@ -116,7 +114,6 @@ import {
   saveDailyHhOverrides,
 } from './components/modules/KpiTrackingFormatsViews';
 import { PersonnelHubModuleView } from './components/modules/FullPersonnelModuleView';
-import { MediaGalleryModuleView } from './components/modules/MediaGalleryModuleView';
 import { DigitalTechnicalManualView } from './components/modules/DigitalTechnicalManualView';
 import { ScadaAutomationModuleView } from './components/modules/ScadaAutomationModuleView';
 import { HighPriorityKanbanBoard } from './components/modules/HighPriorityKanbanBoard';
@@ -318,12 +315,10 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'programa',
   'planificacion',
   'ordenes_trabajo',
-  'presupuesto',
   'personal',
   'indicadores',
   'seguimiento',
   'formatos',
-  'galeria_multimedia',
   'manual_integral',
   'pareto_analisis',
   'automatizacion_scada',
@@ -2313,17 +2308,6 @@ function AppWorkspace() {
         'Control Maestro KPIs (2026), Solicitud de Requerimientos COT, Órdenes de Compra Exp, Directorio de Proveedores y Almacén',
     },
     {
-      id: 'presupuesto',
-      group: 'operativo',
-      title: 'Presupuesto y Cómputos',
-      subtitle: 'Cómputos Métricos · Tarifas HH',
-      meta: '109 Partidas · 3,536 HH',
-      icon: <Calculator className="h-7 w-7" />,
-      windowIcon: <Calculator className="h-5 w-5" />,
-      windowSubtitle:
-        'Cómputos Métricos oficiales GTEC-IM-ET-2023-009 (20 capítulos, 109 partidas) y tarifas HH del EDT',
-    },
-    {
       id: 'personal',
       group: 'operativo',
       title: 'Personal y Cuadrillas',
@@ -2441,17 +2425,6 @@ function AppWorkspace() {
       windowIcon: <BookOpenCheck className="h-5 w-5" />,
       windowSubtitle:
         'Estándar API 653 (Secciones 1–13 y Anexos), 10 Formatos de Campo, Matriz GTEC 6.1–6.20, FMT-SGM, SIAHO/EPP y PDFs oficiales',
-    },
-    {
-      id: 'galeria_multimedia',
-      group: 'ingenieria',
-      title: 'Galería Multimedia',
-      subtitle: 'Cámara, Fotos y Vídeos · OT',
-      meta: '12 Ref. · Testigos por OT',
-      icon: <Clapperboard className="h-7 w-7" />,
-      windowIcon: <Clapperboard className="h-5 w-5" />,
-      windowSubtitle:
-        'Captura de fotos/vídeos con cámara móvil para anexar testigos por OT y guía visual de fases',
     },
     {
       id: 'testigos_valuacion',
@@ -3539,7 +3512,6 @@ function AppWorkspace() {
               openSimpleModal('pdf_docs');
             }}
             onOpenApi653Calculator={openApi653Calculator}
-            onOpenBudgetComputos={() => setActiveModule('presupuesto')}
           />
         )}
 
@@ -3605,32 +3577,6 @@ function AppWorkspace() {
               onLockModule={() => setProcuraAccessToken(null)}
             />
           </ProcuraAccessGate>
-        )}
-
-        {activeModule === 'presupuesto' && (
-          <BudgetModuleView
-            programEpoch={programEpoch}
-            workOrders={allWorkOrders}
-            fieldStateMap={fieldStateMap}
-            onOpenComputosPdf={() => {
-              setPdfDocsInitialTab('computos_metricos');
-              openSimpleModal('pdf_docs');
-            }}
-            onLaunchFormats={({ chapterCode, partidaCode }) =>
-              launchGtecToFormats({
-                tank: INSTITUTIONAL_META.tanques[0],
-                chapterCode,
-                partidaCode,
-              })
-            }
-            onLaunchTestigos={({ chapterCode, partidaCode }) =>
-              launchGtecToTestigos({
-                chapterCode,
-                partidaCode,
-                tankLabel: 'TANQUE 23-01',
-              })
-            }
-          />
         )}
 
         {activeModule === 'personal' && (
@@ -3713,16 +3659,6 @@ function AppWorkspace() {
             onOpenPdfModal={() => openSimpleModal('pdf_docs')}
             initialGtecTarget={gtecFormatLaunch}
             onConsumeGtecTarget={clearGtecFormatLaunch}
-          />
-        )}
-
-        {activeModule === 'galeria_multimedia' && (
-          <MediaGalleryModuleView
-            workOrders={allWorkOrders}
-            archetypes={allArchetypes}
-            programEpoch={programEpoch}
-            onSelectWorkOrder={handleOpenWorkOrder}
-            onPhotoWitnessChanged={handlePhotoWitnessChanged}
           />
         )}
 
