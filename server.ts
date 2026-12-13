@@ -154,6 +154,17 @@ type ScopedAuthTokenKind =
   | 'reportes_diarios'
   | 'publish_optimizer';
 
+const revokedSessionJtis = new Map<string, number>();
+
+function pruneRevokedSessionJtis(now: number): void {
+  if (revokedSessionJtis.size < 200) return;
+  for (const [jti, exp] of revokedSessionJtis.entries()) {
+    if (exp <= now) {
+      revokedSessionJtis.delete(jti);
+    }
+  }
+}
+
 function signScopedSessionToken(scope: ScopedAuthTokenKind): string {
   const payload = Buffer.from(
     JSON.stringify({
@@ -195,12 +206,34 @@ function verifyScopedSessionToken(
     const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
       scope?: string;
       exp?: number;
+      jti?: string;
     };
     if (decoded.scope !== expectedScope) return false;
-    if (typeof decoded.exp !== 'number' || decoded.exp <= Date.now()) return false;
+    const now = Date.now();
+    if (typeof decoded.exp !== 'number' || decoded.exp <= now) return false;
+    if (typeof decoded.jti === 'string' && revokedSessionJtis.has(decoded.jti)) {
+      return false;
+    }
     return true;
   } catch {
     return false;
+  }
+}
+
+function revokeScopedSessionToken(token: string, expectedScope: ScopedAuthTokenKind): void {
+  if (!verifyScopedSessionToken(token, expectedScope)) return;
+  try {
+    const payloadB64 = token.split('.')[0];
+    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      jti?: string;
+      exp?: number;
+    };
+    if (typeof decoded.jti === 'string' && typeof decoded.exp === 'number') {
+      pruneRevokedSessionJtis(Date.now());
+      revokedSessionJtis.set(decoded.jti, decoded.exp);
+    }
+  } catch {
+    // ignore malformed token revocation
   }
 }
 
@@ -252,6 +285,10 @@ function verifyPublishOptimizerSessionToken(token: string): boolean {
   return verifyScopedSessionToken(token, 'publish_optimizer');
 }
 
+function revokePublishOptimizerSessionToken(token: string): void {
+  revokeScopedSessionToken(token, 'publish_optimizer');
+}
+
 function extractBearerToken(req: Request): string {
   const authHeader = req.headers.authorization;
   if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
@@ -286,6 +323,14 @@ interface PublishOptimizerFileEntry {
   modifiedAt: string;
 }
 
+interface ServerCacheEntry {
+  id: 'vite_cache' | 'dev_dist' | 'dot_cache' | 'node_modules_cache';
+  relPath: string;
+  label: string;
+  sizeBytes: number;
+  exists: boolean;
+}
+
 interface PublishWorkspaceInspection {
   measuredAt: string;
   sizes: {
@@ -293,6 +338,7 @@ interface PublishWorkspaceInspection {
     publicBytes: number;
     publicUnusedBytes: number;
     distBytes: number;
+    serverCachesBytes: number;
     aistudioBytes: number;
     nodeModulesBytes: number;
     prodDepsBytes: number;
@@ -311,6 +357,7 @@ interface PublishWorkspaceInspection {
     dockerignoreHasDist: boolean;
   };
   publicFiles: PublishOptimizerFileEntry[];
+  serverCaches: ServerCacheEntry[];
 }
 
 function getPathTotalBytesSafe(targetPath: string): number {
@@ -460,6 +507,21 @@ const PROTECTED_PWA_REL_PATHS = new Set([
   'pwa-maskable-512x512.png',
 ]);
 
+const SERVER_CACHE_TARGETS: ReadonlyArray<{
+  id: ServerCacheEntry['id'];
+  relPath: string;
+  label: string;
+}> = [
+  { id: 'vite_cache', relPath: '.vite', label: 'Caché de compilación Vite (.vite/)' },
+  { id: 'dev_dist', relPath: 'dev-dist', label: 'Caché Service Worker PWA desarrollo (dev-dist/)' },
+  { id: 'dot_cache', relPath: '.cache', label: 'Caché temporal de herramientas (.cache/)' },
+  {
+    id: 'node_modules_cache',
+    relPath: 'node_modules/.cache',
+    label: 'Caché de paquetes npm/esbuild (node_modules/.cache/)',
+  },
+];
+
 function inspectPublishWorkspace(rootDirInput: string): PublishWorkspaceInspection {
   const rootDir = path.resolve(rootDirInput);
   const publicDir = path.resolve(rootDir, 'public');
@@ -523,6 +585,20 @@ function inspectPublishWorkspace(rootDirInput: string): PublishWorkspaceInspecti
     return b.sizeBytes - a.sizeBytes;
   });
 
+  const serverCaches: ServerCacheEntry[] = SERVER_CACHE_TARGETS.map((target) => {
+    const absPath = path.resolve(rootDir, target.relPath);
+    const exists = absPath.startsWith(rootDir + path.sep) && fs.existsSync(absPath);
+    const sizeBytes = exists ? getPathTotalBytesSafe(absPath) : 0;
+    return {
+      id: target.id,
+      relPath: target.relPath,
+      label: target.label,
+      sizeBytes,
+      exists,
+    };
+  });
+
+  const serverCachesBytes = serverCaches.reduce((acc, c) => acc + c.sizeBytes, 0);
   const srcBytes = getPathTotalBytesSafe(path.join(rootDir, 'src'));
   const publicBytes = getPathTotalBytesSafe(publicDir);
   const publicUnusedBytes = publicFiles
@@ -581,6 +657,7 @@ function inspectPublishWorkspace(rootDirInput: string): PublishWorkspaceInspecti
       publicBytes,
       publicUnusedBytes,
       distBytes,
+      serverCachesBytes,
       aistudioBytes,
       nodeModulesBytes,
       prodDepsBytes,
@@ -599,6 +676,7 @@ function inspectPublishWorkspace(rootDirInput: string): PublishWorkspaceInspecti
       dockerignoreHasDist,
     },
     publicFiles,
+    serverCaches,
   };
 }
 
@@ -1758,6 +1836,7 @@ function broadcastAreaSync(payload: unknown): void {
 
 async function startServer(): Promise<void> {
   const app = express();
+  app.set('trust proxy', 1);
   const httpServer = http.createServer(app);
   const commWss = new WebSocketServer({ noServer: true });
   const areaSyncWss = new WebSocketServer({ noServer: true });
@@ -3134,7 +3213,12 @@ async function startServer(): Promise<void> {
     res.status(200).json({ ok: true });
   });
 
-  // Publish Optimizer & Cleanup Auth + API Routes
+  // Publish Optimizer & Cache Cleanup Auth + API Routes
+  app.use('/api/publish-optimizer', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   app.get('/api/publish-optimizer/auth/status', (_req: Request, res: Response) => {
     const envPass = getEnvPublishOptimizerPasscode();
     const claimed = loadClaimedPublishOptimizerAuth();
@@ -3189,6 +3273,7 @@ async function startServer(): Promise<void> {
         mode: 0o600,
         flag: 'wx',
       });
+      authAttemptsByIp.delete(clientIp);
       const token = signPublishOptimizerSessionToken();
       res.status(201).json({
         ok: true,
@@ -3231,6 +3316,7 @@ async function startServer(): Promise<void> {
         });
         return;
       }
+      authAttemptsByIp.delete(clientIp);
       res.status(200).json({
         ok: true,
         token: signPublishOptimizerSessionToken(),
@@ -3255,6 +3341,7 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    authAttemptsByIp.delete(clientIp);
     res.status(200).json({
       ok: true,
       token: signPublishOptimizerSessionToken(),
@@ -3269,6 +3356,14 @@ async function startServer(): Promise<void> {
         error: 'Sesión bloqueada o expirada.',
       });
       return;
+    }
+    res.status(200).json({ ok: true });
+  });
+
+  app.post('/api/publish-optimizer/auth/logout', (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      revokePublishOptimizerSessionToken(token);
     }
     res.status(200).json({ ok: true });
   });
@@ -3327,12 +3422,16 @@ async function startServer(): Promise<void> {
 
     const body = req.body as {
       deletePaths?: unknown;
+      cleanServerCacheIds?: unknown;
       updateGitignore?: unknown;
       generateDockerfile?: unknown;
     } | null;
 
     const rawDeletePaths = Array.isArray(body?.deletePaths)
       ? body.deletePaths.filter((p): p is string => typeof p === 'string').slice(0, 500)
+      : [];
+    const rawCacheIds = Array.isArray(body?.cleanServerCacheIds)
+      ? body.cleanServerCacheIds.filter((c): c is string => typeof c === 'string').slice(0, 20)
       : [];
     const updateGitignore = body?.updateGitignore === true;
     const generateDockerfile = body?.generateDockerfile === true;
@@ -3362,8 +3461,10 @@ async function startServer(): Promise<void> {
     }
 
     const deletedPaths: string[] = [];
+    const cleanedCaches: string[] = [];
     const errors: string[] = [];
     let freedPublicBytes = 0;
+    let freedServerCacheBytes = 0;
 
     for (const rawRel of rawDeletePaths) {
       const cleanRel = rawRel.trim();
@@ -3422,6 +3523,35 @@ async function startServer(): Promise<void> {
         }
       } catch {
         errors.push(`No se pudo eliminar: ${cleanRel}`);
+      }
+    }
+
+    for (const cacheId of rawCacheIds) {
+      const spec = SERVER_CACHE_TARGETS.find((t) => t.id === cacheId);
+      if (!spec) {
+        errors.push(`Caché de servidor no reconocida: ${cacheId}`);
+        continue;
+      }
+      const cacheTarget = path.resolve(rootDir, spec.relPath);
+      if (!cacheTarget.startsWith(rootDir + path.sep)) {
+        errors.push(`Ruta de caché rechazada: ${spec.relPath}`);
+        continue;
+      }
+      try {
+        if (!fs.existsSync(cacheTarget)) {
+          continue;
+        }
+        const stat = fs.lstatSync(cacheTarget);
+        if (stat.isSymbolicLink()) {
+          errors.push(`Enlace simbólico omitido: ${spec.relPath}`);
+          continue;
+        }
+        const beforeBytes = getPathTotalBytesSafe(cacheTarget);
+        fs.rmSync(cacheTarget, { recursive: true, force: true });
+        cleanedCaches.push(spec.relPath);
+        freedServerCacheBytes += beforeBytes;
+      } catch {
+        errors.push(`No se pudo limpiar caché: ${spec.relPath}`);
       }
     }
 
@@ -3494,6 +3624,8 @@ async function startServer(): Promise<void> {
           deletedCount: deletedPaths.length,
           freedPublicBytes,
           deletedPaths,
+          cleanedCaches,
+          freedServerCacheBytes,
           gitignoreUpdated,
           dockerfileWritten,
           dockerignoreUpdated,
