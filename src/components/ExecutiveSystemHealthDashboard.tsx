@@ -50,11 +50,9 @@ export type ExecutiveModuleId =
   | 'kanban_critico'
   | 'archivador_registro'
   | 'gestion_procura'
-  | 'centro_comunicaciones'
   | 'historial_correctivo'
   | 'testigos_valuacion'
   | 'auditoria_tpm'
-  | 'area_portal'
   | 'brochure_corporativo';
 
 export interface QuickNavModuleItem {

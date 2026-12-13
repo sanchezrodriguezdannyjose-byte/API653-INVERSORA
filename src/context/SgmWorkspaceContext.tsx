@@ -59,12 +59,10 @@ export type ModuleId =
   | 'kanban_critico'
   | 'archivador_registro'
   | 'gestion_procura'
-  | 'centro_comunicaciones'
   | 'historial_correctivo'
   | 'mantenimiento_correctivo_pdf'
   | 'testigos_valuacion'
   | 'auditoria_tpm'
-  | 'area_portal'
   | 'brochure_corporativo';
 
 export const VALID_MODULE_IDS = new Set<ModuleId>([
@@ -91,12 +89,10 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'kanban_critico',
   'archivador_registro',
   'gestion_procura',
-  'centro_comunicaciones',
   'historial_correctivo',
   'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
   'auditoria_tpm',
-  'area_portal',
   'brochure_corporativo',
 ]);
 
@@ -169,7 +165,6 @@ export interface SgmWorkspaceState {
   activeModule: ModuleId | null;
   planningInitialTab: PlanningSubTab;
   procurementInitialTab: ProcurementSubTab;
-  commRoomId: string;
   isSystemPanelOpen: boolean;
   showAllExpiring48h: boolean;
   pendingQrSyncSnapshot: SystemSyncSnapshot | null;
@@ -310,7 +305,6 @@ export type SgmWorkspaceAction =
     }
   | { type: 'SET_PLANNING_INITIAL_TAB'; tab: PlanningSubTab }
   | { type: 'SET_PROCUREMENT_INITIAL_TAB'; tab: ProcurementSubTab }
-  | { type: 'SET_COMM_ROOM_ID'; roomId: string }
   | { type: 'SET_SYSTEM_PANEL_OPEN'; isOpen: boolean }
   | { type: 'TOGGLE_SYSTEM_PANEL' }
   | { type: 'TOGGLE_SHOW_ALL_EXPIRING_48H' }
@@ -378,7 +372,6 @@ export function createInitialSgmWorkspaceState(
     activeModule: null,
     planningInitialTab: 'edt',
     procurementInitialTab: 'inventario',
-    commRoomId: 'general-campana',
     isSystemPanelOpen: false,
     showAllExpiring48h: false,
     pendingQrSyncSnapshot: null,
@@ -845,13 +838,6 @@ export function sgmWorkspaceReducer(
       };
     }
 
-    case 'SET_COMM_ROOM_ID': {
-      return {
-        ...state,
-        commRoomId: action.roomId || 'general-campana',
-      };
-    }
-
     case 'SET_SYSTEM_PANEL_OPEN': {
       if (state.isSystemPanelOpen === action.isOpen) return state;
       return {
@@ -982,7 +968,6 @@ export interface SgmWorkspaceContextValue {
   activeModule: ModuleId | null;
   planningInitialTab: PlanningSubTab;
   procurementInitialTab: ProcurementSubTab;
-  commRoomId: string;
   isSystemPanelOpen: boolean;
   showAllExpiring48h: boolean;
   pendingQrSyncSnapshot: SystemSyncSnapshot | null;
@@ -996,7 +981,6 @@ export interface SgmWorkspaceContextValue {
   ) => void;
   setPlanningInitialTab: (tab: PlanningSubTab) => void;
   setProcurementInitialTab: (tab: ProcurementSubTab) => void;
-  setCommRoomId: (roomId: string) => void;
   setSystemPanelOpen: (isOpen: boolean) => void;
   toggleSystemPanel: () => void;
   toggleShowAllExpiring48h: () => void;
@@ -1117,18 +1101,8 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const modParam = params.get('module');
-    const roomParam = params.get('room') || params.get('commRoom');
-    const areaUserParam = params.get('user') || params.get('area');
     if (modParam && VALID_MODULE_IDS.has(modParam as ModuleId)) {
       dispatch({ type: 'SET_ACTIVE_MODULE', moduleId: modParam as ModuleId });
-    } else if (areaUserParam && areaUserParam.trim() && !roomParam) {
-      dispatch({ type: 'SET_ACTIVE_MODULE', moduleId: 'area_portal' });
-    }
-    if (roomParam && roomParam.trim()) {
-      dispatch({ type: 'SET_COMM_ROOM_ID', roomId: roomParam.trim() });
-      if (!modParam) {
-        dispatch({ type: 'SET_ACTIVE_MODULE', moduleId: 'centro_comunicaciones' });
-      }
     }
 
     const sessionParam = params.get('sgm_session');
@@ -1360,10 +1334,6 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_PROCUREMENT_INITIAL_TAB', tab });
   }, []);
 
-  const setCommRoomId = useCallback((roomId: string) => {
-    dispatch({ type: 'SET_COMM_ROOM_ID', roomId });
-  }, []);
-
   const setSystemPanelOpen = useCallback((isOpen: boolean) => {
     dispatch({ type: 'SET_SYSTEM_PANEL_OPEN', isOpen });
   }, []);
@@ -1499,7 +1469,6 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       activeModule: state.activeModule,
       planningInitialTab: state.planningInitialTab,
       procurementInitialTab: state.procurementInitialTab,
-      commRoomId: state.commRoomId,
       isSystemPanelOpen: state.isSystemPanelOpen,
       showAllExpiring48h: state.showAllExpiring48h,
       pendingQrSyncSnapshot: state.pendingQrSyncSnapshot,
@@ -1508,7 +1477,6 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       setActiveModule,
       setPlanningInitialTab,
       setProcurementInitialTab,
-      setCommRoomId,
       setSystemPanelOpen,
       toggleSystemPanel,
       toggleShowAllExpiring48h,
@@ -1539,7 +1507,6 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       state.activeModule,
       state.planningInitialTab,
       state.procurementInitialTab,
-      state.commRoomId,
       state.isSystemPanelOpen,
       state.showAllExpiring48h,
       state.pendingQrSyncSnapshot,
@@ -1562,7 +1529,6 @@ export function SgmWorkspaceProvider({ children }: { children: ReactNode }) {
       setActiveModule,
       setPlanningInitialTab,
       setProcurementInitialTab,
-      setCommRoomId,
       setSystemPanelOpen,
       toggleSystemPanel,
       toggleShowAllExpiring48h,

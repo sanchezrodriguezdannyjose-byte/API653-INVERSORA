@@ -24,10 +24,8 @@ import {
   HelpCircle,
   History,
   Kanban,
-  KeyRound,
   Layers,
   ListChecks,
-  MessageSquare,
   Play,
   Presentation,
   Printer,
@@ -214,13 +212,11 @@ import {
   syncConsumablesMapToFirestore,
   syncGeneralInventoryToFirestore,
 } from './utils/firebaseProcuraSync';
-import { CommunicationsCenterModuleView } from './components/modules/CommunicationsCenterModuleView';
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
 import { CorrectiveSpecViewerModuleView } from './components/modules/CorrectiveSpecViewerModuleView';
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
-import { AreaPortalModuleView } from './components/modules/AreaPortalModuleView';
 import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
 import {
   EppInspectionRecord,
@@ -282,8 +278,6 @@ import {
   resetNormativeProcurementToZero,
 } from './utils/procurementNormativeEngine';
 import { loadCorrectiveReportsHistory } from './utils/correctiveReportsHistory';
-import { AreaAuthSession } from './utils/areaWorkspaceClient';
-import { AREA_BY_ID, AreaModuleLinkId } from './utils/areaWorkspaceTypes';
 
 const CUSTOM_ACTIVITIES_STORAGE_KEY = 'sgm_api653_custom_activities_v1';
 const HIDDEN_MODULES_STORAGE_KEY = 'sgm_api653_hidden_modules_v1';
@@ -335,12 +329,10 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'kanban_critico',
   'archivador_registro',
   'gestion_procura',
-  'centro_comunicaciones',
   'historial_correctivo',
   'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
   'auditoria_tpm',
-  'area_portal',
   'brochure_corporativo',
 ]);
 
@@ -542,7 +534,6 @@ function AppWorkspace() {
   const [correctiveReportsInitialTab, setCorrectiveReportsInitialTab] = useState<
     'correctivo' | 'hidrostatica'
   >('correctivo');
-  const [areaAuthSession, setAreaAuthSession] = useState<AreaAuthSession | null>(null);
   const [procuraAccessToken, setProcuraAccessToken] = useState<string | null>(null);
   const [dailyReportsAccessToken, setDailyReportsAccessToken] = useState<string | null>(null);
   const trackedGenInvRef = useRef<TrackedCollectionState>(createEmptyTrackedState());
@@ -789,18 +780,8 @@ function AppWorkspace() {
   );
 
   const activeUserProfile = useMemo(() => {
-    if (areaAuthSession) {
-      return {
-        id: areaAuthSession.user.id,
-        name: areaAuthSession.user.fullName,
-        roleLabel: `${AREA_BY_ID[areaAuthSession.user.primaryArea]?.shortLabel ?? areaAuthSession.user.primaryArea} · ${areaAuthSession.user.roleTitle}`,
-        specialtyNote: areaAuthSession.user.allowedAreas
-          .map((a) => AREA_BY_ID[a]?.shortLabel ?? a)
-          .join(', '),
-      };
-    }
     return userDirectory.find((u) => u.id === activeUserId) ?? userDirectory[0];
-  }, [areaAuthSession, userDirectory, activeUserId]);
+  }, [userDirectory, activeUserId]);
 
   const emitPushIfAssignedStatusChanged = useCallback(
     (otCode: string, prevState: OrderFieldState | undefined, nextState: OrderFieldState) => {
@@ -834,22 +815,6 @@ function AppWorkspace() {
     setActiveUserId(nextId);
     saveActiveUserId(nextId);
   };
-
-  const handleAreaSessionChange = useCallback(
-    (nextSession: AreaAuthSession | null) => {
-      setAreaAuthSession(nextSession);
-      if (nextSession?.user.linkedProfileId) {
-        const matched = userDirectory.find(
-          (u) => u.id === nextSession.user.linkedProfileId
-        );
-        if (matched) {
-          setActiveUserId(matched.id);
-          saveActiveUserId(matched.id);
-        }
-      }
-    },
-    [userDirectory]
-  );
 
   const handleMarkModuleSeen = useCallback(
     (moduleId: ModuleId) => {
@@ -2566,30 +2531,6 @@ function AppWorkspace() {
         'Archivador global API 653 y del sistema SGM: carpetas personalizables, planos, fotos, videos y sincronización en tiempo real en la nube',
     },
     {
-      id: 'centro_comunicaciones',
-      group: 'ingenieria',
-      title: 'Centro de Comunicaciones',
-      subtitle: 'Chat Grupal · Videollamada WebRTC',
-      meta: 'En Línea · Jitsi + P2P + QR',
-      icon: <MessageSquare className="h-7 w-7" />,
-      windowIcon: <MessageSquare className="h-5 w-5" />,
-      windowSubtitle:
-        'Chat escrito multi-dispositivo en tiempo real, enlace QR móvil y videollamadas gratuitas (Jitsi Meet + WebRTC P2P) para cuadrillas de mantenimiento',
-    },
-    {
-      id: 'area_portal',
-      group: 'operativo',
-      title: 'Usuarios y Mi Área',
-      subtitle: 'Planif. · Procura · SIAHO · Reportes',
-      meta: areaAuthSession
-        ? `${AREA_BY_ID[areaAuthSession.user.primaryArea]?.shortLabel ?? areaAuthSession.user.primaryArea} · Activo`
-        : 'En Línea · Acceso Personal',
-      icon: <KeyRound className="h-7 w-7" />,
-      windowIcon: <KeyRound className="h-5 w-5" />,
-      windowSubtitle:
-        'Cuentas personales por área (Planificación, Procura, SIAHO, Reportes, Campo) con edición de partes en tiempo real y emisión de reportes desde cualquier lugar',
-    },
-    {
       id: 'brochure_corporativo',
       group: 'ingenieria',
       title: 'Brochure Corporativo',
@@ -2658,7 +2599,6 @@ function AppWorkspace() {
 
   const launchTiles: LaunchTileItem[] = [
     ...menuTilesWithDynamicBadges
-      .filter((t) => t.id !== 'centro_comunicaciones' && t.id !== 'area_portal')
       .map((tile) => ({
         id: tile.id as LaunchTileId,
         group: tile.group,
@@ -2792,7 +2732,7 @@ function AppWorkspace() {
   ];
 
   const hiddenLaunchTiles: LaunchTileId[] = [
-    ...hiddenModules.filter((id) => id !== 'centro_comunicaciones' && id !== 'area_portal'),
+    ...hiddenModules,
     ...hiddenExtraTiles,
   ];
 
@@ -3100,30 +3040,6 @@ function AppWorkspace() {
               <HardDrive className="h-3.5 w-3.5 text-sky-700" />
               <span className="hidden sm:inline">Optimizar Build</span>
               <span className="sm:hidden">Build &lt;65MB</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModule('centro_comunicaciones')}
-              title="Abrir Centro de Comunicaciones (Chat grupal y Videollamada en línea)"
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 transition-colors hover:bg-indigo-100"
-            >
-              <MessageSquare className="h-3.5 w-3.5 text-indigo-700" />
-              <span>Chat</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModule('area_portal')}
-              title="Acceso personal por área (Planificación, Procura, SIAHO, Reportes, Campo)"
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-slate-800"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-sky-300" />
-              <span>
-                {areaAuthSession
-                  ? `Mi Área: ${AREA_BY_ID[areaAuthSession.user.primaryArea]?.shortLabel ?? areaAuthSession.user.primaryArea}`
-                  : 'Mi Área'}
-              </span>
             </button>
           </div>
         </div>
@@ -3716,11 +3632,7 @@ function AppWorkspace() {
             workOrders={allWorkOrders}
             attendanceRecords={attendanceRecords}
             todayYmd={todayYmd}
-            isAdmin={
-              areaAuthSession
-                ? areaAuthSession.user.isAdmin
-                : activeUserId === 'PER-001' || activeUserId === 'USR-ADMIN'
-            }
+            isAdmin={activeUserId === 'PER-001' || activeUserId === 'USR-ADMIN'}
             activeOperatorName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             activeOperatorRole={activeUserProfile?.roleLabel ?? 'Administrador del Sistema'}
             onAddMember={handleAddPersonnel}
@@ -3911,35 +3823,6 @@ function AppWorkspace() {
             siahoIncidents={siahoIncidents}
             siahoUnsafeActs={siahoUnsafeActs}
             siahoEppInspections={siahoEppInspections}
-            onPopupOpenChange={setInnerPopupOpen}
-          />
-        )}
-
-        {activeModule === 'centro_comunicaciones' && (
-          <CommunicationsCenterModuleView
-            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
-            activeUserRole={activeUserProfile?.roleLabel ?? 'Equipo de Mantenimiento API 653'}
-            personnelDirectory={personnelRoster.map((p) => ({
-              id: p.id,
-              name: p.fullName,
-              role: p.cargoEspecifico || p.especialidad,
-            }))}
-            workOrders={allWorkOrders}
-            onSelectWorkOrder={handleOpenWorkOrder}
-          />
-        )}
-
-        {activeModule === 'area_portal' && (
-          <AreaPortalModuleView
-            session={areaAuthSession}
-            onSessionChange={handleAreaSessionChange}
-            onOpenModule={(modId: AreaModuleLinkId) => {
-              if (modId === 'historial_correctivo') {
-                setCorrectiveReportsInitialTab('correctivo');
-              }
-              setActiveModule(modId);
-            }}
-            workOrders={allWorkOrders}
             onPopupOpenChange={setInnerPopupOpen}
           />
         )}

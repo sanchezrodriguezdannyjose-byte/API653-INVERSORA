@@ -9,11 +9,10 @@ interface UseFullscreenStateOptions {
 const activeFullscreenStack: Array<() => void> = [];
 
 export function useFullscreenState<T extends HTMLElement>(
-  targetRef: RefObject<T | null>,
+  _targetRef: RefObject<T | null>,
   options?: UseFullscreenStateOptions
 ) {
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const ownsNativeFullscreenRef = useRef(false);
   const exitCallbackRef = useRef<() => void>(() => {});
 
   const removeFromStack = useCallback(() => {
@@ -26,17 +25,7 @@ export function useFullscreenState<T extends HTMLElement>(
   const exitFullscreen = useCallback(() => {
     setIsFullscreen(false);
     removeFromStack();
-    if (
-      ownsNativeFullscreenRef.current &&
-      typeof document !== 'undefined' &&
-      document.fullscreenElement === targetRef.current
-    ) {
-      ownsNativeFullscreenRef.current = false;
-      void document.exitFullscreen?.().catch(() => {});
-    } else {
-      ownsNativeFullscreenRef.current = false;
-    }
-  }, [removeFromStack, targetRef]);
+  }, [removeFromStack]);
 
   exitCallbackRef.current = exitFullscreen;
 
@@ -45,23 +34,7 @@ export function useFullscreenState<T extends HTMLElement>(
     if (!activeFullscreenStack.includes(exitCallbackRef.current)) {
       activeFullscreenStack.push(exitCallbackRef.current);
     }
-    const el = targetRef.current;
-    if (
-      el &&
-      typeof document !== 'undefined' &&
-      document.fullscreenEnabled &&
-      !document.fullscreenElement &&
-      typeof el.requestFullscreen === 'function'
-    ) {
-      el.requestFullscreen()
-        .then(() => {
-          ownsNativeFullscreenRef.current = true;
-        })
-        .catch(() => {
-          ownsNativeFullscreenRef.current = false;
-        });
-    }
-  }, [targetRef]);
+  }, []);
 
   const toggleFullscreen = useCallback(() => {
     if (isFullscreen) {
@@ -70,22 +43,6 @@ export function useFullscreenState<T extends HTMLElement>(
       enterFullscreen();
     }
   }, [isFullscreen, enterFullscreen, exitFullscreen]);
-
-  // Sync if user exits native browser fullscreen (e.g. Esc or OS gesture)
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const handleFullscreenChange = () => {
-      if (ownsNativeFullscreenRef.current && !document.fullscreenElement) {
-        ownsNativeFullscreenRef.current = false;
-        setIsFullscreen(false);
-        removeFromStack();
-      }
-    };
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-    };
-  }, [removeFromStack]);
 
   // Capture-phase Escape handler: only the topmost fullscreen layer intercepts Escape
   useEffect(() => {
