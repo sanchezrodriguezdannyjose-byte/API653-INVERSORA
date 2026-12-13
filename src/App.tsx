@@ -294,7 +294,8 @@ type ExtraActionTileId =
   | 'visor_3d_2d'
   | 'pdf_semanal'
   | 'exportar_imprimir'
-  | 'documentos_pdf';
+  | 'documentos_pdf'
+  | 'optimizar_build';
 
 type LaunchTileId = ModuleId | ExtraActionTileId;
 
@@ -309,6 +310,7 @@ const VALID_EXTRA_ACTION_TILE_IDS = new Set<ExtraActionTileId>([
   'pdf_semanal',
   'exportar_imprimir',
   'documentos_pdf',
+  'optimizar_build',
 ]);
 
 const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
@@ -2736,11 +2738,14 @@ function AppWorkspace() {
     ...hiddenExtraTiles,
   ];
 
+  const isBuildOptimizerHidden = hiddenExtraTiles.includes('optimizar_build');
+
   const hiddenLaunchTileSet = new Set<LaunchTileId>(hiddenLaunchTiles);
 
   const visibleLaunchTiles = launchTiles.filter(
     (tile) => !hiddenLaunchTileSet.has(tile.id)
   );
+  const hiddenLaunchpadCount = launchTiles.length - visibleLaunchTiles.length;
 
   const visibleCommandTiles = visibleLaunchTiles.filter(
     (t) => t.group === 'mando'
@@ -3031,16 +3036,18 @@ function AppWorkspace() {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => openSimpleModal('publish_optimizer')}
-              title="Limpiar archivos sin uso, configurar .gitignore y Dockerfile optimizado (< 65 MB)"
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-700 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-[#0F2942] transition-colors hover:bg-sky-100"
-            >
-              <HardDrive className="h-3.5 w-3.5 text-sky-700" />
-              <span className="hidden sm:inline">Optimizar Build</span>
-              <span className="sm:hidden">Build &lt;65MB</span>
-            </button>
+            {!isBuildOptimizerHidden && (
+              <button
+                type="button"
+                onClick={() => openSimpleModal('publish_optimizer')}
+                title="Limpiar archivos sin uso, configurar .gitignore y Dockerfile optimizado (< 65 MB)"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-700 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-[#0F2942] transition-colors hover:bg-sky-100"
+              >
+                <HardDrive className="h-3.5 w-3.5 text-sky-700" />
+                <span className="hidden sm:inline">Optimizar Build</span>
+                <span className="sm:hidden">Build &lt;65MB</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -3078,9 +3085,9 @@ function AppWorkspace() {
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5 text-sky-700" />
                   <span>Configurar Menú</span>
-                  {hiddenLaunchTiles.length > 0 && (
+                  {hiddenLaunchpadCount > 0 && (
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 tabular-nums">
-                      -{hiddenLaunchTiles.length}
+                      -{hiddenLaunchpadCount}
                     </span>
                   )}
                 </button>
@@ -3949,13 +3956,22 @@ function AppWorkspace() {
       {/* Main Menu Module Visibility Configuration Panel */}
       <MenuSettingsModal<LaunchTileId>
         isOpen={modal.kind === 'menu_settings'}
-        modules={launchTiles.map((t) => ({
-          id: t.id,
-          title: t.title,
-          subtitle: t.subtitle,
-          meta: t.meta,
-          icon: t.windowIcon,
-        }))}
+        modules={[
+          {
+            id: 'optimizar_build',
+            title: 'Optimizar Build (Build <65MB)',
+            subtitle: 'Botón superior de limpieza y caché',
+            meta: 'Barra Superior · Clave',
+            icon: <HardDrive className="h-5 w-5" />,
+          },
+          ...launchTiles.map((t) => ({
+            id: t.id,
+            title: t.title,
+            subtitle: t.subtitle,
+            meta: t.meta,
+            icon: t.windowIcon,
+          })),
+        ]}
         hiddenModules={hiddenLaunchTiles}
         onToggleModule={handleToggleLaunchTileVisibility}
         onShowAll={handleShowAllLaunchTiles}
