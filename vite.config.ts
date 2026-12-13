@@ -15,8 +15,20 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'sgm-dev-manifest-link',
+        apply: 'serve',
+        transformIndexHtml(html: string) {
+          if (html.includes('rel="manifest"')) return html;
+          return html.replace(
+            '</head>',
+            `  <link rel="manifest" href="${basePath}manifest.webmanifest" crossorigin="use-credentials" />\n  </head>`
+          );
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
+        useCredentials: true,
         includeAssets: [
           'favicon.ico',
           'favicon.png',

@@ -4862,6 +4862,44 @@ async function startServer(): Promise<void> {
   );
 
   if (process.env.NODE_ENV !== 'production') {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.get('/manifest.webmanifest', (_req: Request, res: Response) => {
+      const distManifestPath = path.join(distDir, 'manifest.webmanifest');
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      if (fs.existsSync(distManifestPath)) {
+        res.sendFile(distManifestPath);
+        return;
+      }
+      res.json({
+        id: '/',
+        name: 'SGM API 653 — Inversora La Experta B.G., C.A.',
+        short_name: 'SGM API 653',
+        description:
+          'Panel macro interactivo API 653 de órdenes programadas, EDT, procedimientos Niveles I–V y documentos PDF para los 8 tanques de Planta Guatire (T-23-01 a T-23-08).',
+        theme_color: '#0f172a',
+        background_color: '#11161a',
+        display: 'standalone',
+        orientation: 'any',
+        lang: 'es',
+        start_url: '/',
+        scope: '/',
+        icons: [
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      });
+    });
+
+    app.get('/sw.js', (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(
+        `self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));\n`
+      );
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
