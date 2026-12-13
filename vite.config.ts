@@ -18,6 +18,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'favicon.ico',
           'favicon.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -32,7 +33,7 @@ export default defineConfig(() => {
           description:
             'Panel macro interactivo API 653 de órdenes programadas, EDT, procedimientos Niveles I–V y documentos PDF para los 8 tanques de Planta Guatire (T-23-01 a T-23-08).',
           theme_color: '#0f172a',
-          background_color: '#f8fafc',
+          background_color: '#11161a',
           display: 'standalone',
           orientation: 'any',
           lang: 'es',
