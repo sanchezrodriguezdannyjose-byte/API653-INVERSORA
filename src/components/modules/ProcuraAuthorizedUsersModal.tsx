@@ -184,10 +184,10 @@ export function ProcuraAuthorizedUsersModal({
             <Users className="h-5 w-5 text-sky-400" />
             <div>
               <h3 className="text-sm font-extrabold">
-                Gestión de Usuarios Autorizados — Procura en Línea
+                Gestión de Usuarios Autorizados — SGM API 653 y Procura
               </h3>
               <p className="text-[11px] text-slate-300">
-                Autoriza correos Google para introducir datos y visualizar cambios en tiempo real desde cualquier dispositivo del mundo.
+                Autoriza correos Google para registrar datos, evidencias, OT y procura y ver los cambios en tiempo real desde cualquier dispositivo del mundo.
               </p>
             </div>
           </div>

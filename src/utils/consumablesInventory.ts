@@ -1,5 +1,6 @@
 import { TankId, WorkOrder } from '../data/activitiesData';
 import { FieldStateMap, OrderFieldState, getOrderStatus } from '../types/fieldState';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export type ConsumableCategory = 'Electrodos' | 'Discos de Desbaste' | 'Químicos';
 
@@ -298,6 +299,7 @@ export function saveReplenishmentOrders(orders: ReplenishmentOrderRecord[]): voi
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(REPLENISHMENT_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+    emitLocalStoreChanged('replenishment_orders');
   } catch {
     // Ignore storage errors
   }
@@ -398,6 +400,7 @@ export function saveBitacoraConsumptionLogs(entries: DailyConsumptionLogEntry[])
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(CONSUMABLES_LOGBOOK_STORAGE_KEY, JSON.stringify(entries));
+    emitLocalStoreChanged('consumable_logs');
   } catch {
     // Ignore storage errors
   }
@@ -765,6 +768,7 @@ export function saveMaterialReceiptLogs(records: MaterialReceiptScanRecord[]): v
       MATERIAL_RECEIPT_LOGS_STORAGE_KEY,
       JSON.stringify(records.slice(0, 120))
     );
+    emitLocalStoreChanged('material_receipts');
   } catch {
     // Ignore storage errors
   }

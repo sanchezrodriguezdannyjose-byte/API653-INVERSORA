@@ -31,6 +31,7 @@ import {
   saveLocalArchiveFiles,
 } from './archiveStorage';
 import { addOfficialLogoToExcelWorksheet, drawOfficialLogoInPdf } from './officialLogoAsset';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export type ProcurementLifecycleStage =
   | 'solped'
@@ -801,6 +802,7 @@ export function saveNormativeProcurementItems(items: NormativeProcurementItem[])
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(NORMATIVE_PROCUREMENT_KEY, JSON.stringify(items));
+    emitLocalStoreChanged('normative_procurement');
   } catch {
     // Ignore storage quota errors
   }

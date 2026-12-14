@@ -18,6 +18,7 @@ import {
 } from 'docx';
 import { INSTITUTIONAL_META, TANK_INFO, TankId } from '../data/activitiesData';
 import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 import {
   DEFAULT_CONTRATISTA_LOGO_DATA_URL,
   buildDefaultPdvsaLogoSvgString,
@@ -479,6 +480,7 @@ export function saveHydrostaticReports(records: HydrostaticTestReportRecord[]): 
   try {
     const normalized = ensureFloatingTankSeeds(records);
     window.localStorage.setItem(HYDROSTATIC_PTS_STORAGE_KEY, JSON.stringify(normalized));
+    emitLocalStoreChanged('hydrostatic_reports');
   } catch {
     // Ignore localStorage quota failures cleanly
   }

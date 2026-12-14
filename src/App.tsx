@@ -1,6 +1,7 @@
 import { ReactNode, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowUpRight,
   Award,
   BarChart2,
@@ -13,6 +14,7 @@ import {
   CalendarCheck2,
   CalendarRange,
   Camera,
+  Cloud,
   Cpu,
   Database,
   FileText,
@@ -25,10 +27,13 @@ import {
   Kanban,
   Layers,
   ListChecks,
+  Loader2,
+  LogOut,
   Play,
   Presentation,
   Printer,
   QrCode,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -37,6 +42,7 @@ import {
   UserCheck,
   Users,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   ACTIVITY_ARCHETYPES,
@@ -201,8 +207,17 @@ import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleVie
 import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
 import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
 import { ProcuraAccessGate } from './components/modules/ProcuraAccessGate';
+import { ProcuraAuthorizedUsersModal } from './components/modules/ProcuraAuthorizedUsersModal';
+import { ProcuraErrorBoundary } from './components/modules/ProcuraErrorBoundary';
 import { ProcuraCloudProvider, useProcuraCloud } from './context/ProcuraCloudContext';
 import {
+  SgmGlobalCloudSyncProvider,
+  useSgmAppCloudBridge,
+  useSgmGlobalCloud,
+} from './context/SgmGlobalCloudSyncContext';
+import { subscribeCloudStoreUpdated } from './utils/cloudSyncBus';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
   TrackedCollectionState,
   createEmptyTrackedState,
   subscribeWorkspaceCollection,
@@ -426,22 +441,44 @@ interface MenuTileConfig {
 
 export default function App() {
   return (
-    <ProcuraCloudProvider>
-      <SgmWorkspaceProvider>
-        <AppWorkspace />
-      </SgmWorkspaceProvider>
-    </ProcuraCloudProvider>
+    <ProcuraErrorBoundary>
+      <ProcuraCloudProvider>
+        <SgmWorkspaceProvider>
+          <SgmGlobalCloudSyncProvider>
+            <AppWorkspace />
+          </SgmGlobalCloudSyncProvider>
+        </SgmWorkspaceProvider>
+      </ProcuraCloudProvider>
+    </ProcuraErrorBoundary>
   );
 }
 
 function AppWorkspace() {
   const {
     authReady: procuraCloudAuthReady,
+    firebaseUser: procuraCloudUser,
+    accessResolution: procuraCloudAccessResolution,
     isAuthorizedOnline: isProcuraOnline,
     canWriteOnline: canWriteProcuraOnline,
+    isAdminOnline: isProcuraAdminOnline,
     actor: procuraCloudActor,
     member: procuraCloudMember,
+    authBusy: procuraCloudAuthBusy,
+    authError: procuraCloudAuthError,
+    signInWithGoogle: signInProcuraGoogle,
+    signOutGoogle: signOutProcuraGoogle,
+    refreshAccess: refreshProcuraAccess,
   } = useProcuraCloud();
+  const {
+    syncStatus: globalCloudSyncStatus,
+    lastSyncedAtIso: globalCloudLastSyncedAt,
+    lastRemoteEditor: globalCloudLastEditor,
+    pendingCount: globalCloudPendingCount,
+    cloudError: globalCloudError,
+    forceSyncNow: forceGlobalCloudSyncNow,
+  } = useSgmGlobalCloud();
+  const [cloudUsersModalOpen, setCloudUsersModalOpen] = useState(false);
+  const [cloudAccessBannerDismissed, setCloudAccessBannerDismissed] = useState(false);
   const {
     fieldStateMap,
     syncClockNow,
@@ -597,6 +634,88 @@ function AppWorkspace() {
   }, [procuraCloudAuthReady, isProcuraOnline, procuraCloudMember?.uid]);
 
   const [pdfDocsInitialTab, setPdfDocsInitialTab] = useState<PdfDocTab>('ordenes');
+
+  useEffect(() => {
+    setCloudAccessBannerDismissed(false);
+  }, [procuraCloudAccessResolution.status]);
+
+  const applyRemoteHiddenModules = useCallback((next: string[]) => {
+    setHiddenModules(
+      next.filter(
+        (id): id is ModuleId => typeof id === 'string' && VALID_MODULE_IDS.has(id as ModuleId)
+      )
+    );
+  }, []);
+
+  const applyRemoteHiddenExtraTiles = useCallback((next: string[]) => {
+    setHiddenExtraTiles(
+      next.filter(
+        (id): id is ExtraActionTileId =>
+          typeof id === 'string' && VALID_EXTRA_ACTION_TILE_IDS.has(id as ExtraActionTileId)
+      )
+    );
+  }, []);
+
+  const globalCloudBridge = useMemo(
+    () => ({
+      programStartState,
+      hiddenModules,
+      hiddenExtraTiles,
+      customActivities,
+      personnelRoster,
+      attendanceRecords,
+      siahoIncidents,
+      siahoUnsafeActs,
+      siahoEppInspections,
+      qaReports,
+      tankApi653Evaluations,
+      bitacoraLogs,
+      applyRemoteProgramStartState: setProgramStartState,
+      applyRemoteHiddenModules,
+      applyRemoteHiddenExtraTiles,
+      applyRemoteCustomActivities: setCustomActivities,
+      applyRemotePersonnelRoster: setPersonnelRoster,
+      applyRemoteAttendanceRecords: setAttendanceRecords,
+      applyRemoteSiahoIncidents: setSiahoIncidents,
+      applyRemoteSiahoUnsafeActs: setSiahoUnsafeActs,
+      applyRemoteSiahoEppInspections: setSiahoEppInspections,
+      applyRemoteQaReports: setQaReports,
+      applyRemoteTankApi653Evaluations: setTankApi653Evaluations,
+      applyRemoteBitacoraLogs: setBitacoraLogs,
+    }),
+    [
+      programStartState,
+      hiddenModules,
+      hiddenExtraTiles,
+      customActivities,
+      personnelRoster,
+      attendanceRecords,
+      siahoIncidents,
+      siahoUnsafeActs,
+      siahoEppInspections,
+      qaReports,
+      tankApi653Evaluations,
+      bitacoraLogs,
+      applyRemoteHiddenModules,
+      applyRemoteHiddenExtraTiles,
+    ]
+  );
+
+  useSgmAppCloudBridge(globalCloudBridge);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('ot_evidences')) {
+        void listOtPhotoWitnessCounts().then((counts) => {
+          photoWitnessCountByOtRef.current = counts;
+          setPhotoWitnessCountByOt(counts);
+        });
+      }
+      if (keys.includes('corrective_reports')) {
+        setCorrectiveReportsCount(loadCorrectiveReportsHistory().length);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -2988,6 +3107,89 @@ function AppWorkspace() {
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            {!procuraCloudAuthReady ? (
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" />
+                <span className="hidden sm:inline">Nube...</span>
+              </span>
+            ) : isProcuraOnline ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void forceGlobalCloudSyncNow()}
+                  title={
+                    globalCloudError
+                      ? globalCloudError
+                      : globalCloudLastSyncedAt
+                        ? `Guardado en la nube (${new Date(globalCloudLastSyncedAt).toLocaleTimeString('es-VE')})${globalCloudLastEditor ? ` · Último cambio: ${globalCloudLastEditor}` : ''} · Toca para forzar sincronización`
+                        : 'Sincronización automática en tiempo real activa'
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                    globalCloudSyncStatus === 'error'
+                      ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                      : globalCloudSyncStatus === 'syncing' || globalCloudPendingCount > 0
+                        ? 'border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                  }`}
+                >
+                  {globalCloudSyncStatus === 'syncing' || globalCloudPendingCount > 0 ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-700" />
+                  ) : (
+                    <Cloud
+                      className={`h-3.5 w-3.5 ${
+                        globalCloudSyncStatus === 'error' ? 'text-rose-700' : 'text-emerald-700'
+                      }`}
+                    />
+                  )}
+                  <span>
+                    {globalCloudSyncStatus === 'error'
+                      ? 'Reintentar'
+                      : globalCloudSyncStatus === 'syncing' || globalCloudPendingCount > 0
+                        ? 'Guardando...'
+                        : 'En Vivo'}
+                  </span>
+                </button>
+
+                {isProcuraAdminOnline && (
+                  <button
+                    type="button"
+                    onClick={() => setCloudUsersModalOpen(true)}
+                    title="Gestionar correos Google autorizados en todo el mundo"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
+                  >
+                    <Users className="h-3.5 w-3.5 text-sky-700" />
+                    <span className="hidden md:inline">Usuarios</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={procuraCloudAuthBusy}
+                  onClick={() => void signOutProcuraGoogle()}
+                  title={`Conectado: ${procuraCloudMember?.emailLower ?? procuraCloudUser?.email ?? ''} · Cerrar sesión en nube`}
+                  className="inline-flex shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white p-1.5 text-slate-600 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={procuraCloudAuthBusy}
+                onClick={() => void signInProcuraGoogle()}
+                title="Inicia sesión con Google para activar guardado automático y sincronización en vivo entre dispositivos"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-700 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-sky-800 disabled:opacity-60"
+              >
+                {procuraCloudAuthBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">Conectar Nube</span>
+                <span className="sm:hidden">Nube</span>
+              </button>
+            )}
+
             <PWAInstallButton />
 
             <span className="hidden whitespace-nowrap font-mono text-[11px] font-semibold text-slate-500 tabular-nums md:inline">
@@ -3023,6 +3225,53 @@ function AppWorkspace() {
             )}
           </div>
         </div>
+
+        {!isProcuraOnline &&
+          !cloudAccessBannerDismissed &&
+          (procuraCloudAuthError ||
+            (procuraCloudAccessResolution.status !== 'signed_out' &&
+              procuraCloudAccessResolution.status !== 'loading')) && (
+            <div className="border-t border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 sm:px-6">
+              <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                  <span className="text-[11px] font-medium">
+                    {procuraCloudAuthError
+                      ? procuraCloudAuthError
+                      : `La cuenta ${procuraCloudUser?.email ?? ''} aún no tiene acceso autorizado en la nube. Solicita autorización a ${BOOTSTRAP_ADMIN_EMAIL}.`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {procuraCloudUser && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void refreshProcuraAccess()}
+                        className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                      >
+                        Verificar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void signOutProcuraGoogle()}
+                        className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-slate-900"
+                      >
+                        Salir
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCloudAccessBannerDismissed(true)}
+                    aria-label="Cerrar aviso"
+                    className="rounded p-0.5 text-amber-800 hover:bg-amber-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
       </header>
 
       {/* Main Home Screen — Complete Executive Workspace + All 3D Module Buttons */}
@@ -3976,6 +4225,14 @@ function AppWorkspace() {
         isOpen={modal.kind === 'publish_optimizer'}
         onClose={closeModal}
       />
+
+      {isProcuraAdminOnline && procuraCloudUser && (
+        <ProcuraAuthorizedUsersModal
+          open={cloudUsersModalOpen}
+          onClose={() => setCloudUsersModalOpen(false)}
+          currentUserUid={procuraCloudUser.uid}
+        />
+      )}
 
       {/* Push Toast Stack for Assigned User OT Status Changes */}
       <PushToastStack

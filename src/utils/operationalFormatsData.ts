@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META, TANK_INFO, TankId } from '../data/activitiesData';
 import { loadOtPhotoEvidencesForPdf } from './evidenceStorage';
 import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export type FormatCategoryId = 'seguridad' | 'inspeccion' | 'recubrimientos' | 'mantenimiento';
 
@@ -614,6 +615,7 @@ export function saveOperationalPackages(packages: OperationalFormatPackage[]): v
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(packages));
+    emitLocalStoreChanged('operational_formats');
   } catch {
     // ignore storage quota
   }

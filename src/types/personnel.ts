@@ -13,6 +13,7 @@ import {
   resolveMemberAccessPermissions,
 } from '../data/orgChartData';
 import { FieldStateMap, getOrderProgress, getOrderStatus } from './fieldState';
+import { emitLocalStoreChanged } from '../utils/cloudSyncBus';
 
 export type PersonnelLevel =
   | 'Nivel I · Dirección Técnica'
@@ -171,6 +172,7 @@ export function loadPersonnelRoster(): PersonnelMember[] {
 export function savePersonnelRoster(list: PersonnelMember[]): void {
   try {
     window.localStorage.setItem(PERSONNEL_STORAGE_KEY, JSON.stringify(list));
+    emitLocalStoreChanged('personnel');
   } catch {
     // Ignore storage quota errors
   }
@@ -200,6 +202,7 @@ export function loadRealHhOverrides(): RealHhOverrideMap {
 export function saveRealHhOverrides(map: RealHhOverrideMap): void {
   try {
     window.localStorage.setItem(REAL_HH_STORAGE_KEY, JSON.stringify(map));
+    emitLocalStoreChanged('real_hh_overrides');
   } catch {
     // Ignore storage quota errors
   }

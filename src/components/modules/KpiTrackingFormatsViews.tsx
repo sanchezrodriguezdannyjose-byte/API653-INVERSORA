@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { emitLocalStoreChanged } from '../../utils/cloudSyncBus';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -64,6 +65,7 @@ import {
 } from '../../data/gtecCorrectiveIntegration';
 import type { GtecFormatLaunchTarget } from '../../context/SgmWorkspaceContext';
 import { createDefaultPackage, loadOperationalPackages } from '../../utils/operationalFormatsData';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 import { OperationalFormatsSuite } from './OperationalFormatsSuite';
 import {
   FieldStateMap,
@@ -590,7 +592,7 @@ interface DailyHhChartRow {
 
 const DAILY_HH_STORAGE_KEY = 'sgm_api653_daily_hh_overrides_v1';
 type DailyHhScope = 'Todos' | TankId;
-type DailyHhOverrideMap = Record<string, number>;
+export type DailyHhOverrideMap = Record<string, number>;
 
 export function loadDailyHhOverrides(): DailyHhOverrideMap {
   try {
@@ -609,6 +611,7 @@ export function loadDailyHhOverrides(): DailyHhOverrideMap {
 export function saveDailyHhOverrides(map: DailyHhOverrideMap): void {
   try {
     window.localStorage.setItem(DAILY_HH_STORAGE_KEY, JSON.stringify(map));
+    emitLocalStoreChanged('daily_hh_overrides');
   } catch {
     // Ignore storage quota errors
   }
@@ -1150,6 +1153,19 @@ export function KpiModuleView({
       setDailyOverrides(loadDailyHhOverrides());
     }
   }, [programEpoch]);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (
+        keys.includes('real_hh_overrides') ||
+        keys.includes('daily_hh_overrides') ||
+        keys.includes('workspace_config')
+      ) {
+        setRealHhOverrides(loadRealHhOverrides());
+        setDailyOverrides(loadDailyHhOverrides());
+      }
+    });
+  }, []);
 
   const availableMonths = useMemo(
     () => getAvailableCampaignMonths(workOrders),

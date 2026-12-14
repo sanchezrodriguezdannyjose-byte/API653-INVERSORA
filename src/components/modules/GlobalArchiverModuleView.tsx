@@ -127,6 +127,7 @@ import {
   saveLocalArchiveFolders,
   savePreferredNativeAppForExt,
 } from '../../utils/archiveStorage';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 
 type FilterTab = 'registros' | 'normativa_api' | 'sistema_sgm' | 'todas';
 type ViewMode = 'tarjetas' | 'lista';
@@ -1091,6 +1092,27 @@ export function GlobalArchiverModuleView({
       active = false;
     };
   }, [programEpoch]);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (
+        keys.includes('archive_folders') ||
+        keys.includes('archive_files') ||
+        keys.includes('archive_blobs') ||
+        keys.includes('archive_movements')
+      ) {
+        setLocalFolders(loadLocalArchiveFolders());
+        setLocalFiles(loadLocalArchiveFiles());
+        setMovements(loadArchiveMovements());
+        void refreshDeviceMetrics();
+      }
+      if (keys.includes('ot_evidences')) {
+        void listAllEvidences().then((records) => {
+          setLocalEvidences(records);
+        });
+      }
+    });
+  }, [refreshDeviceMetrics]);
 
   // Active folders and files stored permanently on the mobile device
   const folders = localFolders;

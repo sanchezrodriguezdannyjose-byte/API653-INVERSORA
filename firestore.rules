@@ -7,7 +7,7 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // Phase 3: Global Security & Identity Primitives
+    // Global Security & Identity Primitives
     // -------------------------------------------------------------------------
     function incoming() {
       return request.resource.data;
@@ -45,6 +45,22 @@ service cloud.firestore {
       return (val is int || val is float) && val >= 0;
     }
 
+    function isValidMapBounded(val, maxKeys) {
+      return val is map && val.size() <= maxKeys;
+    }
+
+    function isValidStrList(val, maxItems, maxItemLen) {
+      return val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || (val[0] is string && val[0].size() <= maxItemLen));
+    }
+
+    function isValidMapList(val, maxItems) {
+      return val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || val[0] is map);
+    }
+
     function isBootstrapAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'sanchezrodriguezdannyjose@gmail.com';
     }
@@ -80,7 +96,7 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // Entity Validation Blueprints (Phase 4)
+    // Entity Validation Blueprints (Procura + Fiberglass)
     // -------------------------------------------------------------------------
     function isValidProcuraMember(data) {
       return data.keys().hasAll([
@@ -345,14 +361,10 @@ service cloud.firestore {
           'defaultDeliveryDeadline', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
         ]) &&
         data.workspaceId == 'pd_guatire' &&
-        data.departments is list && data.departments.size() <= 40 &&
-        (data.departments.size() == 0 || (data.departments[0] is string && data.departments[0].size() <= 80)) &&
-        data.categories is list && data.categories.size() <= 50 &&
-        (data.categories.size() == 0 || (data.categories[0] is string && data.categories[0].size() <= 80)) &&
-        data.priorities is list && data.priorities.size() <= 20 &&
-        (data.priorities.size() == 0 || (data.priorities[0] is string && data.priorities[0].size() <= 48)) &&
-        data.units is list && data.units.size() <= 50 &&
-        (data.units.size() == 0 || (data.units[0] is string && data.units[0].size() <= 32)) &&
+        isValidStrList(data.departments, 40, 80) &&
+        isValidStrList(data.categories, 50, 80) &&
+        isValidStrList(data.priorities, 20, 48) &&
+        isValidStrList(data.units, 50, 32) &&
         isValidNonNegNum(data.defaultBcvRateVes) &&
         isValidStr(data.defaultBcvDateYmd, 0, 20) &&
         isValidStr(data.defaultPaymentTerms, 0, 160) &&
@@ -493,6 +505,802 @@ service cloud.firestore {
         isValidStr(data.caption, 0, 300) &&
         isValidStr(data.imageDataUrl, 10, 800000) &&
         isValidStr(data.capturedAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (SGM Global Sync Collections)
+    // -------------------------------------------------------------------------
+    function isValidSgmWorkspaceConfig(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'programStartState', 'hiddenModules',
+          'hiddenExtraTiles', 'realHhOverrides', 'dailyHhOverrides',
+          'procurementMap', 'budgetRates', 'brochureProfile',
+          'brochureTextOverrides', 'archiveDeletedSystemFolderIds',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'programStartState', 'hiddenModules',
+          'hiddenExtraTiles', 'realHhOverrides', 'dailyHhOverrides',
+          'procurementMap', 'budgetRates', 'brochureProfile',
+          'brochureTextOverrides', 'archiveDeletedSystemFolderIds',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidMapBounded(data.programStartState, 10) &&
+        isValidStrList(data.hiddenModules, 60, 64) &&
+        isValidStrList(data.hiddenExtraTiles, 60, 64) &&
+        isValidMapBounded(data.realHhOverrides, 400) &&
+        isValidMapBounded(data.dailyHhOverrides, 400) &&
+        isValidMapBounded(data.procurementMap, 400) &&
+        isValidMapBounded(data.budgetRates, 30) &&
+        isValidMapBounded(data.brochureProfile, 60) &&
+        isValidMapBounded(data.brochureTextOverrides, 300) &&
+        isValidStrList(data.archiveDeletedSystemFolderIds, 60, 128) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmWorkOrderState(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'otCode', 'checkedSteps', 'signatures',
+          'signatureDetails', 'notes', 'hasExecutedHh', 'executedHh',
+          'needsReview', 'dailyPlanDate', 'dailyPriorityOrder', 'assignedToId',
+          'assignedToName', 'api653ClosureOverride', 'lastKnownStatus',
+          'statusChangedAt', 'updatedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'otCode', 'checkedSteps', 'signatures',
+          'signatureDetails', 'notes', 'hasExecutedHh', 'executedHh',
+          'needsReview', 'dailyPlanDate', 'dailyPriorityOrder', 'assignedToId',
+          'assignedToName', 'api653ClosureOverride', 'lastKnownStatus',
+          'statusChangedAt', 'updatedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.otCode, 1, 64) &&
+        isValidMapBounded(data.checkedSteps, 40) &&
+        isValidMapBounded(data.signatures, 10) &&
+        isValidMapBounded(data.signatureDetails, 10) &&
+        isValidStr(data.notes, 0, 4000) &&
+        data.hasExecutedHh is bool &&
+        isValidNonNegNum(data.executedHh) &&
+        data.needsReview is bool &&
+        isValidStr(data.dailyPlanDate, 0, 20) &&
+        isValidNonNegNum(data.dailyPriorityOrder) &&
+        isValidStr(data.assignedToId, 0, 64) &&
+        isValidStr(data.assignedToName, 0, 120) &&
+        isValidMapBounded(data.api653ClosureOverride, 20) &&
+        isValidStr(data.lastKnownStatus, 0, 32) &&
+        isValidStr(data.statusChangedAt, 0, 40) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmCustomActivity(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'name', 'edt', 'phaseId', 'phaseLabel',
+          'modality', 'priority', 'startDateBase', 'days', 'hh', 'headcount',
+          'turno', 'permitType', 'permitCodeSuffix', 'cuadrilla', 'norma',
+          'formatoNormativo', 'criterioQaQc', 'assignedTanks',
+          'useFastTrackingStagger', 'levels', 'createdAtIso',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'name', 'edt', 'phaseId', 'phaseLabel',
+          'modality', 'priority', 'startDateBase', 'days', 'hh', 'headcount',
+          'turno', 'permitType', 'permitCodeSuffix', 'cuadrilla', 'norma',
+          'formatoNormativo', 'criterioQaQc', 'assignedTanks',
+          'useFastTrackingStagger', 'levels', 'createdAtIso',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 1, 64) &&
+        isValidStr(data.name, 1, 220) &&
+        isValidStr(data.edt, 0, 40) &&
+        isValidStr(data.phaseId, 0, 32) &&
+        isValidStr(data.phaseLabel, 0, 120) &&
+        isValidStr(data.modality, 0, 32) &&
+        isValidStr(data.priority, 0, 32) &&
+        isValidStr(data.startDateBase, 0, 20) &&
+        isValidNonNegNum(data.days) &&
+        isValidNonNegNum(data.hh) &&
+        isValidNonNegNum(data.headcount) &&
+        isValidStr(data.turno, 0, 64) &&
+        isValidStr(data.permitType, 0, 64) &&
+        isValidStr(data.permitCodeSuffix, 0, 40) &&
+        isValidStr(data.cuadrilla, 0, 120) &&
+        isValidStr(data.norma, 0, 200) &&
+        isValidStr(data.formatoNormativo, 0, 120) &&
+        isValidStr(data.criterioQaQc, 0, 500) &&
+        isValidStrList(data.assignedTanks, 20, 24) &&
+        data.useFastTrackingStagger is bool &&
+        isValidMapList(data.levels, 15) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmPersonnel(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'fullName', 'nationalId', 'phone', 'email',
+          'address', 'birthDate', 'bloodType', 'emergencyContactName',
+          'emergencyContactPhone', 'especialidad', 'level', 'orgRoleId',
+          'cargoEspecifico', 'certificationCode', 'assignedTank', 'turno',
+          'hireDate', 'aptitude', 'accessPermissions', 'notes', 'createdAtIso',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'fullName', 'nationalId', 'phone', 'email',
+          'address', 'birthDate', 'bloodType', 'emergencyContactName',
+          'emergencyContactPhone', 'especialidad', 'level', 'orgRoleId',
+          'cargoEspecifico', 'certificationCode', 'assignedTank', 'turno',
+          'hireDate', 'aptitude', 'accessPermissions', 'notes', 'createdAtIso',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.fullName, 1, 140) &&
+        isValidStr(data.nationalId, 0, 40) &&
+        isValidStr(data.phone, 0, 60) &&
+        isValidStr(data.email, 0, 160) &&
+        isValidStr(data.address, 0, 300) &&
+        isValidStr(data.birthDate, 0, 20) &&
+        isValidStr(data.bloodType, 0, 20) &&
+        isValidStr(data.emergencyContactName, 0, 140) &&
+        isValidStr(data.emergencyContactPhone, 0, 60) &&
+        isValidStr(data.especialidad, 0, 120) &&
+        isValidStr(data.level, 0, 80) &&
+        isValidStr(data.orgRoleId, 0, 64) &&
+        isValidStr(data.cargoEspecifico, 0, 160) &&
+        isValidStr(data.certificationCode, 0, 120) &&
+        isValidStr(data.assignedTank, 0, 40) &&
+        isValidStr(data.turno, 0, 40) &&
+        isValidStr(data.hireDate, 0, 20) &&
+        isValidStr(data.aptitude, 0, 48) &&
+        isValidMapBounded(data.accessPermissions, 30) &&
+        isValidStr(data.notes, 0, 1000) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmAttendance(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'memberId', 'memberName', 'nationalId',
+          'especialidad', 'tank', 'otCode', 'dateYmd', 'checkInAt',
+          'checkInTime', 'checkOutAt', 'checkOutTime', 'workedHh', 'status',
+          'method', 'updatedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'memberId', 'memberName', 'nationalId',
+          'especialidad', 'tank', 'otCode', 'dateYmd', 'checkInAt',
+          'checkInTime', 'checkOutAt', 'checkOutTime', 'workedHh', 'status',
+          'method', 'updatedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.memberId, 0, 128) &&
+        isValidStr(data.memberName, 1, 140) &&
+        isValidStr(data.nationalId, 0, 40) &&
+        isValidStr(data.especialidad, 0, 120) &&
+        isValidStr(data.tank, 0, 24) &&
+        isValidStr(data.otCode, 0, 64) &&
+        isValidStr(data.dateYmd, 0, 20) &&
+        isValidStr(data.checkInAt, 0, 40) &&
+        isValidStr(data.checkInTime, 0, 20) &&
+        isValidStr(data.checkOutAt, 0, 40) &&
+        isValidStr(data.checkOutTime, 0, 20) &&
+        isValidNonNegNum(data.workedHh) &&
+        data.status in ['En Jornada', 'Completada'] &&
+        isValidStr(data.method, 0, 32) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmSiahoIncident(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'dateYmd', 'tank', 'otCode',
+          'severity', 'category', 'title', 'description', 'correctiveAction',
+          'reportedBy', 'status', 'createdAtIso', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'dateYmd', 'tank', 'otCode',
+          'severity', 'category', 'title', 'description', 'correctiveAction',
+          'reportedBy', 'status', 'createdAtIso', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 0, 64) &&
+        isValidStr(data.dateYmd, 0, 20) &&
+        isValidStr(data.tank, 0, 24) &&
+        isValidStr(data.otCode, 0, 64) &&
+        isValidStr(data.severity, 0, 64) &&
+        isValidStr(data.category, 0, 64) &&
+        isValidStr(data.title, 1, 220) &&
+        isValidStr(data.description, 0, 2000) &&
+        isValidStr(data.correctiveAction, 0, 2000) &&
+        isValidStr(data.reportedBy, 0, 120) &&
+        data.status in ['Abierto', 'En Investigación', 'Cerrado'] &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmSiahoUnsafeAct(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'dateYmd', 'tank', 'otCode', 'type',
+          'riskLevel', 'category', 'area', 'description', 'immediateAction',
+          'inspector', 'status', 'createdAtIso', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'dateYmd', 'tank', 'otCode', 'type',
+          'riskLevel', 'category', 'area', 'description', 'immediateAction',
+          'inspector', 'status', 'createdAtIso', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 0, 64) &&
+        isValidStr(data.dateYmd, 0, 20) &&
+        isValidStr(data.tank, 0, 24) &&
+        isValidStr(data.otCode, 0, 64) &&
+        isValidStr(data.type, 0, 40) &&
+        isValidStr(data.riskLevel, 0, 24) &&
+        isValidStr(data.category, 0, 64) &&
+        isValidStr(data.area, 0, 160) &&
+        isValidStr(data.description, 0, 2000) &&
+        isValidStr(data.immediateAction, 0, 2000) &&
+        isValidStr(data.inspector, 0, 120) &&
+        data.status in ['Pendiente', 'Corregido'] &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmSiahoEpp(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'dateYmd', 'tank', 'shift', 'eppCategory',
+          'workersInspected', 'workersCompliant', 'observations', 'inspector',
+          'createdAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'dateYmd', 'tank', 'shift', 'eppCategory',
+          'workersInspected', 'workersCompliant', 'observations', 'inspector',
+          'createdAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.dateYmd, 0, 20) &&
+        isValidStr(data.tank, 0, 24) &&
+        isValidStr(data.shift, 0, 48) &&
+        isValidStr(data.eppCategory, 0, 120) &&
+        isValidNonNegNum(data.workersInspected) &&
+        isValidNonNegNum(data.workersCompliant) &&
+        isValidStr(data.observations, 0, 1500) &&
+        isValidStr(data.inspector, 0, 120) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmTankEvaluation(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'tankId', 'input', 'evaluatedSteps',
+          'updatedAtIso', 'updatedBy', 'syncedOtCodes', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'tankId', 'input', 'evaluatedSteps',
+          'updatedAtIso', 'updatedBy', 'syncedOtCodes', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.tankId, 1, 24) &&
+        isValidMapBounded(data.input, 80) &&
+        isValidMapBounded(data.evaluatedSteps, 30) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        isValidStr(data.updatedBy, 0, 120) &&
+        isValidStrList(data.syncedOtCodes, 60, 64) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmQaReport(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'reportCode', 'otCode', 'tank', 'archetypeCode',
+          'otName', 'edt', 'norma', 'formatoNormativo', 'modality',
+          'generatedAt', 'triggerType', 'stepsChecked', 'stepsTotal',
+          'estimatedHh', 'executedHh', 'criterioQaQc', 'notes', 'witnessCount',
+          'signatures', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'reportCode', 'otCode', 'tank', 'archetypeCode',
+          'otName', 'edt', 'norma', 'formatoNormativo', 'modality',
+          'generatedAt', 'triggerType', 'stepsChecked', 'stepsTotal',
+          'estimatedHh', 'executedHh', 'criterioQaQc', 'notes', 'witnessCount',
+          'signatures', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.reportCode, 0, 64) &&
+        isValidStr(data.otCode, 1, 64) &&
+        isValidStr(data.tank, 0, 24) &&
+        isValidStr(data.archetypeCode, 0, 64) &&
+        isValidStr(data.otName, 0, 220) &&
+        isValidStr(data.edt, 0, 40) &&
+        isValidStr(data.norma, 0, 160) &&
+        isValidStr(data.formatoNormativo, 0, 120) &&
+        isValidStr(data.modality, 0, 32) &&
+        isValidStr(data.generatedAt, 0, 40) &&
+        data.triggerType in ['auto_completion', 'manual'] &&
+        isValidNonNegNum(data.stepsChecked) &&
+        isValidNonNegNum(data.stepsTotal) &&
+        isValidNonNegNum(data.estimatedHh) &&
+        isValidNonNegNum(data.executedHh) &&
+        isValidStr(data.criterioQaQc, 0, 500) &&
+        isValidStr(data.notes, 0, 4000) &&
+        isValidNonNegNum(data.witnessCount) &&
+        isValidMapList(data.signatures, 10) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmOperationalFormat(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'tank', 'correlative', 'linkedOtCode',
+          'packageTitle', 'createdAtIso', 'updatedAtIso', 'irS04', 'irS17',
+          'certEc', 'pi020901', 'pi020301', 'pi020201', 'api653Asent',
+          'pdvsaO201', 'sapPm', 'pssr', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'tank', 'correlative', 'linkedOtCode',
+          'packageTitle', 'createdAtIso', 'updatedAtIso', 'irS04', 'irS17',
+          'certEc', 'pi020901', 'pi020301', 'pi020201', 'api653Asent',
+          'pdvsaO201', 'sapPm', 'pssr', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.tank, 0, 24) &&
+        isValidStr(data.correlative, 0, 64) &&
+        isValidStr(data.linkedOtCode, 0, 64) &&
+        isValidStr(data.packageTitle, 0, 200) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        isValidMapBounded(data.irS04, 40) &&
+        isValidMapBounded(data.irS17, 40) &&
+        isValidMapBounded(data.certEc, 40) &&
+        isValidMapBounded(data.pi020901, 40) &&
+        isValidMapBounded(data.pi020301, 40) &&
+        isValidMapBounded(data.pi020201, 40) &&
+        isValidMapBounded(data.api653Asent, 40) &&
+        isValidMapBounded(data.pdvsaO201, 40) &&
+        isValidMapBounded(data.sapPm, 40) &&
+        isValidMapBounded(data.pssr, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmScadaAlarmTank(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'tankId', 'records', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'tankId', 'records', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.tankId, 1, 24) &&
+        isValidMapList(data.records, 250) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmConsumableLog(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'dateYmd', 'tank', 'otCode', 'consumableId',
+          'quantity', 'operator', 'note', 'createdAtIso', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'dateYmd', 'tank', 'otCode', 'consumableId',
+          'quantity', 'operator', 'note', 'createdAtIso', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.dateYmd, 0, 20) &&
+        isValidStr(data.tank, 0, 24) &&
+        isValidStr(data.otCode, 0, 64) &&
+        isValidStr(data.consumableId, 0, 80) &&
+        isValidNonNegNum(data.quantity) &&
+        isValidStr(data.operator, 0, 120) &&
+        isValidStr(data.note, 0, 600) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmReplenishmentOrder(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ocCode', 'consumableId', 'consumableCode',
+          'consumableName', 'unit', 'orderedQty', 'avgDailyBurn30d',
+          'suggestedOrderDateYmd', 'stockoutDateYmd', 'status', 'createdAtIso',
+          'receivedAt', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ocCode', 'consumableId', 'consumableCode',
+          'consumableName', 'unit', 'orderedQty', 'avgDailyBurn30d',
+          'suggestedOrderDateYmd', 'stockoutDateYmd', 'status', 'createdAtIso',
+          'receivedAt', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.ocCode, 0, 64) &&
+        isValidStr(data.consumableId, 0, 80) &&
+        isValidStr(data.consumableCode, 0, 40) &&
+        isValidStr(data.consumableName, 0, 200) &&
+        isValidStr(data.unit, 0, 32) &&
+        isValidNonNegNum(data.orderedQty) &&
+        isValidNonNegNum(data.avgDailyBurn30d) &&
+        isValidStr(data.suggestedOrderDateYmd, 0, 20) &&
+        isValidStr(data.stockoutDateYmd, 0, 20) &&
+        data.status in ['Emitida', 'Recibida'] &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        isValidStr(data.receivedAt, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmMaterialReceipt(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'scannedAt', 'method', 'consumableId',
+          'consumableCode', 'consumableName', 'unit', 'ocCode', 'lotNumber',
+          'receivedQty', 'hasExpectedQty', 'expectedQty', 'previousStock',
+          'newStock', 'alertLevel', 'alertHeadline', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'scannedAt', 'method', 'consumableId',
+          'consumableCode', 'consumableName', 'unit', 'ocCode', 'lotNumber',
+          'receivedQty', 'hasExpectedQty', 'expectedQty', 'previousStock',
+          'newStock', 'alertLevel', 'alertHeadline', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.scannedAt, 0, 40) &&
+        isValidStr(data.method, 0, 32) &&
+        isValidStr(data.consumableId, 0, 80) &&
+        isValidStr(data.consumableCode, 0, 40) &&
+        isValidStr(data.consumableName, 0, 200) &&
+        isValidStr(data.unit, 0, 32) &&
+        isValidStr(data.ocCode, 0, 64) &&
+        isValidStr(data.lotNumber, 0, 80) &&
+        isValidNonNegNum(data.receivedQty) &&
+        data.hasExpectedQty is bool &&
+        isValidNonNegNum(data.expectedQty) &&
+        isValidNonNegNum(data.previousStock) &&
+        isValidNonNegNum(data.newStock) &&
+        isValidStr(data.alertLevel, 0, 32) &&
+        isValidStr(data.alertHeadline, 0, 240) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmNormativeProcurement(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'packageId', 'title', 'normativeClause',
+          'tankTag', 'linkedOtCode', 'quantityLabel', 'priority', 'stage',
+          'supplierName', 'ocNumber', 'targetDateYmd', 'deliveryLocation',
+          'qaRequirements', 'preservationSpec', 'checklist', 'notes',
+          'updatedAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'packageId', 'title', 'normativeClause',
+          'tankTag', 'linkedOtCode', 'quantityLabel', 'priority', 'stage',
+          'supplierName', 'ocNumber', 'targetDateYmd', 'deliveryLocation',
+          'qaRequirements', 'preservationSpec', 'checklist', 'notes',
+          'updatedAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 0, 64) &&
+        isValidStr(data.packageId, 0, 64) &&
+        isValidStr(data.title, 1, 240) &&
+        isValidStr(data.normativeClause, 0, 160) &&
+        isValidStr(data.tankTag, 0, 32) &&
+        isValidStr(data.linkedOtCode, 0, 64) &&
+        isValidStr(data.quantityLabel, 0, 120) &&
+        isValidStr(data.priority, 0, 32) &&
+        isValidStr(data.stage, 0, 48) &&
+        isValidStr(data.supplierName, 0, 200) &&
+        isValidStr(data.ocNumber, 0, 64) &&
+        isValidStr(data.targetDateYmd, 0, 20) &&
+        isValidStr(data.deliveryLocation, 0, 160) &&
+        isValidStr(data.qaRequirements, 0, 1000) &&
+        isValidStr(data.preservationSpec, 0, 1000) &&
+        isValidMapList(data.checklist, 30) &&
+        isValidStr(data.notes, 0, 1500) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmCorrectiveReport(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'code', 'dateYmd', 'asset', 'payload',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'code', 'dateYmd', 'asset', 'payload',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 0, 64) &&
+        isValidStr(data.dateYmd, 0, 20) &&
+        isValidStr(data.asset, 0, 160) &&
+        isValidMapBounded(data.payload, 60) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmHydrostaticReport(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ptsCode', 'reportCode', 'tankId',
+          'testResult', 'executionDateYmd', 'payload', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ptsCode', 'reportCode', 'tankId',
+          'testResult', 'executionDateYmd', 'payload', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.ptsCode, 0, 64) &&
+        isValidStr(data.reportCode, 0, 64) &&
+        isValidStr(data.tankId, 0, 24) &&
+        isValidStr(data.testResult, 0, 48) &&
+        isValidStr(data.executionDateYmd, 0, 20) &&
+        isValidMapBounded(data.payload, 60) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmTpmAudit(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'plantName', 'standardRef', 'lastAutoSyncIso',
+          'criticalEquipment', 'extraSpares', 'sparePhysicalCounts',
+          'trainingRecords', 'tools', 'calibrations', 'monthlyReviews',
+          'actionMinutes', 'preAuditChecklist', 'recordedFlows',
+          'preAuditLastSignedAt', 'preAuditSignedBy', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'plantName', 'standardRef', 'lastAutoSyncIso',
+          'criticalEquipment', 'extraSpares', 'sparePhysicalCounts',
+          'trainingRecords', 'tools', 'calibrations', 'monthlyReviews',
+          'actionMinutes', 'preAuditChecklist', 'recordedFlows',
+          'preAuditLastSignedAt', 'preAuditSignedBy', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.plantName, 0, 160) &&
+        isValidStr(data.standardRef, 0, 160) &&
+        isValidStr(data.lastAutoSyncIso, 0, 40) &&
+        isValidMapList(data.criticalEquipment, 100) &&
+        isValidMapList(data.extraSpares, 100) &&
+        isValidMapBounded(data.sparePhysicalCounts, 150) &&
+        isValidMapList(data.trainingRecords, 100) &&
+        isValidMapList(data.tools, 100) &&
+        isValidMapList(data.calibrations, 100) &&
+        isValidMapList(data.monthlyReviews, 50) &&
+        isValidMapList(data.actionMinutes, 80) &&
+        isValidMapList(data.preAuditChecklist, 50) &&
+        isValidMapList(data.recordedFlows, 50) &&
+        isValidStr(data.preAuditLastSignedAt, 0, 40) &&
+        isValidStr(data.preAuditSignedBy, 0, 120) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmArchiveFolder(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ownerId', 'name', 'description', 'category',
+          'parentId', 'color', 'iconKey', 'sortOrder', 'isSystemFolder',
+          'systemKey', 'createdAtIso', 'updatedAtIso', 'syncedToCloud',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ownerId', 'name', 'description', 'category',
+          'parentId', 'color', 'iconKey', 'sortOrder', 'isSystemFolder',
+          'systemKey', 'createdAtIso', 'updatedAtIso', 'syncedToCloud',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.ownerId, 0, 128) &&
+        isValidStr(data.name, 1, 160) &&
+        isValidStr(data.description, 0, 500) &&
+        isValidStr(data.category, 0, 40) &&
+        isValidStr(data.parentId, 0, 128) &&
+        isValidStr(data.color, 0, 32) &&
+        isValidStr(data.iconKey, 0, 32) &&
+        isValidNonNegNum(data.sortOrder) &&
+        data.isSystemFolder is bool &&
+        isValidStr(data.systemKey, 0, 80) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        data.syncedToCloud is bool &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmArchiveFile(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'ownerId', 'folderId', 'name', 'extension',
+          'mimeType', 'fileCategory', 'sizeBytes', 'chunkCount', 'tankTag',
+          'otCode', 'notes', 'sourceType', 'uploadedByEmail', 'createdAtIso',
+          'updatedAtIso', 'syncedToCloud', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'ownerId', 'folderId', 'name', 'extension',
+          'mimeType', 'fileCategory', 'sizeBytes', 'chunkCount', 'tankTag',
+          'otCode', 'notes', 'sourceType', 'uploadedByEmail', 'createdAtIso',
+          'updatedAtIso', 'syncedToCloud', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.ownerId, 0, 128) &&
+        isValidStr(data.folderId, 0, 128) &&
+        isValidStr(data.name, 1, 240) &&
+        isValidStr(data.extension, 0, 32) &&
+        isValidStr(data.mimeType, 0, 120) &&
+        isValidStr(data.fileCategory, 0, 32) &&
+        isValidNonNegNum(data.sizeBytes) &&
+        isValidNonNegNum(data.chunkCount) &&
+        isValidStr(data.tankTag, 0, 32) &&
+        isValidStr(data.otCode, 0, 64) &&
+        isValidStr(data.notes, 0, 1000) &&
+        isValidStr(data.sourceType, 0, 32) &&
+        isValidStr(data.uploadedByEmail, 0, 160) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        data.syncedToCloud is bool &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmArchiveBlob(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'fileId', 'mimeType', 'dataBase64',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'fileId', 'mimeType', 'dataBase64',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidId(data.fileId) &&
+        isValidStr(data.mimeType, 0, 120) &&
+        isValidStr(data.dataBase64, 1, 760000) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmArchiveMovement(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'timestampIso', 'action', 'title', 'detail',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'timestampIso', 'action', 'title', 'detail',
+          'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.timestampIso, 0, 40) &&
+        isValidStr(data.action, 0, 48) &&
+        isValidStr(data.title, 0, 240) &&
+        isValidStr(data.detail, 0, 600) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmOtEvidence(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'otCode', 'tank', 'modality', 'kind',
+          'title', 'notes', 'mimeType', 'sizeBytes', 'createdAtIso',
+          'imageDataUrl', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'otCode', 'tank', 'modality', 'kind',
+          'title', 'notes', 'mimeType', 'sizeBytes', 'createdAtIso',
+          'imageDataUrl', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.otCode, 1, 64) &&
+        isValidStr(data.tank, 0, 24) &&
+        isValidStr(data.modality, 0, 32) &&
+        data.kind == 'image' &&
+        isValidStr(data.title, 0, 200) &&
+        isValidStr(data.notes, 0, 1000) &&
+        isValidStr(data.mimeType, 0, 80) &&
+        isValidNonNegNum(data.sizeBytes) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        isValidStr(data.imageDataUrl, 10, 760000) &&
         data.updatedByUid == request.auth.uid &&
         isValidStr(data.updatedByName, 1, 120) &&
         data.createdAt is timestamp &&
@@ -674,7 +1482,7 @@ service cloud.firestore {
           'deliveryDeadline', 'freightUsd', 'applyIva', 'billingClause',
           'warrantyClause', 'lines', 'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
-      allow delete: if isValidId(ocId) && isAuthorizedProcuraWriter();
+      allow delete: if isValidId(ocId) && isAuthorizedProcuraWriter() && (isAdmin() || existing().status != 'Anulada');
     }
 
     match /procura_suppliers/{supplierId} {
@@ -792,16 +1600,16 @@ service cloud.firestore {
     }
 
     match /fiberglass_maintenance_records/{recordId} {
-      allow get: if isValidId(recordId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && existing().workspaceId == 'fiberglass_api653';
+      allow get: if isValidId(recordId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'fiberglass_api653';
       allow create: if isValidId(recordId) &&
-        isVerifiedUser() &&
+        isAuthorizedProcuraWriter() &&
         isValidFiberglassRecord(incoming()) &&
         incoming().id == recordId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(recordId) &&
-        isVerifiedUser() &&
+        isAuthorizedProcuraWriter() &&
         isValidFiberglassRecord(incoming()) &&
         incoming().id == existing().id &&
         incoming().workspaceId == existing().workspaceId &&
@@ -813,22 +1621,20 @@ service cloud.firestore {
           'plannedHh', 'executedHh', 'dateYmd', 'findings', 'materials', 'equipment',
           'qaqc', 'siaho', 'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
-      allow delete: if isValidId(recordId) && isVerifiedUser() && (
-        isAdmin() || isAuthorizedProcuraWriter() || existing().updatedByUid == request.auth.uid
-      );
+      allow delete: if isValidId(recordId) && isAuthorizedProcuraWriter();
     }
 
     match /fiberglass_field_photos/{photoId} {
-      allow get: if isValidId(photoId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && existing().workspaceId == 'fiberglass_api653';
+      allow get: if isValidId(photoId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'fiberglass_api653';
       allow create: if isValidId(photoId) &&
-        isVerifiedUser() &&
+        isAuthorizedProcuraWriter() &&
         isValidFiberglassPhoto(incoming()) &&
         incoming().id == photoId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(photoId) &&
-        isVerifiedUser() &&
+        isAuthorizedProcuraWriter() &&
         isValidFiberglassPhoto(incoming()) &&
         incoming().id == existing().id &&
         incoming().workspaceId == existing().workspaceId &&
@@ -837,9 +1643,601 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'caption', 'otCode', 'tankId', 'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
-      allow delete: if isValidId(photoId) && isVerifiedUser() && (
-        isAdmin() || isAuthorizedProcuraWriter() || existing().updatedByUid == request.auth.uid
-      );
+      allow delete: if isValidId(photoId) && isAuthorizedProcuraWriter();
+    }
+
+    // -------------------------------------------------------------------------
+    // SGM Global Real-Time Sync Collection Rules
+    // -------------------------------------------------------------------------
+    match /sgm_workspace_config/{configId} {
+      allow get: if isValidId(configId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(configId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmWorkspaceConfig(incoming()) &&
+        incoming().id == configId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmWorkspaceConfig(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'programStartState', 'hiddenModules', 'hiddenExtraTiles',
+          'realHhOverrides', 'dailyHhOverrides', 'procurementMap',
+          'budgetRates', 'brochureProfile', 'brochureTextOverrides',
+          'archiveDeletedSystemFolderIds', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    match /sgm_work_orders/{otId} {
+      allow get: if isValidId(otId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(otId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmWorkOrderState(incoming()) &&
+        incoming().id == otId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(otId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmWorkOrderState(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'otCode', 'checkedSteps', 'signatures', 'signatureDetails', 'notes',
+          'hasExecutedHh', 'executedHh', 'needsReview', 'dailyPlanDate',
+          'dailyPriorityOrder', 'assignedToId', 'assignedToName',
+          'api653ClosureOverride', 'lastKnownStatus', 'statusChangedAt',
+          'updatedAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(otId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_custom_activities/{actId} {
+      allow get: if isValidId(actId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(actId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmCustomActivity(incoming()) &&
+        incoming().id == actId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(actId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmCustomActivity(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'edt', 'phaseId', 'phaseLabel', 'modality', 'priority',
+          'startDateBase', 'days', 'hh', 'headcount', 'turno', 'permitType',
+          'permitCodeSuffix', 'cuadrilla', 'norma', 'formatoNormativo',
+          'criterioQaQc', 'assignedTanks', 'useFastTrackingStagger', 'levels',
+          'createdAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(actId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_personnel/{memberId} {
+      allow get: if isValidId(memberId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(memberId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmPersonnel(incoming()) &&
+        incoming().id == memberId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(memberId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmPersonnel(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'nationalId', 'phone', 'email', 'address', 'birthDate',
+          'bloodType', 'emergencyContactName', 'emergencyContactPhone',
+          'especialidad', 'level', 'orgRoleId', 'cargoEspecifico',
+          'certificationCode', 'assignedTank', 'turno', 'hireDate', 'aptitude',
+          'accessPermissions', 'notes', 'createdAtIso',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(memberId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_attendance/{attId} {
+      allow get: if isValidId(attId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(attId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmAttendance(incoming()) &&
+        incoming().id == attId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(attId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmAttendance(incoming()) &&
+        (isAdmin() || existing().status != 'Completada') &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'memberId', 'memberName', 'nationalId', 'especialidad', 'tank',
+          'otCode', 'dateYmd', 'checkInAt', 'checkInTime', 'checkOutAt',
+          'checkOutTime', 'workedHh', 'status', 'method', 'updatedAtIso',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(attId) && isAuthorizedProcuraWriter() && (isAdmin() || existing().status != 'Completada');
+    }
+
+    match /sgm_siaho_incidents/{recordId} {
+      allow get: if isValidId(recordId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(recordId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSiahoIncident(incoming()) &&
+        incoming().id == recordId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSiahoIncident(incoming()) &&
+        (isAdmin() || existing().status != 'Cerrado') &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'dateYmd', 'tank', 'otCode', 'severity', 'category', 'title',
+          'description', 'correctiveAction', 'reportedBy', 'status',
+          'createdAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && isAuthorizedProcuraWriter() && (isAdmin() || existing().status != 'Cerrado');
+    }
+
+    match /sgm_siaho_unsafe_acts/{recordId} {
+      allow get: if isValidId(recordId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(recordId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSiahoUnsafeAct(incoming()) &&
+        incoming().id == recordId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSiahoUnsafeAct(incoming()) &&
+        (isAdmin() || existing().status != 'Corregido') &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'dateYmd', 'tank', 'otCode', 'type', 'riskLevel', 'category',
+          'area', 'description', 'immediateAction', 'inspector', 'status',
+          'createdAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && isAuthorizedProcuraWriter() && (isAdmin() || existing().status != 'Corregido');
+    }
+
+    match /sgm_siaho_epp/{recordId} {
+      allow get: if isValidId(recordId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(recordId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSiahoEpp(incoming()) &&
+        incoming().id == recordId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSiahoEpp(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'dateYmd', 'tank', 'shift', 'eppCategory', 'workersInspected',
+          'workersCompliant', 'observations', 'inspector', 'createdAtIso',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_tank_evaluations/{tankId} {
+      allow get: if isValidId(tankId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(tankId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmTankEvaluation(incoming()) &&
+        incoming().id == tankId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(tankId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmTankEvaluation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'tankId', 'input', 'evaluatedSteps', 'updatedAtIso', 'updatedBy',
+          'syncedOtCodes', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(tankId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_qa_reports/{reportId} {
+      allow get: if isValidId(reportId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(reportId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmQaReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmQaReport(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'reportCode', 'otCode', 'tank', 'archetypeCode', 'otName', 'edt',
+          'norma', 'formatoNormativo', 'modality', 'generatedAt', 'triggerType',
+          'stepsChecked', 'stepsTotal', 'estimatedHh', 'executedHh',
+          'criterioQaQc', 'notes', 'witnessCount', 'signatures',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(reportId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_operational_formats/{pkgId} {
+      allow get: if isValidId(pkgId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(pkgId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmOperationalFormat(incoming()) &&
+        incoming().id == pkgId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(pkgId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmOperationalFormat(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'tank', 'correlative', 'linkedOtCode', 'packageTitle', 'createdAtIso',
+          'updatedAtIso', 'irS04', 'irS17', 'certEc', 'pi020901', 'pi020301',
+          'pi020201', 'api653Asent', 'pdvsaO201', 'sapPm', 'pssr',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(pkgId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_scada_alarms/{tankId} {
+      allow get: if isValidId(tankId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(tankId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmScadaAlarmTank(incoming()) &&
+        incoming().id == tankId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(tankId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmScadaAlarmTank(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'tankId', 'records', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(tankId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_consumable_logs/{logId} {
+      allow get: if isValidId(logId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(logId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmConsumableLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(logId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmConsumableLog(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'dateYmd', 'tank', 'otCode', 'consumableId', 'quantity', 'operator',
+          'note', 'createdAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(logId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_replenishment_orders/{orderId} {
+      allow get: if isValidId(orderId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(orderId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmReplenishmentOrder(incoming()) &&
+        incoming().id == orderId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmReplenishmentOrder(incoming()) &&
+        (isAdmin() || existing().status != 'Recibida') &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'ocCode', 'consumableId', 'consumableCode', 'consumableName', 'unit',
+          'orderedQty', 'avgDailyBurn30d', 'suggestedOrderDateYmd',
+          'stockoutDateYmd', 'status', 'createdAtIso', 'receivedAt',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(orderId) && isAuthorizedProcuraWriter() && (isAdmin() || existing().status != 'Recibida');
+    }
+
+    match /sgm_material_receipts/{receiptId} {
+      allow get: if isValidId(receiptId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(receiptId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmMaterialReceipt(incoming()) &&
+        incoming().id == receiptId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(receiptId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmMaterialReceipt(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'scannedAt', 'method', 'consumableId', 'consumableCode',
+          'consumableName', 'unit', 'ocCode', 'lotNumber', 'receivedQty',
+          'hasExpectedQty', 'expectedQty', 'previousStock', 'newStock',
+          'alertLevel', 'alertHeadline', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(receiptId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_normative_procurement/{itemId} {
+      allow get: if isValidId(itemId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(itemId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmNormativeProcurement(incoming()) &&
+        incoming().id == itemId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmNormativeProcurement(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'packageId', 'title', 'normativeClause', 'tankTag',
+          'linkedOtCode', 'quantityLabel', 'priority', 'stage', 'supplierName',
+          'ocNumber', 'targetDateYmd', 'deliveryLocation', 'qaRequirements',
+          'preservationSpec', 'checklist', 'notes', 'updatedAtIso',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(itemId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_corrective_reports/{reportId} {
+      allow get: if isValidId(reportId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(reportId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmCorrectiveReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmCorrectiveReport(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'dateYmd', 'asset', 'payload',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(reportId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_hydrostatic_reports/{reportId} {
+      allow get: if isValidId(reportId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(reportId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmHydrostaticReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmHydrostaticReport(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'ptsCode', 'reportCode', 'tankId', 'testResult', 'executionDateYmd',
+          'payload', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(reportId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_tpm_audit/{auditId} {
+      allow get: if isValidId(auditId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(auditId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmTpmAudit(incoming()) &&
+        incoming().id == auditId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(auditId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmTpmAudit(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'plantName', 'standardRef', 'lastAutoSyncIso', 'criticalEquipment',
+          'extraSpares', 'sparePhysicalCounts', 'trainingRecords', 'tools',
+          'calibrations', 'monthlyReviews', 'actionMinutes', 'preAuditChecklist',
+          'recordedFlows', 'preAuditLastSignedAt', 'preAuditSignedBy',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(auditId) && isAdmin();
+    }
+
+    match /sgm_archive_folders/{folderId} {
+      allow get: if isValidId(folderId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(folderId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmArchiveFolder(incoming()) &&
+        incoming().id == folderId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(folderId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmArchiveFolder(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerId', 'name', 'description', 'category', 'parentId', 'color',
+          'iconKey', 'sortOrder', 'isSystemFolder', 'systemKey', 'createdAtIso',
+          'updatedAtIso', 'syncedToCloud', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(folderId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_archive_files/{fileId} {
+      allow get: if isValidId(fileId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(fileId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmArchiveFile(incoming()) &&
+        incoming().id == fileId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(fileId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmArchiveFile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerId', 'folderId', 'name', 'extension', 'mimeType', 'fileCategory',
+          'sizeBytes', 'chunkCount', 'tankTag', 'otCode', 'notes', 'sourceType',
+          'uploadedByEmail', 'createdAtIso', 'updatedAtIso', 'syncedToCloud',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(fileId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_archive_blobs/{fileId} {
+      allow get: if isValidId(fileId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(fileId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmArchiveBlob(incoming()) &&
+        incoming().id == fileId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(fileId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmArchiveBlob(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fileId', 'mimeType', 'dataBase64',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(fileId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_archive_movements/{movementId} {
+      allow get: if isValidId(movementId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(movementId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmArchiveMovement(incoming()) &&
+        incoming().id == movementId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(movementId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmArchiveMovement(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'timestampIso', 'action', 'title', 'detail',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(movementId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_ot_evidences/{evidenceId} {
+      allow get: if isValidId(evidenceId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(evidenceId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmOtEvidence(incoming()) &&
+        incoming().id == evidenceId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(evidenceId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmOtEvidence(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'otCode', 'tank', 'modality', 'kind', 'title', 'notes', 'mimeType',
+          'sizeBytes', 'createdAtIso', 'imageDataUrl',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(evidenceId) && isAuthorizedProcuraWriter();
     }
   }
 }

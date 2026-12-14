@@ -1,4 +1,5 @@
 import { Modality, TankId } from '../data/activitiesData';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export interface EvidenceRecord {
   id: string;
@@ -70,6 +71,7 @@ export async function saveEvidence(record: EvidenceRecord): Promise<void> {
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error ?? new Error('No se pudo guardar el testigo en almacenamiento local.'));
   });
+  emitLocalStoreChanged('ot_evidences');
 }
 
 export async function deleteEvidence(id: string): Promise<void> {
@@ -81,6 +83,7 @@ export async function deleteEvidence(id: string): Promise<void> {
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error ?? new Error('No se pudo eliminar el testigo.'));
   });
+  emitLocalStoreChanged('ot_evidences');
 }
 
 export async function clearAllEvidences(): Promise<void> {
@@ -94,6 +97,7 @@ export async function clearAllEvidences(): Promise<void> {
       req.onerror = () =>
         reject(req.error ?? new Error('No se pudieron limpiar los testigos locales.'));
     });
+    emitLocalStoreChanged('ot_evidences');
   } catch {
     // Ignore storage clear errors when IndexedDB is unavailable
   }

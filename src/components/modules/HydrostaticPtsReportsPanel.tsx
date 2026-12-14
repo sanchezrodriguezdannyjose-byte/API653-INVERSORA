@@ -46,6 +46,7 @@ import {
   saveHydrostaticReportToArchiver,
   saveHydrostaticReports,
 } from '../../utils/hydrostaticTestReports';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 import { OfficialLogo } from '../OfficialLogo';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -126,6 +127,14 @@ export function HydrostaticPtsReportsPanel({
   useEffect(() => {
     onPopupOpenChange?.(isCreateModalOpen);
   }, [isCreateModalOpen, onPopupOpenChange]);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('hydrostatic_reports')) {
+        setReports(loadHydrostaticReports());
+      }
+    });
+  }, []);
 
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

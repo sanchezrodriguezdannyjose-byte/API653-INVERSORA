@@ -1,5 +1,6 @@
 import { INSTITUTIONAL_META, TankId, WorkOrder } from '../data/activitiesData';
 import { FieldStateMap } from '../types/fieldState';
+import { emitLocalStoreChanged } from '../utils/cloudSyncBus';
 
 export type IncidentSeverity =
   | 'Cuasi-Incidente'
@@ -108,6 +109,7 @@ export function saveSiahoIncidents(items: SiahoIncidentRecord[]): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(SIAHO_INCIDENTS_STORAGE_KEY, JSON.stringify(items));
+    emitLocalStoreChanged('siaho_incidents');
   } catch {
     // Ignore storage quota errors
   }
@@ -139,6 +141,7 @@ export function saveUnsafeActs(items: UnsafeActRecord[]): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(SIAHO_UNSAFE_ACTS_STORAGE_KEY, JSON.stringify(items));
+    emitLocalStoreChanged('siaho_unsafe_acts');
   } catch {
     // Ignore storage quota errors
   }
@@ -170,6 +173,7 @@ export function saveEppInspections(items: EppInspectionRecord[]): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(SIAHO_EPP_STORAGE_KEY, JSON.stringify(items));
+    emitLocalStoreChanged('siaho_epp');
   } catch {
     // Ignore storage quota errors
   }

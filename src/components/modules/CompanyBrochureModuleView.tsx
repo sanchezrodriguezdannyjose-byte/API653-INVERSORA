@@ -54,6 +54,7 @@ import {
   saveBrochureProfile,
   saveBrochureTextOverrides,
 } from '../../utils/brochureDataAndStorage';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 import {
   generateCompanyBrochureDocxBlob,
   generateCompanyBrochurePdfBlob,
@@ -122,6 +123,15 @@ export function CompanyBrochureModuleView() {
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('brochure_config') || keys.includes('workspace_config')) {
+        setProfile(loadBrochureProfile());
+        setTextOverrides(loadBrochureTextOverrides());
+      }
+    });
   }, []);
 
   const mergedActivities = useMemo<BrochureActivitySection[]>(() => {

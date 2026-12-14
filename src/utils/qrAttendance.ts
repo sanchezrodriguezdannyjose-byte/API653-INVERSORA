@@ -1,5 +1,6 @@
 import { INSTITUTIONAL_META, TankId } from '../data/activitiesData';
 import { PersonnelMember } from '../types/personnel';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export type AttendanceStatus = 'En Jornada' | 'Completada';
 export type AttendanceScanMethod = 'QR Cámara' | 'QR Imagen' | 'Manual';
@@ -161,6 +162,7 @@ export function saveAttendanceRecords(records: PersonnelAttendanceRecord[]): voi
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(ATTENDANCE_STORAGE_KEY, JSON.stringify(records));
+    emitLocalStoreChanged('attendance');
   } catch {
     // Ignore storage errors
   }

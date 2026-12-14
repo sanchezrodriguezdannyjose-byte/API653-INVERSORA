@@ -1,3 +1,5 @@
+import { emitLocalStoreChanged } from './cloudSyncBus';
+
 export type ArchiveCategory =
   | 'registros'
   | 'normativa_api'
@@ -1131,6 +1133,7 @@ export async function saveLocalArchiveBlob(fileId: string, blob: Blob): Promise<
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error ?? new Error('Error guardando archivo en el dispositivo.'));
     });
+    emitLocalStoreChanged('archive_blobs');
   } catch {
     // Graceful fallback if IndexedDB is restricted
   }
@@ -1154,6 +1157,29 @@ export async function loadLocalArchiveBlob(fileId: string): Promise<Blob | null>
   }
 }
 
+export async function loadAllLocalArchiveBlobs(): Promise<Array<{ id: string; blob: Blob }>> {
+  try {
+    const idb = await openArchiveBlobDb();
+    return await new Promise<Array<{ id: string; blob: Blob }>>((resolve) => {
+      const tx = idb.transaction(ARCHIVE_BLOB_STORE, 'readonly');
+      const store = tx.objectStore(ARCHIVE_BLOB_STORE);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as Array<{ id?: string; blob?: Blob }> | undefined) ?? [];
+        resolve(
+          rows.filter(
+            (r): r is { id: string; blob: Blob } =>
+              Boolean(r && typeof r.id === 'string' && r.blob instanceof Blob)
+          )
+        );
+      };
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function deleteLocalArchiveBlob(fileId: string): Promise<void> {
   try {
     const idb = await openArchiveBlobDb();
@@ -1164,6 +1190,7 @@ export async function deleteLocalArchiveBlob(fileId: string): Promise<void> {
       req.onsuccess = () => resolve();
       req.onerror = () => resolve();
     });
+    emitLocalStoreChanged('archive_blobs');
   } catch {
     // Ignore IDB delete error
   }
@@ -1174,7 +1201,7 @@ export async function resolveFileBlob(file: ArchiveFileRecord): Promise<Blob | n
 }
 
 // --- LocalStorage + IndexedDB Dual Persistence ---
-function loadDeletedSystemFolderIds(): Set<string> {
+export function loadDeletedSystemFolderIds(): Set<string> {
   try {
     const raw = window.localStorage.getItem(DELETED_FOLDERS_KEY);
     if (!raw) return new Set();
@@ -1188,10 +1215,11 @@ function loadDeletedSystemFolderIds(): Set<string> {
   }
 }
 
-function saveDeletedSystemFolderIds(ids: Set<string>): void {
+export function saveDeletedSystemFolderIds(ids: Set<string>): void {
   const list = Array.from(ids);
   try {
     window.localStorage.setItem(DELETED_FOLDERS_KEY, JSON.stringify(list));
+    emitLocalStoreChanged('workspace_config');
   } catch {
     // Ignore storage error
   }
@@ -1251,6 +1279,7 @@ export function loadLocalArchiveFolders(): ArchiveFolderRecord[] {
 export function saveLocalArchiveFolders(folders: ArchiveFolderRecord[]): void {
   try {
     window.localStorage.setItem(FOLDERS_LOCAL_KEY, JSON.stringify(folders));
+    emitLocalStoreChanged('archive_folders');
   } catch {
     // Ignore quota errors
   }
@@ -1274,6 +1303,7 @@ export function loadLocalArchiveFiles(): ArchiveFileRecord[] {
 export function saveLocalArchiveFiles(files: ArchiveFileRecord[]): void {
   try {
     window.localStorage.setItem(FILES_LOCAL_KEY, JSON.stringify(files));
+    emitLocalStoreChanged('archive_files');
   } catch {
     // Ignore quota errors
   }
@@ -1311,10 +1341,11 @@ export function loadArchiveMovements(): ArchiveMovementRecord[] {
   }
 }
 
-function saveArchiveMovements(list: ArchiveMovementRecord[]): void {
+export function saveArchiveMovements(list: ArchiveMovementRecord[]): void {
   const trimmed = list.slice(0, 200);
   try {
     window.localStorage.setItem(MOVEMENTS_LOCAL_KEY, JSON.stringify(trimmed));
+    emitLocalStoreChanged('archive_movements');
   } catch {
     // Ignore quota errors
   }

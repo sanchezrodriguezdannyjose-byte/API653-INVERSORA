@@ -1,5 +1,6 @@
 import { INSTITUTIONAL_META, TankId } from '../data/activitiesData';
 import { ScadaPhaseId, ScadaTankSimState } from './scadaPlcEngine';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export type ScadaHeatmapZoneId =
   | 'ESPACIO_VAPOR_ATMOSFERA'
@@ -160,6 +161,7 @@ export function saveScadaAlarmHistory(data: Record<TankId, ScadaAlarmHistoryReco
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(SCADA_ALARM_HEATMAP_STORAGE_KEY, JSON.stringify(data));
+    emitLocalStoreChanged('scada_alarms');
   } catch {
     // Ignore storage quota errors cleanly
   }

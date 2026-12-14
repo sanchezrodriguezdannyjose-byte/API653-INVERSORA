@@ -5,6 +5,7 @@ import imgSoldaduraPiso from '../assets/images/brochure_soldadura_piso_179655548
 import imgAlquilerEquipos from '../assets/images/brochure_alquiler_equipos_1796555488575.jpg';
 import imgInstrumentacionTelemetria from '../assets/images/brochure_instrumentacion_telemetria_1796555488417.jpg';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export type BrochureActivityId =
   | 'saneamiento_fosas'
@@ -632,6 +633,7 @@ export function saveBrochureProfile(profile: BrochureProfileConfig): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(BROCHURE_PROFILE_KEY, JSON.stringify(profile));
+    emitLocalStoreChanged('brochure_config');
   } catch {
     // Ignore storage quota errors
   }
@@ -652,6 +654,7 @@ export function saveBrochureTextOverrides(map: BrochureTextOverrideMap): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(BROCHURE_TEXT_OVERRIDES_KEY, JSON.stringify(map));
+    emitLocalStoreChanged('brochure_config');
   } catch {
     // Ignore
   }

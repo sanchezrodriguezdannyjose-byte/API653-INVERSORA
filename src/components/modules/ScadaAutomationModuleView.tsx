@@ -42,6 +42,7 @@ import {
   loadScadaAlarmHistory,
   saveScadaAlarmHistory,
 } from '../../utils/scadaAlarmHeatmap';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 
 type TankSimMap = Record<TankId, ScadaTankSimState>;
 
@@ -147,10 +148,13 @@ export function ScadaAutomationModuleView({ programEpoch = 0 }: ScadaAutomationM
     return () => window.clearInterval(timer);
   }, []);
 
+  const skipNextAlarmSaveRef = useRef(false);
+
   // Sync reset to 0 whenever the system program is re-initialized
   useEffect(() => {
     if (programEpoch === 0) return;
     setFleet(buildInitialFleet());
+    skipNextAlarmSaveRef.current = true;
     setAlarmHistory(loadScadaAlarmHistory());
     setSelectedHeatmapZone(null);
     lastIncidentSigRef.current = buildNullSigMap();
@@ -158,8 +162,21 @@ export function ScadaAutomationModuleView({ programEpoch = 0 }: ScadaAutomationM
 
   // Persist alarm & auto-shutdown history to localStorage whenever updated
   useEffect(() => {
+    if (skipNextAlarmSaveRef.current) {
+      skipNextAlarmSaveRef.current = false;
+      return;
+    }
     saveScadaAlarmHistory(alarmHistory);
   }, [alarmHistory]);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('scada_alarms')) {
+        skipNextAlarmSaveRef.current = true;
+        setAlarmHistory(loadScadaAlarmHistory());
+      }
+    });
+  }, []);
 
   // Edge-triggered capture of real-time alarms / auto-trips across all 8 Guatire tanks
   useEffect(() => {

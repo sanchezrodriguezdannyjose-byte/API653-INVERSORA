@@ -62,6 +62,7 @@ import {
   loadOperationalPackages,
   saveOperationalPackages,
 } from '../../utils/operationalFormatsData';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 import { DesignerCredit } from '../DesignerCredit';
 import { OfficialLogo } from '../OfficialLogo';
 
@@ -258,6 +259,17 @@ export function OperationalFormatsSuite({
 
   useEffect(() => {
     void listAllEvidences().then(setAllEvidences);
+  }, []);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('operational_formats')) {
+        setPackages(loadOperationalPackages());
+      }
+      if (keys.includes('ot_evidences')) {
+        void listAllEvidences().then(setAllEvidences);
+      }
+    });
   }, []);
 
   useEffect(() => {

@@ -1,0 +1,1652 @@
+import {
+  ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { INSTITUTIONAL_META, TankId } from '../data/activitiesData';
+import {
+  CustomActivityRecord,
+  FieldStateMap,
+} from '../types/fieldState';
+import {
+  PersonnelMember,
+  RealHhOverrideMap,
+  loadPersonnelRoster,
+  loadRealHhOverrides,
+  savePersonnelRoster,
+  saveRealHhOverrides,
+} from '../types/personnel';
+import {
+  EppInspectionRecord,
+  SiahoIncidentRecord,
+  UnsafeActRecord,
+  saveEppInspections,
+  saveSiahoIncidents,
+  saveUnsafeActs,
+} from '../types/siaho';
+import {
+  TankApi653EvaluationsMap,
+  createDefaultTankEvaluationsMap,
+  saveTankApi653Evaluations,
+} from '../utils/api653SystemIntegration';
+import {
+  deleteLocalArchiveBlob,
+  loadAllLocalArchiveBlobs,
+  loadArchiveMovements,
+  loadDeletedSystemFolderIds,
+  loadLocalArchiveFiles,
+  loadLocalArchiveFolders,
+  saveArchiveMovements,
+  saveDeletedSystemFolderIds,
+  saveLocalArchiveBlob,
+  saveLocalArchiveFiles,
+  saveLocalArchiveFolders,
+} from '../utils/archiveStorage';
+import {
+  loadBrochureProfile,
+  loadBrochureTextOverrides,
+  saveBrochureProfile,
+  saveBrochureTextOverrides,
+} from '../utils/brochureDataAndStorage';
+import {
+  SgmStoreKey,
+  emitCloudStoreUpdated,
+  runWithoutCloudNotify,
+  runWithoutCloudNotifyAsync,
+  subscribeLocalStoreChanged,
+} from '../utils/cloudSyncBus';
+import {
+  DailyConsumptionLogEntry,
+  loadBitacoraConsumptionLogs,
+  loadMaterialReceiptLogs,
+  loadReplenishmentOrders,
+  saveBitacoraConsumptionLogs,
+  saveMaterialReceiptLogs,
+  saveReplenishmentOrders,
+} from '../utils/consumablesInventory';
+import {
+  SEED_CORRECTIVE_REPORTS,
+  loadCorrectiveReportsHistory,
+  saveCorrectiveReportsHistory,
+} from '../utils/correctiveReportsHistory';
+import {
+  deleteEvidence,
+  listAllEvidences,
+  saveEvidence,
+} from '../utils/evidenceStorage';
+import {
+  SgmTrackedCollectionState,
+  SgmWorkspaceConfigPayload,
+  base64ToBlob,
+  blobToBase64,
+  canonicalJson,
+  createSgmTrackedState,
+  hydrateArchiveBlobFromDoc,
+  hydrateArchiveFileFromDoc,
+  hydrateArchiveFolderFromDoc,
+  hydrateArchiveMovementFromDoc,
+  hydrateAttendanceFromDoc,
+  hydrateConsumableLogFromDoc,
+  hydrateCorrectiveReportFromDoc,
+  hydrateCustomActivityFromDoc,
+  hydrateHydrostaticReportFromDoc,
+  hydrateMaterialReceiptFromDoc,
+  hydrateNormativeProcurementFromDoc,
+  hydrateOperationalFormatFromDoc,
+  hydrateOtEvidenceFromDoc,
+  hydratePersonnelFromDoc,
+  hydrateQaReportFromDoc,
+  hydrateReplenishmentOrderFromDoc,
+  hydrateScadaAlarmTankFromDoc,
+  hydrateSiahoEppFromDoc,
+  hydrateSiahoIncidentFromDoc,
+  hydrateSiahoUnsafeActFromDoc,
+  hydrateTankEvaluationFromDoc,
+  hydrateWorkOrderFromDoc,
+  prepareEvidencesForCloudSync,
+  sanitizeArchiveBlobPayload,
+  sanitizeArchiveFilePayload,
+  sanitizeArchiveFolderPayload,
+  sanitizeArchiveMovementPayload,
+  sanitizeAttendancePayload,
+  sanitizeConsumableLogPayload,
+  sanitizeCorrectiveReportPayload,
+  sanitizeCustomActivityPayload,
+  sanitizeHydrostaticReportPayload,
+  sanitizeMaterialReceiptPayload,
+  sanitizeNormativeProcurementPayload,
+  sanitizeOperationalFormatPayload,
+  sanitizeOtEvidencePayload,
+  sanitizePersonnelPayload,
+  sanitizeQaReportPayload,
+  sanitizeReplenishmentOrderPayload,
+  sanitizeSiahoEppPayload,
+  sanitizeSiahoIncidentPayload,
+  sanitizeSiahoUnsafeActPayload,
+  saveSgmTpmAuditToFirestore,
+  saveSgmWorkspaceConfigToFirestore,
+  subscribeSgmCollection,
+  subscribeSgmTpmAudit,
+  subscribeSgmWorkspaceConfig,
+  syncScadaAlarmsMapToFirestore,
+  syncSgmCollectionDiff,
+  syncTankEvaluationsMapToFirestore,
+  syncWorkOrdersMapToFirestore,
+} from '../utils/firebaseSgmGlobalSync';
+import {
+  loadHydrostaticReports,
+  saveHydrostaticReports,
+} from '../utils/hydrostaticTestReports';
+import {
+  loadOperationalPackages,
+  saveOperationalPackages,
+} from '../utils/operationalFormatsData';
+import {
+  loadNormativeProcurementItems,
+  saveNormativeProcurementItems,
+} from '../utils/procurementNormativeEngine';
+import {
+  QaQualityReportRecord,
+  saveQaQualityReports,
+} from '../utils/qaReportPdf';
+import {
+  PersonnelAttendanceRecord,
+  saveAttendanceRecords,
+} from '../utils/qrAttendance';
+import {
+  ScadaAlarmHistoryRecord,
+  createEmptyScadaAlarmHistory,
+  loadScadaAlarmHistory,
+  saveScadaAlarmHistory,
+} from '../utils/scadaAlarmHeatmap';
+import {
+  loadTpmAuditState,
+  saveTpmAuditState,
+} from '../utils/tpmAuditStorage';
+import {
+  DailyHhOverrideMap,
+  loadDailyHhOverrides,
+  saveDailyHhOverrides,
+} from '../components/modules/KpiTrackingFormatsViews';
+import {
+  BudgetRates,
+  loadBudgetRates,
+  loadProcurementState,
+  saveBudgetRates,
+  saveProcurementState,
+} from '../components/modules/ProcurementBudgetPersonalViews';
+import { ProgramStartState } from '../components/ProgramStartModal';
+import { useProcuraCloud } from './ProcuraCloudContext';
+import { useSgmWorkspace } from './SgmWorkspaceContext';
+
+export type SgmCloudSyncStatus = 'offline' | 'idle' | 'syncing' | 'synced' | 'error';
+
+export interface SgmAppCloudBridge {
+  programStartState: ProgramStartState;
+  hiddenModules: string[];
+  hiddenExtraTiles: string[];
+  customActivities: CustomActivityRecord[];
+  personnelRoster: PersonnelMember[];
+  attendanceRecords: PersonnelAttendanceRecord[];
+  siahoIncidents: SiahoIncidentRecord[];
+  siahoUnsafeActs: UnsafeActRecord[];
+  siahoEppInspections: EppInspectionRecord[];
+  qaReports: QaQualityReportRecord[];
+  tankApi653Evaluations: TankApi653EvaluationsMap;
+  bitacoraLogs: DailyConsumptionLogEntry[];
+  applyRemoteProgramStartState: (next: ProgramStartState) => void;
+  applyRemoteHiddenModules: (next: string[]) => void;
+  applyRemoteHiddenExtraTiles: (next: string[]) => void;
+  applyRemoteCustomActivities: (next: CustomActivityRecord[]) => void;
+  applyRemotePersonnelRoster: (next: PersonnelMember[]) => void;
+  applyRemoteAttendanceRecords: (next: PersonnelAttendanceRecord[]) => void;
+  applyRemoteSiahoIncidents: (next: SiahoIncidentRecord[]) => void;
+  applyRemoteSiahoUnsafeActs: (next: UnsafeActRecord[]) => void;
+  applyRemoteSiahoEppInspections: (next: EppInspectionRecord[]) => void;
+  applyRemoteQaReports: (next: QaQualityReportRecord[]) => void;
+  applyRemoteTankApi653Evaluations: (next: TankApi653EvaluationsMap) => void;
+  applyRemoteBitacoraLogs: (next: DailyConsumptionLogEntry[]) => void;
+}
+
+export interface SgmGlobalCloudContextValue {
+  syncStatus: SgmCloudSyncStatus;
+  lastSyncedAtIso: string | null;
+  lastRemoteEditor: string | null;
+  pendingCount: number;
+  cloudError: string | null;
+  forceSyncNow: () => Promise<void>;
+  registerAppBridge: (bridge: SgmAppCloudBridge | null) => void;
+}
+
+const SgmGlobalCloudContext = createContext<SgmGlobalCloudContextValue | null>(null);
+
+function normalizeWorkspaceSyncKey(key: SgmStoreKey): SgmStoreKey {
+  if (
+    key === 'procurement_map' ||
+    key === 'budget_rates' ||
+    key === 'real_hh_overrides' ||
+    key === 'daily_hh_overrides' ||
+    key === 'brochure_config'
+  ) {
+    return 'workspace_config';
+  }
+  return key;
+}
+
+const WORKSPACE_CONFIG_MIRROR_KEYS: SgmStoreKey[] = [
+  'workspace_config',
+  'procurement_map',
+  'budget_rates',
+  'real_hh_overrides',
+  'daily_hh_overrides',
+  'brochure_config',
+];
+
+function getDefaultProgramStartState(): ProgramStartState {
+  return {
+    isStarted: false,
+    startDate: INSTITUTIONAL_META.inicioCampana,
+    startedAt: null,
+  };
+}
+
+export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }) {
+  const {
+    authReady,
+    isAuthorizedOnline,
+    canWriteOnline,
+    isAdminOnline,
+    member,
+    actor,
+  } = useProcuraCloud();
+  const { fieldStateMap, replaceFieldStateMap } = useSgmWorkspace();
+
+  const [syncStatus, setSyncStatus] = useState<SgmCloudSyncStatus>('offline');
+  const [lastSyncedAtIso, setLastSyncedAtIso] = useState<string | null>(null);
+  const [lastRemoteEditor, setLastRemoteEditor] = useState<string | null>(null);
+  const [pendingCount, setPendingCount] = useState<number>(0);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+
+  const bridgeRef = useRef<SgmAppCloudBridge | null>(null);
+  const fieldStateMapRef = useRef<FieldStateMap>(fieldStateMap);
+  const replaceFieldStateMapRef = useRef(replaceFieldStateMap);
+  const canWriteOnlineRef = useRef(canWriteOnline);
+  const isAdminOnlineRef = useRef(isAdminOnline);
+  const actorRef = useRef(actor);
+
+  useEffect(() => {
+    fieldStateMapRef.current = fieldStateMap;
+  }, [fieldStateMap]);
+
+  useEffect(() => {
+    replaceFieldStateMapRef.current = replaceFieldStateMap;
+  }, [replaceFieldStateMap]);
+
+  useEffect(() => {
+    canWriteOnlineRef.current = canWriteOnline;
+    isAdminOnlineRef.current = isAdminOnline;
+    actorRef.current = actor;
+  }, [canWriteOnline, isAdminOnline, actor]);
+
+  // Tracked states for all collections
+  const trackedRef = useRef({
+    work_orders: createSgmTrackedState(),
+    custom_activities: createSgmTrackedState(),
+    personnel: createSgmTrackedState(),
+    attendance: createSgmTrackedState(),
+    siaho_incidents: createSgmTrackedState(),
+    siaho_unsafe_acts: createSgmTrackedState(),
+    siaho_epp: createSgmTrackedState(),
+    tank_evaluations: createSgmTrackedState(),
+    qa_reports: createSgmTrackedState(),
+    operational_formats: createSgmTrackedState(),
+    scada_alarms: createSgmTrackedState(),
+    consumable_logs: createSgmTrackedState(),
+    replenishment_orders: createSgmTrackedState(),
+    material_receipts: createSgmTrackedState(),
+    normative_procurement: createSgmTrackedState(),
+    corrective_reports: createSgmTrackedState(),
+    hydrostatic_reports: createSgmTrackedState(),
+    archive_folders: createSgmTrackedState(),
+    archive_files: createSgmTrackedState(),
+    archive_blobs: createSgmTrackedState(),
+    archive_movements: createSgmTrackedState(),
+    ot_evidences: createSgmTrackedState(),
+  });
+
+  const workspaceConfigInCloudRef = useRef(false);
+  const workspaceConfigFpRef = useRef<string | null>(null);
+  const tpmAuditInCloudRef = useRef(false);
+  const tpmAuditFpRef = useRef<string | null>(null);
+
+  // Fingerprints of last hydrated/pushed React-level values to avoid echo loops
+  const lastReactFpsRef = useRef<Map<string, string>>(new Map());
+  const remoteHydratingKeysRef = useRef<Set<string>>(new Set());
+
+  const previousEvidenceCloudIdsRef = useRef<Set<string>>(new Set());
+  const previousArchiveBlobCloudIdsRef = useRef<Set<string>>(new Set());
+
+  const dirtyKeysRef = useRef<Set<SgmStoreKey>>(new Set());
+  const flushTimerRef = useRef<number | null>(null);
+  const flushingPromiseRef = useRef<Promise<void> | null>(null);
+  const initialConnectSeededRef = useRef(false);
+
+  const isCloudActive = Boolean(authReady && isAuthorizedOnline && member?.uid);
+
+  const buildCurrentWorkspaceConfigPayload = useCallback((): SgmWorkspaceConfigPayload => {
+    const bridge = bridgeRef.current;
+    return {
+      programStartState: bridge?.programStartState ?? getDefaultProgramStartState(),
+      hiddenModules: bridge?.hiddenModules ?? [],
+      hiddenExtraTiles: bridge?.hiddenExtraTiles ?? [],
+      realHhOverrides: loadRealHhOverrides(),
+      dailyHhOverrides: loadDailyHhOverrides(),
+      procurementMap: loadProcurementState(),
+      budgetRates: loadBudgetRates(),
+      brochureProfile: loadBrochureProfile(),
+      brochureTextOverrides: loadBrochureTextOverrides(),
+      archiveDeletedSystemFolderIds: Array.from(loadDeletedSystemFolderIds()),
+    };
+  }, []);
+
+  const syncSingleStoreKey = useCallback(
+    async (rawKey: SgmStoreKey) => {
+      const key = normalizeWorkspaceSyncKey(rawKey);
+      const currentActor = actorRef.current;
+      if (!canWriteOnlineRef.current || !currentActor) return;
+      const isAdmin = isAdminOnlineRef.current;
+      const bridge = bridgeRef.current;
+      const t = trackedRef.current;
+
+      switch (key) {
+        case 'workspace_config': {
+          const payload = buildCurrentWorkspaceConfigPayload();
+          const fp = await saveSgmWorkspaceConfigToFirestore(
+            payload,
+            currentActor,
+            workspaceConfigInCloudRef.current
+          );
+          workspaceConfigInCloudRef.current = true;
+          workspaceConfigFpRef.current = fp;
+          break;
+        }
+        case 'work_orders': {
+          await syncWorkOrdersMapToFirestore(
+            fieldStateMapRef.current,
+            t.work_orders,
+            currentActor,
+            isAdmin
+          );
+          break;
+        }
+        case 'custom_activities': {
+          const items = bridge?.customActivities ?? [];
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_custom_activities',
+            items,
+            tracked: t.custom_activities,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeCustomActivityPayload,
+          });
+          break;
+        }
+        case 'personnel': {
+          const items = bridge?.personnelRoster ?? loadPersonnelRoster();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_personnel',
+            items,
+            tracked: t.personnel,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizePersonnelPayload,
+          });
+          break;
+        }
+        case 'attendance': {
+          const items = bridge?.attendanceRecords ?? [];
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_attendance',
+            items,
+            tracked: t.attendance,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeAttendancePayload,
+          });
+          break;
+        }
+        case 'siaho_incidents': {
+          const items = bridge?.siahoIncidents ?? [];
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_siaho_incidents',
+            items,
+            tracked: t.siaho_incidents,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeSiahoIncidentPayload,
+          });
+          break;
+        }
+        case 'siaho_unsafe_acts': {
+          const items = bridge?.siahoUnsafeActs ?? [];
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_siaho_unsafe_acts',
+            items,
+            tracked: t.siaho_unsafe_acts,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeSiahoUnsafeActPayload,
+          });
+          break;
+        }
+        case 'siaho_epp': {
+          const items = bridge?.siahoEppInspections ?? [];
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_siaho_epp',
+            items,
+            tracked: t.siaho_epp,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeSiahoEppPayload,
+          });
+          break;
+        }
+        case 'tank_evaluations': {
+          const map = bridge?.tankApi653Evaluations ?? createDefaultTankEvaluationsMap();
+          await syncTankEvaluationsMapToFirestore(map, t.tank_evaluations, currentActor);
+          break;
+        }
+        case 'qa_reports': {
+          const items = bridge?.qaReports ?? [];
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_qa_reports',
+            items,
+            tracked: t.qa_reports,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeQaReportPayload,
+          });
+          break;
+        }
+        case 'operational_formats': {
+          const items = loadOperationalPackages();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_operational_formats',
+            items,
+            tracked: t.operational_formats,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeOperationalFormatPayload,
+          });
+          break;
+        }
+        case 'scada_alarms': {
+          const map = loadScadaAlarmHistory();
+          await syncScadaAlarmsMapToFirestore(map, t.scada_alarms, currentActor);
+          break;
+        }
+        case 'consumable_logs': {
+          const items = bridge?.bitacoraLogs ?? loadBitacoraConsumptionLogs();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_consumable_logs',
+            items,
+            tracked: t.consumable_logs,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeConsumableLogPayload,
+          });
+          break;
+        }
+        case 'replenishment_orders': {
+          const items = loadReplenishmentOrders();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_replenishment_orders',
+            items,
+            tracked: t.replenishment_orders,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeReplenishmentOrderPayload,
+          });
+          break;
+        }
+        case 'material_receipts': {
+          const items = loadMaterialReceiptLogs();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_material_receipts',
+            items,
+            tracked: t.material_receipts,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeMaterialReceiptPayload,
+          });
+          break;
+        }
+        case 'normative_procurement': {
+          const items = loadNormativeProcurementItems();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_normative_procurement',
+            items,
+            tracked: t.normative_procurement,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeNormativeProcurementPayload,
+          });
+          break;
+        }
+        case 'corrective_reports': {
+          const items = loadCorrectiveReportsHistory();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_corrective_reports',
+            items,
+            tracked: t.corrective_reports,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeCorrectiveReportPayload,
+          });
+          break;
+        }
+        case 'hydrostatic_reports': {
+          const items = loadHydrostaticReports();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_hydrostatic_reports',
+            items,
+            tracked: t.hydrostatic_reports,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeHydrostaticReportPayload,
+          });
+          break;
+        }
+        case 'tpm_audit': {
+          const roster = bridge?.personnelRoster ?? loadPersonnelRoster();
+          const audit = loadTpmAuditState(roster);
+          const fp = await saveSgmTpmAuditToFirestore(
+            audit,
+            currentActor,
+            tpmAuditInCloudRef.current
+          );
+          tpmAuditInCloudRef.current = true;
+          tpmAuditFpRef.current = fp;
+          break;
+        }
+        case 'archive_folders': {
+          const items = loadLocalArchiveFolders();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_archive_folders',
+            items,
+            tracked: t.archive_folders,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeArchiveFolderPayload,
+          });
+          break;
+        }
+        case 'archive_files': {
+          const items = loadLocalArchiveFiles();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_archive_files',
+            items,
+            tracked: t.archive_files,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeArchiveFilePayload,
+          });
+          break;
+        }
+        case 'archive_blobs': {
+          const blobs = await loadAllLocalArchiveBlobs();
+          const cloudEligible: Array<{
+            fileId: string;
+            mimeType: string;
+            dataBase64: string;
+          }> = [];
+          for (const row of blobs) {
+            if (row.blob.size > 540_000) continue;
+            const b64 = await blobToBase64(row.blob);
+            if (!b64 || b64.length > 760_000) continue;
+            cloudEligible.push({
+              fileId: row.id,
+              mimeType: row.blob.type || 'application/octet-stream',
+              dataBase64: b64,
+            });
+          }
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_archive_blobs',
+            items: cloudEligible,
+            tracked: t.archive_blobs,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeArchiveBlobPayload,
+          });
+          break;
+        }
+        case 'archive_movements': {
+          const items = loadArchiveMovements();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_archive_movements',
+            items,
+            tracked: t.archive_movements,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeArchiveMovementPayload,
+          });
+          break;
+        }
+        case 'ot_evidences': {
+          const allLocal = await listAllEvidences();
+          const cloudItems = await prepareEvidencesForCloudSync(allLocal);
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_ot_evidences',
+            items: cloudItems,
+            tracked: t.ot_evidences,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeOtEvidencePayload,
+          });
+          break;
+        }
+      }
+    },
+    [buildCurrentWorkspaceConfigPayload]
+  );
+
+  const flushDirtyQueue = useCallback(async () => {
+    if (!canWriteOnlineRef.current || !actorRef.current) return;
+    if (dirtyKeysRef.current.size === 0) return;
+
+    if (flushingPromiseRef.current) {
+      await flushingPromiseRef.current;
+      if (dirtyKeysRef.current.size === 0) return;
+    }
+
+    const keysToSync = Array.from(dirtyKeysRef.current);
+    dirtyKeysRef.current.clear();
+    setPendingCount(0);
+    setSyncStatus('syncing');
+
+    const run = (async () => {
+      try {
+        for (const key of keysToSync) {
+          await syncSingleStoreKey(key);
+        }
+        setCloudError(null);
+        setLastSyncedAtIso(new Date().toISOString());
+        setSyncStatus('synced');
+      } catch (err) {
+        keysToSync.forEach((k) => dirtyKeysRef.current.add(k));
+        setPendingCount(dirtyKeysRef.current.size);
+        setSyncStatus('error');
+        setCloudError(
+          err instanceof Error
+            ? err.message
+            : 'Error sincronizando cambios automáticos en la nube.'
+        );
+      }
+    })();
+
+    flushingPromiseRef.current = run;
+    try {
+      await run;
+    } finally {
+      flushingPromiseRef.current = null;
+    }
+  }, [syncSingleStoreKey]);
+
+  const queueDirtyKeys = useCallback(
+    (keys: SgmStoreKey[], immediate = false) => {
+      if (!canWriteOnlineRef.current) return;
+      keys.forEach((raw) => {
+        dirtyKeysRef.current.add(normalizeWorkspaceSyncKey(raw));
+      });
+      setPendingCount(dirtyKeysRef.current.size);
+
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+
+      if (immediate) {
+        void flushDirtyQueue();
+        return;
+      }
+
+      flushTimerRef.current = window.setTimeout(() => {
+        flushTimerRef.current = null;
+        void flushDirtyQueue();
+      }, 650);
+    },
+    [flushDirtyQueue]
+  );
+
+  const forceSyncNow = useCallback(async () => {
+    if (!canWriteOnlineRef.current || !actorRef.current) return;
+    const allKeys: SgmStoreKey[] = [
+      'workspace_config',
+      'work_orders',
+      'custom_activities',
+      'personnel',
+      'attendance',
+      'siaho_incidents',
+      'siaho_unsafe_acts',
+      'siaho_epp',
+      'tank_evaluations',
+      'qa_reports',
+      'operational_formats',
+      'scada_alarms',
+      'consumable_logs',
+      'replenishment_orders',
+      'material_receipts',
+      'normative_procurement',
+      'corrective_reports',
+      'hydrostatic_reports',
+      'tpm_audit',
+      'archive_folders',
+      'archive_files',
+      'archive_blobs',
+      'archive_movements',
+      'ot_evidences',
+    ];
+    allKeys.forEach((k) => dirtyKeysRef.current.add(k));
+    if (flushTimerRef.current) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    await flushDirtyQueue();
+  }, [flushDirtyQueue]);
+
+  // Listen to all standalone store mutations (formats, archive, evidences, corrective, etc.)
+  useEffect(() => {
+    return subscribeLocalStoreChanged((storeKey) => {
+      if (!canWriteOnlineRef.current) return;
+      queueDirtyKeys([storeKey]);
+    });
+  }, [queueDirtyKeys]);
+
+  // Flush pending cloud writes when user switches tab / closes window
+  useEffect(() => {
+    const handleBackgroundFlush = () => {
+      if (dirtyKeysRef.current.size > 0 && canWriteOnlineRef.current) {
+        if (flushTimerRef.current) {
+          window.clearTimeout(flushTimerRef.current);
+          flushTimerRef.current = null;
+        }
+        void flushDirtyQueue();
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        handleBackgroundFlush();
+      }
+    };
+    window.addEventListener('pagehide', handleBackgroundFlush);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', handleBackgroundFlush);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [flushDirtyQueue]);
+
+  // Watch SgmWorkspace fieldStateMap changes & push diffs to sgm_work_orders
+  useEffect(() => {
+    const fp = canonicalJson(fieldStateMap);
+    const prevFp = lastReactFpsRef.current.get('work_orders');
+    if (prevFp === fp) return;
+    lastReactFpsRef.current.set('work_orders', fp);
+
+    if (remoteHydratingKeysRef.current.has('work_orders')) {
+      remoteHydratingKeysRef.current.delete('work_orders');
+      return;
+    }
+    if (initialConnectSeededRef.current && canWriteOnlineRef.current) {
+      queueDirtyKeys(['work_orders']);
+    }
+  }, [fieldStateMap, queueDirtyKeys]);
+
+  const registerAppBridge = useCallback(
+    (nextBridge: SgmAppCloudBridge | null) => {
+      bridgeRef.current = nextBridge;
+      if (!nextBridge) return;
+
+      const checks: Array<{ key: SgmStoreKey; fp: string }> = [
+        {
+          key: 'workspace_config',
+          fp: canonicalJson({
+            programStartState: nextBridge.programStartState,
+            hiddenModules: nextBridge.hiddenModules,
+            hiddenExtraTiles: nextBridge.hiddenExtraTiles,
+          }),
+        },
+        { key: 'custom_activities', fp: canonicalJson(nextBridge.customActivities) },
+        { key: 'personnel', fp: canonicalJson(nextBridge.personnelRoster) },
+        { key: 'attendance', fp: canonicalJson(nextBridge.attendanceRecords) },
+        { key: 'siaho_incidents', fp: canonicalJson(nextBridge.siahoIncidents) },
+        { key: 'siaho_unsafe_acts', fp: canonicalJson(nextBridge.siahoUnsafeActs) },
+        { key: 'siaho_epp', fp: canonicalJson(nextBridge.siahoEppInspections) },
+        { key: 'qa_reports', fp: canonicalJson(nextBridge.qaReports) },
+        { key: 'tank_evaluations', fp: canonicalJson(nextBridge.tankApi653Evaluations) },
+        { key: 'consumable_logs', fp: canonicalJson(nextBridge.bitacoraLogs) },
+      ];
+
+      const changedKeys: SgmStoreKey[] = [];
+      checks.forEach(({ key, fp }) => {
+        const prev = lastReactFpsRef.current.get(key);
+        if (prev === undefined) {
+          lastReactFpsRef.current.set(key, fp);
+          return;
+        }
+        if (prev !== fp) {
+          lastReactFpsRef.current.set(key, fp);
+          if (remoteHydratingKeysRef.current.has(key)) {
+            remoteHydratingKeysRef.current.delete(key);
+            return;
+          }
+          changedKeys.push(key);
+        }
+      });
+
+      if (changedKeys.length > 0 && initialConnectSeededRef.current && canWriteOnlineRef.current) {
+        queueDirtyKeys(changedKeys);
+      }
+    },
+    [queueDirtyKeys]
+  );
+
+  // Master Firestore Real-Time Listeners for all 24 SGM Collections
+  useEffect(() => {
+    if (!isCloudActive) {
+      initialConnectSeededRef.current = false;
+      setSyncStatus('offline');
+      return;
+    }
+
+    setSyncStatus('idle');
+    setCloudError(null);
+    initialConnectSeededRef.current = true;
+
+    const recordSynced = (editorName: string | null) => {
+      if (editorName) setLastRemoteEditor(editorName);
+      setLastSyncedAtIso(new Date().toISOString());
+      setSyncStatus((prev) => (prev === 'syncing' ? prev : 'synced'));
+    };
+
+    const scheduleSeedIfWritable = (key: SgmStoreKey) => {
+      if (!canWriteOnlineRef.current) return;
+      window.setTimeout(() => {
+        queueDirtyKeys([key]);
+      }, 150);
+    };
+
+    const unsubscribers: Array<() => void> = [];
+    const t = trackedRef.current;
+
+    // 1. sgm_workspace_config
+    unsubscribers.push(
+      subscribeSgmWorkspaceConfig({
+        onData: (config, meta) => {
+          workspaceConfigInCloudRef.current = meta.exists;
+          if (!meta.exists || !config) {
+            scheduleSeedIfWritable('workspace_config');
+            return;
+          }
+          if (meta.fingerprint && workspaceConfigFpRef.current === meta.fingerprint) {
+            return;
+          }
+          workspaceConfigFpRef.current = meta.fingerprint;
+
+          const bridge = bridgeRef.current;
+          const nextBridgeFp = canonicalJson({
+            programStartState: config.programStartState,
+            hiddenModules: config.hiddenModules,
+            hiddenExtraTiles: config.hiddenExtraTiles,
+          });
+
+          runWithoutCloudNotify(() => {
+            saveRealHhOverrides(config.realHhOverrides);
+            saveDailyHhOverrides(config.dailyHhOverrides as DailyHhOverrideMap);
+            saveProcurementState(config.procurementMap);
+            saveBudgetRates(config.budgetRates as BudgetRates);
+            saveBrochureProfile(config.brochureProfile);
+            saveBrochureTextOverrides(config.brochureTextOverrides);
+            saveDeletedSystemFolderIds(new Set(config.archiveDeletedSystemFolderIds));
+          });
+
+          if (bridge) {
+            const currFp = lastReactFpsRef.current.get('workspace_config');
+            if (currFp !== nextBridgeFp) {
+              remoteHydratingKeysRef.current.add('workspace_config');
+              lastReactFpsRef.current.set('workspace_config', nextBridgeFp);
+              bridge.applyRemoteProgramStartState(config.programStartState);
+              bridge.applyRemoteHiddenModules(config.hiddenModules);
+              bridge.applyRemoteHiddenExtraTiles(config.hiddenExtraTiles);
+            }
+          }
+
+          emitCloudStoreUpdated([...WORKSPACE_CONFIG_MIRROR_KEYS, 'archive_folders']);
+          recordSynced(meta.lastEditorName);
+        },
+        onError: (err) => setCloudError(err instanceof Error ? err.message : 'Error workspace'),
+      })
+    );
+
+    // 2. sgm_work_orders
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_work_orders',
+        tracked: t.work_orders,
+        fromFirestore: hydrateWorkOrderFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (Object.keys(fieldStateMapRef.current).length > 0) {
+              scheduleSeedIfWritable('work_orders');
+            }
+            return;
+          }
+          const nextMap: FieldStateMap = {};
+          items.forEach(({ otCode, state }) => {
+            nextMap[otCode] = state;
+          });
+          const nextFp = canonicalJson(nextMap);
+          const currFp = canonicalJson(fieldStateMapRef.current);
+          if (nextFp !== currFp) {
+            remoteHydratingKeysRef.current.add('work_orders');
+            lastReactFpsRef.current.set('work_orders', nextFp);
+            replaceFieldStateMapRef.current(nextMap);
+            emitCloudStoreUpdated(['work_orders']);
+          }
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 3. sgm_custom_activities
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_custom_activities',
+        tracked: t.custom_activities,
+        fromFirestore: hydrateCustomActivityFromDoc,
+        onData: (items, meta) => {
+          const bridge = bridgeRef.current;
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if ((bridge?.customActivities.length ?? 0) > 0) {
+              scheduleSeedIfWritable('custom_activities');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => a.code.localeCompare(b.code));
+          const nextFp = canonicalJson(sorted);
+          if (bridge && lastReactFpsRef.current.get('custom_activities') !== nextFp) {
+            remoteHydratingKeysRef.current.add('custom_activities');
+            lastReactFpsRef.current.set('custom_activities', nextFp);
+            bridge.applyRemoteCustomActivities(sorted);
+            emitCloudStoreUpdated(['custom_activities']);
+          }
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 4. sgm_personnel
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_personnel',
+        tracked: t.personnel,
+        fromFirestore: hydratePersonnelFromDoc,
+        onData: (items, meta) => {
+          const bridge = bridgeRef.current;
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if ((bridge?.personnelRoster.length ?? loadPersonnelRoster().length) > 0) {
+              scheduleSeedIfWritable('personnel');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => a.fullName.localeCompare(b.fullName, 'es'));
+          const nextFp = canonicalJson(sorted);
+          runWithoutCloudNotify(() => savePersonnelRoster(sorted));
+          if (bridge && lastReactFpsRef.current.get('personnel') !== nextFp) {
+            remoteHydratingKeysRef.current.add('personnel');
+            lastReactFpsRef.current.set('personnel', nextFp);
+            bridge.applyRemotePersonnelRoster(sorted);
+          }
+          emitCloudStoreUpdated(['personnel']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 5. sgm_attendance
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_attendance',
+        tracked: t.attendance,
+        isTerminalDoc: (raw) => raw.status === 'Completada',
+        fromFirestore: hydrateAttendanceFromDoc,
+        onData: (items, meta) => {
+          const bridge = bridgeRef.current;
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if ((bridge?.attendanceRecords.length ?? 0) > 0) {
+              scheduleSeedIfWritable('attendance');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.checkInAt.localeCompare(a.checkInAt));
+          const nextFp = canonicalJson(sorted);
+          runWithoutCloudNotify(() => saveAttendanceRecords(sorted));
+          if (bridge && lastReactFpsRef.current.get('attendance') !== nextFp) {
+            remoteHydratingKeysRef.current.add('attendance');
+            lastReactFpsRef.current.set('attendance', nextFp);
+            bridge.applyRemoteAttendanceRecords(sorted);
+          }
+          emitCloudStoreUpdated(['attendance']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 6. sgm_siaho_incidents
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_siaho_incidents',
+        tracked: t.siaho_incidents,
+        isTerminalDoc: (raw) => raw.status === 'Cerrado',
+        fromFirestore: hydrateSiahoIncidentFromDoc,
+        onData: (items, meta) => {
+          const bridge = bridgeRef.current;
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if ((bridge?.siahoIncidents.length ?? 0) > 0) {
+              scheduleSeedIfWritable('siaho_incidents');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          const nextFp = canonicalJson(sorted);
+          runWithoutCloudNotify(() => saveSiahoIncidents(sorted));
+          if (bridge && lastReactFpsRef.current.get('siaho_incidents') !== nextFp) {
+            remoteHydratingKeysRef.current.add('siaho_incidents');
+            lastReactFpsRef.current.set('siaho_incidents', nextFp);
+            bridge.applyRemoteSiahoIncidents(sorted);
+          }
+          emitCloudStoreUpdated(['siaho_incidents']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 7. sgm_siaho_unsafe_acts
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_siaho_unsafe_acts',
+        tracked: t.siaho_unsafe_acts,
+        isTerminalDoc: (raw) => raw.status === 'Corregido',
+        fromFirestore: hydrateSiahoUnsafeActFromDoc,
+        onData: (items, meta) => {
+          const bridge = bridgeRef.current;
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if ((bridge?.siahoUnsafeActs.length ?? 0) > 0) {
+              scheduleSeedIfWritable('siaho_unsafe_acts');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          const nextFp = canonicalJson(sorted);
+          runWithoutCloudNotify(() => saveUnsafeActs(sorted));
+          if (bridge && lastReactFpsRef.current.get('siaho_unsafe_acts') !== nextFp) {
+            remoteHydratingKeysRef.current.add('siaho_unsafe_acts');
+            lastReactFpsRef.current.set('siaho_unsafe_acts', nextFp);
+            bridge.applyRemoteSiahoUnsafeActs(sorted);
+          }
+          emitCloudStoreUpdated(['siaho_unsafe_acts']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 8. sgm_siaho_epp
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_siaho_epp',
+        tracked: t.siaho_epp,
+        fromFirestore: hydrateSiahoEppFromDoc,
+        onData: (items, meta) => {
+          const bridge = bridgeRef.current;
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if ((bridge?.siahoEppInspections.length ?? 0) > 0) {
+              scheduleSeedIfWritable('siaho_epp');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          const nextFp = canonicalJson(sorted);
+          runWithoutCloudNotify(() => saveEppInspections(sorted));
+          if (bridge && lastReactFpsRef.current.get('siaho_epp') !== nextFp) {
+            remoteHydratingKeysRef.current.add('siaho_epp');
+            lastReactFpsRef.current.set('siaho_epp', nextFp);
+            bridge.applyRemoteSiahoEppInspections(sorted);
+          }
+          emitCloudStoreUpdated(['siaho_epp']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 9. sgm_tank_evaluations
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_tank_evaluations',
+        tracked: t.tank_evaluations,
+        fromFirestore: hydrateTankEvaluationFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            scheduleSeedIfWritable('tank_evaluations');
+            return;
+          }
+          const nextMap = createDefaultTankEvaluationsMap();
+          items.forEach((rec) => {
+            nextMap[rec.tankId] = rec;
+          });
+          const nextFp = canonicalJson(nextMap);
+          runWithoutCloudNotify(() => saveTankApi653Evaluations(nextMap));
+          const bridge = bridgeRef.current;
+          if (bridge && lastReactFpsRef.current.get('tank_evaluations') !== nextFp) {
+            remoteHydratingKeysRef.current.add('tank_evaluations');
+            lastReactFpsRef.current.set('tank_evaluations', nextFp);
+            bridge.applyRemoteTankApi653Evaluations(nextMap);
+          }
+          emitCloudStoreUpdated(['tank_evaluations']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 10. sgm_qa_reports
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_qa_reports',
+        tracked: t.qa_reports,
+        fromFirestore: hydrateQaReportFromDoc,
+        onData: (items, meta) => {
+          const bridge = bridgeRef.current;
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if ((bridge?.qaReports.length ?? 0) > 0) {
+              scheduleSeedIfWritable('qa_reports');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.generatedAt.localeCompare(a.generatedAt));
+          const nextFp = canonicalJson(sorted);
+          runWithoutCloudNotify(() => saveQaQualityReports(sorted));
+          if (bridge && lastReactFpsRef.current.get('qa_reports') !== nextFp) {
+            remoteHydratingKeysRef.current.add('qa_reports');
+            lastReactFpsRef.current.set('qa_reports', nextFp);
+            bridge.applyRemoteQaReports(sorted);
+          }
+          emitCloudStoreUpdated(['qa_reports']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 11. sgm_operational_formats
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_operational_formats',
+        tracked: t.operational_formats,
+        fromFirestore: hydrateOperationalFormatFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadOperationalPackages().length > 0) {
+              scheduleSeedIfWritable('operational_formats');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          runWithoutCloudNotify(() => saveOperationalPackages(sorted));
+          emitCloudStoreUpdated(['operational_formats']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 12. sgm_scada_alarms
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_scada_alarms',
+        tracked: t.scada_alarms,
+        fromFirestore: hydrateScadaAlarmTankFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            scheduleSeedIfWritable('scada_alarms');
+            return;
+          }
+          const nextMap: Record<TankId, ScadaAlarmHistoryRecord[]> =
+            createEmptyScadaAlarmHistory();
+          items.forEach(({ tankId, records }) => {
+            nextMap[tankId] = records;
+          });
+          runWithoutCloudNotify(() => saveScadaAlarmHistory(nextMap));
+          emitCloudStoreUpdated(['scada_alarms']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 13. sgm_consumable_logs
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_consumable_logs',
+        tracked: t.consumable_logs,
+        fromFirestore: hydrateConsumableLogFromDoc,
+        onData: (items, meta) => {
+          const bridge = bridgeRef.current;
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if ((bridge?.bitacoraLogs.length ?? loadBitacoraConsumptionLogs().length) > 0) {
+              scheduleSeedIfWritable('consumable_logs');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          const nextFp = canonicalJson(sorted);
+          runWithoutCloudNotify(() => saveBitacoraConsumptionLogs(sorted));
+          if (bridge && lastReactFpsRef.current.get('consumable_logs') !== nextFp) {
+            remoteHydratingKeysRef.current.add('consumable_logs');
+            lastReactFpsRef.current.set('consumable_logs', nextFp);
+            bridge.applyRemoteBitacoraLogs(sorted);
+          }
+          emitCloudStoreUpdated(['consumable_logs']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 14. sgm_replenishment_orders
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_replenishment_orders',
+        tracked: t.replenishment_orders,
+        isTerminalDoc: (raw) => raw.status === 'Recibida',
+        fromFirestore: hydrateReplenishmentOrderFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadReplenishmentOrders().length > 0) {
+              scheduleSeedIfWritable('replenishment_orders');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          runWithoutCloudNotify(() => saveReplenishmentOrders(sorted));
+          emitCloudStoreUpdated(['replenishment_orders']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 15. sgm_material_receipts
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_material_receipts',
+        tracked: t.material_receipts,
+        fromFirestore: hydrateMaterialReceiptFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadMaterialReceiptLogs().length > 0) {
+              scheduleSeedIfWritable('material_receipts');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
+          runWithoutCloudNotify(() => saveMaterialReceiptLogs(sorted));
+          emitCloudStoreUpdated(['material_receipts']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 16. sgm_normative_procurement
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_normative_procurement',
+        tracked: t.normative_procurement,
+        fromFirestore: (docId, raw) => {
+          const localMap = new Map(
+            loadNormativeProcurementItems().map((item) => [item.id, item])
+          );
+          return hydrateNormativeProcurementFromDoc(docId, raw, localMap);
+        },
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadNormativeProcurementItems().length > 0) {
+              scheduleSeedIfWritable('normative_procurement');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => a.code.localeCompare(b.code));
+          runWithoutCloudNotify(() => saveNormativeProcurementItems(sorted));
+          emitCloudStoreUpdated(['normative_procurement']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 17. sgm_corrective_reports
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_corrective_reports',
+        tracked: t.corrective_reports,
+        fromFirestore: hydrateCorrectiveReportFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadCorrectiveReportsHistory().length > 0) {
+              scheduleSeedIfWritable('corrective_reports');
+            }
+            return;
+          }
+          const localById = new Map(
+            loadCorrectiveReportsHistory().map((r) => [r.id, r])
+          );
+          const remoteById = new Map(items.map((r) => [r.id, r]));
+          const hasMissingOrOutdatedSeed = SEED_CORRECTIVE_REPORTS.some((seed) => {
+            const remote = remoteById.get(seed.id);
+            if (!remote) return true;
+            return (
+              seed.seedVersion !== undefined &&
+              (remote.seedVersion ?? 1) < seed.seedVersion
+            );
+          });
+          const merged = items
+            .map((remote) => {
+              const local = localById.get(remote.id);
+              return local?.pdfDataUrl && !remote.pdfDataUrl
+                ? { ...remote, pdfDataUrl: local.pdfDataUrl }
+                : remote;
+            })
+            .sort((a, b) => b.dateYmd.localeCompare(a.dateYmd));
+          runWithoutCloudNotify(() => saveCorrectiveReportsHistory(merged));
+          if (hasMissingOrOutdatedSeed) {
+            scheduleSeedIfWritable('corrective_reports');
+          }
+          emitCloudStoreUpdated(['corrective_reports']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 18. sgm_hydrostatic_reports
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_hydrostatic_reports',
+        tracked: t.hydrostatic_reports,
+        fromFirestore: hydrateHydrostaticReportFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadHydrostaticReports().length > 0) {
+              scheduleSeedIfWritable('hydrostatic_reports');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) =>
+            a.tankId.localeCompare(b.tankId) || b.executionDateYmd.localeCompare(a.executionDateYmd)
+          );
+          runWithoutCloudNotify(() => saveHydrostaticReports(sorted));
+          emitCloudStoreUpdated(['hydrostatic_reports']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 19. sgm_tpm_audit
+    unsubscribers.push(
+      subscribeSgmTpmAudit({
+        onData: (audit, meta) => {
+          tpmAuditInCloudRef.current = meta.exists;
+          if (!meta.exists || !audit) {
+            scheduleSeedIfWritable('tpm_audit');
+            return;
+          }
+          if (meta.fingerprint && tpmAuditFpRef.current === meta.fingerprint) {
+            return;
+          }
+          tpmAuditFpRef.current = meta.fingerprint;
+          runWithoutCloudNotify(() => saveTpmAuditState(audit));
+          emitCloudStoreUpdated(['tpm_audit']);
+          recordSynced(meta.lastEditorName);
+        },
+        onError: (err) => setCloudError(err instanceof Error ? err.message : 'Error TPM Audit'),
+      })
+    );
+
+    // 20. sgm_archive_folders
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_archive_folders',
+        tracked: t.archive_folders,
+        fromFirestore: hydrateArchiveFolderFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadLocalArchiveFolders().length > 0) {
+              scheduleSeedIfWritable('archive_folders');
+            }
+            return;
+          }
+          const sorted = [...items].sort(
+            (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+          );
+          runWithoutCloudNotify(() => saveLocalArchiveFolders(sorted));
+          emitCloudStoreUpdated(['archive_folders']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 21. sgm_archive_files
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_archive_files',
+        tracked: t.archive_files,
+        fromFirestore: hydrateArchiveFileFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadLocalArchiveFiles().length > 0) {
+              scheduleSeedIfWritable('archive_files');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) => b.updatedAtIso.localeCompare(a.updatedAtIso));
+          runWithoutCloudNotify(() => saveLocalArchiveFiles(sorted));
+          emitCloudStoreUpdated(['archive_files']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 22. sgm_archive_blobs
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_archive_blobs',
+        tracked: t.archive_blobs,
+        limitCount: 250,
+        fromFirestore: hydrateArchiveBlobFromDoc,
+        onData: (items, meta) => {
+          void (async () => {
+            if (items.length === 0 && meta.isInitialSnapshot) {
+              const localBlobs = await loadAllLocalArchiveBlobs();
+              if (localBlobs.some((b) => b.blob.size <= 540_000)) {
+                scheduleSeedIfWritable('archive_blobs');
+              }
+              return;
+            }
+            const remoteIds = new Set(items.map((x) => x.fileId));
+            const localExisting = await loadAllLocalArchiveBlobs();
+            const localById = new Map(localExisting.map((r) => [r.id, r.blob]));
+
+            await runWithoutCloudNotifyAsync(async () => {
+              for (const item of items) {
+                if (!item.dataBase64) continue;
+                const prevBlob = localById.get(item.fileId);
+                if (!prevBlob) {
+                  const blob = base64ToBlob(item.dataBase64, item.mimeType);
+                  await saveLocalArchiveBlob(item.fileId, blob);
+                }
+              }
+              for (const prevCloudId of previousArchiveBlobCloudIdsRef.current) {
+                if (!remoteIds.has(prevCloudId) && localById.has(prevCloudId)) {
+                  await deleteLocalArchiveBlob(prevCloudId);
+                }
+              }
+            });
+
+            previousArchiveBlobCloudIdsRef.current = remoteIds;
+            emitCloudStoreUpdated(['archive_blobs']);
+            recordSynced(meta.lastEditorName);
+          })();
+        },
+      })
+    );
+
+    // 23. sgm_archive_movements
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_archive_movements',
+        tracked: t.archive_movements,
+        fromFirestore: hydrateArchiveMovementFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadArchiveMovements().length > 0) {
+              scheduleSeedIfWritable('archive_movements');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) =>
+            b.timestampIso.localeCompare(a.timestampIso)
+          );
+          runWithoutCloudNotify(() => saveArchiveMovements(sorted));
+          emitCloudStoreUpdated(['archive_movements']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 24. sgm_ot_evidences
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_ot_evidences',
+        tracked: t.ot_evidences,
+        limitCount: 250,
+        fromFirestore: hydrateOtEvidenceFromDoc,
+        onData: (items, meta) => {
+          void (async () => {
+            const validRemote = items.filter(
+              (x): x is NonNullable<typeof x> => Boolean(x)
+            );
+            if (validRemote.length === 0 && meta.isInitialSnapshot) {
+              const localEvs = await listAllEvidences();
+              if (localEvs.some((ev) => ev.kind === 'image')) {
+                scheduleSeedIfWritable('ot_evidences');
+              }
+              return;
+            }
+            const remoteIds = new Set(validRemote.map((r) => r.id));
+            const localEvs = await listAllEvidences();
+            const localById = new Map(localEvs.map((r) => [r.id, r]));
+
+            await runWithoutCloudNotifyAsync(async () => {
+              for (const rec of validRemote) {
+                if (!localById.has(rec.id)) {
+                  await saveEvidence(rec);
+                }
+              }
+              for (const prevCloudId of previousEvidenceCloudIdsRef.current) {
+                const localMatch = localById.get(prevCloudId);
+                if (!remoteIds.has(prevCloudId) && localMatch?.kind === 'image') {
+                  await deleteEvidence(prevCloudId);
+                }
+              }
+            });
+
+            previousEvidenceCloudIdsRef.current = remoteIds;
+            emitCloudStoreUpdated(['ot_evidences']);
+            recordSynced(meta.lastEditorName);
+          })();
+        },
+      })
+    );
+
+    return () => {
+      unsubscribers.forEach((unsub) => unsub());
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+      initialConnectSeededRef.current = false;
+    };
+  }, [isCloudActive, queueDirtyKeys]);
+
+  const value = useMemo<SgmGlobalCloudContextValue>(
+    () => ({
+      syncStatus,
+      lastSyncedAtIso,
+      lastRemoteEditor,
+      pendingCount,
+      cloudError,
+      forceSyncNow,
+      registerAppBridge,
+    }),
+    [
+      syncStatus,
+      lastSyncedAtIso,
+      lastRemoteEditor,
+      pendingCount,
+      cloudError,
+      forceSyncNow,
+      registerAppBridge,
+    ]
+  );
+
+  return (
+    <SgmGlobalCloudContext.Provider value={value}>
+      {children}
+    </SgmGlobalCloudContext.Provider>
+  );
+}
+
+export function useSgmGlobalCloud(): SgmGlobalCloudContextValue {
+  const ctx = useContext(SgmGlobalCloudContext);
+  if (!ctx) {
+    throw new Error('useSgmGlobalCloud must be used inside SgmGlobalCloudSyncProvider');
+  }
+  return ctx;
+}
+
+export function useSgmAppCloudBridge(bridge: SgmAppCloudBridge): void {
+  const { registerAppBridge } = useSgmGlobalCloud();
+
+  useEffect(() => {
+    registerAppBridge(bridge);
+  }, [registerAppBridge, bridge]);
+
+  useEffect(() => {
+    return () => registerAppBridge(null);
+  }, [registerAppBridge]);
+}

@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -66,6 +66,7 @@ import {
   loadTpmAuditState,
   saveTpmAuditState,
 } from '../../utils/tpmAuditStorage';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 
 interface TpmAuditModuleViewProps {
   workOrders: WorkOrder[];
@@ -156,9 +157,24 @@ export function TpmAuditModuleView({
     dueDateYmd: addDaysYmdLocal(getTodayYmd(), 5),
   });
 
+  const skipNextSaveRef = useRef(false);
+
   useEffect(() => {
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
     saveTpmAuditState(auditState);
   }, [auditState]);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('tpm_audit')) {
+        skipNextSaveRef.current = true;
+        setAuditState(loadTpmAuditState(personnelRoster));
+      }
+    });
+  }, [personnelRoster]);
 
   const showNotice = (type: 'ok' | 'warn', text: string) => {
     setToast({ type, text });

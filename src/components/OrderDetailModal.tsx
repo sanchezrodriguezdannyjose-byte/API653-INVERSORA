@@ -30,6 +30,7 @@ import {
   optimizeCapturedImage,
   saveEvidence,
 } from '../utils/evidenceStorage';
+import { subscribeCloudStoreUpdated } from '../utils/cloudSyncBus';
 import { CameraPhotoCaptureControl } from './CameraPhotoCaptureControl';
 import {
   ActivityArchetype,
@@ -290,8 +291,14 @@ export function OrderDetailModal({
       onPhotoWitnessChanged?.(workOrder!.otCode, imgCount);
     }
     void loadForOt();
+    const unsubCloud = subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('ot_evidences')) {
+        void loadForOt();
+      }
+    });
     return () => {
       active = false;
+      unsubCloud();
     };
   }, [workOrder?.otCode]);
 

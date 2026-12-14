@@ -23,6 +23,7 @@ import {
   getOrderStatus,
 } from '../types/fieldState';
 import { QaPhotoEvidenceItem } from './evidenceStorage';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
 
 type JsPdfWithAutoTable = jsPDF & {
@@ -153,6 +154,7 @@ export function loadQaQualityReports(): QaQualityReportRecord[] {
 export function saveQaQualityReports(reports: QaQualityReportRecord[]): void {
   try {
     window.localStorage.setItem(QA_REPORTS_STORAGE_KEY, JSON.stringify(reports));
+    emitLocalStoreChanged('qa_reports');
   } catch {
     // Ignore storage quota errors
   }

@@ -72,6 +72,7 @@ import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
 import { OfficialLogo } from '../OfficialLogo';
 import { HydrostaticPtsReportsPanel } from './HydrostaticPtsReportsPanel';
 import { DailyReportsAccessGate } from './DailyReportsAccessGate';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -136,6 +137,16 @@ export function CorrectiveReportsHistoryView({
   useEffect(() => {
     setActiveSection(initialSection);
   }, [initialSection]);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('corrective_reports')) {
+        const next = loadCorrectiveReportsHistory();
+        setReports(next);
+        onReportsCountChange?.(next.length);
+      }
+    });
+  }, [onReportsCountChange]);
   const [selectedId, setSelectedId] = useState<string>(
     () => loadCorrectiveReportsHistory()[0]?.id ?? ''
   );

@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META, withBaseUrl } from '../data/activitiesData';
 import { drawOfficialLogoInPdf } from './officialLogoAsset';
 import { OFFICIAL_LOGO_ASPECT_RATIO } from './officialLogoBase64';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export const CORRECTIVE_REPORTS_STORAGE_KEY = 'sgm_api653_corrective_reports_history_v1';
 
@@ -217,7 +218,183 @@ const REPORT_2026_12_11_PHOTOS: CorrectivePhotoWitness[] = [
   { id: 'rep-20261211-f22', title: 'Acondicionamiento de Cabina y Tren Delantero', location: 'Patio de Unidades', description: 'Culminación de limpieza interior de cabina, estribos y rueda delantera derecha de la unidad Dongfeng plataforma A91BH1R.', capturedAt: '11/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-11/foto_22.jpg'), width: 570, height: 760 },
 ];
 
+const REPORT_2026_12_14_PHOTOS: CorrectivePhotoWitness[] = [
+  { id: 'rep-20261214-f01', title: 'Barrido y Recolección Interna (Tanque T23-01)', location: 'Interior Tanque T23-01', description: 'Cuadrilla de operarios con bragas ignífugas reflectivas, cascos, protección auditiva y mascarillas ejecutando barrido y acopio de fibra de vidrio escarificada en el piso interno del Tanque T23-01.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_01.jpg'), width: 720, height: 1280 },
+  { id: 'rep-20261214-f02', title: 'Escarificación Mecánica Alrededor de Columnas (T23-01)', location: 'Interior Tanque T23-01', description: 'Operarios con rotomartillos eléctricos ejecutando picado y desprendimiento de revestimiento de fibra de vidrio junto a columnas internas mientras se barre y recolecta el material residual.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_02.jpg'), width: 720, height: 1280 },
+  { id: 'rep-20261214-f03', title: 'Saneamiento de Fondo y Área Perimetral (T23-01)', location: 'Interior Tanque T23-01', description: 'Continuidad de limpieza y raspado mecánico sobre láminas del fondo del Tanque T23-01 bajo iluminación artificial y ventilación forzada continua.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_03.jpg'), width: 360, height: 640 },
+  { id: 'rep-20261214-f04', title: 'Lavado Integral Superior en Unidad Cisterna Azul', location: 'Patio de Unidades (Cisterna Azul)', description: 'Dos operarios sobre la parte superior de la unidad cisterna azul realizando cepillado y lavado a presión con hidrolavadora bajo supervisión en patio, como parte del mantenimiento preventivo de flota.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_04.jpg'), width: 640, height: 360 },
+  { id: 'rep-20261214-f05', title: 'Cepillado de Escotillas y Enjuague de Cisterna Azul', location: 'Patio de Unidades (Cisterna Azul)', description: 'Limpieza manual con cepillo en bocas de carga y lomo del tanque azul asistida desde tierra con lanza a presión junto a la unidad Vacuum Mack placa A89ED9P.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_05.jpg'), width: 640, height: 360 },
+  { id: 'rep-20261214-f06', title: 'Mantenimiento Preventivo Simultáneo de Flota', location: 'Patio de Unidades', description: 'Operación coordinada de lavado integral entre la unidad cisterna azul y la unidad Vacuum Mack (placa A89ED9P): motor, chasis, tanque y accesos.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_06.jpg'), width: 760, height: 570 },
+  { id: 'rep-20261214-f07', title: 'Limpieza Interna Profunda de Cabina (Unidad Mack)', location: 'Patio de Unidades (Cabina Mack)', description: 'Lavado y desengrasado integral de la parte interna de la cabina de unidad Mack Canada Inc.: tablero de instrumentos, cubierta de motor, estribos y piso.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_07.jpg'), width: 760, height: 1014 },
+  { id: 'rep-20261214-f08', title: 'Lavado Exterior de Cabina Vacuum Mack (Placa A89ED9P)', location: 'Patio de Unidades (Mack A89ED9P)', description: 'Operario enjabonando y limpiando capó, parabrisas y puerta rotulada de Inversora La Experta B.G., C.A. (RIF J-410856882) de la unidad Vacuum placa A89ED9P.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_08.jpg'), width: 760, height: 1014 },
+  { id: 'rep-20261214-f09', title: 'Control Posterior Vacuum A89ED9P y Acopio en Big-Bags', location: 'Patio de Unidades / Ambiente', description: 'Vista posterior de unidad Vacuum negra placa A89ED9P con señalización UN Clase 3 y Big-Bags blancos con eslingas naranjas dispuestos con residuos sólidos acopiados.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_09.jpg'), width: 760, height: 1014 },
+  { id: 'rep-20261214-f10', title: 'Detalle de Big-Bags (Super-Sacos) de Sedimentos Recuperados', location: 'Patio de Unidades / Ambiente', description: 'Inspección cercana de múltiples Big-Bags llenos de sedimentos/residuos sólidos recuperados detrás de la unidad Vacuum placa A89ED9P para gestión ambiental.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_10.jpg'), width: 760, height: 1014 },
+];
+
 export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
+  {
+    id: 'rep-diario-2026-12-14',
+    code: 'REP-DIARIO-20261214',
+    revision: '01',
+    dateYmd: '2026-12-14',
+    dateLabel: '14/12/2026',
+    executionDateLong: '14 de diciembre de 2026',
+    asset: 'Tanque T23-01 y Patio de Unidades (Flota)',
+    contractor: 'Inversora La Experta B.G., C.A.',
+    activityMain: 'Continuidad T23-01 (Fibra y Saneamiento) / Mantenimiento Preventivo Flota (Cisterna y Mack A89ED9P)',
+    technicalResidency: 'Ing. Danny Sánchez',
+    managementCoord: 'Ing. Samuel Gill',
+    plannerCoord: 'Ing. Yrania Blanco / Juan Álvarez',
+    objective:
+      'Durante la jornada del lunes 14 de diciembre de 2026 se ejecutaron labores simultáneas en dos frentes operativos principales: (1) continuidad de la remoción mecánica de fibra de vidrio con rotomartillos eléctricos, barrido y saneamiento en el fondo interno del Tanque T23-01 con cuadrilla de 5 operarios bajo ventilación forzada e iluminación artificial, alcanzando un avance aproximado de 75% acumulado; y (2) jornada de mantenimiento preventivo y limpieza total de unidades de flota en patio (motor, chasis, interior profundo de cabina, exterior de cabina y cuerpo cisterna) sobre el camión cisterna azul y la unidad Vacuum Mack placa A89ED9P, junto con el control ambiental y verificación de Big-Bags (super-sacos) de residuos sólidos acopiados detrás de la unidad A89ED9P.',
+    useOfficialDailyFormat: true,
+    reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
+    activeFrontsLabel: 'Tanque T23-01 (Fondo Interno) y Patio de Unidades (Cisterna Azul / Mack Vacuum A89ED9P)',
+    installationArea: 'Patio de Tanques (T23-01) y Patio de Unidades',
+    planningSihoLabel: 'Ing. Yrania Blanco / Juan Álvarez',
+    weatherCondition: 'Despejado / Parcialmente nublado; favorable para obra',
+    keyProgressLabel: 'Avance Fibra T23-01:',
+    keyProgressValue: '~75% Ejecutado',
+    operationalSynthesis:
+      'La jornada del lunes 14 de diciembre de 2026 se desarrolló bajo condiciones climáticas favorables en ambos frentes operativos. En el Tanque T23-01 (alcance de Mantenimiento Preventivo: Limpieza e Inspección), una cuadrilla de cinco (5) operarios equipados con bragas ignífugas reflectivas, cascos, mascarillas y protección auditiva dio continuidad al picado y escarificación mecánica del revestimiento de fibra de vidrio en el fondo interno y perímetro de columnas de soporte mediante rotomartillos eléctricos, ejecutando simultáneamente el barrido y recolección de los residuos desprendidos sobre las láminas de piso bajo iluminación artificial y ventilación forzada continua, alcanzando un avance aproximado de 75% en la remoción (manteniendo la línea base de control de lodos de 295 m³ dispuestos de 300 m³ extraídos, 5 m³ remanentes). De forma paralela en el Patio de Unidades, se ejecutó la jornada de mantenimiento preventivo y limpieza total de las unidades operativas: lavado a presión con hidrolavadora y cepillado superior de escotillas/cuerpo de la unidad cisterna azul; limpieza profunda del interior de cabina (tablero, consola de motor y piso en unidad Mack Canada Inc.), motor, chasis y lavado externo con detergente de la unidad Vacuum Mack placa A89ED9P; y control físico de los Big-Bags (super-sacos con eslingas naranjas) llenos de residuos sólidos/sedimentos dispuestos detrás de la unidad Vacuum A89ED9P (con señalización UN Clase 3) para su gestión ambiental.',
+    kpiHighlights: [
+      {
+        value: '~75%',
+        title: 'Remoción Fibra de Vidrio (T23-01)',
+        subtitle: 'Avance aproximado · 5 operarios (rotomartillo y barrido)',
+        tone: 'alert',
+      },
+      {
+        value: '2 Unidades',
+        title: 'Mantenimiento Preventivo Flota',
+        subtitle: 'Limpieza total (motor, chasis, cabina): Cisterna y A89ED9P',
+        tone: 'ok',
+      },
+      {
+        value: '295 m³ / 300 m³',
+        title: 'Control Lodos y Big-Bags',
+        subtitle: 'Super-sacos acopiados en Vacuum A89ED9P · 5 m³ disp.',
+        tone: 'neutral',
+      },
+    ],
+    chronologicalActivities: [
+      {
+        id: 'chr-20261214-1',
+        timeRange: '07:30 a. m.\n08:00 a. m.',
+        frontEquipment: 'General / SIHO\nApertura y Charla',
+        description:
+          'Apertura de permisos de trabajo, verificación de atmósfera confinada y ventilación forzada en Tanque T23-01, charla diaria SIHO sobre trabajo en espacios confinados, uso seguro de herramientas eléctricas e hidrolavadora a presión, y validación de EPP completo.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261214-2',
+        timeRange: '08:15 a. m.\n11:45 a. m.',
+        frontEquipment: 'Tanque T23-01\nFondo Interno',
+        description:
+          'Continuidad de escarificación mecánica de fibra de vidrio con rotomartillos eléctricos en base de columnas de soporte, combinada con barrido manual y recolección de residuos sueltos sobre el piso metálico del Tanque T23-01 por cuadrilla de 5 operarios con iluminación artificial y extracción forzada (~75% de avance aproximado).',
+        statusAdvance: '~75% Ejecutado\n(Saneamiento Piso)',
+        statusTone: 'alert',
+      },
+      {
+        id: 'chr-20261214-3',
+        timeRange: '09:30 a. m.\n11:30 a. m.',
+        frontEquipment: 'Patio de Unidades\nCisterna Azul',
+        description:
+          'Mantenimiento preventivo de flota: limpieza integral de la unidad camión cisterna azul con dos operarios sobre la parte superior realizando cepillado de escotillas/lomo y lavado a presión con hidrolavadora en tanque, chasis y tren de rodaje bajo supervisión en patio.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261214-4',
+        timeRange: '11:30 a. m.\n02:15 p. m.',
+        frontEquipment: 'Patio de Unidades\nMack Vacuum A89ED9P',
+        description:
+          'Limpieza total preventiva en unidad Vacuum Mack (placa A89ED9P): desengrasado y lavado profundo de la parte interna de la cabina (tablero, consola central de motor y piso en unidad Mack Canada Inc.), limpieza de motor/chasis y enjabonado/lavado exterior de capó, parabrisas y puertas rotuladas (RIF J-410856882).',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261214-5',
+        timeRange: '02:30 p. m.\n03:45 p. m.',
+        frontEquipment: 'Patio de Unidades\nControl Big-Bags (A89ED9P)',
+        description:
+          'Verificación y control de estiba de los Big-Bags (super-sacos blancos con eslingas naranjas) llenos de residuos sólidos/sedimentos recuperados dispuestos detrás de la unidad Vacuum placa A89ED9P (con rombo reglamentario UN Clase 3), asegurando contención ordenada para traslado y disposición ambiental.',
+        statusAdvance: 'Acopio\nVerificado',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261214-6',
+        timeRange: '03:45 p. m.\n04:15 p. m.',
+        frontEquipment: 'General / Cierre\nSIHO y Logística',
+        description:
+          'Orden y limpieza final en frente del Tanque T23-01 y Patio de Unidades, resguardo de rotomartillos e hidrolavadora y cierre formal de permisos de trabajo de la jornada.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+    ],
+    environmentalContinuityNote:
+      'Se mantiene estricto cumplimiento de los protocolos SIHO y RACDA en el manejo de residuos sólidos contenidos en Big-Bags (super-sacos acopiados detrás de unidad Vacuum placa A89ED9P) y en la ventilación forzada continua durante la remoción de fibra de vidrio en el Tanque T23-01 (~75% de avance aproximado acumulado; balance de lodos T23-01: 295 m³ enviados de 300 m³ extraídos, 5 m³ por disponer). Con el mantenimiento preventivo integral de motor, chasis, cabinas y cuerpos cisternas se garantiza la disponibilidad operativa y presentación reglamentaria de las unidades de flota.',
+    includeApprovalSignatures: true,
+    activities: [
+      {
+        item: '01',
+        activity: 'Permisología, Ventilación Forzada y Charla SIHO (07:30 a. m.)',
+        description:
+          'Apertura de permisos de trabajo, monitoreo atmosférico en T23-01, charla SIHO diaria y verificación de EPP del personal.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '02',
+        activity: 'Remoción de Fibra y Barrido de Fondo Tanque T23-01 (08:15 - 11:45 a. m.)',
+        description:
+          'Picado mecánico con rotomartillos alrededor de columnas internas y barrido/recolección de residuos sobre piso del T23-01 con cuadrilla de 5 operarios (~75% de avance aproximado).',
+        statusLabel: '~75% Ejecutado',
+        progressPct: 75,
+      },
+      {
+        item: '03',
+        activity: 'Patio de Unidades — Lavado Integral Cisterna Azul (09:30 - 11:30 a. m.)',
+        description:
+          'Cepillado superior en escotillas y lavado a presión con hidrolavadora en tanque, chasis y tren de rodaje bajo supervisión.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '04',
+        activity: 'Patio de Unidades — Limpieza Total Mack Vacuum A89ED9P (11:30 a. m. - 02:15 p. m.)',
+        description:
+          'Desengrasado y lavado profundo interno de cabina (tablero, consola y piso), motor, chasis y exterior completo de la unidad Vacuum A89ED9P.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '05',
+        activity: 'Control Ambiental de Big-Bags y Cierre de Jornada (02:30 - 04:15 p. m.)',
+        description:
+          'Inspección de Big-Bags con residuos sólidos detrás de unidad A89ED9P (UN Clase 3), resguardo de equipos y cierre formal de permisos.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+    ],
+    sludgeMovements: [],
+    fieldEvidence: {
+      front: 'Patio de Tanques (T23-01) y Patio de Unidades (Flota)',
+      observedActivity:
+        'Continuidad de remoción mecánica de fibra de vidrio (~75% de avance aproximado) y barrido en fondo del Tanque T23-01; lavado preventivo total (motor, chasis, interior y exterior de cabina) de Cisterna Azul y Vacuum Mack placa A89ED9P; y control de Big-Bags acopiados.',
+      sihoConditions:
+        'Permisos de trabajo vigentes, ventilación forzada e iluminación artificial en T23-01, uso completo de EPP (bragas ignífugas reflectivas, cascos, mascarillas y protección auditiva) y señalización UN Clase 3 en unidad A89ED9P.',
+      recordDateLabel: '14/12/2026',
+      caption: 'Reporte Diario Oficial — Tanque T23-01 y Mantenimiento Flota (Cisterna / Mack A89ED9P) (14/12/2026)',
+    },
+    photoWitnesses: REPORT_2026_12_14_PHOTOS,
+    pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_14_12_2026_SGM.pdf',
+    isOfficialSeed: true,
+    seedVersion: 3,
+    createdAt: '2026-12-14T17:30:00.000Z',
+    updatedAt: '2026-12-14T18:31:00.000Z',
+  },
   {
     id: 'rep-diario-2026-12-11',
     code: 'REP-DIARIO-20261211',
@@ -1002,6 +1179,7 @@ export function saveCorrectiveReportsHistory(
   try {
     const normalized = ensureOfficialSeeds(records);
     window.localStorage.setItem(CORRECTIVE_REPORTS_STORAGE_KEY, JSON.stringify(normalized));
+    emitLocalStoreChanged('corrective_reports');
   } catch {
     // Ignore localStorage quota failures cleanly
   }

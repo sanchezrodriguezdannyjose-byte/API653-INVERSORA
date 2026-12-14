@@ -21,6 +21,7 @@ import {
   createDefaultApi653Input,
   evaluateApi653Integrity,
 } from './api653CalculatorEngine';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 import {
   FieldStateMap,
   OrderFieldState,
@@ -246,6 +247,7 @@ export function loadTankApi653Evaluations(): TankApi653EvaluationsMap {
 export function saveTankApi653Evaluations(map: TankApi653EvaluationsMap): void {
   try {
     window.localStorage.setItem(TANK_API653_STORAGE_KEY, JSON.stringify(map));
+    emitLocalStoreChanged('tank_evaluations');
   } catch {
     // Ignore storage quota errors
   }

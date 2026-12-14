@@ -3,6 +3,7 @@ import { FieldStateMap, OrderFieldState, getOrderProgress, getOrderStatus } from
 import { PersonnelMember } from '../types/personnel';
 import { EvaluatedConsumableStatus } from './consumablesInventory';
 import { CorrectiveMaintenanceReportRecord } from './correctiveReportsHistory';
+import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export const TPM_AUDIT_STORAGE_KEY = 'sgm_api653_tpm_iatf_audit_v1';
 const DEFAULT_COORDINATOR_NAME = 'Ing. Samuel Gill';
@@ -544,6 +545,7 @@ export function loadTpmAuditState(roster: PersonnelMember[]): TpmAuditState {
 export function saveTpmAuditState(state: TpmAuditState): void {
   try {
     window.localStorage.setItem(TPM_AUDIT_STORAGE_KEY, JSON.stringify(state));
+    emitLocalStoreChanged('tpm_audit');
   } catch {
     // Ignore storage quota error
   }

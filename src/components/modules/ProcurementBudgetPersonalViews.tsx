@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
+import { emitLocalStoreChanged } from '../../utils/cloudSyncBus';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -129,6 +130,7 @@ import {
 import { resetComputosPricingToZero } from '../../data/computosMetricosData';
 import { OfficialLogo } from '../OfficialLogo';
 import { useProcuraCloud } from '../../context/ProcuraCloudContext';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 
 /* ============================================================================
  * 1. TANKS MODULE VIEW
@@ -769,6 +771,7 @@ export function loadProcurementState(): Record<string, boolean> {
 export function saveProcurementState(map: Record<string, boolean>): void {
   try {
     window.localStorage.setItem(PROCUREMENT_STORAGE_KEY, JSON.stringify(map));
+    emitLocalStoreChanged('procurement_map');
   } catch {
     // Ignore storage error
   }
@@ -946,6 +949,23 @@ export function ProcurementModuleView({
       setQrRawInput('');
     }
   }, [programEpoch]);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('procurement_map') || keys.includes('workspace_config')) {
+        setProcuredMap(loadProcurementState());
+      }
+      if (keys.includes('replenishment_orders')) {
+        setReplenishmentOrders(loadReplenishmentOrders());
+      }
+      if (keys.includes('material_receipts')) {
+        setReceiptLogs(loadMaterialReceiptLogs());
+      }
+      if (keys.includes('normative_procurement')) {
+        setNormativeItems(loadNormativeProcurementItems());
+      }
+    });
+  }, []);
 
   const [categoryFilter, setCategoryFilter] = useState<'Todas' | ConsumableCategory>('Todas');
   const [onlyAlerts, setOnlyAlerts] = useState<boolean>(false);
@@ -5085,6 +5105,7 @@ export function loadBudgetRates(): BudgetRates {
 export function saveBudgetRates(next: BudgetRates): void {
   try {
     window.localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(next));
+    emitLocalStoreChanged('budget_rates');
   } catch {
     // Ignore storage error
   }
