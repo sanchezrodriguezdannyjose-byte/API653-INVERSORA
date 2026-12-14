@@ -21,28 +21,81 @@ export const OFFICIAL_DAILY_ACTIVITIES_2026_12_10_PDF_PATH = withBaseUrl(
 
 const imageDataUrlCache = new Map<string, string>();
 
+function readBlobAsDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadImageElementAsDataUrl(src: string): Promise<string | null> {
+  if (typeof Image === 'undefined' || typeof document === 'undefined') return Promise.resolve(null);
+  return new Promise<string | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve(null);
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.9));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
 export async function resolveImageSourceToDataUrl(src: string): Promise<string | null> {
   if (!src) return null;
-  if (src.startsWith('data:')) return src;
+  if (src.startsWith('data:')) {
+    return src.startsWith('data:image/') ? src : null;
+  }
   const cached = imageDataUrlCache.get(src);
   if (cached) return cached;
-  try {
-    const res = await fetch(src);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const dataUrl = await new Promise<string | null>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-    if (dataUrl) {
-      imageDataUrlCache.set(src, dataUrl);
+
+  const tryFetch = async (init?: RequestInit): Promise<string | null> => {
+    try {
+      const res = await fetch(src, init);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (!blob.type.startsWith('image/')) return null;
+      const dataUrl = await readBlobAsDataUrl(blob);
+      return dataUrl && dataUrl.startsWith('data:image/') ? dataUrl : null;
+    } catch {
+      return null;
     }
-    return dataUrl;
-  } catch {
-    return null;
+  };
+
+  let dataUrl =
+    (await tryFetch({ credentials: 'same-origin' })) ??
+    (await tryFetch({ cache: 'reload', credentials: 'same-origin' }));
+
+  if (!dataUrl) {
+    dataUrl = await loadImageElementAsDataUrl(src);
   }
+
+  if (dataUrl && dataUrl.startsWith('data:image/')) {
+    imageDataUrlCache.set(src, dataUrl);
+    return dataUrl;
+  }
+  return null;
 }
 
 export interface CorrectiveActivityItem {
@@ -221,14 +274,14 @@ const REPORT_2026_12_11_PHOTOS: CorrectivePhotoWitness[] = [
 const REPORT_2026_12_14_PHOTOS: CorrectivePhotoWitness[] = [
   { id: 'rep-20261214-f01', title: 'Barrido y Recolección Interna (Tanque T23-01)', location: 'Interior Tanque T23-01', description: 'Cuadrilla de operarios con bragas ignífugas reflectivas, cascos, protección auditiva y mascarillas ejecutando barrido y acopio de fibra de vidrio escarificada en el piso interno del Tanque T23-01.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_01.jpg'), width: 720, height: 1280 },
   { id: 'rep-20261214-f02', title: 'Escarificación Mecánica Alrededor de Columnas (T23-01)', location: 'Interior Tanque T23-01', description: 'Operarios con rotomartillos eléctricos ejecutando picado y desprendimiento de revestimiento de fibra de vidrio junto a columnas internas mientras se barre y recolecta el material residual.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_02.jpg'), width: 720, height: 1280 },
-  { id: 'rep-20261214-f03', title: 'Saneamiento de Fondo y Área Perimetral (T23-01)', location: 'Interior Tanque T23-01', description: 'Continuidad de limpieza y raspado mecánico sobre láminas del fondo del Tanque T23-01 bajo iluminación artificial y ventilación forzada continua.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_03.jpg'), width: 360, height: 640 },
+  { id: 'rep-20261214-f03', title: 'Saneamiento de Fondo y Área Perimetral (T23-01)', location: 'Interior Tanque T23-01', description: 'Continuidad de limpieza y raspado mecánico sobre láminas del fondo del Tanque T23-01 bajo iluminación artificial y ventilación forzada continua.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_03.jpg'), width: 720, height: 1280 },
   { id: 'rep-20261214-f04', title: 'Lavado Integral Superior en Unidad Cisterna Azul', location: 'Patio de Unidades (Cisterna Azul)', description: 'Dos operarios sobre la parte superior de la unidad cisterna azul realizando cepillado y lavado a presión con hidrolavadora bajo supervisión en patio, como parte del mantenimiento preventivo de flota.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_04.jpg'), width: 640, height: 360 },
   { id: 'rep-20261214-f05', title: 'Cepillado de Escotillas y Enjuague de Cisterna Azul', location: 'Patio de Unidades (Cisterna Azul)', description: 'Limpieza manual con cepillo en bocas de carga y lomo del tanque azul asistida desde tierra con lanza a presión junto a la unidad Vacuum Mack placa A89ED9P.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_05.jpg'), width: 640, height: 360 },
   { id: 'rep-20261214-f06', title: 'Mantenimiento Preventivo Simultáneo de Flota', location: 'Patio de Unidades', description: 'Operación coordinada de lavado integral entre la unidad cisterna azul y la unidad Vacuum Mack (placa A89ED9P): motor, chasis, tanque y accesos.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_06.jpg'), width: 760, height: 570 },
-  { id: 'rep-20261214-f07', title: 'Limpieza Interna Profunda de Cabina (Unidad Mack)', location: 'Patio de Unidades (Cabina Mack)', description: 'Lavado y desengrasado integral de la parte interna de la cabina de unidad Mack Canada Inc.: tablero de instrumentos, cubierta de motor, estribos y piso.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_07.jpg'), width: 760, height: 1014 },
-  { id: 'rep-20261214-f08', title: 'Lavado Exterior de Cabina Vacuum Mack (Placa A89ED9P)', location: 'Patio de Unidades (Mack A89ED9P)', description: 'Operario enjabonando y limpiando capó, parabrisas y puerta rotulada de Inversora La Experta B.G., C.A. (RIF J-410856882) de la unidad Vacuum placa A89ED9P.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_08.jpg'), width: 760, height: 1014 },
-  { id: 'rep-20261214-f09', title: 'Control Posterior Vacuum A89ED9P y Acopio en Big-Bags', location: 'Patio de Unidades / Ambiente', description: 'Vista posterior de unidad Vacuum negra placa A89ED9P con señalización UN Clase 3 y Big-Bags blancos con eslingas naranjas dispuestos con residuos sólidos acopiados.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_09.jpg'), width: 760, height: 1014 },
-  { id: 'rep-20261214-f10', title: 'Detalle de Big-Bags (Super-Sacos) de Sedimentos Recuperados', location: 'Patio de Unidades / Ambiente', description: 'Inspección cercana de múltiples Big-Bags llenos de sedimentos/residuos sólidos recuperados detrás de la unidad Vacuum placa A89ED9P para gestión ambiental.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_10.jpg'), width: 760, height: 1014 },
+  { id: 'rep-20261214-f07', title: 'Limpieza Interna Profunda de Cabina (Unidad Mack)', location: 'Patio de Unidades (Cabina Mack)', description: 'Lavado y desengrasado integral de la parte interna de la cabina de unidad Mack Canada Inc.: tablero de instrumentos, cubierta de motor, estribos y piso.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_07.jpg'), width: 750, height: 1000 },
+  { id: 'rep-20261214-f08', title: 'Lavado Exterior de Cabina Vacuum Mack (Placa A89ED9P)', location: 'Patio de Unidades (Mack A89ED9P)', description: 'Operario enjabonando y limpiando capó, parabrisas y puerta rotulada de Inversora La Experta B.G., C.A. (RIF J-410856882) de la unidad Vacuum placa A89ED9P.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_08.jpg'), width: 750, height: 1000 },
+  { id: 'rep-20261214-f09', title: 'Control Posterior Vacuum A89ED9P y Acopio en Big-Bags', location: 'Patio de Unidades / Ambiente', description: 'Vista posterior de unidad Vacuum negra placa A89ED9P con señalización UN Clase 3 y Big-Bags blancos con eslingas naranjas dispuestos con residuos sólidos acopiados.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_09.jpg'), width: 750, height: 1000 },
+  { id: 'rep-20261214-f10', title: 'Detalle de Big-Bags (Super-Sacos) de Sedimentos Recuperados', location: 'Patio de Unidades / Ambiente', description: 'Inspección cercana de múltiples Big-Bags llenos de sedimentos/residuos sólidos recuperados detrás de la unidad Vacuum placa A89ED9P para gestión ambiental.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_10.jpg'), width: 750, height: 1000 },
 ];
 
 export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
@@ -293,7 +346,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
         frontEquipment: 'Tanque T23-01\nFondo Interno',
         description:
           'Continuidad de escarificación mecánica de fibra de vidrio con rotomartillos eléctricos en base de columnas de soporte, combinada con barrido manual y recolección de residuos sueltos sobre el piso metálico del Tanque T23-01 por cuadrilla de 5 operarios con iluminación artificial y extracción forzada (~75% de avance aproximado).',
-        statusAdvance: '~75% Ejecutado\n(Saneamiento Piso)',
+        statusAdvance: '~75% Ejecutado\n(Remoción de Fibra)',
         statusTone: 'alert',
       },
       {
@@ -391,9 +444,9 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     photoWitnesses: REPORT_2026_12_14_PHOTOS,
     pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_14_12_2026_SGM.pdf',
     isOfficialSeed: true,
-    seedVersion: 3,
+    seedVersion: 5,
     createdAt: '2026-12-14T17:30:00.000Z',
-    updatedAt: '2026-12-14T18:31:00.000Z',
+    updatedAt: '2026-12-14T19:15:00.000Z',
   },
   {
     id: 'rep-diario-2026-12-11',
@@ -1123,12 +1176,14 @@ function ensureOfficialSeeds(
       const shouldUpgradeSeed =
         seed.seedVersion !== undefined && (existing.seedVersion ?? 1) < seed.seedVersion;
       if (shouldUpgradeSeed) {
+        const seedPhotos = seed.photoWitnesses ?? [];
+        const seedPhotoIds = new Set(seedPhotos.map((w) => w.id));
+        const customPhotos = (existing.photoWitnesses ?? []).filter(
+          (w) => !seedPhotoIds.has(w.id)
+        );
         byId.set(seed.id, {
           ...seed,
-          photoWitnesses:
-            existing.photoWitnesses && existing.photoWitnesses.length > 0
-              ? existing.photoWitnesses
-              : seed.photoWitnesses,
+          photoWitnesses: [...seedPhotos, ...customPhotos],
           isOfficialSeed: true,
         });
       } else {
@@ -1740,17 +1795,19 @@ export async function generateCorrectiveReportPdfBlob(
         doc.rect(cx, cursorY, colW, rowCardH, 'FD');
 
         try {
-          const imgFormat = w.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-          const boxW = colW - 6;
-          const boxH = 48;
-          const srcW = w.width && w.width > 0 ? w.width : 4;
-          const srcH = w.height && w.height > 0 ? w.height : 3;
-          const ratio = Math.min(boxW / srcW, boxH / srcH);
-          const drawW = srcW * ratio;
-          const drawH = srcH * ratio;
-          const imgX = cx + (colW - drawW) / 2;
-          const imgY = cursorY + 3 + (boxH - drawH) / 2;
-          doc.addImage(w.dataUrl, imgFormat, imgX, imgY, drawW, drawH, undefined, 'FAST');
+          if (w.dataUrl.startsWith('data:image/')) {
+            const imgFormat = w.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+            const boxW = colW - 6;
+            const boxH = 48;
+            const srcW = w.width && w.width > 0 ? w.width : 4;
+            const srcH = w.height && w.height > 0 ? w.height : 3;
+            const ratio = Math.min(boxW / srcW, boxH / srcH);
+            const drawW = srcW * ratio;
+            const drawH = srcH * ratio;
+            const imgX = cx + (colW - drawW) / 2;
+            const imgY = cursorY + 3 + (boxH - drawH) / 2;
+            doc.addImage(w.dataUrl, imgFormat, imgX, imgY, drawW, drawH, undefined, 'FAST');
+          }
         } catch {
           // Ignore invalid image data URLs gracefully
         }

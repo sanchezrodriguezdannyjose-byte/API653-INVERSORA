@@ -1320,7 +1320,7 @@ export function CorrectiveReportsHistoryView({
                 <img
                   src={p.dataUrl}
                   alt={p.title}
-                  className="h-20 w-full object-cover"
+                  className="h-24 w-full bg-slate-50 object-contain"
                 />
                 <div className="p-1.5">
                   <div className="truncate text-[10px] font-bold text-slate-900">
@@ -1870,7 +1870,7 @@ export function CorrectiveReportsHistoryView({
                                 <img
                                   src={w.dataUrl}
                                   alt={w.title}
-                                  className="h-48 w-full rounded-sm object-cover"
+                                  className="h-64 w-full rounded-sm bg-slate-50 object-contain"
                                 />
                                 <div className="mt-2.5 flex items-start justify-between gap-2">
                                   <div className="min-w-0">
@@ -2621,7 +2621,7 @@ export function CorrectiveReportsHistoryView({
                         <img
                           src={w.dataUrl}
                           alt={w.title}
-                          className="h-20 w-24 shrink-0 rounded object-cover"
+                          className="h-20 w-24 shrink-0 rounded bg-slate-50 object-contain"
                         />
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex items-center justify-between gap-1">

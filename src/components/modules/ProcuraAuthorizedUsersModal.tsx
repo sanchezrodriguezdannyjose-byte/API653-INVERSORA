@@ -1,12 +1,10 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
   Loader2,
-  ShieldCheck,
   Trash2,
   UserCheck,
-  UserPlus,
   UserX,
   Users,
   X,
@@ -19,7 +17,6 @@ import {
   removeProcuraInvite,
   subscribeProcuraAdminDirectory,
   updateProcuraMemberAccess,
-  upsertProcuraAuthorizedInvite,
 } from '../../utils/firebaseProcuraSync';
 
 export interface ProcuraAuthorizedUsersModalProps {
@@ -29,28 +26,14 @@ export interface ProcuraAuthorizedUsersModalProps {
   onNotify?: (tone: 'ok' | 'err', message: string) => void;
 }
 
-const ROLE_LABELS: Record<ProcuraMemberRole, string> = {
-  admin: 'Administrador (Control Total)',
-  editor: 'Operador / Editor Procura',
-  viewer: 'Solo Lectura (Consulta)',
-};
-
 export function ProcuraAuthorizedUsersModal({
   open,
   onClose,
-  currentUserUid,
   onNotify,
 }: ProcuraAuthorizedUsersModalProps) {
   const [members, setMembers] = useState<ProcuraMemberRecord[]>([]);
   const [invites, setInvites] = useState<ProcuraInviteRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-
-  const [emailInput, setEmailInput] = useState('');
-  const [fullNameInput, setFullNameInput] = useState('');
-  const [roleTitleInput, setRoleTitleInput] = useState('Coordinador / Analista de Procura');
-  const [roleInput, setRoleInput] = useState<ProcuraMemberRole>('editor');
-  const [formError, setFormError] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   useEffect(() => {
@@ -73,43 +56,6 @@ export function ProcuraAuthorizedUsersModal({
   }, [open]);
 
   if (!open) return null;
-
-  const handleAddInvite = async (e: FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    const cleanEmail = emailInput.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setFormError('Ingresa un correo electrónico válido (cuenta Google del usuario).');
-      return;
-    }
-    if (!fullNameInput.trim()) {
-      setFormError('Ingresa el nombre completo del usuario autorizado.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await upsertProcuraAuthorizedInvite({
-        email: cleanEmail,
-        fullName: fullNameInput.trim(),
-        roleTitle: roleTitleInput.trim() || 'Operador de Procura',
-        role: roleInput,
-        active: true,
-        createdByUid: currentUserUid,
-        existingMembers: members,
-      });
-      setEmailInput('');
-      setFullNameInput('');
-      onNotify?.(
-        'ok',
-        `Usuario ${cleanEmail} autorizado correctamente. Ya puede ingresar desde cualquier dispositivo.`
-      );
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'No se pudo autorizar el usuario.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const handleToggleMember = async (member: ProcuraMemberRecord) => {
     if (member.emailLower === BOOTSTRAP_ADMIN_EMAIL) {
@@ -230,99 +176,6 @@ export function ProcuraAuthorizedUsersModal({
               </button>
             </div>
           )}
-
-          {/* Authorize New User Form */}
-          <form
-            onSubmit={(e) => void handleAddInvite(e)}
-            className="rounded-xl border border-slate-200 bg-slate-50 p-4"
-          >
-            <div className="mb-3 flex items-center gap-2 text-xs font-extrabold text-slate-900">
-              <UserPlus className="h-4 w-4 text-sky-700" />
-              <span>Autorizar nuevo usuario (Cuenta Google)</span>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-700">
-                  Correo Google del Usuario *
-                </label>
-                <input
-                  type="email"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="ejemplo@gmail.com"
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-700">
-                  Nombre y Apellido *
-                </label>
-                <input
-                  type="text"
-                  value={fullNameInput}
-                  onChange={(e) => setFullNameInput(e.target.value)}
-                  placeholder="Ej: Ing. Raúl Urbina"
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-700">
-                  Cargo / Departamento
-                </label>
-                <input
-                  type="text"
-                  value={roleTitleInput}
-                  onChange={(e) => setRoleTitleInput(e.target.value)}
-                  placeholder="Ej: Procura y Logística"
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-700">
-                  Nivel de Acceso
-                </label>
-                <select
-                  value={roleInput}
-                  onChange={(e) => setRoleInput(e.target.value as ProcuraMemberRole)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-700 focus:outline-none"
-                >
-                  <option value="editor">{ROLE_LABELS.editor}</option>
-                  <option value="admin">{ROLE_LABELS.admin}</option>
-                  <option value="viewer">{ROLE_LABELS.viewer}</option>
-                </select>
-              </div>
-            </div>
-
-            {formError && (
-              <div className="mt-2.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-800">
-                {formError}
-              </div>
-            )}
-
-            <div className="mt-3 flex justify-end">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-4 py-2 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-60"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Guardando...</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>Autorizar Acceso en Línea</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
 
           {/* Active Members Table */}
           <div>

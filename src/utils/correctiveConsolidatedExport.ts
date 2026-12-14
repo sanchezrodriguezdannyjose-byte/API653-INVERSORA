@@ -525,13 +525,15 @@ export async function generateConsolidatedCorrectivePdfBlob(
         doc.rect(x, cursorY, cardW, cardH, 'FD');
 
         try {
-          const imgFormat = p.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-          const maxImgW = cardW - 5;
-          const maxImgH = 46;
-          const fitted = fitDimensionsProportionally(p.width || 960, p.height || 720, maxImgW, maxImgH);
-          const imgX = x + 2.5 + (maxImgW - fitted.width) / 2;
-          const imgY = cursorY + 2.5 + (maxImgH - fitted.height) / 2;
-          doc.addImage(p.dataUrl, imgFormat, imgX, imgY, fitted.width, fitted.height);
+          if (p.dataUrl.startsWith('data:image/')) {
+            const imgFormat = p.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+            const maxImgW = cardW - 5;
+            const maxImgH = 46;
+            const fitted = fitDimensionsProportionally(p.width || 960, p.height || 720, maxImgW, maxImgH);
+            const imgX = x + 2.5 + (maxImgW - fitted.width) / 2;
+            const imgY = cursorY + 2.5 + (maxImgH - fitted.height) / 2;
+            doc.addImage(p.dataUrl, imgFormat, imgX, imgY, fitted.width, fitted.height);
+          }
         } catch {
           // Skip unreadable image frames cleanly
         }
@@ -814,23 +816,25 @@ async function buildPhotoGridTableDocx(photos: ConsolidatedCorrectivePhoto[]): P
 
       const cellChildren: Paragraph[] = [];
       try {
-        const fitted = fitDimensionsProportionally(item.width || 960, item.height || 720, 280, 190);
-        const rawBytes = dataUrlToUint8Array(item.dataUrl);
-        const imgType = item.dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
+        if (item.dataUrl.startsWith('data:image/')) {
+          const fitted = fitDimensionsProportionally(item.width || 960, item.height || 720, 280, 190);
+          const rawBytes = dataUrlToUint8Array(item.dataUrl);
+          const imgType = item.dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
 
-        cellChildren.push(
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { before: 40, after: 60 },
-            children: [
-              new ImageRun({
-                type: imgType,
-                data: rawBytes,
-                transformation: fitted,
-              }),
-            ],
-          })
-        );
+          cellChildren.push(
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 40, after: 60 },
+              children: [
+                new ImageRun({
+                  type: imgType,
+                  data: rawBytes,
+                  transformation: fitted,
+                }),
+              ],
+            })
+          );
+        }
       } catch {
         // Ignore broken image frame cleanly
       }
@@ -1543,22 +1547,24 @@ export async function generateCorrectiveSingleDocxBlob(
 
         const cellChildren: Paragraph[] = [];
         try {
-          const rawBytes = dataUrlToUint8Array(item.dataUrl);
-          const fitted = fitDimensionsProportionally(item.width || 960, item.height || 720, 280, 190);
-          const imgType = item.dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
-          cellChildren.push(
-            new Paragraph({
-              alignment: AlignmentType.CENTER,
-              spacing: { before: 30, after: 60 },
-              children: [
-                new ImageRun({
-                  type: imgType,
-                  data: rawBytes,
-                  transformation: fitted,
-                }),
-              ],
-            })
-          );
+          if (item.dataUrl.startsWith('data:image/')) {
+            const rawBytes = dataUrlToUint8Array(item.dataUrl);
+            const fitted = fitDimensionsProportionally(item.width || 960, item.height || 720, 280, 190);
+            const imgType = item.dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
+            cellChildren.push(
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 30, after: 60 },
+                children: [
+                  new ImageRun({
+                    type: imgType,
+                    data: rawBytes,
+                    transformation: fitted,
+                  }),
+                ],
+              })
+            );
+          }
         } catch {
           // Ignore broken image gracefully
         }

@@ -14,7 +14,6 @@ import {
   CalendarCheck2,
   CalendarRange,
   Camera,
-  Cloud,
   Cpu,
   Database,
   FileText,
@@ -27,13 +26,11 @@ import {
   Kanban,
   Layers,
   ListChecks,
-  Loader2,
   LogOut,
   Play,
   Presentation,
   Printer,
   QrCode,
-  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -213,7 +210,6 @@ import { ProcuraCloudProvider, useProcuraCloud } from './context/ProcuraCloudCon
 import {
   SgmGlobalCloudSyncProvider,
   useSgmAppCloudBridge,
-  useSgmGlobalCloud,
 } from './context/SgmGlobalCloudSyncContext';
 import { subscribeCloudStoreUpdated } from './utils/cloudSyncBus';
 import {
@@ -465,18 +461,9 @@ function AppWorkspace() {
     member: procuraCloudMember,
     authBusy: procuraCloudAuthBusy,
     authError: procuraCloudAuthError,
-    signInWithGoogle: signInProcuraGoogle,
     signOutGoogle: signOutProcuraGoogle,
     refreshAccess: refreshProcuraAccess,
   } = useProcuraCloud();
-  const {
-    syncStatus: globalCloudSyncStatus,
-    lastSyncedAtIso: globalCloudLastSyncedAt,
-    lastRemoteEditor: globalCloudLastEditor,
-    pendingCount: globalCloudPendingCount,
-    cloudError: globalCloudError,
-    forceSyncNow: forceGlobalCloudSyncNow,
-  } = useSgmGlobalCloud();
   const [cloudUsersModalOpen, setCloudUsersModalOpen] = useState(false);
   const [cloudAccessBannerDismissed, setCloudAccessBannerDismissed] = useState(false);
   const {
@@ -3107,49 +3094,8 @@ function AppWorkspace() {
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!procuraCloudAuthReady ? (
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" />
-                <span className="hidden sm:inline">Nube...</span>
-              </span>
-            ) : isProcuraOnline ? (
+            {procuraCloudAuthReady && isProcuraOnline && (
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void forceGlobalCloudSyncNow()}
-                  title={
-                    globalCloudError
-                      ? globalCloudError
-                      : globalCloudLastSyncedAt
-                        ? `Guardado en la nube (${new Date(globalCloudLastSyncedAt).toLocaleTimeString('es-VE')})${globalCloudLastEditor ? ` · Último cambio: ${globalCloudLastEditor}` : ''} · Toca para forzar sincronización`
-                        : 'Sincronización automática en tiempo real activa'
-                  }
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
-                    globalCloudSyncStatus === 'error'
-                      ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
-                      : globalCloudSyncStatus === 'syncing' || globalCloudPendingCount > 0
-                        ? 'border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100'
-                        : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                  }`}
-                >
-                  {globalCloudSyncStatus === 'syncing' || globalCloudPendingCount > 0 ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-700" />
-                  ) : (
-                    <Cloud
-                      className={`h-3.5 w-3.5 ${
-                        globalCloudSyncStatus === 'error' ? 'text-rose-700' : 'text-emerald-700'
-                      }`}
-                    />
-                  )}
-                  <span>
-                    {globalCloudSyncStatus === 'error'
-                      ? 'Reintentar'
-                      : globalCloudSyncStatus === 'syncing' || globalCloudPendingCount > 0
-                        ? 'Guardando...'
-                        : 'En Vivo'}
-                  </span>
-                </button>
-
                 {isProcuraAdminOnline && (
                   <button
                     type="button"
@@ -3172,22 +3118,6 @@ function AppWorkspace() {
                   <LogOut className="h-3.5 w-3.5" />
                 </button>
               </div>
-            ) : (
-              <button
-                type="button"
-                disabled={procuraCloudAuthBusy}
-                onClick={() => void signInProcuraGoogle()}
-                title="Inicia sesión con Google para activar guardado automático y sincronización en vivo entre dispositivos"
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-700 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-sky-800 disabled:opacity-60"
-              >
-                {procuraCloudAuthBusy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Cloud className="h-3.5 w-3.5" />
-                )}
-                <span className="hidden sm:inline">Conectar Nube</span>
-                <span className="sm:hidden">Nube</span>
-              </button>
             )}
 
             <PWAInstallButton />
