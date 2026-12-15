@@ -11,6 +11,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   getDocs,
   limit,
   onSnapshot,
@@ -28,6 +29,7 @@ import {
   db,
   googleProvider,
   handleFirestoreError,
+  isTransientFirestoreOfflineError,
 } from '../firebase';
 import {
   PROCURA_CORPORATE_META,
@@ -131,15 +133,47 @@ export async function resolveProcuraMemberForUser(
     return { status: 'unverified_email', email: user.email || '' };
   }
 
+  const memberRef = doc(db, 'procura_members', user.uid);
   const memberPath = `procura_members/${user.uid}`;
-  let memberSnap;
+  let memberSnap = null;
   try {
-    memberSnap = await getDoc(doc(db, 'procura_members', user.uid));
+    memberSnap = await getDoc(memberRef);
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, memberPath);
+    if (isTransientFirestoreOfflineError(error)) {
+      try {
+        memberSnap = await getDocFromCache(memberRef);
+      } catch {
+        memberSnap = null;
+      }
+      if (!memberSnap && emailLower === BOOTSTRAP_ADMIN_EMAIL) {
+        return {
+          status: 'authorized',
+          member: {
+            uid: user.uid,
+            emailLower,
+            fullName:
+              clampStr(user.displayName || 'Ing. Danny Sánchez', 120) ||
+              'Ing. Danny Sánchez',
+            roleTitle: 'Administrador del Sistema',
+            role: 'admin',
+            active: true,
+            inviteId: '',
+            createdAt: null,
+            updatedAt: null,
+          },
+        };
+      }
+      if (!memberSnap) {
+        throw new Error(
+          'Sin conexión con la nube en este momento. El sistema reintentará al recuperar internet.'
+        );
+      }
+    } else {
+      handleFirestoreError(error, OperationType.GET, memberPath);
+    }
   }
 
-  if (memberSnap.exists()) {
+  if (memberSnap && memberSnap.exists()) {
     const data = memberSnap.data() as ProcuraMemberRecord;
     if (!data.active) {
       return { status: 'revoked', member: data };
@@ -161,8 +195,8 @@ export async function resolveProcuraMemberForUser(
       updatedAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'procura_members', user.uid), newMember);
-      const createdSnap = await getDoc(doc(db, 'procura_members', user.uid));
+      await setDoc(memberRef, newMember);
+      const createdSnap = await getDoc(memberRef);
       return {
         status: 'authorized',
         member: (createdSnap.data() as ProcuraMemberRecord) ?? {
@@ -172,6 +206,16 @@ export async function resolveProcuraMemberForUser(
         },
       };
     } catch (error) {
+      if (isTransientFirestoreOfflineError(error)) {
+        return {
+          status: 'authorized',
+          member: {
+            ...newMember,
+            createdAt: null,
+            updatedAt: null,
+          },
+        };
+      }
       handleFirestoreError(error, OperationType.CREATE, memberPath);
     }
   }
@@ -235,6 +279,7 @@ export function subscribeProcuraAdminDirectory(params: {
     },
     (error) => {
       if (onError) onError(error);
+      if (isTransientFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.LIST, 'procura_members');
     }
   );
@@ -246,6 +291,7 @@ export function subscribeProcuraAdminDirectory(params: {
     },
     (error) => {
       if (onError) onError(error);
+      if (isTransientFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.LIST, 'procura_invites');
     }
   );
@@ -663,6 +709,7 @@ export function subscribeWorkspaceCollection<T>(params: {
     },
     (error) => {
       if (onError) onError(error);
+      if (isTransientFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.LIST, collectionName);
     }
   );
@@ -864,6 +911,7 @@ export function subscribeCatalogConfig(params: {
     },
     (error) => {
       params.onError?.(error);
+      if (isTransientFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.GET, `procura_catalogs/${PROCURA_WORKSPACE_ID}`);
     }
   );

@@ -74,6 +74,17 @@ export function ProcuraCloudProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, [evaluateUser]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      if (auth.currentUser && accessResolution.status !== 'authorized') {
+        void evaluateUser(auth.currentUser);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [accessResolution.status, evaluateUser]);
+
   const handleSignInWithGoogle = useCallback(async () => {
     setAuthBusy(true);
     setAuthError(null);

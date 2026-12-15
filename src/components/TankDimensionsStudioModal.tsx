@@ -282,7 +282,7 @@ export function TankDimensionsStudioModal({
                   isFracSelected ? 'text-amber-100' : 'text-amber-800'
                 }`}
               >
-                {FRAC_TANK_T2303.lengthM.toFixed(0)}×{FRAC_TANK_T2303.widthM.toFixed(2)}×{FRAC_TANK_T2303.heightM.toFixed(2)}m ·{' '}
+                {FRAC_TANK_T2303.lengthM.toFixed(2)}×{FRAC_TANK_T2303.widthM.toFixed(2)}×{FRAC_TANK_T2303.heightM.toFixed(2)}m ·{' '}
                 {Math.round(FRAC_TANK_T2303.volumeBarrels).toLocaleString('es-VE')} Bbl
               </div>
             </button>

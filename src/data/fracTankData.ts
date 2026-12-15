@@ -30,9 +30,9 @@ export interface FracTankTechMetadata {
   referencePhotos: FracTankReferencePhoto[];
 }
 
-const LENGTH_M = 10.0;
-const WIDTH_M = 2.44;
-const HEIGHT_M = 2.44;
+const LENGTH_M = 10.7;
+const WIDTH_M = 2.97;
+const HEIGHT_M = 2.4;
 const VOLUME_M3 = Number((LENGTH_M * WIDTH_M * HEIGHT_M).toFixed(4));
 const VOLUME_LITERS = Math.round(VOLUME_M3 * 1000);
 const VOLUME_BARRELS = Number((VOLUME_M3 / 0.1589872949).toFixed(4));

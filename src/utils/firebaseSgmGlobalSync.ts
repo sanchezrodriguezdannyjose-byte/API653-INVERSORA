@@ -23,7 +23,12 @@ import {
   normalizeModality,
   normalizeTankId,
 } from '../data/activitiesData';
-import { OperationType, db, handleFirestoreError } from '../firebase';
+import {
+  OperationType,
+  db,
+  handleFirestoreError,
+  isTransientFirestoreOfflineError,
+} from '../firebase';
 import {
   CustomActivityRecord,
   EMPTY_ORDER_STATE,
@@ -369,6 +374,7 @@ export function subscribeSgmCollection<T>(params: {
     },
     (error) => {
       onError?.(error);
+      if (isTransientFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.LIST, collectionName);
     }
   );
@@ -669,6 +675,7 @@ export function subscribeSgmWorkspaceConfig(params: {
     },
     (error) => {
       params.onError?.(error);
+      if (isTransientFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.GET, `sgm_workspace_config/${PROCURA_WORKSPACE_ID}`);
     }
   );
@@ -2115,6 +2122,7 @@ export function subscribeSgmTpmAudit(params: {
     },
     (error) => {
       params.onError?.(error);
+      if (isTransientFirestoreOfflineError(error)) return;
       handleFirestoreError(error, OperationType.GET, `sgm_tpm_audit/${PROCURA_WORKSPACE_ID}`);
     }
   );

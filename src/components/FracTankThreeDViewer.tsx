@@ -212,7 +212,7 @@ function paintLongSideOxideWall(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 2048, 512);
 
-  // 5 welded steel plate bays (2.00 m each) with subtle weathering
+  // 5 welded steel plate bays with subtle weathering
   const bayW = 2048 / baysCount;
   for (let i = 0; i < baysCount; i += 1) {
     const shade = ((i * 11) % 5) * 4;
@@ -516,11 +516,11 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0b1322');
 
-    const L = fracTank.lengthM; // 10.00 m (X-axis)
-    const W = fracTank.widthM; // 2.44 m (Z-axis)
-    const H = fracTank.heightM; // 2.44 m (Y-axis total)
+    const L = fracTank.lengthM; // 10.70 m (X-axis)
+    const W = fracTank.widthM; // 2.97 m (Z-axis)
+    const H = fracTank.heightM; // 2.40 m (Y-axis total)
     const skidH = 0.14;
-    const bodyH = H - skidH; // 2.30 m
+    const bodyH = H - skidH; // 2.26 m
     const bodyCenterY = skidH + bodyH * 0.5;
     const maxDim = Math.max(L, W, H);
 
@@ -661,13 +661,16 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     scene.add(fracGroup);
 
     // 1. Ground Yard Pad
-    const padMesh = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.22, 7.6), yardPadMat);
+    const padMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(L + 5.6, 0.22, W + 5.2),
+      yardPadMat
+    );
     padMesh.position.y = -0.11;
     padMesh.receiveShadow = true;
     fracGroup.add(padMesh);
 
     const padTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(15.32, 0.1, 7.72),
+      new THREE.BoxGeometry(L + 5.72, 0.1, W + 5.32),
       darkSteelMat
     );
     padTrim.position.y = -0.15;
@@ -689,7 +692,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     // End A (-X) & End B (+X) tubular tow bumper bars + gusset brackets (verified in all 4 photos)
     const bumperR = 0.055;
     const bumperY = 0.095;
-    const bumperXOffset = L * 0.5 + fracTank.skidExtensionM; // +/- 5.40 m
+    const bumperXOffset = L * 0.5 + fracTank.skidExtensionM; // +/- 5.75 m
 
     [-1, 1].forEach((dir) => {
       const bx = dir * bumperXOffset;
@@ -829,7 +832,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     cutFloor.position.set(0, skidH + 0.02, 0);
     cutHull.add(cutFloor);
 
-    // 4 Internal Transverse Stiffener / Baffle Bulkheads (at 2m bay seams: -3, -1, +1, +3)
+    // 4 Internal Transverse Stiffener / Baffle Bulkheads (5 equal bays)
     const bayWidthM = L / fracTank.baysCount;
     for (let b = 1; b < fracTank.baysCount; b += 1) {
       const bx = -L * 0.5 + b * bayWidthM;
@@ -866,7 +869,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
 
     hullGroup.add(cutHull);
 
-    // 4. End A (-X = -5.00 m): Gooseneck Vent/Fill Pipe + ANSI Flange + Bolted Square Cleanout Manway
+    // 4. End A (-X = -5.35 m): Gooseneck Vent/Fill Pipe + ANSI Flange + Bolted Square Cleanout Manway
     const endAGroup = new THREE.Group();
 
     // Bolted Square Cleanout Hatch (bottom-left of End A, verified in Photo 2 & Photo 4)
@@ -965,7 +968,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
 
     hullGroup.add(endAGroup);
 
-    // 5. End B (+X = +5.00 m): Safety-Yellow Vertical Ladder + Roof Loop Grab-Rails + Discharge Valve
+    // 5. End B (+X = +5.35 m): Safety-Yellow Vertical Ladder + Roof Loop Grab-Rails + Discharge Valve
     const endBGroup = new THREE.Group();
 
     const ladderZ1 = -0.02;
@@ -1083,12 +1086,13 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     roofGroup.add(roofDeck);
 
     // 2 Raised Square Hinged Inspection Hatches along back edge (-Z), matching Photos 1, 2, 4
-    [-4.25, 4.15].forEach((hx) => {
+    const hatchZ = -(W * 0.5 - 0.64);
+    [-(L * 0.5 - 0.75), L * 0.5 - 0.85].forEach((hx) => {
       const collar = new THREE.Mesh(
         new THREE.BoxGeometry(0.56, 0.07, 0.56),
         oxideSkidMat
       );
-      collar.position.set(hx, 0.05, -0.58);
+      collar.position.set(hx, 0.05, hatchZ);
       collar.castShadow = true;
       roofGroup.add(collar);
 
@@ -1096,7 +1100,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
         new THREE.BoxGeometry(0.60, 0.03, 0.60),
         oxidePlainMat
       );
-      lid.position.set(hx, 0.095, -0.58);
+      lid.position.set(hx, 0.095, hatchZ);
       lid.castShadow = true;
       roofGroup.add(lid);
 
@@ -1104,7 +1108,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
         new THREE.BoxGeometry(0.06, 0.04, 0.12),
         darkSteelMat
       );
-      latch.position.set(hx, 0.115, -0.29);
+      latch.position.set(hx, 0.115, hatchZ + 0.29);
       roofGroup.add(latch);
     });
 
@@ -1113,18 +1117,18 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
       new THREE.CylinderGeometry(0.32, 0.33, 0.025, 24),
       oxideSkidMat
     );
-    roofPatch.position.set(4.55, 0.03, 0.48);
+    roofPatch.position.set(L * 0.5 - 0.45, 0.03, 0.48);
     roofGroup.add(roofPatch);
 
     fracGroup.add(roofGroup);
 
-    // 8. 3D CAD Dimension Lines & Floating Sprites (L = 10.00 m, A = 2.44 m, H = 2.44 m)
+    // 8. 3D CAD Dimension Lines & Floating Sprites (L = 10.70 m, A = 2.97 m, H = 2.40 m)
     const dimGroup = new THREE.Group();
     const dimLenMat = new THREE.LineBasicMaterial({ color: '#38bdf8' });
     const dimWidthMat = new THREE.LineBasicMaterial({ color: '#fbbf24' });
     const dimHeightMat = new THREE.LineBasicMaterial({ color: '#34d399' });
 
-    // Length (L = 10.00 m) above roof
+    // Length (L = 10.70 m) above roof
     const yDimLen = H + 0.95;
     const lenLines = new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints([
@@ -1148,7 +1152,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     lenSprite.scale.set(2.8, 0.64, 1);
     dimGroup.add(lenSprite);
 
-    // Width (A = 2.44 m) at ground level front-right
+    // Width (A = 2.97 m) at ground level front-right
     const xDimW = L * 0.5 + 1.05;
     const wLines = new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints([
@@ -1172,7 +1176,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     widthSprite.scale.set(2.6, 0.6, 1);
     dimGroup.add(widthSprite);
 
-    // Height (H = 2.44 m) along front-left corner
+    // Height (H = 2.40 m) along front-left corner
     const xDimH = -L * 0.5 - 1.05;
     const zDimH = W * 0.5 + 0.35;
     const hLines = new THREE.LineSegments(

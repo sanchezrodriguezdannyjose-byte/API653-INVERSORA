@@ -90,12 +90,12 @@ export function FracTankTwoDBlueprint({
     const W = fracTank.widthM;
     const H = fracTank.heightM;
 
-    // Unified engineering scale: 1m = 46px in Side/Plan, slightly scaled for clear End Views
-    const sidePxPerM = 46;
-    const sideW = L * sidePxPerM; // 460
-    const sideH = H * sidePxPerM; // 112.24
-    const skidExtPx = fracTank.skidExtensionM * sidePxPerM; // 18.4
-    const sideLeft = 100;
+    // Unified engineering scale: 1m = 41px in Side/Plan so L=10.70m + A=2.97m fit cleanly left of x=650 divider
+    const sidePxPerM = 41;
+    const sideW = L * sidePxPerM; // 438.7
+    const sideH = H * sidePxPerM; // 98.4
+    const skidExtPx = fracTank.skidExtensionM * sidePxPerM; // 16.4
+    const sideLeft = 78;
     const sideRight = sideLeft + sideW;
     const sideBottomY = 212;
     const sideTopY = sideBottomY - sideH;
@@ -106,22 +106,22 @@ export function FracTankTwoDBlueprint({
     const fluidTopY = sideBottomY - skidRailH - fluidH;
 
     // Plan View aligned directly below Side Elevation!
-    const planTopY = 318;
-    const planH = W * sidePxPerM; // 112.24
+    const planTopY = 316;
+    const planH = W * sidePxPerM; // 121.77
     const planBottomY = planTopY + planH;
     const planMidY = (planTopY + planBottomY) / 2;
 
-    // Right Column: End Elevations A & B (1m = 56px for clear detail)
-    const endPxPerM = 56;
-    const endBoxW = W * endPxPerM; // 136.64
-    const endBoxH = H * endPxPerM; // 136.64
+    // Right Column: End Elevations A & B (1m = 52px for clear detail at A=2.97m x H=2.40m)
+    const endPxPerM = 52;
+    const endBoxW = W * endPxPerM; // 154.44
+    const endBoxH = H * endPxPerM; // 124.8
     const endABottomY = 236;
     const endATopY = endABottomY - endBoxH;
-    const endALeft = 708;
+    const endALeft = 700;
 
     const endBBottomY = 428;
     const endBTopY = endBBottomY - endBoxH;
-    const endBLeft = 708;
+    const endBLeft = 700;
 
     const footprintAreaM2 = L * W;
 
@@ -388,7 +388,7 @@ export function FracTankTwoDBlueprint({
           />
 
           {/* ================================================================
-           * TOP-LEFT: ALZADO LATERAL LONGITUDINAL (SIDE ELEVATION 10.00 m)
+           * TOP-LEFT: ALZADO LATERAL LONGITUDINAL (SIDE ELEVATION)
            * ================================================================ */}
           <text
             x="38"
@@ -398,7 +398,7 @@ export function FracTankTwoDBlueprint({
             fontWeight="700"
             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
           >
-            1. VISTA EN ALZADO LATERAL · PROPORCIÓN 10,00 m × 2,44 m
+            1. VISTA EN ALZADO LATERAL · PROPORCIÓN {fracTank.lengthM.toFixed(2).replace('.', ',')} m × {fracTank.heightM.toFixed(2).replace('.', ',')} m
           </text>
           <text x="38" y="60" fill={palette.textMuted} fontSize="10.5" fontFamily="system-ui, sans-serif">
             Estructura rectangular sobre patín corrido (5 paños), tubería cuello de ganso y escalera de acceso
@@ -589,7 +589,7 @@ export function FracTankTwoDBlueprint({
             strokeWidth="1"
           />
 
-          {/* Dimension: Length L = 10.00 m */}
+          {/* Dimension: Length L */}
           <g>
             <line
               x1={geom.sideLeft}
@@ -642,7 +642,7 @@ export function FracTankTwoDBlueprint({
             </text>
           </g>
 
-          {/* Dimension: Height H = 2.44 m */}
+          {/* Dimension: Height H */}
           <g>
             <line
               x1={geom.sideRight + 22}
@@ -696,7 +696,7 @@ export function FracTankTwoDBlueprint({
           </g>
 
           {/* ================================================================
-           * BOTTOM-LEFT: VISTA EN PLANTA SUPERIOR (TOP PLAN 10.00 m × 2.44 m)
+           * BOTTOM-LEFT: VISTA EN PLANTA SUPERIOR (TOP PLAN L × A)
            * ================================================================ */}
           <line
             x1="20"
@@ -894,7 +894,7 @@ export function FracTankTwoDBlueprint({
             fontWeight="700"
             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
           >
-            3. VISTAS DE CABEZALES (2,44 m × 2,44 m)
+            3. VISTAS DE CABEZALES ({fracTank.widthM.toFixed(2).replace('.', ',')} m × {fracTank.heightM.toFixed(2).replace('.', ',')} m)
           </text>
           <text x="668" y="60" fill={palette.textMuted} fontSize="10.5" fontFamily="system-ui, sans-serif">
             Digitalización unificada de los extremos opuestos
@@ -954,14 +954,14 @@ export function FracTankTwoDBlueprint({
           />
           {/* Gray Gooseneck Overflow/Fill Pipe + Circular Flange */}
           <path
-            d={`M ${geom.endALeft + 84} ${geom.endATopY + 14} L ${geom.endALeft + 84} ${geom.endABottomY - 26}`}
+            d={`M ${geom.endALeft + geom.endBoxW * 0.6} ${geom.endATopY + 14} L ${geom.endALeft + geom.endBoxW * 0.6} ${geom.endABottomY - 26}`}
             fill="none"
             stroke={palette.pipeGray}
             strokeWidth="9"
             strokeLinecap="round"
           />
           <circle
-            cx={geom.endALeft + 84}
+            cx={geom.endALeft + geom.endBoxW * 0.6}
             cy={geom.endATopY + 14}
             r={5.5}
             fill={palette.pipeGray}
@@ -969,7 +969,7 @@ export function FracTankTwoDBlueprint({
             strokeWidth="1.2"
           />
           <circle
-            cx={geom.endALeft + 84}
+            cx={geom.endALeft + geom.endBoxW * 0.6}
             cy={geom.endABottomY - 24}
             r={8}
             fill={palette.cardBg}
