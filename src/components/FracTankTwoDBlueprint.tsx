@@ -90,12 +90,12 @@ export function FracTankTwoDBlueprint({
     const W = fracTank.widthM;
     const H = fracTank.heightM;
 
-    // Unified engineering scale: 1m = 41px in Side/Plan so L=10.70m + A=2.97m fit cleanly left of x=650 divider
-    const sidePxPerM = 41;
-    const sideW = L * sidePxPerM; // 438.7
-    const sideH = H * sidePxPerM; // 98.4
-    const skidExtPx = fracTank.skidExtensionM * sidePxPerM; // 16.4
-    const sideLeft = 78;
+    // Unified engineering scale: 1m = 39px in Side/Plan so L=11.50m + A=2.40m fit cleanly left of x=650 divider
+    const sidePxPerM = 39;
+    const sideW = L * sidePxPerM; // 448.5
+    const sideH = H * sidePxPerM; // 93.6
+    const skidExtPx = fracTank.skidExtensionM * sidePxPerM; // 15.6
+    const sideLeft = 70;
     const sideRight = sideLeft + sideW;
     const sideBottomY = 212;
     const sideTopY = sideBottomY - sideH;
@@ -107,13 +107,13 @@ export function FracTankTwoDBlueprint({
 
     // Plan View aligned directly below Side Elevation!
     const planTopY = 316;
-    const planH = W * sidePxPerM; // 121.77
+    const planH = W * sidePxPerM; // 93.6
     const planBottomY = planTopY + planH;
     const planMidY = (planTopY + planBottomY) / 2;
 
-    // Right Column: End Elevations A & B (1m = 52px for clear detail at A=2.97m x H=2.40m)
+    // Right Column: End Elevations A & B (1m = 52px for clear detail at A=2.40m x H=2.40m)
     const endPxPerM = 52;
-    const endBoxW = W * endPxPerM; // 154.44
+    const endBoxW = W * endPxPerM; // 124.8
     const endBoxH = H * endPxPerM; // 124.8
     const endABottomY = 236;
     const endATopY = endABottomY - endBoxH;
@@ -401,7 +401,7 @@ export function FracTankTwoDBlueprint({
             1. VISTA EN ALZADO LATERAL · PROPORCIÓN {fracTank.lengthM.toFixed(2).replace('.', ',')} m × {fracTank.heightM.toFixed(2).replace('.', ',')} m
           </text>
           <text x="38" y="60" fill={palette.textMuted} fontSize="10.5" fontFamily="system-ui, sans-serif">
-            Estructura rectangular sobre patín corrido (5 paños), tubería cuello de ganso y escalera de acceso
+            Estructura rectangular sobre patín corrido ({bayCount} paños), tubería cuello de ganso y escalera de acceso
           </text>
 
           {/* Ground Line */}
@@ -718,7 +718,7 @@ export function FracTankTwoDBlueprint({
             2. VISTA EN PLANTA SUPERIOR (TECHO Y ACCESORIOS)
           </text>
           <text x="38" y="294" fill={palette.textMuted} fontSize="10.5" fontFamily="system-ui, sans-serif">
-            Área en Planta: {geom.footprintAreaM2.toFixed(2)} m² · 5 paños superiores y 2 escotillas de inspección
+            Área en Planta: {geom.footprintAreaM2.toFixed(2)} m² · {bayCount} paños superiores y 2 escotillas de inspección
           </text>
 
           {/* Skid Bumper Frames in Plan */}

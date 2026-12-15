@@ -30,8 +30,8 @@ export interface FracTankTechMetadata {
   referencePhotos: FracTankReferencePhoto[];
 }
 
-const LENGTH_M = 10.7;
-const WIDTH_M = 2.97;
+const LENGTH_M = 11.5;
+const WIDTH_M = 2.4;
 const HEIGHT_M = 2.4;
 const VOLUME_M3 = Number((LENGTH_M * WIDTH_M * HEIGHT_M).toFixed(4));
 const VOLUME_LITERS = Math.round(VOLUME_M3 * 1000);
@@ -53,13 +53,13 @@ export const FRAC_TANK_T2303: FracTankTechMetadata = {
   volumeM3: VOLUME_M3,
   volumeLiters: VOLUME_LITERS,
   volumeBarrels: VOLUME_BARRELS,
-  baysCount: 5,
+  baysCount: 9,
   referencePhotos: [
     {
       id: 'frac-angle-1',
       angleLabel: 'Ángulo 1 · Lateral Frontal y Techo',
       caption:
-        'Vista longitudinal completa: 5 paños soldados, emblema Inversora La Experta, 2 bocas de visita en techo, cuello de ganso izquierdo y escalera amarilla derecha.',
+        'Vista longitudinal completa: 9 paños soldados, emblema Inversora La Experta, 2 bocas de visita en techo, cuello de ganso izquierdo y escalera amarilla derecha.',
       src: withBaseUrl('assets/aistudio/IMG_20261210_141511_474_1295ff12.jpg'),
     },
     {
