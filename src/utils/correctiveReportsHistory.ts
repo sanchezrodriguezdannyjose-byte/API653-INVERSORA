@@ -284,7 +284,171 @@ const REPORT_2026_12_14_PHOTOS: CorrectivePhotoWitness[] = [
   { id: 'rep-20261214-f10', title: 'Detalle de Big-Bags (Super-Sacos) de Sedimentos Recuperados', location: 'Patio de Unidades / Ambiente', description: 'Inspección cercana de múltiples Big-Bags llenos de sedimentos/residuos sólidos recuperados detrás de la unidad Vacuum placa A89ED9P para gestión ambiental.', capturedAt: '14/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-14/foto_10.jpg'), width: 750, height: 1000 },
 ];
 
+const REPORT_2026_12_15_PHOTOS: CorrectivePhotoWitness[] = [
+  { id: 'rep-20261215-f01', title: 'Frente de Remoción de Fibra T23-01 (04:08 p. m.)', location: 'Interior Tanque T23-01', description: 'Registro de avance vespertino (04:08 p. m.) en el fondo interno del Tanque T23-01 entre columnas metálicas bajo iluminación artificial (reflector). Se aprecia corte limpio entre la cuadrícula de fibra de vidrio remanente (primer plano inferior izquierdo) y las láminas despejadas, montículo de residuo al centro, dos tobos plásticos al fondo y herramienta eléctrica con cable a la izquierda.', capturedAt: '15/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-15/foto_01.jpg'), width: 607, height: 1080 },
+  { id: 'rep-20261215-f02', title: 'Inspección y Acopio de Fibra en Fondo T23-01 (04:08 p. m.)', location: 'Interior Tanque T23-01', description: 'Registro vespertino (04:08 p. m.): operario equipado con braga ignífuga reflectiva y casco blanco inspeccionando el fondo metálico despejado junto a columnas de soporte internas. Se observa montículo de fibra de vidrio escarificada apilada para recolección y reflector al fondo izquierdo.', capturedAt: '15/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-15/foto_02.jpg'), width: 607, height: 1080 },
+  { id: 'rep-20261215-f03', title: 'Diagrama Base de Progreso T23-01 (09:34 a. m.)', location: 'Control Gráfico de Obra (T23-01)', description: 'Esquema circular de medidas aproximadas remitido a las 09:34 a. m. (Ø = 33,528 m): laterales verdes «LISTO (COMPLETADO)», franja central de 14 m de ancho y borde sur naranja «EN PROCESO» de 3 m (42,0 m² nominales / ~35,0 m² netos descontando la curvatura del arco).', capturedAt: '15/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-15/foto_03.jpg'), width: 1080, height: 1428 },
+  { id: 'rep-20261215-f04', title: 'Diagrama Actualizado — Avance de Hoy (05:52 p. m.)', location: 'Control Gráfico de Obra (T23-01)', description: 'Esquema circular de cierre remitido a las 05:52 p. m. como «Avance de hoy» del 15/12/2026 (medidas aproximadas, Ø = 33,528 m): franja central de 14 m dividida en 7,0 m + 7,0 m con bloque sur amarillo escalonado de 4,0 m (izquierda) y 3,0 m (derecha), escalón de 1,0 m (49,0 m² nominales / ~42,0 m² netos por arco; +7,0 m² vs. franja base de 3 m). Nota: el gráfico conserva la etiqueta interna «LISTO (14/12/2026)».', capturedAt: '15/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-15/foto_04.jpg'), width: 1080, height: 1423 },
+  { id: 'rep-20261215-f05', title: 'Unidades Posicionadas en Patio — Vista Frontal (11:30 a. m.)', location: 'Patio de Unidades (Flota)', description: 'Reporte matutino de posicionamiento de flota (11:30 a. m.): vista frontal vertical de tres unidades limpias y alineadas sobre patio desmalezado bajo cielo parcialmente nublado (camión cisterna blanco/azul, chuto Dongfeng placa A45AW2R, chuto JAC K5 placa A75ER1P y remolque lateral naranja).', capturedAt: '15/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-15/foto_07.jpg'), width: 720, height: 1280 },
+  { id: 'rep-20261215-f06', title: 'Detalle de Flota — A45AW2R y A75ER1P (11:30 a. m.)', location: 'Patio de Unidades (Flota)', description: 'Vista oblicua remitida a las 11:30 a. m.: camión cisterna blanco/azul al fondo, chuto Dongfeng blanco placa A45AW2R con puerta rotulada (Inversora La Experta B.G., C.A. · RIF J-410856882 · RACDA N° 03-04-RTMDP-2025-12949) y chuto JAC K5 blanco placa A75ER1P en primer plano.', capturedAt: '15/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-15/foto_06.jpg'), width: 720, height: 1280 },
+  { id: 'rep-20261215-f07', title: 'Confirmación Vespertina de Flota en Patio (04:10 p. m.)', location: 'Patio de Unidades (Flota)', description: 'Vista frontal horizontal remitida a las 04:10 p. m. confirmando cómo quedaron posicionadas las unidades al cierre de la tarde: camión cisterna blanco/azul (izquierda), chuto Dongfeng blanco placa A45AW2R (centro) y chuto JAC K5 blanco placa A75ER1P (derecha), con remolque naranja lateral y unidades en segunda fila.', capturedAt: '15/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-15/foto_05.jpg'), width: 1000, height: 750 },
+];
+
 export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
+  {
+    id: 'rep-diario-2026-12-15',
+    code: 'REP-DIARIO-20261215',
+    revision: '01',
+    dateYmd: '2026-12-15',
+    dateLabel: '15/12/2026',
+    executionDateLong: '15 de diciembre de 2026',
+    asset: 'Tanque T23-01 y Patio de Unidades (Flota)',
+    contractor: 'Inversora La Experta B.G., C.A.',
+    activityMain: 'Remoción de Fibra T23-01 (77%) / Posicionamiento Flota (Cisterna, A45AW2R y A75ER1P)',
+    technicalResidency: 'Ing. Danny Sánchez',
+    managementCoord: 'Ing. Samuel Gill',
+    plannerCoord: 'Ing. Yrania Blanco / Juan Álvarez',
+    objective:
+      'Durante la jornada del martes 15 de diciembre de 2026 se ejecutaron labores simultáneas en dos frentes operativos principales, iniciando con la charla diaria SIHO sobre «Seguridad y equipos de medición en espacio confinado» y el posicionamiento del personal a las 08:02 a. m.: (1) continuación progresiva de la remoción de fibra de vidrio en el fondo interno del Tanque T23-01 (Ø = 33,528 m), alcanzando un 77% de avance acumulado (+2% respecto al ~75% del 14/12/2026), respaldada con registros de campo y la comparativa de diagramas de medidas aproximadas (bloque sur escalonado de 49,0 m² nominales / ~42,0 m² netos por arco; +7,0 m² respecto a la franja base de 14 m × 3 m); y (2) posicionamiento y resguardo verificado en el Patio de Unidades de tres (3) unidades limpias y alineadas: camión cisterna blanco/azul, chuto Dongfeng blanco placa A45AW2R y chuto JAC K5 blanco placa A75ER1P.',
+    useOfficialDailyFormat: true,
+    reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
+    activeFrontsLabel: 'Tanque T23-01 (Fondo Interno) y Patio de Unidades (Cisterna / Dongfeng A45AW2R / JAC K5 A75ER1P)',
+    installationArea: 'Patio de Tanques (T23-01) y Patio de Unidades',
+    planningSihoLabel: 'Ing. Yrania Blanco / Juan Álvarez',
+    weatherCondition: 'Despejado / Parcialmente nublado; favorable para obra',
+    keyProgressLabel: 'Avance Fibra T23-01:',
+    keyProgressValue: '77% Ejecutado',
+    operationalSynthesis:
+      'La jornada del martes 15 de diciembre de 2026 se desarrolló bajo condiciones climáticas favorables en ambos frentes operativos. Previo al despliegue, se realizó la apertura de permisos de trabajo, la charla diaria SIHO con el tema «Seguridad y equipos de medición en espacio confinado», la verificación de atmósfera y ventilación forzada en el Tanque T23-01, reportándose el equipo en posición de trabajo a las 08:02 a. m. En el interior del Tanque T23-01 (cuadrilla base de 5 operarios) se ejecutó la continuación progresiva de la remoción de fibra de vidrio —respaldada con reportes de video a las 09:05 a. m. y 04:11 p. m., y fotografías a las 04:08 p. m.— alcanzando el 77% de avance acumulado (+2% frente al ~75% del lunes 14/12/2026). Las tomas internas evidencian corte limpio entre la cuadrícula remanente y las láminas de fondo despejadas entre columnas metálicas bajo iluminación artificial (reflector), herramienta eléctrica con cable, montículo de fibra escarificada apilada para recolección, dos tobos plásticos y operario equipado con braga ignífuga reflectiva y casco blanco. Para el control gráfico del fondo circular (Ø = 33,528 m; 882,89 m² totales), a las 09:34 a. m. se remitió el diagrama base (precisando a las 09:40 a. m. que son medidas aproximadas) con ambos laterales en «LISTO (COMPLETADO)», franja central de 14 m y banda sur de 3 m «EN PROCESO» (42,0 m² nominales / ~35,0 m² netos por arco); al cierre (05:52 p. m.) se envió el diagrama actualizado («Avance de hoy» del 15/12/2026, que conserva la etiqueta interna «LISTO (14/12/2026)») dividiendo la franja en 7,0 m × 4,0 m (izquierda) y 7,0 m × 3,0 m (derecha), con escalón de 1,0 m, para 49,0 m² nominales (~42,0 m² netos por arco; +7,0 m² adicionales). En paralelo, en el Patio de Unidades se confirmó el posicionamiento ordenado y resguardo de tres (3) unidades limpias sobre terreno desmalezado (reportes de Franklin / Logística a las 11:30 a. m. y 04:10 p. m.): camión cisterna blanco/azul (placa no legible en toma), chuto Dongfeng blanco placa A45AW2R (rotulado con RIF J-410856882 y RACDA N° 03-04-RTMDP-2025-12949) y chuto JAC K5 blanco placa A75ER1P, junto a un remolque lateral naranja.',
+    kpiHighlights: [
+      {
+        value: '77%',
+        title: 'Remoción Fibra de Vidrio (T23-01)',
+        subtitle: 'Avance acumulado (+2% vs. ~75% del 14/12) · T23-01',
+        tone: 'alert',
+      },
+      {
+        value: '3 Unidades',
+        title: 'Posicionamiento y Resguardo Flota',
+        subtitle: 'Cisterna, Dongfeng A45AW2R y JAC K5 A75ER1P',
+        tone: 'ok',
+      },
+      {
+        value: '49,0 m²',
+        title: 'Bloque Sur Aprox. (Franja 14 m)',
+        subtitle: '7×4 m y 7×3 m (~42 m² netos) · +7,0 m² vs. base 3 m',
+        tone: 'neutral',
+      },
+    ],
+    chronologicalActivities: [
+      {
+        id: 'chr-20261215-1',
+        timeRange: 'Previo a\n08:02 a. m.',
+        frontEquipment: 'General / SIHO\nApertura y Charla',
+        description:
+          'Apertura de permisos de trabajo, charla diaria SIHO con el tema «Seguridad y equipos de medición en espacio confinado», verificación de atmósfera y ventilación forzada en Tanque T23-01 y validación de EPP completo. A las 08:02 a. m. el Ing. Danny Sánchez reporta al personal en posición de trabajo.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261215-2',
+        timeRange: '09:05 a. m.\n04:11 p. m.',
+        frontEquipment: 'Tanque T23-01\nFondo Interno',
+        description:
+          'Continuación progresiva de la remoción de fibra de vidrio en el fondo interno del Tanque T23-01 (reportes de video a las 09:05 a. m. y 04:11 p. m.; fotografías a las 04:08–04:09 p. m.). Entre columnas metálicas bajo iluminación artificial (reflector), se evidencia corte limpio entre la cuadrícula remanente y las láminas despejadas, montículo de fibra escarificada apilada para recolección, herramienta eléctrica con cable, dos tobos plásticos y operario con braga ignífuga reflectiva y casco blanco (cuadrilla base de 5 operarios).',
+        statusAdvance: '77% Ejecutado\n(Remoción de Fibra)',
+        statusTone: 'alert',
+      },
+      {
+        id: 'chr-20261215-3',
+        timeRange: '09:34 a. m.\n09:40 a. m.',
+        frontEquipment: 'Tanque T23-01\nDiagrama Base',
+        description:
+          'Remisión del diagrama base de progreso del fondo circular del Tanque T23-01 (Ø = 33,528 m; 882,89 m² totales) por el Ing. Danny Sánchez (09:34 a. m.), aclarando a las 09:40 a. m. que corresponden a medidas aproximadas. Laterales «LISTO (COMPLETADO)», franja central de 14 m y banda sur naranja de 3 m «EN PROCESO» (42,0 m² nominales / ~35,0 m² netos por arco).',
+        statusAdvance: 'Referencia\n(Aproximada)',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261215-4',
+        timeRange: '11:30 a. m.\n04:10 p. m.',
+        frontEquipment: 'Patio de Unidades\nPosicionamiento Flota',
+        description:
+          'Reporte y confirmación vespertina de posicionamiento de flota en patio (Franklin / Logística: 11:30 a. m. «unidades posicionadas» y 04:10 p. m. confirmación final). Tres (3) unidades limpias y alineadas sobre patio desmalezado: camión cisterna blanco/azul (placa no legible en foto), chuto Dongfeng blanco placa A45AW2R (rotulación RIF J-410856882 · RACDA N° 03-04-RTMDP-2025-12949) y chuto JAC K5 blanco placa A75ER1P, con remolque naranja lateral y unidades en segunda fila.',
+        statusAdvance: '3 Unidades\nPosicionadas',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261215-5',
+        timeRange: '05:52 p. m.\n(Cierre)',
+        frontEquipment: 'Tanque T23-01\nDiagrama y Cierre',
+        description:
+          'Emisión del diagrama actualizado de progreso por el Ing. Danny Sánchez («Avance de hoy» del 15/12/2026, medidas aproximadas) sobre la franja central de 14 m dividida en 7,0 m + 7,0 m: bloque sur escalonado de 4,0 m (izquierda) y 3,0 m (derecha), escalón de 1,0 m, totalizando 49,0 m² nominales (~42,0 m² netos por arco; +7,0 m² adicionales vs. base de 3 m). Nota gráfica: la imagen conserva la etiqueta interna «LISTO (14/12/2026)». Cierre formal de jornada y permisos de trabajo.',
+        statusAdvance: 'Completado\n(+7,0 m² sur)',
+        statusTone: 'ok',
+      },
+    ],
+    environmentalContinuityNote:
+      'Se mantiene estricto cumplimiento de los protocolos SIHO (charla diaria «Seguridad y equipos de medición en espacio confinado», monitoreo atmosférico y ventilación forzada continua) y de la línea base ambiental y de control de lodos del Tanque T23-01: 295 m³ dispuestos de 300 m³ extraídos (5 m³ remanentes por disponer), junto con el registro RACDA N° 03-04-RTMDP-2025-12949 visible en el chuto Dongfeng placa A45AW2R. La remoción de fibra de vidrio cierra la jornada en 77% de avance acumulado, manteniendo los residuos escarificados acopiados puntualmente en el fondo interno para su recolección y ensacado.',
+    includeApprovalSignatures: true,
+    activities: [
+      {
+        item: '01',
+        activity: 'Permisología y Charla SIHO (Inicio 08:02 a. m.)',
+        description:
+          'Apertura de permisos de trabajo, charla diaria SIHO «Seguridad y equipos de medición en espacio confinado», verificación de atmósfera/ventilación forzada en T23-01 y posicionamiento del personal a las 08:02 a. m.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '02',
+        activity: 'Remoción de Fibra de Vidrio — Tanque T23-01 (09:05 a. m. - 04:11 p. m.)',
+        description:
+          'Continuación progresiva de remoción de fibra entre columnas metálicas bajo iluminación artificial, corte limpio en zona despejada y acopio puntual de residuo con cuadrilla base de 5 operarios (77% acumulado; +2% vs. 14/12/2026).',
+        statusLabel: '77% Ejecutado (Remoción de Fibra)',
+        progressPct: 77,
+      },
+      {
+        item: '03',
+        activity: 'Control Gráfico de Progreso T23-01 (09:34 a. m. y 05:52 p. m.)',
+        description:
+          'Comparativa de diagramas con medidas aproximadas (Ø = 33,528 m): franja central de 14 m pasa del bloque sur base de 3 m (42,0 m² nom. / ~35,0 m² netos) al bloque escalonado de 7×4 m y 7×3 m (49,0 m² nom. / ~42,0 m² netos; +7,0 m² adicionales). Etiqueta interna del gráfico: «LISTO (14/12/2026)».',
+        statusLabel: '49,0 m² nom. (+7,0 m²)',
+        progressPct: 77,
+      },
+      {
+        item: '04',
+        activity: 'Patio de Unidades — Posicionamiento de Flota (11:30 a. m. y 04:10 p. m.)',
+        description:
+          'Verificación matutina y confirmación vespertina del resguardo y alineación de camión cisterna blanco/azul, chuto Dongfeng blanco placa A45AW2R (RIF J-410856882 · RACDA N° 03-04-RTMDP-2025-12949) y chuto JAC K5 blanco placa A75ER1P.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '05',
+        activity: 'Cierre de Jornada y Reporte Gráfico (05:52 p. m.)',
+        description:
+          'Emisión del diagrama de avance de cierre («Avance de hoy» del 15/12/2026), resguardo de equipos/herramientas y cierre formal de permisos de trabajo.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+    ],
+    sludgeMovements: [],
+    fieldEvidence: {
+      front: 'Patio de Tanques (T23-01) y Patio de Unidades (Flota)',
+      observedActivity:
+        'Charla SIHO («Seguridad y equipos de medición en espacio confinado»), continuación progresiva de remoción de fibra de vidrio en el fondo interno del Tanque T23-01 hasta 77% acumulado (respaldada con diagramas de medidas aproximadas: bloque sur escalonado de 49,0 m² nominales / +7,0 m²) y posicionamiento/resguardo de tres unidades de flota limpias y alineadas (cisterna blanco/azul, Dongfeng A45AW2R y JAC K5 A75ER1P).',
+      sihoConditions:
+        'Permisos de trabajo vigentes, charla SIHO «Seguridad y equipos de medición en espacio confinado», monitoreo atmosférico y ventilación forzada en T23-01, iluminación artificial con reflector, uso de EPP (braga ignífuga reflectiva y casco blanco) y rotulación RACDA N° 03-04-RTMDP-2025-12949 visible en Dongfeng A45AW2R.',
+      recordDateLabel: '15/12/2026',
+      caption: 'Reporte Diario Oficial — Tanque T23-01 (77%) y Posicionamiento de Flota (Cisterna / A45AW2R / A75ER1P) (15/12/2026)',
+    },
+    photoWitnesses: REPORT_2026_12_15_PHOTOS,
+    pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_15_12_2026_SGM.pdf',
+    isOfficialSeed: true,
+    seedVersion: 2,
+    createdAt: '2026-12-15T22:15:00.000Z',
+    updatedAt: '2026-12-15T22:22:00.000Z',
+  },
   {
     id: 'rep-diario-2026-12-14',
     code: 'REP-DIARIO-20261214',
