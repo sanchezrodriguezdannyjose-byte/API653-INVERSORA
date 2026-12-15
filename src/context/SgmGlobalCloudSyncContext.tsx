@@ -103,6 +103,7 @@ import {
   hydrateQaReportFromDoc,
   hydrateReplenishmentOrderFromDoc,
   hydrateScadaAlarmTankFromDoc,
+  hydrateSiahoDailyTalkFromDoc,
   hydrateSiahoEppFromDoc,
   hydrateSiahoIncidentFromDoc,
   hydrateSiahoUnsafeActFromDoc,
@@ -125,6 +126,7 @@ import {
   sanitizePersonnelPayload,
   sanitizeQaReportPayload,
   sanitizeReplenishmentOrderPayload,
+  sanitizeSiahoDailyTalkPayload,
   sanitizeSiahoEppPayload,
   sanitizeSiahoIncidentPayload,
   sanitizeSiahoUnsafeActPayload,
@@ -164,6 +166,10 @@ import {
   loadScadaAlarmHistory,
   saveScadaAlarmHistory,
 } from '../utils/scadaAlarmHeatmap';
+import {
+  loadSiahoDailyTalks,
+  saveSiahoDailyTalks,
+} from '../utils/siahoDailyTalks';
 import {
   loadTpmAuditState,
   saveTpmAuditState,
@@ -302,6 +308,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
     siaho_incidents: createSgmTrackedState(),
     siaho_unsafe_acts: createSgmTrackedState(),
     siaho_epp: createSgmTrackedState(),
+    siaho_daily_talks: createSgmTrackedState(),
     tank_evaluations: createSgmTrackedState(),
     qa_reports: createSgmTrackedState(),
     operational_formats: createSgmTrackedState(),
@@ -459,6 +466,19 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
             isAdminOnline: isAdmin,
             allowDelete: true,
             sanitize: sanitizeSiahoEppPayload,
+          });
+          break;
+        }
+        case 'siaho_daily_talks': {
+          const items = loadSiahoDailyTalks();
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_siaho_daily_talks',
+            items,
+            tracked: t.siaho_daily_talks,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeSiahoDailyTalkPayload,
           });
           break;
         }
@@ -753,6 +773,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       'siaho_incidents',
       'siaho_unsafe_acts',
       'siaho_epp',
+      'siaho_daily_talks',
       'tank_evaluations',
       'qa_reports',
       'operational_formats',
@@ -1147,6 +1168,29 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
             bridge.applyRemoteSiahoEppInspections(sorted);
           }
           emitCloudStoreUpdated(['siaho_epp']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 8b. sgm_siaho_daily_talks
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_siaho_daily_talks',
+        tracked: t.siaho_daily_talks,
+        fromFirestore: hydrateSiahoDailyTalkFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadSiahoDailyTalks().length > 0) {
+              scheduleSeedIfWritable('siaho_daily_talks');
+            }
+            return;
+          }
+          const sorted = [...items].sort(
+            (a, b) => b.talkDateYmd.localeCompare(a.talkDateYmd) || b.createdAt.localeCompare(a.createdAt)
+          );
+          runWithoutCloudNotify(() => saveSiahoDailyTalks(sorted));
+          emitCloudStoreUpdated(['siaho_daily_talks']);
           recordSynced(meta.lastEditorName);
         },
       })

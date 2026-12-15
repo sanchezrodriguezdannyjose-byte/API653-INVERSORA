@@ -63,6 +63,9 @@ import {
 import {
   CorrectiveMaintenanceReportRecord,
 } from './correctiveReportsHistory';
+import {
+  SiahoDailyTalkLogRecord,
+} from './siahoDailyTalks';
 import { EvidenceRecord } from './evidenceStorage';
 import {
   PROCURA_WORKSPACE_ID,
@@ -1290,6 +1293,57 @@ export function hydrateSiahoEppFromDoc(
     workersCompliant: clampNonNeg(raw.workersCompliant, 0),
     observations: clampStr(raw.observations, 1500),
     inspector: clampStr(raw.inspector, 120),
+    createdAt: clampStr(raw.createdAtIso || new Date().toISOString(), 40),
+  };
+}
+
+export function sanitizeSiahoDailyTalkPayload(
+  rec: SiahoDailyTalkLogRecord,
+  actor: ProcuraActorIdentity
+) {
+  const id = toFirestoreDocId(rec.id, 'talk');
+  return {
+    id,
+    mutable: {
+      talkDateYmd: clampStr(rec.talkDateYmd, 20),
+      topicId: clampStr(rec.topicId, 64),
+      topicCode: clampStr(rec.topicCode, 40),
+      title: clampStr(rec.title, 220) || 'Charla Diaria SIHO',
+      category: clampStr(rec.category, 80),
+      pdvsaNormRef: clampStr(rec.pdvsaNormRef, 160),
+      api653Ref: clampStr(rec.api653Ref, 160),
+      tank: clampStr(rec.tank, 64),
+      presenter: clampStr(rec.presenter, 120) || 'Supervisor SIHO',
+      attendeeCount: clampNonNeg(rec.attendeeCount, 0),
+      attendeeNames: clampStr(rec.attendeeNames, 1500),
+      durationSeconds: clampNonNeg(rec.durationSeconds, 300),
+      observations: clampStr(rec.observations, 1500),
+      createdAtIso: clampStr(rec.createdAt || new Date().toISOString(), 40),
+      updatedByUid: actor.uid,
+      updatedByName: clampStr(actor.name || 'Usuario SGM', 120) || 'Usuario SGM',
+    },
+  };
+}
+
+export function hydrateSiahoDailyTalkFromDoc(
+  docId: string,
+  raw: Record<string, unknown>
+): SiahoDailyTalkLogRecord {
+  return {
+    id: docId,
+    talkDateYmd: clampStr(raw.talkDateYmd, 20),
+    topicId: clampStr(raw.topicId, 64),
+    topicCode: clampStr(raw.topicCode, 40),
+    title: clampStr(raw.title, 220),
+    category: clampStr(raw.category, 80),
+    pdvsaNormRef: clampStr(raw.pdvsaNormRef, 160),
+    api653Ref: clampStr(raw.api653Ref, 160),
+    tank: clampStr(raw.tank, 64),
+    presenter: clampStr(raw.presenter, 120),
+    attendeeCount: clampNonNeg(raw.attendeeCount, 0),
+    attendeeNames: clampStr(raw.attendeeNames, 1500),
+    durationSeconds: clampNonNeg(raw.durationSeconds, 300),
+    observations: clampStr(raw.observations, 1500),
     createdAt: clampStr(raw.createdAtIso || new Date().toISOString(), 40),
   };
 }

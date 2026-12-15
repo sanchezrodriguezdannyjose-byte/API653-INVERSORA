@@ -814,6 +814,41 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSgmSiahoDailyTalk(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'talkDateYmd', 'topicId', 'topicCode', 'title',
+          'category', 'pdvsaNormRef', 'api653Ref', 'tank', 'presenter',
+          'attendeeCount', 'attendeeNames', 'durationSeconds', 'observations',
+          'createdAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'talkDateYmd', 'topicId', 'topicCode', 'title',
+          'category', 'pdvsaNormRef', 'api653Ref', 'tank', 'presenter',
+          'attendeeCount', 'attendeeNames', 'durationSeconds', 'observations',
+          'createdAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.talkDateYmd, 0, 20) &&
+        isValidStr(data.topicId, 0, 64) &&
+        isValidStr(data.topicCode, 0, 40) &&
+        isValidStr(data.title, 1, 220) &&
+        isValidStr(data.category, 0, 80) &&
+        isValidStr(data.pdvsaNormRef, 0, 160) &&
+        isValidStr(data.api653Ref, 0, 160) &&
+        isValidStr(data.tank, 0, 64) &&
+        isValidStr(data.presenter, 1, 120) &&
+        isValidNonNegNum(data.attendeeCount) &&
+        isValidStr(data.attendeeNames, 0, 1500) &&
+        isValidNonNegNum(data.durationSeconds) &&
+        isValidStr(data.observations, 0, 1500) &&
+        isValidStr(data.createdAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidSgmTankEvaluation(data) {
       return data.keys().hasAll([
           'workspaceId', 'id', 'tankId', 'input', 'evaluatedSteps',
@@ -1848,6 +1883,31 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'dateYmd', 'tank', 'shift', 'eppCategory', 'workersInspected',
           'workersCompliant', 'observations', 'inspector', 'createdAtIso',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_siaho_daily_talks/{recordId} {
+      allow get: if isValidId(recordId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(recordId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSiahoDailyTalk(incoming()) &&
+        incoming().id == recordId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSiahoDailyTalk(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'talkDateYmd', 'topicId', 'topicCode', 'title', 'category',
+          'pdvsaNormRef', 'api653Ref', 'tank', 'presenter', 'attendeeCount',
+          'attendeeNames', 'durationSeconds', 'observations', 'createdAtIso',
           'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
       allow delete: if isValidId(recordId) && isAuthorizedProcuraWriter();

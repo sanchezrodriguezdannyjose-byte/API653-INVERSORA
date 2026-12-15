@@ -14,6 +14,7 @@ import {
   CalendarCheck2,
   CalendarRange,
   Camera,
+  Clock,
   Cpu,
   Database,
   FileText,
@@ -201,6 +202,7 @@ import {
 import { ModuleTile3D } from './components/ModuleTile3D';
 import { InteractiveTutorialModal } from './components/InteractiveTutorialModal';
 import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleView';
+import { SiahoDailyTalksModuleView } from './components/modules/SiahoDailyTalksModuleView';
 import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
 import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
 import { ProcuraAccessGate } from './components/modules/ProcuraAccessGate';
@@ -334,6 +336,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'pareto_analisis',
   'automatizacion_scada',
   'siaho',
+  'charlas_siho',
   'kanban_critico',
   'archivador_registro',
   'gestion_procura',
@@ -2601,6 +2604,17 @@ function AppWorkspace() {
         'Consolidado de Seguridad y Salud (SIAHO): estadísticas de incidentes, reporte de actos inseguros y gráficos de pastel de cumplimiento EPP por tanque',
     },
     {
+      id: 'charlas_siho',
+      group: 'ingenieria',
+      title: 'Charlas Diarias SIHO',
+      subtitle: '5 Minutos · PDVSA / API 653',
+      meta: '42 Temas · Acta PDF',
+      icon: <Clock className="h-7 w-7" />,
+      windowIcon: <Clock className="h-5 w-5" />,
+      windowSubtitle:
+        'Generador automático diario de charlas de 5 minutos pre-tarea alineadas con Normativa PDVSA SIHO y Estándar API 653 / API 2015',
+    },
+    {
       id: 'archivador_registro',
       group: 'ingenieria',
       title: 'Registro API 653',
@@ -3916,6 +3930,17 @@ function AppWorkspace() {
             onDeleteUnsafeAct={handleDeleteUnsafeAct}
             onAddEppInspection={handleAddEppInspection}
             onSelectArchetype={handleOpenArchetype}
+            onOpenDailyTalks={() => setActiveModule('charlas_siho')}
+          />
+        )}
+
+        {activeModule === 'charlas_siho' && (
+          <SiahoDailyTalksModuleView
+            workOrders={allWorkOrders}
+            fieldStateMap={fieldStateMap}
+            personnelRoster={personnelRoster}
+            todayYmd={todayYmd}
+            onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
           />
         )}
 

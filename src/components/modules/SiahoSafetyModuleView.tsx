@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   HardHat,
   PieChart as PieChartIcon,
   Plus,
@@ -62,6 +63,7 @@ interface SiahoSafetyModuleViewProps {
   onDeleteUnsafeAct: (id: string) => void;
   onAddEppInspection: (rec: Omit<EppInspectionRecord, 'id' | 'createdAt'>) => void;
   onSelectArchetype: (arch: ActivityArchetype, tank?: TankId) => void;
+  onOpenDailyTalks?: () => void;
 }
 
 type SiahoTab = 'resumen_epp' | 'incidentes_actos' | 'protocolos_matriz';
@@ -81,6 +83,7 @@ export function SiahoSafetyModuleView({
   onDeleteUnsafeAct,
   onAddEppInspection,
   onSelectArchetype,
+  onOpenDailyTalks,
 }: SiahoSafetyModuleViewProps) {
   const [activeTab, setActiveTab] = useState<SiahoTab>('resumen_epp');
   const [tankFilter, setTankFilter] = useState<'Todos' | TankId>('Todos');
@@ -322,6 +325,16 @@ export function SiahoSafetyModuleView({
               Matriz y Protocolos API 2015
             </button>
           </div>
+          {onOpenDailyTalks && (
+            <button
+              type="button"
+              onClick={onOpenDailyTalks}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-700 bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-800"
+            >
+              <Clock className="h-3.5 w-3.5" />
+              Charla Diaria 5 Min (PDVSA / API 653)
+            </button>
+          )}
         </div>
       </section>
 

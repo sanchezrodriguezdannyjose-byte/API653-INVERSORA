@@ -45,6 +45,7 @@ export type ExecutiveModuleId =
   | 'pareto_analisis'
   | 'automatizacion_scada'
   | 'siaho'
+  | 'charlas_siho'
   | 'kanban_critico'
   | 'archivador_registro'
   | 'gestion_procura'

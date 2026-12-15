@@ -7,6 +7,7 @@ export type SgmStoreKey =
   | 'siaho_incidents'
   | 'siaho_unsafe_acts'
   | 'siaho_epp'
+  | 'siaho_daily_talks'
   | 'tank_evaluations'
   | 'qa_reports'
   | 'operational_formats'

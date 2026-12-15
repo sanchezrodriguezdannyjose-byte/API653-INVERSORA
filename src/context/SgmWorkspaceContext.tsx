@@ -54,6 +54,7 @@ export type ModuleId =
   | 'pareto_analisis'
   | 'automatizacion_scada'
   | 'siaho'
+  | 'charlas_siho'
   | 'kanban_critico'
   | 'archivador_registro'
   | 'gestion_procura'
@@ -82,6 +83,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'pareto_analisis',
   'automatizacion_scada',
   'siaho',
+  'charlas_siho',
   'kanban_critico',
   'archivador_registro',
   'gestion_procura',

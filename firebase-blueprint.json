@@ -983,6 +983,55 @@
         "updatedAt"
       ]
     },
+    "SgmSiahoDailyTalkDoc": {
+      "title": "SgmSiahoDailyTalkDoc",
+      "description": "Registro diario de Charla SIHO de 5 minutos (PDVSA / API 653).",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "talkDateYmd": { "type": "string", "maxLength": 20 },
+        "topicId": { "type": "string", "maxLength": 64 },
+        "topicCode": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 220 },
+        "category": { "type": "string", "maxLength": 80 },
+        "pdvsaNormRef": { "type": "string", "maxLength": 160 },
+        "api653Ref": { "type": "string", "maxLength": 160 },
+        "tank": { "type": "string", "maxLength": 64 },
+        "presenter": { "type": "string", "maxLength": 120 },
+        "attendeeCount": { "type": "number" },
+        "attendeeNames": { "type": "string", "maxLength": 1500 },
+        "durationSeconds": { "type": "number" },
+        "observations": { "type": "string", "maxLength": 1500 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "talkDateYmd",
+        "topicId",
+        "topicCode",
+        "title",
+        "category",
+        "pdvsaNormRef",
+        "api653Ref",
+        "tank",
+        "presenter",
+        "attendeeCount",
+        "attendeeNames",
+        "durationSeconds",
+        "observations",
+        "createdAtIso",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "SgmTankEvaluationDoc": {
       "title": "SgmTankEvaluationDoc",
       "description": "Evaluación técnica API 653 por tanque (T-23-01 a T-23-08).",
@@ -1734,6 +1783,10 @@
     "/sgm_siaho_epp/{recordId}": {
       "schema": { "$ref": "#/entities/SgmSiahoEppDoc" },
       "description": "Inspecciones de EPP SIAHO."
+    },
+    "/sgm_siaho_daily_talks/{recordId}": {
+      "schema": { "$ref": "#/entities/SgmSiahoDailyTalkDoc" },
+      "description": "Charlas diarias SIHO de 5 minutos (PDVSA / API 653)."
     },
     "/sgm_tank_evaluations/{tankId}": {
       "schema": { "$ref": "#/entities/SgmTankEvaluationDoc" },
