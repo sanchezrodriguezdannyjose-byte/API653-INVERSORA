@@ -1749,17 +1749,17 @@ export function CorrectiveReportsHistoryView({
                             <table className="w-full min-w-[640px] border-collapse text-left text-xs">
                               <thead>
                                 <tr className="bg-sky-950 text-[11px] font-bold text-white">
-                                  <th className="w-12 border-r border-sky-800 px-3 py-2 text-center">
-                                    N°
+                                  <th className="w-14 whitespace-nowrap border-r border-sky-800 px-3 py-2 text-center">
+                                    {selectedReport.technicalInventory.headers?.[0] ?? 'N°'}
                                   </th>
                                   <th className="w-56 border-r border-sky-800 px-3 py-2">
-                                    Componente / Accesorio
+                                    {selectedReport.technicalInventory.headers?.[1] ?? 'Componente / Accesorio'}
                                   </th>
                                   <th className="w-56 border-r border-sky-800 px-3 py-2">
-                                    Especificación Identificada
+                                    {selectedReport.technicalInventory.headers?.[2] ?? 'Especificación Identificada'}
                                   </th>
                                   <th className="px-3 py-2">
-                                    Condición Física y Acción Requerida
+                                    {selectedReport.technicalInventory.headers?.[3] ?? 'Condición Física y Acción Requerida'}
                                   </th>
                                 </tr>
                               </thead>

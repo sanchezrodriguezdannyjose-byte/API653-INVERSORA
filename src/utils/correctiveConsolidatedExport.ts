@@ -1638,10 +1638,10 @@ export async function generateCorrectiveSingleDocxBlob(
         new TableRow({
           tableHeader: true,
           children: [
-            makeCell({ text: 'N°', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 700 }),
-            makeCell({ text: 'Componente / Accesorio', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 2320 }),
-            makeCell({ text: 'Especificación Identificada', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 2400 }),
-            makeCell({ text: 'Condición Física y Acción Requerida', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 4300 }),
+            makeCell({ text: report.technicalInventory.headers?.[0] ?? 'N°', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: 700 }),
+            makeCell({ text: report.technicalInventory.headers?.[1] ?? 'Componente / Accesorio', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 2320 }),
+            makeCell({ text: report.technicalInventory.headers?.[2] ?? 'Especificación Identificada', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 2400 }),
+            makeCell({ text: report.technicalInventory.headers?.[3] ?? 'Condición Física y Acción Requerida', bold: true, fillHex: '0F375F', textHex: 'FFFFFF', widthDxa: 4300 }),
           ],
         }),
         ...report.technicalInventory.rows.map(

@@ -131,6 +131,7 @@ export interface TechnicalInventoryRow {
 
 export interface TechnicalInventorySection {
   title: string;
+  headers?: [string, string, string, string];
   rows: TechnicalInventoryRow[];
 }
 
@@ -294,7 +295,519 @@ const REPORT_2026_12_15_PHOTOS: CorrectivePhotoWitness[] = [
   { id: 'rep-20261215-f07', title: 'Confirmación Vespertina de Flota en Patio (04:10 p. m.)', location: 'Patio de Unidades (Flota)', description: 'Vista frontal horizontal remitida a las 04:10 p. m. confirmando cómo quedaron posicionadas las unidades al cierre de la tarde: camión cisterna blanco/azul (izquierda), chuto Dongfeng blanco placa A45AW2R (centro) y chuto JAC K5 blanco placa A75ER1P (derecha), con remolque naranja lateral y unidades en segunda fila.', capturedAt: '15/12/2026', dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-15/foto_05.jpg'), width: 1000, height: 750 },
 ];
 
+const REPORT_2026_12_16_PHOTOS: CorrectivePhotoWitness[] = [
+  {
+    id: 'rep-20261216-f01',
+    title: 'Remoción de Fibra con Palas Anchas (T23-01)',
+    location: 'Interior Tanque T23-01',
+    description:
+      'Operarios con rotomartillos y sistema de palas anchas ejecutando el desprendimiento del revestimiento de fibra de vidrio hasta el acero en el fondo interno del Tanque T23-01.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_01.jpg'),
+    width: 1080,
+    height: 607,
+  },
+  {
+    id: 'rep-20261216-f02',
+    title: 'Avance de Escarificación entre Columnas (T23-01)',
+    location: 'Interior Tanque T23-01',
+    description:
+      'Cuadrilla laborando bajo iluminación artificial entre columnas metálicas de soporte; se aprecia la franja despejada junto a la cuadrícula remanente de fibra de vidrio.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_02.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261216-f03',
+    title: 'Cuadrilla en Fondo Interno (T23-01)',
+    location: 'Interior Tanque T23-01',
+    description:
+      'Cinco operarios equipados con bragas reflectivas y cascos de seguridad ejecutando remoción continua de fibra de vidrio entre columnas internas bajo reflectores.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_03.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261216-f04',
+    title: 'Monitoreo Atmosférico 4 Gases — UNI-T UT334E+',
+    location: 'SIHO · Detector 4 Gases (T23-01)',
+    description:
+      'Verificación de atmósfera en espacio confinado con detector portátil 4 en 1 UNI-T UT334E+: EX 0% LEL, O2 20,9% VOL, H2S 0 PPM y CO 0 PPM, dentro de parámetros seguros.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_04.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261216-f05',
+    title: 'Acopio Exterior de Big-Bags de Fibra (T23-01)',
+    location: 'Exterior Tanque T23-01',
+    description:
+      'Acopio ordenado de 9 Big-Bags llenos de fibra de vidrio removida junto a la boca de visita del Tanque T23-01, en zona señalizada como INFLAMABLE y con extintor portátil en sitio.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_05.jpg'),
+    width: 1600,
+    height: 859,
+  },
+  {
+    id: 'rep-20261216-f06',
+    title: 'Escarificación en Paralelo con Rotomartillos (T23-01)',
+    location: 'Interior Tanque T23-01',
+    description:
+      'Cuatro operarios alineados ejecutando escarificación paralela de fibra de vidrio con rotomartillos eléctricos bajo reflectores sobre las láminas del fondo del Tanque T23-01.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_06.jpg'),
+    width: 1080,
+    height: 607,
+  },
+  {
+    id: 'rep-20261216-f07',
+    title: 'Vista General de Remoción y Barrido (T23-01)',
+    location: 'Interior Tanque T23-01',
+    description:
+      'Panorámica interna con cinco a seis operarios escarificando, barriendo y recolectando fibra de vidrio entre columnas, evidenciando el avance sobre la cuadrícula remanente.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_07.jpg'),
+    width: 1080,
+    height: 607,
+  },
+  {
+    id: 'rep-20261216-f08',
+    title: 'Diagrama de Avance de Remoción de Fibra (~80,0%)',
+    location: 'Control Gráfico de Obra (T23-01)',
+    description:
+      'Esquema actualizado del Tanque T23-01: avance aproximado de ~80,0% acumulado (706,12 m² removidos de 882,89 m²; 20,0% pendiente) y 9 Big-Bags llenos.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_08.jpg'),
+    width: 864,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261216-f09',
+    title: 'Ingreso a Taller — Generador CAT 12,5 kVA',
+    location: 'Taller · Generador CAT 12,5 kVA',
+    description:
+      'Traslado en camión de estacas de la planta generadora diésel Caterpillar Pro CAT 12,5 kVA hacia el taller para diagnóstico técnico y mantenimiento correctivo.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_09.jpg'),
+    width: 1200,
+    height: 1600,
+  },
+  {
+    id: 'rep-20261216-f10',
+    title: 'Diagnóstico y Desarme de Generador CAT 12,5 kVA',
+    location: 'Taller · Generador CAT 12,5 kVA',
+    description:
+      'Inspección mecánica y desarme de la planta generadora diésel Caterpillar 12,5 kVA por personal técnico especialista para evaluación de fallas y ajuste.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_10.jpg'),
+    width: 900,
+    height: 1600,
+  },
+  {
+    id: 'rep-20261216-f11',
+    title: 'Reemplazo de Filtro de Aire (CAT 12,5 kVA)',
+    location: 'Taller · Generador CAT 12,5 kVA',
+    description:
+      'Comparativa entre el filtro de aire cilíndrico nuevo (izquierda) y el elemento saturado retirado (derecha), previo al encendido de prueba y ajustes del generador.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_11.jpg'),
+    width: 1200,
+    height: 1600,
+  },
+  {
+    id: 'rep-20261216-f12',
+    title: 'Mantenimiento de Toma de Combustible (CAT 12,5 kVA)',
+    location: 'Taller · Generador CAT 12,5 kVA',
+    description:
+      'Desarme de la llave de paso y toma de combustible evidenciando acumulación severa de sedimento y borra oscura, atendida mediante limpieza integral del circuito.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_12.jpg'),
+    width: 1200,
+    height: 1600,
+  },
+  {
+    id: 'rep-20261216-f13',
+    title: 'Tamiz de Combustible Limpio — Equipo Operativo',
+    location: 'Taller · Generador CAT 12,5 kVA',
+    description:
+      'Tamiz cilíndrico de malla metálica limpio sobre el tanque diésel previo al rearme final; tras las pruebas de funcionamiento, el generador quedó en condición operativa.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_13.jpg'),
+    width: 1200,
+    height: 1600,
+  },
+  {
+    id: 'rep-20261216-f14',
+    title: 'Descarga de Andamios en Galpón Guatire',
+    location: 'Galpón Guatire (Logística)',
+    description:
+      'Descarga de estructuras de andamios y escaleras metálicas desde camión de estacas en el Galpón Guatire, procedentes de Planta Guatire para su resguardo.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_14.jpg'),
+    width: 1200,
+    height: 1600,
+  },
+  {
+    id: 'rep-20261216-f15',
+    title: 'Estiba de Andamios y Tablones en Galpón',
+    location: 'Galpón Guatire (Resguardo)',
+    description:
+      'Material clasificado y estibado en galpón: 80 tubos cilíndricos largos (izquierda), 20 parales verticales (centro) y 40 tablones metálicos (derecha).',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_15.jpg'),
+    width: 1599,
+    height: 1200,
+  },
+  {
+    id: 'rep-20261216-f16',
+    title: 'Ruedas Giratorias y Equipos en Galpón',
+    location: 'Galpón Guatire (Resguardo)',
+    description:
+      'Cuatro ruedas giratorias industriales con husillo apiladas junto a extractores/ventiladores eléctricos axiales resguardados en el Galpón Guatire.',
+    capturedAt: '16/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-16/foto_16.jpg'),
+    width: 1200,
+    height: 1599,
+  },
+];
+
 export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
+  {
+    id: 'rep-diario-2026-12-16',
+    code: 'REP-DIARIO-20261216',
+    revision: '01',
+    dateYmd: '2026-12-16',
+    dateLabel: '16/12/2026',
+    executionDateLong: '16 de diciembre de 2026',
+    asset: 'Tanque T23-01, Generador CAT 12,5 kVA, Galpón Guatire y Flota (6 und.)',
+    contractor: 'Inversora La Experta B.G., C.A.',
+    activityMain:
+      'Remoción de Fibra T23-01 (~80,0%) / Generador CAT 12,5 kVA Operativo / Traslado Galpón / Flota (6 und.)',
+    technicalResidency: 'Ing. Danny Sánchez',
+    managementCoord: 'Ing. Samuel Gill',
+    plannerCoord: 'Ing. Yrania Blanco / Juan Álvarez',
+    objective:
+      'Durante la jornada del miércoles 16 de diciembre de 2026 se ejecutaron actividades simultáneas en cuatro frentes operativos: (1) continuidad de la remoción mecánica de fibra de vidrio en el fondo interno del Tanque T23-01 con rotomartillos y sistema de palas anchas hasta alcanzar un ~80,0% de avance aproximado acumulado (+3% respecto al 77% del 15/12/2026), con monitoreo atmosférico de 4 gases y 9 Big-Bags llenos acopiados; (2) diagnóstico y mantenimiento correctivo en taller de la planta generadora diésel Caterpillar 12,5 kVA, entregada en condición operativa; (3) traslado y resguardo inventariado de 12 renglones de andamios y materiales desde Planta Guatire hacia el Galpón Guatire; y (4) consolidación de los requerimientos de mantenimiento para seis (6) unidades de flota (43 ítems totales) junto con el cierre de su limpieza preventiva y resguardo en patio, además de la aprobación de cierre del Tanque T23-07 para el jueves 17/12/2026.',
+    useOfficialDailyFormat: true,
+    reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
+    activeFrontsLabel:
+      'Tanque T23-01 (Fondo Interno), Taller (CAT 12,5 kVA), Galpón Guatire, Patio de Unidades (6 und.) y T23-07',
+    installationArea: 'Planta Guatire (T23-01 / T23-07), Taller Externo, Galpón Guatire y Patio de Unidades',
+    planningSihoLabel: 'Ing. Yrania Blanco / Juan Álvarez',
+    weatherCondition: 'Despejado / Soleado; condiciones favorables para obra',
+    keyProgressLabel: 'Avance Fibra T23-01:',
+    keyProgressValue: '~80,0% Ejecutado',
+    operationalSynthesis:
+      'La jornada del miércoles 16 de diciembre de 2026 se desarrolló bajo condiciones climáticas favorables, iniciando con la inducción preventiva SIHO sobre peligros en trabajos en espacios confinados, la apertura de permisos de trabajo, la verificación de EPP y el despliegue operativo. En el fondo interno del Tanque T23-01 (Ø = 33,528 m; 882,89 m² totales), una cuadrilla de cuatro a seis operarios con bragas reflectivas y cascos de seguridad dio continuidad a la remoción mecánica de fibra de vidrio y barrido entre columnas metálicas bajo iluminación artificial y ventilación forzada, obteniendo mejores resultados de rendimiento con el sistema de palas anchas en los rotomartillos. Se verificó atmósfera segura mediante detector portátil 4 gases UNI-T UT334E+ (EX 0% LEL, O2 20,9% VOL, H2S 0 PPM, CO 0 PPM) y se contabilizó un acopio exterior de 9 Big-Bags llenos de fibra removida junto a la boca de visita, en área señalizada como INFLAMABLE y con extintor portátil. De acuerdo con el diagrama de avance actualizado, se registra un ~80,0% acumulado (+3% frente al 77% del 15/12/2026), equivalente a 706,12 m² removidos de 882,89 m², quedando 176,77 m² (20,0%) pendientes. En paralelo, se trasladó a taller la planta generadora diésel Caterpillar Pro CAT 12,5 kVA para diagnóstico y mantenimiento correctivo, ejecutándose el reemplazo del filtro de aire saturado por uno nuevo y la limpieza de la llave de combustible (con severa acumulación de sedimento) y del tamiz metálico del tanque diésel, quedando operativa tras las pruebas de funcionamiento. Asimismo, se completó el traslado, descarga y resguardo en el Galpón Guatire de 12 renglones de andamios y materiales procedentes de Planta Guatire (entre ellos 80 tubos cilíndricos largos, 20 parales verticales, 40 tablones metálicos y 4 ruedas giratorias), y se concluyó la limpieza preventiva y resguardo en patio de seis (6) unidades de flota (permanecerán resguardadas hasta enero por vacaciones colectivas), documentando sus 43 ítems de mantenimiento y reparación. Finalmente, quedó aprobado el cierre del Tanque T23-07 para el jueves 17/12/2026.',
+    kpiHighlights: [
+      {
+        value: '~80,0%',
+        title: 'Remoción Fibra de Vidrio (T23-01)',
+        subtitle: '+3% vs. 77% (15/12) · 706,12 m² · 9 Big-Bags',
+        tone: 'alert',
+      },
+      {
+        value: 'Operativa',
+        title: 'Generador CAT 12,5 kVA (Taller)',
+        subtitle: 'Filtro de aire nuevo y limpieza de combustible',
+        tone: 'ok',
+      },
+      {
+        value: '6 Und. / 12 Reng.',
+        title: 'Flota (43 ítems) y Galpón Guatire',
+        subtitle: 'Requerimientos mantto. · Andamios resguardados',
+        tone: 'neutral',
+      },
+    ],
+    chronologicalActivities: [
+      {
+        id: 'chr-20261216-1',
+        timeRange: 'Inicio',
+        frontEquipment: 'General / SIHO\nApertura y Charla',
+        description:
+          'Inducción preventiva SIHO sobre peligros en trabajos en espacios confinados, apertura de permisos de trabajo, verificación de ventilación forzada, validación de EPP completo y posicionamiento del personal en frentes de obra.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261216-2',
+        timeRange: 'Mañana /\nTarde',
+        frontEquipment: 'Tanque T23-01\nFondo Interno',
+        description:
+          'Continuidad de la remoción mecánica de fibra de vidrio en el fondo interno del Tanque T23-01 por cuadrilla de cuatro a seis operarios entre columnas metálicas, bajo reflectores y ventilación forzada. La incorporación del sistema de palas anchas en los rotomartillos arrojó mejores resultados de desprendimiento, complementada con barrido y recolección de residuos.',
+        statusAdvance: '~80,0% Ejecutado\n(Remoción de Fibra)',
+        statusTone: 'alert',
+      },
+      {
+        id: 'chr-20261216-3',
+        timeRange: 'Jornada',
+        frontEquipment: 'Tanque T23-01\n4 Gases y Big-Bags',
+        description:
+          'Monitoreo atmosférico en espacio confinado con detector portátil 4 en 1 UNI-T UT334E+, registrando EX 0% LEL, O2 20,9% VOL, H2S 0 PPM y CO 0 PPM. Verificación del acopio exterior de 9 Big-Bags llenos de fibra de vidrio removida junto a la boca de visita, área señalizada como INFLAMABLE y con extintor portátil.',
+        statusAdvance: 'Atmósfera OK\n9 Big-Bags',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261216-4',
+        timeRange: 'Mañana /\nMediodía',
+        frontEquipment: 'Taller Externo\nCAT 12,5 kVA',
+        description:
+          'Traslado en camión de estacas, diagnóstico y mantenimiento correctivo de la planta generadora diésel Caterpillar Pro CAT 12,5 kVA: reemplazo de filtro de aire cilíndrico saturado por uno nuevo, limpieza de llave/toma de combustible (con acumulación severa de sedimento) y tamiz metálico del tanque diésel, pruebas de encendido y ajustes. Equipo entregado operativo.',
+        statusAdvance: 'Operativa\n(Completado)',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261216-5',
+        timeRange: 'Tarde',
+        frontEquipment: 'Galpón Guatire\nTraslado Andamios',
+        description:
+          'Traslado desde Planta Guatire, descarga, clasificación y estiba en el Galpón Guatire de 12 renglones de andamios y herramientas (incluyendo 80 tubos cilíndricos largos, 20 parales verticales, 40 tablones metálicos y 4 ruedas giratorias), detallados en el inventario anexo.',
+        statusAdvance: 'Completado\n(12 Renglones)',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261216-6',
+        timeRange: 'Tarde',
+        frontEquipment: 'Tanque T23-07\nProgramación',
+        description:
+          'Aprobación formal del cierre del Tanque T23-07, programado para su ejecución el jueves 17/12/2026.',
+        statusAdvance: 'Aprobado\n(17/12/2026)',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261216-7',
+        timeRange: 'Tarde',
+        frontEquipment: 'Patio de Unidades\nFlota (6 Unidades)',
+        description:
+          'Consolidación de los requerimientos de mantenimiento y reparación para seis (6) unidades de flota (43 ítems totales, desglosados en el anexo): Super Vacuum A89ED9P (19), Camión Cisterna A38CU9M (10), Volqueta A94CT1D (4), Dongfeng Chuto A45AW2R (4), Chuto JAC A75ER1P (3) y Vacuum Cisterna A97BA5R (3). Culminada la limpieza preventiva y resguardo en patio hasta enero por vacaciones colectivas.',
+        statusAdvance: '6 Unidades\n(43 Ítems)',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261216-8',
+        timeRange: 'Cierre',
+        frontEquipment: 'Tanque T23-01\nControl y Cierre',
+        description:
+          'Actualización del diagrama de avance del Tanque T23-01: ~80,0% acumulado (706,12 m² removidos de 882,89 m²; 20,0% pendiente) y 9 Big-Bags llenos. Resguardo de herramientas y cierre de jornada.',
+        statusAdvance: '~80,0% Aprox.\n(+3% vs. 15/12)',
+        statusTone: 'ok',
+      },
+    ],
+    environmentalContinuityNote:
+      'Se mantiene el cumplimiento de los protocolos SIHO (monitoreo 4 gases UNI-T UT334E+: EX 0% LEL, O2 20,9% VOL, H2S 0 PPM, CO 0 PPM; ventilación forzada, extintor portátil y señalización INFLAMABLE en el Tanque T23-01) y la línea base de control de lodos sin movimientos adicionales: 295 m³ dispuestos en Palmoriche de 300 m³ extraídos (5 m³ remanentes por disponer). En el exterior del T23-01 se contabilizan 9 Big-Bags llenos de fibra de vidrio removida. Las seis unidades de flota permanecen limpias y resguardadas en patio hasta enero por vacaciones colectivas. Para el jueves 17/12/2026 está aprobado el cierre del Tanque T23-07 y continúa la remoción del 20,0% pendiente (176,77 m²) en el T23-01.',
+    technicalInventory: {
+      title: 'INVENTARIO GALPÓN GUATIRE (12 RENGLONES) Y FLOTA (6 UND. · 43 ÍTEMS)',
+      headers: [
+        'Ítem',
+        'Material / Unidad de Flota',
+        'Cantidad / Identificación',
+        'Estado / Requerimientos / Observación',
+      ],
+      rows: [
+        {
+          item: 'M01',
+          component: 'Tubos cilíndricos largos',
+          specification: '80 und.',
+          conditionAction: 'Estibados en galpón.',
+        },
+        {
+          item: 'M02',
+          component: 'Parales verticales',
+          specification: '20 und.',
+          conditionAction: 'Acomodados en galpón.',
+        },
+        {
+          item: 'M03',
+          component: 'Ruedas giratorias industriales',
+          specification: '04 und.',
+          conditionAction: 'Con husillo, resguardadas.',
+        },
+        {
+          item: 'M04',
+          component: 'Tablones metálicos',
+          specification: '40 und.',
+          conditionAction: 'Estibados en galpón.',
+        },
+        {
+          item: 'M05',
+          component: 'Escaleras de metal rectas',
+          specification: '03 und.',
+          conditionAction: 'Resguardadas en galpón.',
+        },
+        {
+          item: 'M06',
+          component: 'Tornillos industriales',
+          specification: '02 und.',
+          conditionAction: 'Resguardados en galpón.',
+        },
+        {
+          item: 'M07',
+          component: 'Palas',
+          specification: '03 und.',
+          conditionAction: 'Resguardadas en galpón.',
+        },
+        {
+          item: 'M08',
+          component: 'Picos',
+          specification: '02 und.',
+          conditionAction: 'Resguardados en galpón.',
+        },
+        {
+          item: 'M09',
+          component: 'Ventilador eléctrico',
+          specification: '01 und.',
+          conditionAction: 'Resguardado en galpón.',
+        },
+        {
+          item: 'M10',
+          component: 'Abrazadera de andamio',
+          specification: '01 und.',
+          conditionAction: 'Resguardada en galpón.',
+        },
+        {
+          item: 'M11',
+          component: 'Manguera Venturi',
+          specification: '01 rollo',
+          conditionAction: 'Resguardada en galpón.',
+        },
+        {
+          item: 'M12',
+          component: 'Extensión eléctrica',
+          specification: '01 rollo',
+          conditionAction: 'Resguardada en galpón.',
+        },
+        {
+          item: 'F01',
+          component: 'Super Vacuum',
+          specification: 'Placa: A89ED9P · 19 ítems',
+          conditionAction:
+            'Mecánica: aceite y filtros (aire, aceite, diésel); engrase tren delantero/trasero; niveles transmisión/caja; fugas bomba dirección y mangueras aire; manguera rota bomba inyección; tornillo base radiador; soldar escape. Vacuum: fugas válvulas carga/descarga y tubería externa; instalar flotante (disponible); ajustar/soldar grampas y tapa evaporador. Eléctrico: luces delanteras y aterramiento. Carrocería: 2 tapas diésel, tornillos guardafangos traseros der., limpiaparabrisas y alfombra cabina.',
+        },
+        {
+          item: 'F02',
+          component: 'Camión Cisterna',
+          specification: 'Placa: A38CU9M · 10 ítems',
+          conditionAction:
+            'Mecánica: engrase tren delantero/crucetas; revisar transmisión/caja y pedalera freno. Cisterna/Motobomba: tapa superior; soldar bandas tanque; escape y filtro aire motobomba. Eléctrico/Cabina: relojes (temp., alternador, presión aceite), switchera, luces delanteras/traseras y limpiaparabrisas.',
+        },
+        {
+          item: 'F03',
+          component: 'Volqueta',
+          specification: 'Placa: A94CT1D · 4 ítems',
+          conditionAction:
+            'Hidráulico: conexión gato trasero y completar aceite (mín. 10 L / 1 paila). Preventivo/Eléctrico: engrase completo y luces traseras.',
+        },
+        {
+          item: 'F04',
+          component: 'Dongfeng Chuto',
+          specification: 'Placa: A45AW2R · 4 ítems',
+          conditionAction:
+            'Engrase total; mica trasera derecha; espejo retrovisor central; parabrisas (en garantía ante concesionario).',
+        },
+        {
+          item: 'F05',
+          component: 'Chuto JAC',
+          specification: 'Placa: A75ER1P · 3 ítems',
+          conditionAction:
+            'Engrase total; válvula módulo de caja (reportada por sonido ante agencia); tapa retrovisor derecho.',
+        },
+        {
+          item: 'F06',
+          component: 'Vacuum Cisterna',
+          specification: 'Placa: A97BA5R · 3 ítems',
+          conditionAction:
+            'Completar 4 L aceite fluido BM (confirmar viscosidad VM); engrase completo; revisar/reparar alternador.',
+        },
+      ],
+    },
+    includeApprovalSignatures: true,
+    activities: [
+      {
+        item: '01',
+        activity: 'Permisología, Ventilación Forzada e Inducción SIHO',
+        description:
+          'Inducción preventiva SIHO sobre peligros en trabajos en espacios confinados, apertura de permisos de trabajo, verificación de ventilación forzada y validación de EPP.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '02',
+        activity: 'Remoción de Fibra de Vidrio — Tanque T23-01',
+        description:
+          'Escarificación mecánica continua con rotomartillos y sistema de palas anchas por cuadrilla de cuatro a seis operarios entre columnas bajo reflectores, con barrido y recolección. Avance consolidado: ~80,0% (706,12 / 882,89 m²; +3% vs. 15/12/2026).',
+        statusLabel: '~80,0% Ejecutado (Remoción de Fibra)',
+        progressPct: 80,
+      },
+      {
+        item: '03',
+        activity: 'Monitoreo Atmosférico 4 Gases y Acopio de Big-Bags',
+        description:
+          'Prueba con detector portátil UNI-T UT334E+ (EX 0% LEL, O2 20,9% VOL, H2S 0 PPM, CO 0 PPM) y acopio exterior de 9 Big-Bags llenos de fibra removida junto a la boca de visita.',
+        statusLabel: 'Atmósfera OK · 9 Big-Bags',
+        progressPct: 100,
+      },
+      {
+        item: '04',
+        activity: 'Mantenimiento Generador Diésel Caterpillar 12,5 kVA',
+        description:
+          'Traslado a taller, diagnóstico, reemplazo de filtro de aire saturado por elemento nuevo, limpieza de llave/toma de combustible y tamiz metálico del tanque diésel. Entregado operativo.',
+        statusLabel: 'Operativa',
+        progressPct: 100,
+      },
+      {
+        item: '05',
+        activity: 'Traslado y Resguardo de Andamios a Galpón Guatire',
+        description:
+          'Descarga, clasificación y estiba en Galpón Guatire de 12 renglones procedentes de Planta Guatire (80 tubos cilíndricos largos, 20 parales verticales, 40 tablones metálicos, 4 ruedas giratorias, escaleras y herramientas).',
+        statusLabel: 'Completado (12 Renglones)',
+        progressPct: 100,
+      },
+      {
+        item: '06',
+        activity: 'Aprobación de Cierre — Tanque T23-07',
+        description:
+          'Aprobación formal del cierre del Tanque T23-07 para su ejecución el jueves 17/12/2026.',
+        statusLabel: 'Aprobado (17/12/2026)',
+        progressPct: 100,
+      },
+      {
+        item: '07',
+        activity: 'Requerimientos de Mantenimiento de Flota (6 Unidades)',
+        description:
+          'Registro de 43 ítems de mantenimiento y reparación para A89ED9P (19), A38CU9M (10), A94CT1D (4), A45AW2R (4), A75ER1P (3) y A97BA5R (3), con limpieza preventiva concluida y resguardo en patio hasta enero.',
+        statusLabel: '43 Ítems Registrados',
+        progressPct: 100,
+      },
+      {
+        item: '08',
+        activity: 'Control Gráfico de Avance y Cierre de Jornada',
+        description:
+          'Actualización del diagrama de avance del T23-01 (~80,0% acumulado; 706,12 de 882,89 m²; 20,0% pendiente), resguardo de equipos y cierre formal de jornada.',
+        statusLabel: 'Completado (~80,0%)',
+        progressPct: 100,
+      },
+    ],
+    sludgeMovements: [],
+    fieldEvidence: {
+      front: 'Planta Guatire (T23-01 / T23-07), Taller (CAT 12,5 kVA), Galpón Guatire y Patio de Unidades',
+      observedActivity:
+        'Remoción de fibra de vidrio en T23-01 con palas anchas hasta ~80,0% acumulado (706,12 / 882,89 m²; 9 Big-Bags llenos), monitoreo 4 gases UNI-T UT334E+, mantenimiento y puesta operativa del generador Caterpillar 12,5 kVA, traslado y resguardo de 12 renglones de andamios y materiales al Galpón Guatire, aprobación de cierre del T23-07 para el 17/12/2026 y registro de 43 ítems de mantenimiento para 6 unidades de flota resguardadas hasta enero.',
+      sihoConditions:
+        'Inducción SIHO sobre peligros en espacios confinados, permisos de trabajo vigentes, monitoreo atmosférico 4 gases UNI-T UT334E+ (EX 0% LEL, O2 20,9% VOL, H2S 0 PPM, CO 0 PPM), ventilación forzada, iluminación con reflectores, EPP (bragas reflectivas y cascos de seguridad), señalización INFLAMABLE y extintor portátil en exterior del T23-01.',
+      recordDateLabel: '16/12/2026',
+      caption:
+        'Reporte Diario Oficial — T23-01 (~80,0%), Generador CAT 12,5 kVA, Galpón Guatire y Flota (16/12/2026)',
+    },
+    photoWitnesses: REPORT_2026_12_16_PHOTOS,
+    pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_16_12_2026_SGM.pdf',
+    isOfficialSeed: true,
+    seedVersion: 3,
+    createdAt: '2026-12-16T22:30:00.000Z',
+    updatedAt: '2026-12-16T23:06:00.000Z',
+  },
   {
     id: 'rep-diario-2026-12-15',
     code: 'REP-DIARIO-20261215',
@@ -1844,7 +2357,14 @@ export async function generateCorrectiveReportPdfBlob(
     autoTable(doc, {
       startY: cursorY + 4,
       margin: { left: marginX, right: marginX },
-      head: [['N°', 'Componente / Accesorio', 'Especificación Identificada', 'Condición Física y Acción Requerida']],
+      head: [
+        report.technicalInventory.headers ?? [
+          'N°',
+          'Componente / Accesorio',
+          'Especificación Identificada',
+          'Condición Física y Acción Requerida',
+        ],
+      ],
       body: report.technicalInventory.rows.map((r) => [
         r.item,
         r.component,
@@ -1868,9 +2388,9 @@ export async function generateCorrectiveReportPdfBlob(
         valign: 'middle',
       },
       columnStyles: {
-        0: { cellWidth: 10, halign: 'center', fontStyle: 'bold' },
+        0: { cellWidth: 12, halign: 'center', fontStyle: 'bold' },
         1: { cellWidth: 44, fontStyle: 'bold' },
-        2: { cellWidth: 46 },
+        2: { cellWidth: 44 },
         3: { cellWidth: 'auto' },
       },
     });
