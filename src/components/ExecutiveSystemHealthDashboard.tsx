@@ -51,6 +51,7 @@ export type ExecutiveModuleId =
   | 'gestion_procura'
   | 'historial_correctivo'
   | 'testigos_valuacion'
+  | 'calculo_limpieza'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 

@@ -61,6 +61,7 @@ export type ModuleId =
   | 'historial_correctivo'
   | 'mantenimiento_correctivo_pdf'
   | 'testigos_valuacion'
+  | 'calculo_limpieza'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 
@@ -90,6 +91,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'historial_correctivo',
   'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
+  'calculo_limpieza',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);

@@ -33,6 +33,7 @@ import {
   Printer,
   QrCode,
   RotateCcw,
+  Ruler,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -225,6 +226,7 @@ import {
 import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
 import { CorrectiveSpecViewerModuleView } from './components/modules/CorrectiveSpecViewerModuleView';
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
+import { TankCleaningCalculatorModuleView } from './components/modules/TankCleaningCalculatorModuleView';
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
@@ -343,6 +345,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'historial_correctivo',
   'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
+  'calculo_limpieza',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);
@@ -2547,6 +2550,17 @@ function AppWorkspace() {
         'Generador automático de Testigos Fotográficos en formato Microsoft Word (.docx) — GTEC-IM-ET-2023-009 Rev. 4 / ISO 9001:2015',
     },
     {
+      id: 'calculo_limpieza',
+      group: 'ingenieria',
+      title: 'Cálculo de Limpieza',
+      subtitle: 'Áreas m² · Planos API 650/653',
+      meta: 'T23-01: 3.564 m² · PDF/SVG',
+      icon: <Ruler className="h-7 w-7" />,
+      windowIcon: <Ruler className="h-5 w-5" />,
+      windowSubtitle:
+        'Cálculo automático de superficies lavadas, actividades de limpieza interna (API 2015/2016/GTEC) y planos técnicos parametrizados API 650/653',
+    },
+    {
       id: 'auditoria_tpm',
       group: 'ingenieria',
       title: 'Auditoría TPM · 7 Pruebas',
@@ -3859,6 +3873,14 @@ function AppWorkspace() {
           <TestigosValuacionModuleView
             initialPartidaTarget={gtecTestigoLaunch}
             onConsumePartidaTarget={clearGtecTestigoLaunch}
+          />
+        )}
+
+        {activeModule === 'calculo_limpieza' && (
+          <TankCleaningCalculatorModuleView
+            initialTankId="T-23-01"
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            todayYmd={todayYmd}
           />
         )}
 
