@@ -253,6 +253,63 @@ export interface TankCleaningResult {
   degreaserLiters: number;
   sandblastingAreaM2: number;
   activities: CleaningActivityResult[];
+  officialCatalog: GuatireOfficialCatalogInfo | null;
+}
+
+export interface GuatireOfficialCatalogInfo {
+  id: TankId;
+  displayCode: string;
+  planta: string;
+  roofTypeLabel: string;
+  fuelType: string;
+  diameterM: number;
+  radiusM: number;
+  heightM: number;
+  volumeM3: number;
+  volumeLiters: number;
+  volumeBarrels: number;
+  sourceLabel: string;
+}
+
+export interface CalculationMemoLine {
+  concept: string;
+  formula: string;
+  substitution: string;
+  result: string;
+  note?: string;
+  isTotal?: boolean;
+}
+
+export interface CalculationMemoStep {
+  stepNumber: number;
+  title: string;
+  normRef: string;
+  summary: string;
+  lines: CalculationMemoLine[];
+}
+
+export interface GuatireFleetRow {
+  id: TankId;
+  displayCode: string;
+  roofType: string;
+  fuelType: string;
+  diameterM: number;
+  radiusM: number;
+  heightM: number;
+  officialVolumeM3: number;
+  officialVolumeLiters: number;
+  officialVolumeBarrels: number;
+  shellThicknessMm: number;
+  courseCount: number;
+  columnCount: number;
+  pisoM2: number;
+  paredesM2: number;
+  paralesM2: number;
+  techoM2: number;
+  totalLavadoM2: number;
+  internalVolumeM3: number;
+  sludgeVolumeM3: number;
+  precisionMode: PrecisionMode;
 }
 
 export interface SavedCleaningSheet {
@@ -398,8 +455,8 @@ export function createTankCleaningPreset(presetId: TankPresetId, todayYmd?: stri
   if (isFloating) roofType = 'flotante';
   else if (isSmallSelfSupporting) roofType = 'conico_autosoportado';
 
-  const defaultThicknessMm = isT2301 ? 14 : meta.diameterM >= 39 ? 16 : meta.diameterM >= 27 ? 12 : 6;
-  const defaultCourses = meta.heightM > 12 ? 6 : 4;
+  const defaultThicknessMm = isT2301 ? 14 : meta.diameterM >= 39 ? 16 : meta.diameterM >= 33 ? 14 : meta.diameterM >= 27 ? 12 : 6;
+  const defaultCourses = meta.heightM > 12 ? 6 : meta.heightM > 6 ? 3 : 2;
   const defaultColumnCount = isT2301
     ? 22
     : roofType === 'conico_soportado'
@@ -1089,6 +1146,23 @@ export function computeTankCleaning(input: TankCleaningInput): TankCleaningResul
     degreaserLiters,
     sandblastingAreaM2,
     activities,
+    officialCatalog:
+      input.presetId !== 'CUSTOM' && TANK_INFO[input.presetId]
+        ? {
+            id: input.presetId,
+            displayCode: TANK_INFO[input.presetId].displayCode,
+            planta: TANK_INFO[input.presetId].planta,
+            roofTypeLabel: TANK_INFO[input.presetId].roofType,
+            fuelType: TANK_INFO[input.presetId].fuelType,
+            diameterM: TANK_INFO[input.presetId].diameterM,
+            radiusM: TANK_INFO[input.presetId].radiusM,
+            heightM: TANK_INFO[input.presetId].heightM,
+            volumeM3: TANK_INFO[input.presetId].volumeM3,
+            volumeLiters: TANK_INFO[input.presetId].volumeLiters,
+            volumeBarrels: TANK_INFO[input.presetId].volumeBarrels,
+            sourceLabel: 'Tabla Oficial Planta de Distribución y Llenado Guatire (MEDIDAS_TANQUES.pdf)',
+          }
+        : null,
   };
 }
 
@@ -1148,4 +1222,647 @@ export function buildCleaningPlainTextSummary(
     lines.push(`• [${act.gtecCode}] ${act.name}: ${act.quantityDisplay} ${act.unit}`);
   }
   return lines.join('\n');
+}
+
+/**
+ * Generates an audit-ready, step-by-step calculation memorandum ("Memoria de Cálculo")
+ * detailing every formula, numeric substitution, intermediate value, and API normative reference.
+ */
+export function buildTankCalculationMemo(
+  input: TankCleaningInput,
+  result: TankCleaningResult
+): CalculationMemoStep[] {
+  const isVal = input.precisionMode === 'valuacion';
+  const isFloating = input.roofType === 'flotante';
+  const piStr = '3,14159265';
+  const rFloorUsed = input.floorBasis === 'nominal' ? result.rNomM : result.rIntM;
+  const rFloorLabel = input.floorBasis === 'nominal' ? 'R_nom' : 'R_int';
+  const rFloorSq = rFloorUsed * rFloorUsed;
+  const floorGrossExact =
+    input.floorBasis === 'nominal' ? result.floorNominalExactM2 : result.floorInternalExactM2;
+  const colNoun = isFloating ? 'patas de soporte' : 'parales';
+  const isPartialH = Math.abs(result.washedHeightM - result.shellHeightM) > 0.005;
+  const firstCourse = result.courses[0];
+  const activePartidas = result.partidas.filter((p) => p.enabled);
+  const enabledExtras = result.optionalExtras.filter((e) => e.enabled);
+  const steps: CalculationMemoStep[] = [];
+
+  // STEP 1: Derived internal geometry
+  const step1Lines: CalculationMemoLine[] = [
+    {
+      concept: 'Radio nominal (R_nom)',
+      formula: 'R_nom = Ø_nom / 2',
+      substitution: `${formatEsNumber(result.dNomM, 3)} / 2`,
+      result: `${formatEsNumber(result.rNomM, 3)} m`,
+      note: 'Dato base del tanque',
+    },
+    {
+      concept: 'Espesor de pared en metros (t)',
+      formula: 't = t_mm / 1.000',
+      substitution: `${formatEsNumber(result.tMm, 1, true)} / 1.000`,
+      result: `${formatEsNumber(result.tM, 4, true)} m`,
+      note: 'Conversión mm → m',
+    },
+    {
+      concept: 'Diámetro interno (Ø_int)',
+      formula: 'Ø_int = Ø_nom − 2 × t',
+      substitution: `${formatEsNumber(result.dNomM, 3)} − 2 × ${formatEsNumber(result.tM, 3)}`,
+      result: `${formatEsNumber(result.dIntM, 3)} m`,
+      note: 'Descuenta ambos lados de pared',
+      isTotal: true,
+    },
+    {
+      concept: 'Radio interno (R_int)',
+      formula: 'R_int = Ø_int / 2',
+      substitution: `${formatEsNumber(result.dIntM, 3)} / 2`,
+      result: `${formatEsNumber(result.rIntM, 3)} m`,
+    },
+    {
+      concept: 'Perímetro interno exacto (P_int)',
+      formula: 'P_int = π × Ø_int',
+      substitution: `${piStr} × ${formatEsNumber(result.dIntM, 3)}`,
+      result: `${formatEsNumber(result.perimeterIntExactM, 4)} m`,
+    },
+  ];
+  if (isVal) {
+    step1Lines.push({
+      concept: 'Perímetro interno adoptado (Valuación)',
+      formula: 'redondeo(P_int; 2 dec.)',
+      substitution: `redondeo(${formatEsNumber(result.perimeterIntExactM, 4)}; 2)`,
+      result: `${formatEsNumber(result.perimeterIntUsedM, 2)} m`,
+      note: 'Criterio de redondeo intermedio',
+      isTotal: true,
+    });
+  }
+  step1Lines.push({
+    concept: 'Altura media por virola (h_v)',
+    formula: 'h_v = H / n_virolas',
+    substitution: `${formatEsNumber(result.shellHeightM, 3)} / ${result.courses.length}`,
+    result: `${formatEsNumber(firstCourse ? firstCourse.heightM : result.shellHeightM, 3)} m`,
+    note: `${result.courses.length} virolas (V1 fondo a V${result.courses.length} tope)`,
+  });
+
+  steps.push({
+    stepNumber: 1,
+    title: 'Geometría interna derivada y conversiones',
+    normRef: 'API 650 §5.6 · API 653 §4.3',
+    summary: `A partir del diámetro nominal (Ø_nom = ${formatEsNumber(result.dNomM, 3)} m) y el espesor de lámina (t = ${formatEsNumber(result.tMm, 1, true)} mm), se determina la geometría útil interior para calcular todas las superficies.`,
+    lines: step1Lines,
+  });
+
+  // STEP 2: Floor area
+  const step2Lines: CalculationMemoLine[] = [
+    {
+      concept: `Cuadrado del radio (${rFloorLabel}²)`,
+      formula: `${rFloorLabel}² = ${rFloorLabel} × ${rFloorLabel}`,
+      substitution: `${formatEsNumber(rFloorUsed, 3)} × ${formatEsNumber(rFloorUsed, 3)}`,
+      result: `${formatEsNumber(rFloorSq, 4)} m²`,
+      note: input.floorBasis === 'nominal' ? 'Base Ø_nom seleccionada' : 'Base Ø_int seleccionada',
+    },
+    {
+      concept: 'Área circular bruta del fondo',
+      formula: `A_bruta = π × ${rFloorLabel}²`,
+      substitution: `${piStr} × ${formatEsNumber(rFloorSq, 4)}`,
+      result: `${formatEsNumber(floorGrossExact, 4)} m²`,
+    },
+  ];
+  if (input.deductColumnFootprints) {
+    step2Lines.push({
+      concept: `Descuento huella de ${colNoun}`,
+      formula: 'A_desc = N × π × (d / 2)²',
+      substitution: `${result.activeColumnCount} × π × (${formatEsNumber(result.columnDiaM / 2, 4)})²`,
+      result: `−${formatEsNumber(result.columnFootprintTotalM2, 4)} m²`,
+      note: 'Opcional activado',
+    });
+  }
+  const altFloor =
+    input.floorBasis === 'nominal' ? result.floorInternalExactM2 : result.floorNominalExactM2;
+  const altLabel = input.floorBasis === 'nominal' ? 'Ø_int' : 'Ø_nom';
+  const altR = input.floorBasis === 'nominal' ? result.rIntM : result.rNomM;
+  step2Lines.push(
+    {
+      concept: `Referencia comparativa con ${altLabel}`,
+      formula: `A_ref = π × (${altLabel}/2)²`,
+      substitution: `π × (${formatEsNumber(altR, 3)})²`,
+      result: `${formatEsNumber(altFloor, 2)} m²`,
+      note: `Δ = ${formatEsNumber(altFloor - floorGrossExact, 2)} m² (solo informativo)`,
+    },
+    {
+      concept: 'Área final de piso adoptada',
+      formula: isVal ? 'redondeo(A_piso; 2 dec.)' : 'A_piso (exacto)',
+      substitution: result.partidasMap.piso.enabled
+        ? `Avance: ${formatEsNumber(result.partidasMap.piso.pctExecuted, 1)}% → ${formatEsNumber(result.partidasMap.piso.areaExecutedM2, 2)} m²`
+        : 'Partida desactivada (no suma al total)',
+      result: `${formatEsNumber(result.partidasMap.piso.areaFullM2, 2)} m²`,
+      isTotal: true,
+    }
+  );
+  steps.push({
+    stepNumber: 2,
+    title: 'Área del piso / fondo del tanque',
+    normRef: 'API 650 §5.4–5.5 · API 653 §4.4',
+    summary: `Corresponde a la superficie circular interior de las planchas del fondo y anillo anular (ancho mínimo normativo ≥ ${formatEsNumber(result.annularWidthMinM * 1000, 0)} mm; zona crítica a ${formatEsNumber(result.criticalZoneMm, 1)} mm / 3" de la pared).`,
+    lines: step2Lines,
+  });
+
+  // STEP 3: Shell / Walls
+  const step3Lines: CalculationMemoLine[] = [
+    {
+      concept: isPartialH ? 'Altura lavada considerada (parcial)' : 'Altura de envolvente lavada',
+      formula: isPartialH ? 'H_lav ≤ H_total' : 'H_lav = H_total',
+      substitution: isPartialH
+        ? `${formatEsNumber(result.washedHeightM, 3)} m de ${formatEsNumber(result.shellHeightM, 3)} m`
+        : `Lavado 100% de la altura cilíndrica`,
+      result: `${formatEsNumber(result.washedHeightM, 3)} m`,
+    },
+    {
+      concept: 'Área lateral interna (cálculo exacto)',
+      formula: 'A_exact = P_int_exact × H_lav',
+      substitution: `${formatEsNumber(result.perimeterIntExactM, 4)} × ${formatEsNumber(result.washedHeightM, 3)}`,
+      result: `${formatEsNumber(result.partidasMap.paredes.areaExactM2, 3)} m²`,
+    },
+  ];
+  if (isVal) {
+    step3Lines.push({
+      concept: 'Área lateral interna (criterio Valuación)',
+      formula: 'A_val = P_int_usado × H_lav',
+      substitution: `${formatEsNumber(result.perimeterIntUsedM, 2)} × ${formatEsNumber(result.washedHeightM, 3)}`,
+      result: `${formatEsNumber(result.partidasMap.paredes.areaFullM2, 3)} m²`,
+      note: `Δ = ${formatEsNumber(result.partidasMap.paredes.deltaVsExactM2, 3)} m² vs exacto`,
+      isTotal: true,
+    });
+  } else {
+    step3Lines.push({
+      concept: 'Área final de paredes adoptada',
+      formula: 'A_pared = π × Ø_int × H_lav',
+      substitution: result.partidasMap.paredes.enabled
+        ? `Avance: ${formatEsNumber(result.partidasMap.paredes.pctExecuted, 1)}% → ${formatEsNumber(result.partidasMap.paredes.areaExecutedM2, 3)} m²`
+        : 'Partida desactivada',
+      result: `${formatEsNumber(result.partidasMap.paredes.areaFullM2, 3)} m²`,
+      isTotal: true,
+    });
+  }
+  if (firstCourse) {
+    step3Lines.push({
+      concept: 'Área individual por virola completa',
+      formula: 'A_v = P_int × h_v',
+      substitution: `${formatEsNumber(result.perimeterIntUsedM, isVal ? 2 : 3)} × ${formatEsNumber(firstCourse.heightM, 3)}`,
+      result: `${formatEsNumber(firstCourse.areaM2, 2)} m²/vir.`,
+      note: `Comprobación: ${result.courses.length} × ${formatEsNumber(firstCourse.areaM2, 2)} = ${formatEsNumber(firstCourse.areaM2 * result.courses.length, 2)} m²`,
+    });
+  }
+  steps.push({
+    stepNumber: 3,
+    title: 'Área de paredes / envolvente cilíndrica interna',
+    normRef: 'API 650 §5.6 · API 653 §4.3',
+    summary: `Al desenrollar la pared cilíndrica interior se obtiene un rectángulo de base igual al perímetro interno (${formatEsNumber(result.perimeterIntUsedM, isVal ? 2 : 3)} m) y altura igual a ${formatEsNumber(result.washedHeightM, 3)} m.`,
+    lines: step3Lines,
+  });
+
+  // STEP 4: Columns / Support legs
+  const step4Lines: CalculationMemoLine[] = [];
+  if (result.activeColumnCount === 0) {
+    step4Lines.push({
+      concept: isFloating ? 'Patas de soporte de techo flotante' : 'Parales internos de techo',
+      formula: 'A = N × π × d × H',
+      substitution: 'N = 0 unidades configuradas',
+      result: '0,00 m²',
+      note: isFloating
+        ? 'No aplica por defecto; si la valuación incluye patas (ej. 3" × 1,83 m en pos. mantto.), ingréselas en el panel izquierdo.'
+        : 'Techo autosoportado sin columnas internas.',
+      isTotal: true,
+    });
+  } else {
+    step4Lines.push(
+      {
+        concept: 'Conversión de diámetro a metros (d)',
+        formula: 'd = Ø_in × 0,0254 m/in',
+        substitution: `${formatEsNumber(result.columnDiaInEffective, 3, true)} × 0,0254`,
+        result: `${formatEsNumber(result.columnDiaM, 4)} m`,
+        note:
+          input.columnDiameterMode === 'nps_od'
+            ? `Ø exterior real ASME B36.10M para NPS ${input.columnDiameterIn}"`
+            : 'Diámetro geométrico exacto',
+      },
+      {
+        concept: 'Perímetro exterior por unidad',
+        formula: 'P_col = π × d',
+        substitution: `${piStr} × ${formatEsNumber(result.columnDiaM, 4)}`,
+        result: `${formatEsNumber(result.columnPerimeterM, 4)} m`,
+      }
+    );
+    if (input.columnHeightMode === 'sloped' && !isFloating) {
+      for (const ring of result.columnRings) {
+        step4Lines.push({
+          concept: `${ring.label} (${ring.count} und · r=${formatEsNumber(ring.radiusM, 2)} m)`,
+          formula: 'n_i × P_col × H_i',
+          substitution: `${ring.count} × ${formatEsNumber(result.columnPerimeterM, 4)} × ${formatEsNumber(ring.columnHeightM, 3)}`,
+          result: `${formatEsNumber(ring.areaTotalM2, 2)} m²`,
+          note: `${formatEsNumber(ring.areaEachM2, 2)} m²/und`,
+        });
+      }
+    } else {
+      step4Lines.push(
+        {
+          concept: 'Área lateral de 1 unidad',
+          formula: 'A_1 = π × d × H_col',
+          substitution: `${formatEsNumber(result.columnPerimeterM, 4)} × ${formatEsNumber(input.columnHeightM, 3)}`,
+          result: `${formatEsNumber(result.columnAreaUniformEachM2, 4)} m²`,
+          note: `≈ ${formatEsNumber(result.columnAreaUniformEachM2, 2)} m²/und`,
+        },
+        {
+          concept: `Multiplicación por ${result.activeColumnCount} unidades`,
+          formula: 'A_parales = N × A_1',
+          substitution: `${result.activeColumnCount} × ${formatEsNumber(result.columnAreaUniformEachM2, 4)}`,
+          result: `${formatEsNumber(result.partidasMap.parales.areaExactM2, 4)} m²`,
+          note: `Distribución ref.: ${result.columnRingSummaryLabel}`,
+        }
+      );
+    }
+    step4Lines.push({
+      concept: `Área final de ${result.activeColumnCount} ${colNoun}`,
+      formula: isVal ? 'redondeo(A_parales; 2 dec.)' : 'A_parales (exacto)',
+      substitution: result.partidasMap.parales.enabled
+        ? `Avance: ${formatEsNumber(result.partidasMap.parales.pctExecuted, 1)}% → ${formatEsNumber(result.partidasMap.parales.areaExecutedM2, 2)} m²`
+        : 'Partida desactivada',
+      result: `${formatEsNumber(result.partidasMap.parales.areaFullM2, 2)} m²`,
+      isTotal: true,
+    });
+  }
+  steps.push({
+    stepNumber: 4,
+    title: isFloating
+      ? 'Área lateral de patas de soporte (techo flotante)'
+      : 'Área lateral externa de parales / columnas',
+    normRef: isFloating ? 'API 650 Anexo C §C.3.10' : 'API 650 §5.10.4.5',
+    summary:
+      result.activeColumnCount > 0
+        ? `Cada columna tubular aporta su superficie cilíndrica externa (se limpian por fuera dentro del tanque). La distribución en anillos (${result.columnRingSummaryLabel}) es referencial API 650 y editable.`
+        : `No se contabilizan columnas internas en la configuración actual de este tanque.`,
+    lines: step4Lines,
+  });
+
+  // STEP 5: Roof
+  const step5Lines: CalculationMemoLine[] = [];
+  if (isFloating) {
+    const rDeck = Math.max(0, result.rIntM - result.pontoonWidthM);
+    const areaDeck = Math.PI * rDeck * rDeck;
+    const areaPontoon = Math.PI * (result.rIntM * result.rIntM - rDeck * rDeck);
+    step5Lines.push(
+      {
+        concept: 'Radio de membrana central (R_deck)',
+        formula: 'R_deck = R_int − w_pontón',
+        substitution: `${formatEsNumber(result.rIntM, 3)} − ${formatEsNumber(result.pontoonWidthM, 2)}`,
+        result: `${formatEsNumber(rDeck, 3)} m`,
+      },
+      {
+        concept: 'Área de membrana central',
+        formula: 'A_deck = π × R_deck²',
+        substitution: `π × (${formatEsNumber(rDeck, 3)})²`,
+        result: `${formatEsNumber(areaDeck, 2)} m²`,
+      },
+      {
+        concept: 'Área de pontón anular',
+        formula: 'A_pontón = π × (R_int² − R_deck²)',
+        substitution: `π × (${formatEsNumber(result.rIntM, 3)}² − ${formatEsNumber(rDeck, 3)}²)`,
+        result: `${formatEsNumber(areaPontoon, 2)} m²`,
+      },
+      {
+        concept: 'Área total cara inferior techo flotante',
+        formula: 'A_techo = π × R_int² = A_deck + A_pontón',
+        substitution: `π × (${formatEsNumber(result.rIntM, 3)})²`,
+        result: `${formatEsNumber(result.partidasMap.techo.areaFullM2, 2)} m²`,
+        isTotal: true,
+      }
+    );
+  } else {
+    const rSq = result.rIntM * result.rIntM;
+    const hSq = result.coneRiseM * result.coneRiseM;
+    step5Lines.push(
+      {
+        concept: 'Flecha vertical del cono (h_c)',
+        formula: 'h_c = R_int × pendiente',
+        substitution: `${formatEsNumber(result.rIntM, 3)} × ${formatEsNumber(result.slopeRatio, 6)}`,
+        result: `${formatEsNumber(result.coneRiseM, 4)} m`,
+        note: `Pendiente ${result.slopeLabel}`,
+      },
+      {
+        concept: 'Ángulo de inclinación (α)',
+        formula: 'α = arctan(h_c / R_int)',
+        substitution: `arctan(${formatEsNumber(result.coneRiseM, 4)} / ${formatEsNumber(result.rIntM, 3)})`,
+        result: `${formatEsNumber(result.coneAngleDeg, 2)}°`,
+      },
+      {
+        concept: 'Generatriz del cono exacta (g)',
+        formula: 'g = √(R_int² + h_c²)',
+        substitution: `√(${formatEsNumber(rSq, 3)} + ${formatEsNumber(hSq, 4)}) = √${formatEsNumber(rSq + hSq, 3)}`,
+        result: `${formatEsNumber(result.generatrixExactM, 5)} m`,
+      }
+    );
+    if (isVal) {
+      step5Lines.push({
+        concept: 'Generatriz adoptada (Valuación)',
+        formula: 'redondeo(g; 3 dec.)',
+        substitution: `redondeo(${formatEsNumber(result.generatrixExactM, 5)}; 3)`,
+        result: `${formatEsNumber(result.generatrixUsedM, 3)} m`,
+      });
+    }
+    step5Lines.push(
+      {
+        concept: 'Área lateral interna del cono',
+        formula: 'A_techo = π × R_int × g',
+        substitution: `${piStr} × ${formatEsNumber(result.rIntM, 3)} × ${formatEsNumber(result.generatrixUsedM, isVal ? 3 : 5)}`,
+        result: `${formatEsNumber(result.partidasMap.techo.areaFullM2, 2)} m²`,
+        note: isVal
+          ? `Exacto sin redondear g: ${formatEsNumber(result.partidasMap.techo.areaExactM2, 2)} m²`
+          : undefined,
+        isTotal: true,
+      },
+      {
+        concept: 'Ángulo de desarrollo plano del cono (θ)',
+        formula: 'θ = 360° × (R_int / g)',
+        substitution: `360° × (${formatEsNumber(result.rIntM, 3)} / ${formatEsNumber(result.generatrixExactM, 4)})`,
+        result: `${formatEsNumber(result.coneSectorAngleDeg, 2)}°`,
+        note: `Cuña de corte: ${formatEsNumber(result.coneNotchDeg, 2)}°`,
+      }
+    );
+  }
+  steps.push({
+    stepNumber: 5,
+    title: isFloating ? 'Área inferior del techo flotante' : 'Área interna del techo cónico',
+    normRef: isFloating
+      ? 'API 650 Anexo C'
+      : input.roofType === 'conico_autosoportado'
+        ? 'API 650 §5.10.5'
+        : 'API 650 §5.10.4',
+    summary: isFloating
+      ? `Integra la membrana central de plancha y la corona de pontones periféricos en posición de mantenimiento.`
+      : `Al ser una superficie inclinada, el área real se calcula con la generatriz (hipotenusa g) por el teorema de Pitágoras, ligeramente mayor al círculo plano del fondo.`,
+    lines: step5Lines,
+  });
+
+  // STEP 6: Consolidation & reconciliation
+  const sumPartsExpr = activePartidas
+    .map((p) => formatEsNumber(p.areaFullM2, p.displayDecimals))
+    .join(' + ');
+  const step6Lines: CalculationMemoLine[] = [
+    {
+      concept: 'Subtotal 4 partidas principales activas',
+      formula: 'Σ A_i (partidas activas)',
+      substitution: sumPartsExpr || '0',
+      result: `${formatEsNumber(result.coreTotalFullM2, 3)} m²`,
+    },
+  ];
+  for (const extra of enabledExtras) {
+    step6Lines.push({
+      concept: `${extra.label} (opcional)`,
+      formula: extra.id === 'estructura_techo' ? 'A_techo × % factor' : 'Manholes + boquillas + sumidero',
+      substitution: extra.criterion,
+      result: `+${formatEsNumber(extra.areaM2, 2)} m²`,
+    });
+  }
+  step6Lines.push(
+    {
+      concept: 'ÁREA TOTAL LAVADA (100%)',
+      formula: 'A_total = A_núcleo + A_opcionales',
+      substitution: `${formatEsNumber(result.coreTotalFullM2, 3)} + ${formatEsNumber(result.optionalExtrasTotalM2, 2)}`,
+      result: `${formatEsNumber(result.grandTotalFullM2, 3)} m²`,
+      isTotal: true,
+    },
+    {
+      concept: 'Área ejecutada valuable ponderada',
+      formula: 'Σ (A_i × %_ejec_i)',
+      substitution: `Avance ponderado global: ${formatEsNumber(result.weightedProgressPct, 1)}%`,
+      result: `${formatEsNumber(result.grandTotalExecutedM2, 3)} m²`,
+    },
+    {
+      concept: 'Conciliación Valuación vs Exacto continuo (π)',
+      formula: 'Δ = A_adoptado − A_exacto',
+      substitution: `${formatEsNumber(result.coreTotalFullM2, 3)} − ${formatEsNumber(result.coreTotalExactM2, 3)}`,
+      result: `${result.coreDeltaVsExactM2 >= 0 ? '+' : ''}${formatEsNumber(result.coreDeltaVsExactM2, 3)} m²`,
+      note: isVal ? 'Diferencia por redondeo intermedio de P_int y g' : 'Modo exacto activo (Δ = 0)',
+    }
+  );
+  if (input.contractualPartida627M2 > 0) {
+    step6Lines.push({
+      concept: 'Comparación con partida GTEC 6.2.7',
+      formula: '(A_total / A_ref) × 100',
+      substitution: `(${formatEsNumber(result.grandTotalFullM2, 3)} / ${formatEsNumber(input.contractualPartida627M2, 0)}) × 100`,
+      result: `${formatEsNumber(result.contractualCoveragePct, 1)}%`,
+      note: `Saldo: ${formatEsNumber(input.contractualPartida627M2 - result.grandTotalFullM2, 2)} m²`,
+    });
+  }
+  steps.push({
+    stepNumber: 6,
+    title: 'Consolidación de área total y conciliación de criterio',
+    normRef: 'GTEC-IM-ET-2023-009 · Cap. 6.2.7',
+    summary: `Sumatoria directa de las superficies internas habilitadas para valuación, ponderadas por su porcentaje de avance real.`,
+    lines: step6Lines,
+  });
+
+  // STEP 7: Internal volumes & official Guatire reconciliation
+  const step7Lines: CalculationMemoLine[] = [
+    {
+      concept: 'Volumen cilíndrico interno (V_cil)',
+      formula: 'V_cil = π × R_int² × H',
+      substitution: `π × (${formatEsNumber(result.rIntM, 3)})² × ${formatEsNumber(result.shellHeightM, 3)}`,
+      result: `${formatEsNumber(result.shellVolumeM3, 2)} m³`,
+    },
+  ];
+  if (!isFloating) {
+    step7Lines.push({
+      concept: 'Volumen del cono superior (V_cono)',
+      formula: 'V_cono = (1/3) × π × R_int² × h_c',
+      substitution: `(1/3) × π × (${formatEsNumber(result.rIntM, 3)})² × ${formatEsNumber(result.coneRiseM, 4)}`,
+      result: `${formatEsNumber(result.coneVolumeM3, 2)} m³`,
+    });
+  }
+  step7Lines.push(
+    {
+      concept: 'Volumen interno total (desgasificación)',
+      formula: isFloating ? 'V_total = V_cil' : 'V_total = V_cil + V_cono',
+      substitution: `${formatEsNumber(result.shellVolumeM3, 2)} + ${formatEsNumber(result.coneVolumeM3, 2)}`,
+      result: `${formatEsNumber(result.totalInternalVolumeM3, 2)} m³`,
+      note: `${formatEsNumber(result.totalInternalVolumeFt3, 0)} ft³`,
+      isTotal: true,
+    },
+    {
+      concept: 'Equivalente en barriles API estándar',
+      formula: 'Bbl = V_total / 0,1589873',
+      substitution: `${formatEsNumber(result.totalInternalVolumeM3, 2)} / 0,1589873`,
+      result: `${formatEsNumber(result.totalInternalVolumeBbl, 2)} Bbl`,
+      note: '1 Bbl API = 42 gal US = 158,987 L',
+    }
+  );
+  if (result.officialCatalog) {
+    step7Lines.push({
+      concept: `Volumen oficial tabla Planta Guatire (${result.officialCatalog.displayCode})`,
+      formula: 'V_of = π × R_nom² × H',
+      substitution: `${formatEsNumber(result.officialCatalog.volumeM3, 2)} m³ · ${formatEsNumber(result.officialCatalog.volumeLiters, 0)} L`,
+      result: `${formatEsNumber(result.officialCatalog.volumeBarrels, 2)} Bbl`,
+      note: 'Planilla oficial usa Ø_nom cilíndrico y factor 158 L/Bbl',
+    });
+  }
+  steps.push({
+    stepNumber: 7,
+    title: 'Volúmenes internos y conciliación Planta Guatire',
+    normRef: 'API 2015 · Tabla Oficial Guatire',
+    summary: `Calcula el volumen real de aire/vapores a desplazar en ventilación forzada y lo concilia con la capacidad nominal publicada en la tabla oficial de Planta Guatire.`,
+    lines: step7Lines,
+  });
+
+  // STEP 8: Cleaning activities breakdown
+  const step8Lines: CalculationMemoLine[] = [];
+  if (input.enabledActivities.desgasificacion) {
+    step8Lines.push(
+      {
+        concept: 'Caudal total de extracción (Q)',
+        formula: 'Q = N_ext × CFM × 1,699',
+        substitution: `${input.extractorCount} × ${formatEsNumber(input.extractorCfmEach, 0)} × 1,699`,
+        result: `${formatEsNumber(result.totalExtractorM3h, 0)} m³/h`,
+        note: `${formatEsNumber(result.totalExtractorCfm, 0)} CFM`,
+      },
+      {
+        concept: 'Tiempo estimado de purga (6.2.2)',
+        formula: 't = (V_total × renov.) / Q',
+        substitution: `(${formatEsNumber(result.totalInternalVolumeM3, 1)} × ${input.totalAirChangesRequired}) / ${formatEsNumber(result.totalExtractorM3h, 0)}`,
+        result: `${formatEsNumber(result.purgeHoursByCfm, 1)} h`,
+        note: 'Confirmar 0% LEL y 19,5–23,5% O₂ antes de ingreso',
+      }
+    );
+  }
+  if (input.enabledActivities.extraccionLodos) {
+    step8Lines.push({
+      concept: 'Volumen de lodos / borras (6.2.4–6.2.5)',
+      formula: 'V_lodo = A_piso × (e_cm / 100)',
+      substitution: `${formatEsNumber(result.partidasMap.piso.areaFullM2, 2)} × (${formatEsNumber(input.sludgeThicknessCm, 1)} / 100)`,
+      result: `${formatEsNumber(result.sludgeVolumeM3, 2)} m³`,
+      note: `${formatEsNumber(result.sludgeVolumeBbl, 1)} Bbl · ~${result.vacuumTrips} viajes de ${input.vacuumCapacityM3} m³`,
+    });
+  }
+  if (input.enabledActivities.transporteLodos) {
+    step8Lines.push({
+      concept: 'Transporte de lodos (6.2.5)',
+      formula: 'T = V_lodo × Distancia',
+      substitution: `${formatEsNumber(result.sludgeVolumeM3, 2)} × ${formatEsNumber(input.sludgeDistanceKm, 0)} km`,
+      result: `${formatEsNumber(result.sludgeTransportM3Km, 0)} m³×km`,
+    });
+  }
+  if (input.enabledActivities.disposicionLodos) {
+    step8Lines.push({
+      concept: 'Tratamiento y disposición final (6.2.6)',
+      formula: 'Q_disp = V_lodo',
+      substitution: `50% recepción / 50% cert. MINEC`,
+      result: `${formatEsNumber(result.sludgeVolumeM3, 2)} m³`,
+    });
+  }
+  if (input.enabledActivities.remocionFibra) {
+    step8Lines.push({
+      concept: 'Remoción de fibra en fondo (API RP 652)',
+      formula: 'A_rem = A_piso × (% / 100)',
+      substitution: `${formatEsNumber(result.partidasMap.piso.areaFullM2, 2)} × ${formatEsNumber(input.fiberRemovedPct, 1)}%`,
+      result: `${formatEsNumber(result.fiberRemovedM2, 2)} m²`,
+      note: `Remanente: ${formatEsNumber(result.fiberRemainingM2, 2)} m² · ~${result.estimatedBigBags} big-bags`,
+    });
+  }
+  if (input.enabledActivities.lavadoSspcSp1) {
+    step8Lines.push(
+      {
+        concept: 'Consumo estimado de agua (6.2.7)',
+        formula: 'V_agua = A_ejec × tasa_agua',
+        substitution: `${formatEsNumber(result.grandTotalExecutedM2, 3)} × ${formatEsNumber(input.waterLitersPerM2, 1)} L/m²`,
+        result: `${formatEsNumber(result.waterLiters, 0)} L`,
+      },
+      {
+        concept: 'Desengrasante biodegradable (6.2.7)',
+        formula: 'V_des = A_ejec × tasa_des',
+        substitution: `${formatEsNumber(result.grandTotalExecutedM2, 3)} × ${formatEsNumber(input.degreaserLitersPerM2, 3)} L/m²`,
+        result: `${formatEsNumber(result.degreaserLiters, 1)} L`,
+      }
+    );
+  }
+  if (input.enabledActivities.sandblastingSp10) {
+    const selectedSurfaces = result.partidas
+      .filter((p) => input.sandblastingSurfaces[p.key])
+      .map((p) => `${p.shortLabel} (${formatEsNumber(p.areaFullM2, 2)})`)
+      .join(' + ');
+    step8Lines.push({
+      concept: 'Limpieza abrasiva SSPC-SP-10 (6.10)',
+      formula: 'A_sb = Σ superficies marcadas',
+      substitution: selectedSurfaces || 'Ninguna marcada',
+      result: `${formatEsNumber(result.sandblastingAreaM2, 2)} m²`,
+    });
+  }
+  if (step8Lines.length > 0) {
+    steps.push({
+      stepNumber: 8,
+      title: 'Cálculo de actividades de limpieza interna e insumos',
+      normRef: 'API 2015 / API 2016 / SSPC-SP-1 / GTEC 6.2',
+      summary: `Desarrollo aritmético de los volúmenes de obra e insumos derivados directamente de las superficies y volúmenes calculados en los pasos anteriores.`,
+      lines: step8Lines,
+    });
+  }
+
+  return steps;
+}
+
+/**
+ * Computes automatic baseline cleaning metrics for all 8 official tanks in Planta Guatire.
+ */
+export function computeGuatireFleetSummary(todayYmd?: string): GuatireFleetRow[] {
+  return INSTITUTIONAL_META.tanques.map((id) => {
+    const meta = TANK_INFO[id];
+    const preset = createTankCleaningPreset(id, todayYmd);
+    const res = computeTankCleaning(preset);
+    return {
+      id,
+      displayCode: meta.displayCode,
+      roofType: meta.roofType,
+      fuelType: meta.fuelType,
+      diameterM: meta.diameterM,
+      radiusM: meta.radiusM,
+      heightM: meta.heightM,
+      officialVolumeM3: meta.volumeM3,
+      officialVolumeLiters: meta.volumeLiters,
+      officialVolumeBarrels: meta.volumeBarrels,
+      shellThicknessMm: preset.shellThicknessMm,
+      courseCount: preset.courseCount,
+      columnCount: res.activeColumnCount,
+      pisoM2: res.partidasMap.piso.areaFullM2,
+      paredesM2: res.partidasMap.paredes.areaFullM2,
+      paralesM2: res.partidasMap.parales.areaFullM2,
+      techoM2: res.partidasMap.techo.areaFullM2,
+      totalLavadoM2: res.grandTotalFullM2,
+      internalVolumeM3: res.totalInternalVolumeM3,
+      sludgeVolumeM3: res.sludgeVolumeM3,
+      precisionMode: preset.precisionMode,
+    };
+  });
+}
+
+/**
+ * Builds a complete plain-text step-by-step calculation report ready to paste into email or WhatsApp.
+ */
+export function buildDetailedMemoPlainText(
+  input: TankCleaningInput,
+  result: TankCleaningResult
+): string {
+  const memo = buildTankCalculationMemo(input, result);
+  const out: string[] = [
+    INSTITUTIONAL_META.empresa.toUpperCase(),
+    `MEMORIA DE CÁLCULO DETALLADA — TANQUE ${input.tankCode}`,
+    `${INSTITUTIONAL_META.planta} · Fecha: ${input.sheetDate}`,
+    `Producto: ${input.fuelType} · Revisión: ${input.reviewers}`,
+    `Ø_nom = ${formatEsNumber(result.dNomM, 3)} m · t = ${formatEsNumber(result.tMm, 1, true)} mm · H = ${formatEsNumber(result.shellHeightM, 3)} m · Total lavado = ${formatEsNumber(result.grandTotalFullM2, 3)} m²`,
+    '',
+  ];
+  for (const step of memo) {
+    out.push(`PASO ${step.stepNumber}. ${step.title.toUpperCase()} (${step.normRef})`);
+    out.push(step.summary);
+    for (const line of step.lines) {
+      out.push(`  • ${line.concept}: ${line.formula} | ${line.substitution} = ${line.result}${line.note ? ` [${line.note}]` : ''}`);
+    }
+    out.push('');
+  }
+  return out.join('\n');
 }
