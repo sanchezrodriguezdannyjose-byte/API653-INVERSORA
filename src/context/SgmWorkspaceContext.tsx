@@ -62,6 +62,7 @@ export type ModuleId =
   | 'mantenimiento_correctivo_pdf'
   | 'testigos_valuacion'
   | 'calculo_limpieza'
+  | 'avance_fibra'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 
@@ -92,6 +93,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
   'calculo_limpieza',
+  'avance_fibra',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);

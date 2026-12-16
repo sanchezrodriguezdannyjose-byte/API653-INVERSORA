@@ -52,6 +52,7 @@ export type ExecutiveModuleId =
   | 'historial_correctivo'
   | 'testigos_valuacion'
   | 'calculo_limpieza'
+  | 'avance_fibra'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 

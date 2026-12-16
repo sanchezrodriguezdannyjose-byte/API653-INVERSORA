@@ -684,6 +684,7 @@ export function doesOrderBelongToModuleScope(
     case 'formatos':
     case 'testigos_valuacion':
     case 'calculo_limpieza':
+    case 'avance_fibra':
     case 'manual_integral':
     case 'pareto_analisis':
     case 'kanban_critico':

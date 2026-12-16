@@ -58,6 +58,7 @@ import {
   exportGuatireFleetPdf,
   exportTankCleaningPdf,
 } from '../../utils/tankCleaningPdfExport';
+import { T2301FiberRemovalProgressView } from './T2301FiberRemovalProgressView';
 
 interface TankCleaningCalculatorModuleViewProps {
   initialTankId?: TankId;
@@ -65,7 +66,7 @@ interface TankCleaningCalculatorModuleViewProps {
   todayYmd?: string;
 }
 
-type WorkspaceTabKey = 'calculo' | 'memoria' | 'flota';
+type WorkspaceTabKey = 'calculo' | 'memoria' | 'flota' | 'fibra';
 type ParamSectionKey = 'geometria' | 'techo' | 'parales' | 'valuacion' | 'actividades';
 type NormTabKey = 'virolas' | 'anillos' | 'coordenadas';
 type ActivityToggleKey = keyof TankCleaningInput['enabledActivities'];
@@ -506,6 +507,7 @@ export function TankCleaningCalculatorModuleView({
   return (
     <div className="sgm-page-stack space-y-4">
       {/* Guatire Plant Tank Selector Strip */}
+      {workspaceTab !== 'fibra' && (
       <section className="rounded-lg border border-slate-200 bg-white">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 px-3.5 py-2 sm:px-4">
           <h2 className="text-xs font-semibold text-slate-900">
@@ -594,6 +596,7 @@ export function TankCleaningCalculatorModuleView({
           </button>
         </div>
       </section>
+      )}
 
       {/* Command Toolbar: Workspace Tabs + Precision + Actions */}
       <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 sm:px-4">
@@ -608,6 +611,7 @@ export function TankCleaningCalculatorModuleView({
                 { id: 'calculo', label: 'Cálculo y planos' },
                 { id: 'memoria', label: 'Memoria de cálculo' },
                 { id: 'flota', label: 'Flota Guatire (8)' },
+                { id: 'fibra', label: 'Avance fibra T23-01' },
               ] as Array<{ id: WorkspaceTabKey; label: string }>
             ).map((tab) => (
               <button
@@ -627,6 +631,7 @@ export function TankCleaningCalculatorModuleView({
             ))}
           </div>
 
+          {workspaceTab !== 'fibra' ? (
           <div className="flex flex-wrap items-center gap-2">
             {workspaceTab !== 'flota' && (
               <div
@@ -700,6 +705,11 @@ export function TankCleaningCalculatorModuleView({
               {isExportingPdf ? 'Generando PDF…' : 'Reporte PDF detallado'}
             </button>
           </div>
+          ) : (
+            <p className="font-mono text-[11px] tabular-nums text-slate-500">
+              T23-01 · Ø 33,528 m · Franja 7 m (5 × 1,40 m)
+            </p>
+          )}
         </div>
 
         {/* Inline Saved Sheets Drawer */}
@@ -792,7 +802,7 @@ export function TankCleaningCalculatorModuleView({
       </div>
 
       {/* Unified 4-Column Flat KPI Strip */}
-      {workspaceTab !== 'flota' && (
+      {workspaceTab !== 'flota' && workspaceTab !== 'fibra' && (
         <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
           <div className="px-4 py-3">
             <p className="text-[11px] font-medium text-slate-500">
@@ -2854,6 +2864,13 @@ export function TankCleaningCalculatorModuleView({
             </p>
           </div>
         </section>
+      )}
+
+      {workspaceTab === 'fibra' && (
+        <T2301FiberRemovalProgressView
+          todayYmd={todayYmd}
+          activeUserName={activeUserName}
+        />
       )}
 
       {/* Offscreen Paper-Mode SVGs rendered strictly during 2x PNG capture for PDF export */}

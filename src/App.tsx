@@ -227,6 +227,7 @@ import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveRep
 import { CorrectiveSpecViewerModuleView } from './components/modules/CorrectiveSpecViewerModuleView';
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
 import { TankCleaningCalculatorModuleView } from './components/modules/TankCleaningCalculatorModuleView';
+import { T2301FiberRemovalProgressView } from './components/modules/T2301FiberRemovalProgressView';
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
@@ -346,6 +347,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
   'calculo_limpieza',
+  'avance_fibra',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);
@@ -2561,6 +2563,17 @@ function AppWorkspace() {
         'Cálculo automático de superficies lavadas, actividades de limpieza interna (API 2015/2016/GTEC) y planos técnicos parametrizados API 650/653',
     },
     {
+      id: 'avance_fibra',
+      group: 'ingenieria',
+      title: 'Avance Fibra T23-01',
+      subtitle: 'Piso circular · 5 franjas × 1,4 m',
+      meta: '~80,0% · 9 Big-Bags',
+      icon: <Layers className="h-7 w-7" />,
+      windowIcon: <Layers className="h-5 w-5" />,
+      windowSubtitle:
+        'Diagrama realista de avance de remoción de fibra de vidrio del Tanque T23-01 (Ø 33,528 m · franja central de 7 m en 5 partes iguales · PNG/SVG/PDF)',
+    },
+    {
       id: 'auditoria_tpm',
       group: 'ingenieria',
       title: 'Auditoría TPM · 7 Pruebas',
@@ -3881,6 +3894,13 @@ function AppWorkspace() {
             initialTankId="T-23-01"
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             todayYmd={todayYmd}
+          />
+        )}
+
+        {activeModule === 'avance_fibra' && (
+          <T2301FiberRemovalProgressView
+            todayYmd={todayYmd}
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
           />
         )}
 
