@@ -228,6 +228,7 @@ import { CorrectiveSpecViewerModuleView } from './components/modules/CorrectiveS
 import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
 import { TankCleaningCalculatorModuleView } from './components/modules/TankCleaningCalculatorModuleView';
 import { T2301FiberRemovalProgressView } from './components/modules/T2301FiberRemovalProgressView';
+import { BoltingTorqueModuleView } from './components/modules/BoltingTorqueModuleView';
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
@@ -348,6 +349,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'testigos_valuacion',
   'calculo_limpieza',
   'avance_fibra',
+  'tornilleria_torque',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);
@@ -2574,6 +2576,17 @@ function AppWorkspace() {
         'Avance de remoción de fibra de vidrio — Tanque T23-01 (Ø 33,528 m · PNG/SVG/PDF)',
     },
     {
+      id: 'tornilleria_torque',
+      group: 'ingenieria',
+      title: 'Tornillería y Torque',
+      subtitle: 'Manholes · Bridas · Válvulas',
+      meta: '158 Juntas · Hoja T23-07',
+      icon: <Wrench className="h-7 w-7" />,
+      windowIcon: <Wrench className="h-5 w-5" />,
+      windowSubtitle:
+        'Base de datos de tornillería, cálculo exacto de torque (ASME PCC-1-2022), secuencia en estrella y protocolo de retorqueo API 650/653',
+    },
+    {
       id: 'auditoria_tpm',
       group: 'ingenieria',
       title: 'Auditoría TPM · 7 Pruebas',
@@ -3901,6 +3914,14 @@ function AppWorkspace() {
           <T2301FiberRemovalProgressView
             todayYmd={todayYmd}
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+          />
+        )}
+
+        {activeModule === 'tornilleria_torque' && (
+          <BoltingTorqueModuleView
+            initialTankId="T-23-01"
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            todayYmd={todayYmd}
           />
         )}
 

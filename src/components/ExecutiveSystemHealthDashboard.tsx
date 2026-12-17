@@ -53,6 +53,7 @@ export type ExecutiveModuleId =
   | 'testigos_valuacion'
   | 'calculo_limpieza'
   | 'avance_fibra'
+  | 'tornilleria_torque'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 
