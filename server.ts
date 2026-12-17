@@ -4723,8 +4723,12 @@ async function startServer(): Promise<void> {
         theme_color: '#0f172a',
         background_color: '#11161a',
         display: 'standalone',
+        display_override: ['standalone', 'minimal-ui'],
+        prefer_related_applications: false,
+        categories: ['business', 'productivity', 'utilities'],
         orientation: 'any',
         lang: 'es',
+        dir: 'ltr',
         start_url: '/',
         scope: '/',
         icons: [
@@ -4737,10 +4741,56 @@ async function startServer(): Promise<void> {
 
     app.get('/sw.js', (_req: Request, res: Response) => {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.send(
-        `self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));\n`
-      );
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Service-Worker-Allowed', '/');
+      res.send(`const DEV_SHELL_CACHE = 'sgm-dev-shell-v1';
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(DEV_SHELL_CACHE)
+      .then((cache) => cache.add(new Request('/', { credentials: 'include' })).catch(() => undefined))
+      .then(() => self.skipWaiting())
+  );
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => key.startsWith('sgm-dev-shell-') && key !== DEV_SHELL_CACHE)
+          .map((key) => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
+  );
+});
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET' || req.mode !== 'navigate') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/ws/') ||
+    url.pathname.startsWith('/@vite/') ||
+    url.pathname.startsWith('/@fs/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/')
+  ) {
+    return;
+  }
+  event.respondWith(
+    fetch(req)
+      .then((response) => {
+        const contentType = response.headers.get('content-type') || '';
+        if (response.ok && response.type === 'basic' && contentType.includes('text/html')) {
+          const copy = response.clone();
+          caches.open(DEV_SHELL_CACHE).then((cache) => cache.put('/', copy)).catch(() => undefined);
+        }
+        return response;
+      })
+      .catch(() => caches.match('/', { ignoreSearch: true }).then((cached) => cached || Response.error()))
+  );
+});
+`);
     });
 
     const { createServer: createViteServer } = await import('vite');
@@ -4757,8 +4807,35 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders(res: Response, filePath: string) {
+          const normalized = filePath.replace(/\\/g, '/');
+          if (normalized.endsWith('/sw.js') || /\/workbox-[^/]+\.js$/.test(normalized)) {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            if (normalized.endsWith('/sw.js')) {
+              res.setHeader('Service-Worker-Allowed', '/');
+            }
+            return;
+          }
+          if (normalized.endsWith('/manifest.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            return;
+          }
+          if (normalized.endsWith('/index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+            return;
+          }
+          if (normalized.includes('/assets/') && !normalized.includes('/assets/aistudio/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

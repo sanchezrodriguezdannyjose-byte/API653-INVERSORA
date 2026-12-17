@@ -18,6 +18,7 @@ export const OFFICIAL_PDF_PATHS = [
 const PRECACHE_STATIC_PATHS = [
   INSTITUTIONAL_META.officialLogoPath,
   withBaseUrl('favicon.png'),
+  withBaseUrl('icon.svg'),
   withBaseUrl('apple-touch-icon.png'),
   withBaseUrl('pwa-192x192.png'),
   withBaseUrl('pwa-512x512.png'),
@@ -61,6 +62,38 @@ export function initServiceWorker(): void {
   swInitialized = true;
 
   if (!('serviceWorker' in navigator)) {
+    return;
+  }
+
+  if (import.meta.env.DEV) {
+    try {
+      const swUrl = withBaseUrl('sw.js');
+      const swScope = withBaseUrl('');
+      navigator.serviceWorker
+        .register(swUrl, { scope: swScope, updateViaCache: 'none' })
+        .then((registration) => {
+          swRegistrationRef = registration;
+          if (registration.active || navigator.serviceWorker.controller) {
+            swOfflineReadyFlag = true;
+          }
+          registration.addEventListener('updatefound', () => {
+            const installing = registration.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'activated') {
+                swOfflineReadyFlag = true;
+                notifyListeners();
+              }
+            });
+          });
+          notifyListeners();
+        })
+        .catch(() => {
+          notifyListeners();
+        });
+    } catch {
+      // Graceful fallback if SW registration is unavailable in restricted contexts
+    }
     return;
   }
 

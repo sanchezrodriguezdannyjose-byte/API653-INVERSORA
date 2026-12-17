@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   CheckCircle2,
@@ -10,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { withBaseUrl } from '../data/activitiesData';
-import { usePWAInstall } from '../hooks/usePWAInstall';
+import { resolveAppStandaloneUrl, usePWAInstall } from '../hooks/usePWAInstall';
 import { DesignerCredit } from './DesignerCredit';
 
 const IOS_SAFARI_DISMISS_STORAGE_KEY = 'sgm_api653_ios_safari_modal_dismissed_v1';
@@ -135,9 +136,7 @@ export function IosSafariInstallModal({
   };
 
   const handleCopyUrl = async () => {
-    const urlToCopy =
-      standaloneUrl ||
-      (typeof window !== 'undefined' ? `${window.location.origin}/` : '');
+    const urlToCopy = standaloneUrl || resolveAppStandaloneUrl();
     if (!urlToCopy) return;
     try {
       await navigator.clipboard.writeText(urlToCopy);
@@ -162,12 +161,17 @@ export function IosSafariInstallModal({
   const currentStepMeta =
     ANIMATION_STEPS.find((s) => s.step === activeStep) ?? ANIMATION_STEPS[0];
 
-  return (
+  const modalContent = (
     <div
       className="no-print fixed inset-0 z-50 flex items-end justify-center bg-slate-950/65 p-3 sm:items-center sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label="Instalar SGM API 653 en iPhone con Safari"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          handleClose();
+        }
+      }}
     >
       <div className="animate-ios-sheet-rise flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
@@ -432,4 +436,8 @@ export function IosSafariInstallModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }

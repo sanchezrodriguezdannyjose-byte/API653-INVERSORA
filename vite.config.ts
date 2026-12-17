@@ -32,6 +32,7 @@ export default defineConfig(() => {
         includeAssets: [
           'favicon.ico',
           'favicon.png',
+          'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -47,8 +48,12 @@ export default defineConfig(() => {
           theme_color: '#0f172a',
           background_color: '#11161a',
           display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
+          prefer_related_applications: false,
+          categories: ['business', 'productivity', 'utilities'],
           orientation: 'any',
           lang: 'es',
+          dir: 'ltr',
           start_url: basePath,
           scope: basePath,
           icons: [
@@ -74,9 +79,13 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: [
-            '**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2,mjs}',
+            '**/*.{js,css,html,ico,png,svg,woff,woff2,mjs}',
           ],
-          globIgnores: ['**/node_modules/**/*'],
+          globIgnores: [
+            '**/node_modules/**/*',
+            'assets/aistudio/**/*',
+            '!assets/aistudio/official_logo_hd.png',
+          ],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           clientsClaim: true,
@@ -108,8 +117,9 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'sgm-static-assets-cache',
                 expiration: {
-                  maxEntries: 100,
+                  maxEntries: 250,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
+                  purgeOnQuotaError: true,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -147,10 +157,10 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          // Disabled in dev mode: Vite 8 throws SendBeforeConnectError when
+          // Keep plugin devOptions disabled: Vite 8 throws SendBeforeConnectError when
           // pwa-entry-point-loaded calls import.meta.hot.send before WS connect
           // (and HMR is disabled via DISABLE_HMR=true in AI Studio).
-          // Production builds (`npm run build`) still generate the full SW & manifest.
+          // In dev/preview, src/utils/offlineCache.ts registers /sw.js served by server.ts directly.
           enabled: false,
           type: 'module',
           navigateFallback: 'index.html',
