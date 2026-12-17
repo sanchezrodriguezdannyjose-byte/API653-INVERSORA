@@ -64,6 +64,7 @@ export type ModuleId =
   | 'calculo_limpieza'
   | 'avance_fibra'
   | 'tornilleria_torque'
+  | 'cierre_t2307'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 
@@ -96,6 +97,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'calculo_limpieza',
   'avance_fibra',
   'tornilleria_torque',
+  'cierre_t2307',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);

@@ -474,7 +474,436 @@ const REPORT_2026_12_16_PHOTOS: CorrectivePhotoWitness[] = [
   },
 ];
 
+const REPORT_2026_12_17_PHOTOS: CorrectivePhotoWitness[] = [
+  {
+    id: 'rep-20261217-f01',
+    title: 'Manhole N° 1 (42 esp.) — Empacadura CNA Nueva',
+    location: 'Tanque T23-07 · Envolvente',
+    description:
+      'Montaje de la tapa del Manhole N° 1 (Ø 30"/36" · 42 espárragos) sobre brida limpia con empacadura verde de fibra comprimida sin asbesto (CNA) nueva.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_01.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f02',
+    title: 'Posicionamiento de Tapa Manhole N° 1',
+    location: 'Tanque T23-07 · Envolvente',
+    description:
+      'Alineación de la tapa ciega del Manhole N° 1 con apoyo de palanca de madera previo a la inserción de la tornillería.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_02.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f03',
+    title: 'Instalación de 42 Espárragos — Manhole N° 1',
+    location: 'Tanque T23-07 · Envolvente',
+    description:
+      'Colocación y roscado manual de espárragos y tuercas en el Manhole N° 1 previo al ajuste escalonado.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_03.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f04',
+    title: 'Drenaje de Fondo Ø 6" — Vista Inicial en Sumidero',
+    location: 'Tanque T23-07 · Sumidero Interno',
+    description:
+      'Medición inicial de la tubería vertical de drenaje de fondo Ø 6" dentro del sumidero circular antes del ajuste de altura.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_04.jpg'),
+    width: 432,
+    height: 960,
+  },
+  {
+    id: 'rep-20261217-f05',
+    title: 'Lectura Inicial Cinta INGCO (~2-1/2" / 63,5 mm)',
+    location: 'Tanque T23-07 · Sumidero Interno',
+    description:
+      'Detalle de la lectura inicial desde el fondo del sumidero hasta el borde inferior del tubo Ø 6", registrando ~2-1/2" (63,5 mm).',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_05.jpg'),
+    width: 1280,
+    height: 960,
+  },
+  {
+    id: 'rep-20261217-f06',
+    title: 'Control de Paralelismo en Brida Ø 6" (SWG)',
+    location: 'Tanque T23-07 · Tubería Exterior',
+    description:
+      'Verificación de luz entre caras y centrado de empacadura espirometálica (anillo amarillo) mediante regla metálica.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_06.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f07',
+    title: 'Verificación de Concentricidad en Brida Ø 6"',
+    location: 'Tanque T23-07 · Tubería Exterior',
+    description:
+      'Comprobación de alineación de diámetro exterior y tornillería en unión bridada Ø 6" Clase 150.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_07.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f08',
+    title: 'Retorqueo Válvula de Drenaje de Fondo Ø 6"',
+    location: 'Tanque T23-07 · Boquilla Drenaje',
+    description:
+      'Aplicación de torque controlado en la válvula de bola bridada Ø 6" ubicada bajo la identificación "DRENAJE DE FONDO".',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_08.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f09',
+    title: 'Inspección y Ajuste Válvula Compuerta Ø 6"',
+    location: 'Tanque T23-07 · Línea Exterior',
+    description:
+      'Revisión y ajuste de brida en válvula de compuerta Ø 6" Clase 150 (OS&Y) junto a la línea auxiliar.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_09.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f10',
+    title: 'Paralelismo en Brida Válvula 06A 14367',
+    location: 'Tanque T23-07 · Línea Exterior',
+    description:
+      'Verificación de paralelismo con regla metálica en la unión bridada de la válvula Ø 6" con marcaje de borde 06A 14367.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_10.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f11',
+    title: 'Manhole N° 2 (Ø 24") Abierto Previo a Inspección',
+    location: 'Tanque T23-07 · Envolvente',
+    description:
+      'Boca de visita N° 2 (Ø 24" · 28 espárragos) abierta y despejada para el recorrido de inspección conjunta con el Ing. Gustavo Fajardo.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_11.jpg'),
+    width: 1080,
+    height: 607,
+  },
+  {
+    id: 'rep-20261217-f12',
+    title: 'Trazado y Corte en Frío del Drenaje Ø 6"',
+    location: 'Tanque T23-07 · Sumidero Interno',
+    description:
+      'Operario con cinta guía perimetral ejecutando el corte mecánico del tramo inferior de la tubería Ø 6" dentro del sumidero.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_12.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f13',
+    title: 'Anillo Metálico Retirado (~3-1/2" / 88,9 mm)',
+    location: 'Tanque T23-07 · Sumidero Interno',
+    description:
+      'Segmento anular de tubería Ø 6" Sch 40 retirado en frío, sin soldadura, sobre el brocal del sumidero.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_13.jpg'),
+    width: 810,
+    height: 1440,
+  },
+  {
+    id: 'rep-20261217-f14',
+    title: 'Verificación Final Exacta: 6,00" (152,4 mm)',
+    location: 'Tanque T23-07 · Sumidero Interno',
+    description:
+      'Confirmación con cinta métrica INGCO de la altura libre final de 6,00" (152,4 mm) desde el fondo del sumidero (h = 1·D).',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_14.jpg'),
+    width: 810,
+    height: 1440,
+  },
+  {
+    id: 'rep-20261217-f15',
+    title: 'Empacadura Verde CNA y Espárrago B7/2H',
+    location: 'Tanque T23-07 · Manhole N° 2',
+    description:
+      'Detalle de asiento uniforme de la empacadura CNA nueva y proyección simétrica de hilos en espárrago B7/2H del Manhole N° 2.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_15.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f16',
+    title: 'Montaje y Alineación Final — Manhole N° 2',
+    location: 'Tanque T23-07 · Manhole N° 2',
+    description:
+      'Colocación de la tapa del Manhole N° 2 (Ø 24" · 28 espárragos) tras la aprobación interna del drenaje de fondo.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_16.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261217-f17',
+    title: 'Manhole N° 2 Cerrado y Numerado (1 al 28)',
+    location: 'Tanque T23-07 · Manhole N° 2',
+    description:
+      'Tapa ensamblada con numeración secuencial cruzada del 1 al 28 para el apriete escalonado (30%, 60%, 100%) y ronda circular.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_17.jpg'),
+    width: 607,
+    height: 1080,
+  },
+];
+
 export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
+  {
+    id: 'rep-diario-2026-12-17',
+    code: 'REP-DIARIO-20261217',
+    revision: '01',
+    dateYmd: '2026-12-17',
+    dateLabel: '17/12/2026',
+    executionDateLong: '17 de diciembre de 2026',
+    asset: 'Tanque T23-07 (Cierre y Entrega) y Tanque T23-01 (Frente Activo)',
+    contractor: 'Inversora La Experta B.G., C.A.',
+    activityMain:
+      'Cierre y Entrega Tanque T23-07 · Ajuste Drenaje de Fondo Ø 6" a 6" (152,4 mm) · Torqueo Manholes y Bridas',
+    technicalResidency: 'Ing. Danny Sánchez',
+    managementCoord: 'Ing. Samuel Gill',
+    plannerCoord: 'Ing. Yrania Blanco / Juan Álvarez',
+    objective:
+      'Culminar la inspección conjunta, el ajuste normativo de altura del drenaje de fondo Ø 6", el cierre mecánico de bocas de visita y la documentación de entrega del Tanque T23-07 (minuta, checklist de 15 puntos, informe técnico y video reportaje HD), manteniendo activo en paralelo el frente de remoción de fibra de vidrio del Tanque T23-01 en el cierre de la jornada laboral anual.',
+    useOfficialDailyFormat: true,
+    reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
+    activeFrontsLabel: 'Tanque T23-07 (Cierre y Entrega) y Tanque T23-01 (Remoción de Fibra)',
+    installationArea: 'Planta de Distribución y Llenado Guatire — Patio de Tanques (T23-07 / T23-01)',
+    planningSihoLabel: 'Ing. Yrania Blanco / Juan Álvarez',
+    weatherCondition: 'Despejado / Soleado; condiciones favorables para cierre',
+    keyProgressLabel: 'Estado Cierre T23-07:',
+    keyProgressValue: 'Cerrado y Verificado (100%)',
+    operationalSynthesis:
+      'La jornada inició con la charla preventiva SIHO, la apertura de permisos de trabajo y la organización de los frentes operativos. En el Tanque T23-07 se ejecutó el cierre del Manhole N° 1 (Ø 30"/36" · 42 espárragos) con empacadura nueva CNA, así como la verificación de concentricidad y paralelismo de bridas exteriores Ø 6" con regla metálica y el retorqueo de la válvula de drenaje de fondo. Posteriormente se realizó el recorrido de inspección conjunta con el Ing. Gustavo Fajardo (PDVSA) y el Ing. Miranda, determinándose que la tubería vertical interna del drenaje de fondo Ø 6" presentaba una altura inicial de ~2-1/2" (63,5 mm) desde el fondo del sumidero. Para cumplir el criterio h = 1·D, se ejecutó el corte en frío de un anillo excedente de ~3-1/2" (88,9 mm) sin aplicar soldadura, confirmándose con cinta métrica INGCO la altura final exacta de 6,00" (152,4 mm). Aprobado el interior, se cerró el Manhole N° 2 (Ø 24" · 28 espárragos) con empacadura verde CNA nueva, espárragos B7/2H centrados, numeración del 1 al 28 y apriete controlado según ASME PCC-1-2022 en tres fases cruzadas (30%, 60% y 100%) más una cuarta ronda circular correlativa al 100%. Se recogieron herramientas e insumos, culminando las actividades del T23-07 con 0 incidentes. En paralelo se mantuvo activo el frente de remoción de fibra de vidrio del Tanque T23-01, y quedó pendiente definir una alternativa logística para el movimiento de la batea por ausencia del operador de grúa.',
+    kpiHighlights: [
+      {
+        value: 'Cerrado',
+        title: 'Tanque T23-07 (2 Manholes)',
+        subtitle: 'MH-1 (42 esp.) y MH-2 (28 esp.) · 0 incidentes',
+        tone: 'ok',
+      },
+      {
+        value: '6,00"',
+        title: 'Drenaje de Fondo Ø 6" (152,4 mm)',
+        subtitle: 'Antes ~2-1/2" · h = 1·D · Cortina 4× A tubo',
+        tone: 'ok',
+      },
+      {
+        value: '14 / 15',
+        title: 'Checklist de Entrega T23-07',
+        subtitle: '14 conformes · 1 pendiente al llenado inicial',
+        tone: 'neutral',
+      },
+    ],
+    chronologicalActivities: [
+      {
+        id: 'chr-20261217-1',
+        timeRange: 'Inicio',
+        frontEquipment: 'General / SIHO\nApertura y Charla',
+        description:
+          'Charla preventiva diaria SIHO, apertura de permisos de trabajo, verificación de EPP y asignación de personal a los frentes T23-07 y T23-01.',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261217-2',
+        timeRange: 'Mañana',
+        frontEquipment: 'Tanque T23-07\nManhole N° 1 (42 esp.)',
+        description:
+          'Instalación de empacadura nueva CNA verde, posicionamiento de tapa y colocación manual de los 42 espárragos y tuercas en el Manhole N° 1 (Ø 30"/36").',
+        statusAdvance: 'Ensamblado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261217-3',
+        timeRange: 'Mañana /\nTarde',
+        frontEquipment: 'Tanque T23-07\nBridas y Válvulas Ø 6"',
+        description:
+          'Verificación de concentricidad y paralelismo de caras con regla metálica en bridas Ø 6" Clase 150 (anillo SWG centrado y válvula 06A 14367) y retorqueo controlado de la válvula de bola del drenaje de fondo.',
+        statusAdvance: 'Verificado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261217-4',
+        timeRange: 'Tarde',
+        frontEquipment: 'Tanque T23-07\nInspección Conjunta',
+        description:
+          'Recorrido de inspección interna y externa junto al Ing. Gustavo Fajardo (PDVSA), Ing. Danny Sánchez e Ing. Miranda previo al cierre del Manhole N° 2.',
+        statusAdvance: 'Aprobado\ncon ajuste',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261217-5',
+        timeRange: 'Tarde',
+        frontEquipment: 'Tanque T23-07\nDrenaje de Fondo Ø 6"',
+        description:
+          'Ajuste de altura de la tubería interna vertical Ø 6" dentro del sumidero: lectura inicial ~2-1/2" (63,5 mm), corte mecánico en frío con cinta guía de un anillo de ~3-1/2" (88,9 mm) sin soldadura, retiro de residuos y verificación final exacta de 6,00" (152,4 mm · h = 1·D).',
+        statusAdvance: '6,00" Exactos\n(152,4 mm)',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261217-6',
+        timeRange: 'Tarde',
+        frontEquipment: 'Tanque T23-07\nManhole N° 2 (28 esp.)',
+        description:
+          'Montaje de empacadura nueva CNA verde, centrado de 28 espárragos B7/2H, numeración secuencial del 1 al 28 y apriete controlado en tres fases cruzadas (30%, 60% y 100% del torque nominal) más ronda circular correlativa final al 100%.',
+        statusAdvance: 'Torqueado\n4 Rondas OK',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261217-7',
+        timeRange: 'Jornada',
+        frontEquipment: 'Tanque T23-01 /\nLogística Batea',
+        description:
+          'Continuidad operativa del frente de remoción de fibra de vidrio en el Tanque T23-01 sin detenciones. En logística externa quedó pendiente reprogramar el movimiento de la batea por inasistencia del operador de grúa.',
+        statusAdvance: 'T23-01 Activo\nGrúa Pend.',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261217-8',
+        timeRange: 'Cierre',
+        frontEquipment: 'Tanque T23-07\nDossier y Orden',
+        description:
+          'Retiro de herramientas e insumos, orden y limpieza del área y preparación del dossier de entrega (minuta conjunta, checklist de 15 puntos, informe técnico del drenaje de fondo y video reportaje HD).',
+        statusAdvance: 'Culminado\n(0 incidentes)',
+        statusTone: 'ok',
+      },
+    ],
+    environmentalContinuityNote:
+      'Se cumplieron los protocolos SIHO durante el ingreso al sumidero, corte mecánico en frío y cierre mecánico del Tanque T23-07, cerrando la jornada con 0 accidentes. El recorte del drenaje de fondo no involucró soldadura ni alteración de la frontera de presión, preservando la prueba hidrostática previa. Queda pendiente la firma autógrafa de la minuta/checklist, la verificación de hermeticidad al llenado inicial y la evaluación de alternativa para la logística de la batea.',
+    technicalInventory: {
+      title: 'RESUMEN TÉCNICO DE CIERRE — TANQUE T23-07 (17/12/2026)',
+      headers: ['Ítem', 'Componente / Frente', 'Especificación / Medida', 'Estado / Observación'],
+      rows: [
+        {
+          item: 'C01',
+          component: 'Drenaje de fondo interno',
+          specification: 'Ø 6" NPS Sch 40 · h = 6,00" (152,4 mm)',
+          conditionAction: 'Ajustado desde ~2-1/2" (anillo ~3-1/2" retirado en frío). Conforme (h = 1·D).',
+        },
+        {
+          item: 'C02',
+          component: 'Manhole N° 1 (envolvente)',
+          specification: 'Ø 30"/36" · 42 espárragos · CNA nueva',
+          conditionAction: 'Empacadura verde nueva instalada; tapa y tornillería montadas.',
+        },
+        {
+          item: 'C03',
+          component: 'Manhole N° 2 (envolvente)',
+          specification: 'Ø 24" · 28 espárragos B7/2H · CNA nueva',
+          conditionAction: 'Numerado 1–28; torqueado 30/60/100% cruzado + Fase 4 circular (en video).',
+        },
+        {
+          item: 'C04',
+          component: 'Válvula bola drenaje de fondo',
+          specification: 'Ø 6" Cl. 150 · 8 espárragos',
+          conditionAction: 'Brida retorqueada. Observación menor: reponer palanca en vástago cuadrado.',
+        },
+        {
+          item: 'C05',
+          component: 'Válvula compuerta exterior',
+          specification: 'Ø 6" Cl. 150 (06A 14367) · SWG',
+          conditionAction: 'Paralelismo y concentricidad verificados con regla metálica.',
+        },
+        {
+          item: 'C06',
+          component: 'Frente Tanque T23-01',
+          specification: 'Remoción de fibra de vidrio',
+          conditionAction: 'Frente activo en paralelo durante la jornada.',
+        },
+        {
+          item: 'C07',
+          component: 'Logística de batea',
+          specification: 'Requiere operador de grúa',
+          conditionAction: 'Pendiente por ausencia de operador; se evalúa alternativa.',
+        },
+      ],
+    },
+    includeApprovalSignatures: true,
+    activities: [
+      {
+        item: '01',
+        activity: 'Charla SIHO y Permisos de Trabajo',
+        description: 'Charla preventiva diaria, apertura de permisos y verificación de EPP en ambos frentes.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '02',
+        activity: 'Cierre Manhole N° 1 (Ø 30"/36" · 42 espárragos)',
+        description: 'Instalación de empacadura nueva CNA verde, montaje de tapa y colocación de 42 espárragos.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '03',
+        activity: 'Alineación de Bridas y Retorqueo de Válvulas Ø 6"',
+        description: 'Control de paralelismo con regla metálica (SWG centrada, 06A 14367) y torqueo en válvula de drenaje de fondo.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '04',
+        activity: 'Inspección Conjunta y Ajuste Drenaje de Fondo Ø 6"',
+        description: 'Recorrido con el Ing. Gustavo Fajardo y corte en frío de ~2-1/2" a 6,00" (152,4 mm · h = 1·D), sin soldadura.',
+        statusLabel: 'Conforme (6,00")',
+        progressPct: 100,
+      },
+      {
+        item: '05',
+        activity: 'Cierre y Torqueo Manhole N° 2 (Ø 24" · 28 espárragos)',
+        description: 'Empacadura nueva CNA verde, numeración 1–28 y apriete 30/60/100% cruzado más ronda circular correlativa.',
+        statusLabel: 'Completado (4 rondas)',
+        progressPct: 100,
+      },
+      {
+        item: '06',
+        activity: 'Continuidad Frente T23-01 y Logística Batea',
+        description: 'Frente de remoción de fibra en T23-01 activo; logística de batea pendiente por operador de grúa.',
+        statusLabel: 'En curso / Pendiente',
+        progressPct: 80,
+      },
+      {
+        item: '07',
+        activity: 'Dossier de Entrega y Cierre de Jornada',
+        description: 'Retiro de herramientas, orden del área y emisión de minuta, checklist (15 puntos), informe técnico y video reportaje HD.',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+    ],
+    sludgeMovements: [],
+    fieldEvidence: {
+      front: 'Planta Guatire — Tanque T23-07 (Cierre y Entrega) y Tanque T23-01',
+      observedActivity:
+        'Inspección conjunta con el Ing. Gustavo Fajardo, ajuste del drenaje de fondo Ø 6" de ~2-1/2" a 6,00" (152,4 mm), cierre de Manholes N° 1 (42 esp.) y N° 2 (28 esp.) con empacaduras CNA nuevas, apriete controlado en 3 fases cruzadas (30/60/100%) más pase circular, alineación de bridas Ø 6" y continuidad del frente T23-01.',
+      sihoConditions:
+        'Charla preventiva diaria SIHO, permisos de trabajo vigentes, EPP completo, control seguro de acceso al sumidero y 0 incidentes durante la jornada.',
+      recordDateLabel: '17/12/2026',
+      caption: 'Reporte Diario Oficial — Cierre y Entrega Tanque T23-07 (17/12/2026)',
+    },
+    photoWitnesses: REPORT_2026_12_17_PHOTOS,
+    pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_17_12_2026_SGM.pdf',
+    isOfficialSeed: true,
+    seedVersion: 1,
+    createdAt: '2026-12-17T20:15:00.000Z',
+    updatedAt: '2026-12-17T20:15:00.000Z',
+  },
   {
     id: 'rep-diario-2026-12-16',
     code: 'REP-DIARIO-20261216',

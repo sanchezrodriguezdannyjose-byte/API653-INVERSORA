@@ -54,6 +54,7 @@ export type ExecutiveModuleId =
   | 'calculo_limpieza'
   | 'avance_fibra'
   | 'tornilleria_torque'
+  | 'cierre_t2307'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 

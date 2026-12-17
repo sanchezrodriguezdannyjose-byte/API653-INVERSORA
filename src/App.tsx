@@ -41,6 +41,7 @@ import {
   UserCheck,
   Users,
   Wrench,
+  ClipboardCheck,
   X,
 } from 'lucide-react';
 import {
@@ -229,6 +230,7 @@ import { TestigosValuacionModuleView } from './components/modules/TestigosValuac
 import { TankCleaningCalculatorModuleView } from './components/modules/TankCleaningCalculatorModuleView';
 import { T2301FiberRemovalProgressView } from './components/modules/T2301FiberRemovalProgressView';
 import { BoltingTorqueModuleView } from './components/modules/BoltingTorqueModuleView';
+import { CierreT2307ModuleView } from './components/modules/CierreT2307ModuleView';
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
@@ -350,6 +352,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'calculo_limpieza',
   'avance_fibra',
   'tornilleria_torque',
+  'cierre_t2307',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);
@@ -2587,6 +2590,17 @@ function AppWorkspace() {
         'Base de datos de tornillería, cálculo exacto de torque (ASME PCC-1-2022), secuencia en estrella y protocolo de retorqueo API 650/653',
     },
     {
+      id: 'cierre_t2307',
+      group: 'ingenieria',
+      title: 'Cierre T23-07 (Minuta + Reportaje)',
+      subtitle: 'Minuta · Checklist · Drenaje · MP4',
+      meta: '17/12/2026 · 7 Cap. HD',
+      icon: <ClipboardCheck className="h-7 w-7" />,
+      windowIcon: <ClipboardCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Cierre y entrega del Tanque T23-07 (17/12/2026): Minuta conjunta, Checklist de 15 puntos, Informe Técnico de drenaje Ø 6" y Video Reportaje HD',
+    },
+    {
       id: 'auditoria_tpm',
       group: 'ingenieria',
       title: 'Auditoría TPM · 7 Pruebas',
@@ -3922,6 +3936,12 @@ function AppWorkspace() {
             initialTankId="T-23-01"
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             todayYmd={todayYmd}
+          />
+        )}
+
+        {activeModule === 'cierre_t2307' && (
+          <CierreT2307ModuleView
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
           />
         )}
 

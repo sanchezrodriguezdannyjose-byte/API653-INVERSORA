@@ -1,0 +1,1800 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Download,
+  Eye,
+  FileText,
+  Film,
+  Loader2,
+  Play,
+  Plus,
+  Printer,
+  RotateCcw,
+  Ruler,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { INSTITUTIONAL_META, withBaseUrl } from '../../data/activitiesData';
+import {
+  CIERRE_PHOTO_GALLERY,
+  ChecklistCategory,
+  ChecklistStatus,
+  CierreT2307State,
+  CommitmentStatus,
+  DrainPhotoEvidence,
+  NORMATIVE_CALLOUTS,
+  ORIGINAL_FIELD_CLIPS,
+  OriginalFieldClip,
+  REPORTAJE_VIDEO_META,
+  T2307_ASSET_SUMMARY,
+  VIDEO_CHAPTERS,
+  computeHydraulicMetrics,
+  createInitialCierreT2307State,
+  formatDateSlash,
+  formatNumVe,
+  formatSecondsMmSs,
+  loadCierreT2307State,
+  saveCierreT2307State,
+} from '../../data/cierreT2307Data';
+import {
+  exportChecklistCierreT2307Pdf,
+  exportInformeDrenajeT2307Pdf,
+  exportMinutaCierreT2307Pdf,
+} from '../../utils/cierreT2307PdfExport';
+import { DrainHeightSchematicSvg } from '../DrainHeightSchematicSvg';
+
+type ActiveTab = 'minuta' | 'checklist' | 'drenaje' | 'reportaje';
+
+interface CierreT2307ModuleViewProps {
+  activeUserName?: string;
+}
+
+const CHECKLIST_CATEGORIES: Array<'Todas' | ChecklistCategory> = [
+  'Todas',
+  'Seguridad y Permisos',
+  'Interior y Drenaje',
+  'Cierre y Torqueo',
+  'Válvulas y Bridas',
+  'Orden y Documentación',
+];
+
+const CHECKLIST_STATUSES: ChecklistStatus[] = [
+  'Conforme',
+  'Pendiente',
+  'No conforme',
+  'No aplica',
+];
+
+const COMMITMENT_STATUSES: CommitmentStatus[] = [
+  'Cumplido',
+  'En seguimiento',
+  'Pendiente',
+];
+
+const PHOTO_STAGES: Array<'Todas' | DrainPhotoEvidence['stage']> = [
+  'Todas',
+  'Antes',
+  'Ejecución',
+  'Verificación',
+  'Bridas y Válvulas',
+  'Manholes',
+];
+
+function checklistStatusClass(status: ChecklistStatus): string {
+  if (status === 'Conforme') return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+  if (status === 'No conforme') return 'bg-red-50 text-red-800 border-red-200';
+  if (status === 'Pendiente') return 'bg-amber-50 text-amber-800 border-amber-200';
+  return 'bg-slate-100 text-slate-700 border-slate-200';
+}
+
+function commitmentStatusClass(status: CommitmentStatus): string {
+  if (status === 'Cumplido') return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+  if (status === 'Pendiente') return 'bg-red-50 text-red-800 border-red-200';
+  return 'bg-amber-50 text-amber-800 border-amber-200';
+}
+
+export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewProps) {
+  const [state, setState] = useState<CierreT2307State>(() => loadCierreT2307State());
+  const [activeTab, setActiveTab] = useState<ActiveTab>('minuta');
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<'Todas' | ChecklistCategory>('Todas');
+  const [showChecklistPreview, setShowChecklistPreview] = useState(false);
+  const [photoStageFilter, setPhotoStageFilter] = useState<'Todas' | DrainPhotoEvidence['stage']>('Todas');
+  const [lightboxPhoto, setLightboxPhoto] = useState<DrainPhotoEvidence | null>(null);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  // Video reportage state
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(REPORTAJE_VIDEO_META.durationSec);
+  const [voiceoverEnabled, setVoiceoverEnabled] = useState(false);
+  const [showFullScript, setShowFullScript] = useState(false);
+  const [activeClipModal, setActiveClipModal] = useState<OriginalFieldClip | null>(null);
+  const lastSpokenChapterRef = useRef<number | null>(null);
+
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    typeof window.speechSynthesis !== 'undefined' &&
+    typeof window.SpeechSynthesisUtterance !== 'undefined';
+
+  // Persist edits offline-first to localStorage
+  useEffect(() => {
+    saveCierreT2307State(state);
+  }, [state]);
+
+  const stopSpeech = useCallback(() => {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
+  // Stop narration cleanly on unmount or leaving the video tab
+  useEffect(() => {
+    if (activeTab !== 'reportaje') {
+      stopSpeech();
+      lastSpokenChapterRef.current = null;
+    }
+    return () => {
+      stopSpeech();
+    };
+  }, [activeTab, stopSpeech]);
+
+  // Close modals on Escape key
+  useEffect(() => {
+    if (!lightboxPhoto && !activeClipModal && !showChecklistPreview) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setLightboxPhoto(null);
+        setActiveClipModal(null);
+        setShowChecklistPreview(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxPhoto, activeClipModal, showChecklistPreview]);
+
+  const updateState = useCallback((updater: (prev: CierreT2307State) => CierreT2307State) => {
+    setState((prev) => ({
+      ...updater(prev),
+      updatedAt: new Date().toISOString(),
+    }));
+  }, []);
+
+  const handleReset = useCallback(() => {
+    setState(createInitialCierreT2307State());
+    setConfirmReset(false);
+  }, []);
+
+  const metrics = useMemo(
+    () =>
+      computeHydraulicMetrics(
+        state.drainReport.pipeNominalIn,
+        state.drainReport.beforeIn,
+        state.drainReport.afterIn
+      ),
+    [state.drainReport.pipeNominalIn, state.drainReport.beforeIn, state.drainReport.afterIn]
+  );
+
+  const checklistSummary = useMemo(() => {
+    const total = state.checklist.length;
+    const ok = state.checklist.filter((i) => i.status === 'Conforme').length;
+    const pending = state.checklist.filter((i) => i.status === 'Pendiente').length;
+    const nonConf = state.checklist.filter((i) => i.status === 'No conforme').length;
+    const na = state.checklist.filter((i) => i.status === 'No aplica').length;
+    const applicable = Math.max(1, total - na);
+    const pct = Math.round((ok / applicable) * 100);
+    return { total, ok, pending, nonConf, na, pct };
+  }, [state.checklist]);
+
+  const filteredChecklist = useMemo(
+    () =>
+      categoryFilter === 'Todas'
+        ? state.checklist
+        : state.checklist.filter((item) => item.category === categoryFilter),
+    [state.checklist, categoryFilter]
+  );
+
+  const filteredPhotos = useMemo(
+    () =>
+      photoStageFilter === 'Todas'
+        ? CIERRE_PHOTO_GALLERY
+        : CIERRE_PHOTO_GALLERY.filter((p) => p.stage === photoStageFilter),
+    [photoStageFilter]
+  );
+
+  const activeChapter = useMemo(() => {
+    const found = VIDEO_CHAPTERS.find(
+      (ch) => currentTime >= ch.startSec && currentTime < ch.endSec
+    );
+    return found ?? VIDEO_CHAPTERS[VIDEO_CHAPTERS.length - 1];
+  }, [currentTime]);
+
+  const speakChapter = useCallback(
+    (chapterNumber: number) => {
+      if (!speechSupported || !voiceoverEnabled) return;
+      const chapter = VIDEO_CHAPTERS.find((c) => c.number === chapterNumber);
+      if (!chapter) return;
+      window.speechSynthesis.cancel();
+      const utterance = new window.SpeechSynthesisUtterance(chapter.narrationEs);
+      const voices = window.speechSynthesis.getVoices();
+      const spanishVoice =
+        voices.find((v) => v.lang.toLowerCase() === 'es-ve') ||
+        voices.find((v) => v.lang.toLowerCase() === 'es-co') ||
+        voices.find((v) => v.lang.toLowerCase() === 'es-mx') ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('es'));
+      if (spanishVoice) utterance.voice = spanishVoice;
+      utterance.lang = spanishVoice?.lang ?? 'es-ES';
+      utterance.rate = 1.04;
+      lastSpokenChapterRef.current = chapterNumber;
+      window.speechSynthesis.speak(utterance);
+    },
+    [speechSupported, voiceoverEnabled]
+  );
+
+  // Trigger voiceover when active chapter changes while playing
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!voiceoverEnabled || !speechSupported || !video || video.paused) return;
+    if (lastSpokenChapterRef.current !== activeChapter.number) {
+      speakChapter(activeChapter.number);
+    }
+  }, [activeChapter.number, voiceoverEnabled, speechSupported, speakChapter]);
+
+  const handleToggleVoiceover = useCallback(() => {
+    if (!speechSupported) return;
+    setVoiceoverEnabled((prev) => {
+      const next = !prev;
+      if (!next) {
+        stopSpeech();
+        lastSpokenChapterRef.current = null;
+      } else {
+        const video = videoRef.current;
+        if (video && !video.paused) {
+          lastSpokenChapterRef.current = null;
+        }
+      }
+      return next;
+    });
+  }, [speechSupported, stopSpeech]);
+
+  const handleJumpToChapter = useCallback(
+    (startSec: number, chapterNumber: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      video.currentTime = startSec + 0.05;
+      setCurrentTime(startSec + 0.05);
+      lastSpokenChapterRef.current = null;
+      void video.play().then(() => {
+        if (voiceoverEnabled) {
+          speakChapter(chapterNumber);
+        }
+      }).catch(() => {
+        // Ignore autoplay restrictions cleanly
+      });
+    },
+    [voiceoverEnabled, speakChapter]
+  );
+
+  const handleExportActivePdf = useCallback(async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      if (activeTab === 'minuta') {
+        exportMinutaCierreT2307Pdf(state);
+      } else if (activeTab === 'checklist') {
+        exportChecklistCierreT2307Pdf(state);
+      } else {
+        await exportInformeDrenajeT2307Pdf(state);
+      }
+    } finally {
+      setExportingPdf(false);
+    }
+  }, [activeTab, exportingPdf, state]);
+
+  const markImageFailed = useCallback((id: string) => {
+    setFailedImages((prev) => ({ ...prev, [id]: true }));
+  }, []);
+
+  const reportageUrl = withBaseUrl(REPORTAJE_VIDEO_META.fileUrl);
+  const reportagePosterUrl = withBaseUrl(REPORTAJE_VIDEO_META.posterUrl);
+  const logoSrc = INSTITUTIONAL_META.officialLogoPath;
+
+  const progressRatio = Math.max(0, Math.min(1, currentTime / Math.max(1, videoDuration)));
+
+  const primaryPdfLabel =
+    activeTab === 'minuta'
+      ? 'Descargar Minuta PDF'
+      : activeTab === 'checklist'
+      ? 'Descargar Checklist PDF'
+      : 'Descargar Informe PDF';
+
+  return (
+    <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 py-5 space-y-5 text-slate-900">
+      {/* Institutional Header */}
+      <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="bg-[#0F3D56] text-white px-5 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-4 min-w-0">
+            <div className="bg-white rounded-lg p-2 shrink-0 border border-white/20">
+              <img
+                src={logoSrc}
+                alt={T2307_ASSET_SUMMARY.contractor}
+                referrerPolicy="no-referrer"
+                className="h-11 w-auto object-contain block"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs text-sky-200 font-medium">
+                {T2307_ASSET_SUMMARY.tankCode} · {T2307_ASSET_SUMMARY.plant} · {T2307_ASSET_SUMMARY.closureDateLabel}
+              </p>
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white text-balance">
+                Cierre y Entrega — Tanque T-23-07
+              </h1>
+              <p className="text-xs text-slate-200 mt-0.5">
+                {T2307_ASSET_SUMMARY.product} · {T2307_ASSET_SUMMARY.roofType} · {T2307_ASSET_SUMMARY.capacity}
+                {activeUserName ? ` · Sesión: ${activeUserName}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {activeTab !== 'reportaje' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-white/25 text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  Imprimir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportActivePdf()}
+                  disabled={exportingPdf}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0284C7] text-white hover:bg-sky-500 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {exportingPdf ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {primaryPdfLabel}
+                </button>
+              </>
+            ) : (
+              <a
+                href={reportageUrl}
+                download={REPORTAJE_VIDEO_META.downloadName}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0284C7] text-white hover:bg-sky-500 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Descargar MP4 HD ({REPORTAJE_VIDEO_META.sizeLabel})
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* 4-Tab Navigation + Inline KPI summary */}
+        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto" role="tablist" aria-label="Secciones de cierre T23-07">
+            {(
+              [
+                { id: 'minuta', label: 'Minuta de Cierre', icon: FileText },
+                { id: 'checklist', label: `Checklist Entrega (${checklistSummary.total})`, icon: ClipboardCheck },
+                { id: 'drenaje', label: 'Informe Drenaje Ø 6"', icon: Ruler },
+                { id: 'reportaje', label: 'Video Reportaje HD', icon: Film },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-[#0F3D56] shadow-sm font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 font-mono tabular-nums">
+            <span>
+              Drenaje: <strong className="text-emerald-700">{formatNumVe(metrics.afterIn, 2)}&quot; ({formatNumVe(metrics.afterMm, 1)} mm)</strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>
+              Checklist: <strong className="text-[#0F3D56]">{checklistSummary.ok}/{checklistSummary.total} conformes</strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>
+              Reportaje: <strong className="text-slate-800">7 cap. · {formatSecondsMmSs(REPORTAJE_VIDEO_META.durationSec)}</strong>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* TAB 1: MINUTA DE CIERRE                                           */}
+      {/* ================================================================= */}
+      {activeTab === 'minuta' && (
+        <section className="space-y-6 bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-200">
+            <div>
+              <h2 className="text-base font-bold text-[#0F3D56]">
+                Minuta de Cierre Conjunta — Ing. Gustavo Fajardo
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                {state.minuta.documentCode} · Rev. {state.minuta.revision} · Guardado local automático
+              </p>
+            </div>
+            {confirmReset ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-amber-800">¿Restablecer borrador original?</span>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="px-2.5 py-1.5 text-xs font-semibold rounded-md bg-red-600 text-white hover:bg-red-700 cursor-pointer whitespace-nowrap"
+                >
+                  Confirmar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Restablecer
+              </button>
+            )}
+          </div>
+
+          {/* Editable metadata grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <label className="block text-xs">
+              <span className="text-slate-600 font-medium">Código de minuta</span>
+              <input
+                type="text"
+                value={state.minuta.documentCode}
+                onChange={(e) =>
+                  updateState((s) => ({ ...s, minuta: { ...s.minuta, documentCode: e.target.value } }))
+                }
+                className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-[#0284C7] focus:outline-none"
+              />
+            </label>
+            <label className="block text-xs">
+              <span className="text-slate-600 font-medium">Fecha</span>
+              <input
+                type="date"
+                value={state.minuta.dateYmd}
+                onChange={(e) =>
+                  updateState((s) => ({ ...s, minuta: { ...s.minuta, dateYmd: e.target.value } }))
+                }
+                className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-[#0284C7] focus:outline-none"
+              />
+            </label>
+            <label className="block text-xs md:col-span-2">
+              <span className="text-slate-600 font-medium">Ubicación / Área</span>
+              <input
+                type="text"
+                value={state.minuta.location}
+                onChange={(e) =>
+                  updateState((s) => ({ ...s, minuta: { ...s.minuta, location: e.target.value } }))
+                }
+                className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs text-slate-900 focus:border-[#0284C7] focus:outline-none"
+              />
+            </label>
+            <label className="block text-xs md:col-span-2 lg:col-span-4">
+              <span className="text-slate-600 font-medium">Asunto</span>
+              <input
+                type="text"
+                value={state.minuta.subject}
+                onChange={(e) =>
+                  updateState((s) => ({ ...s, minuta: { ...s.minuta, subject: e.target.value } }))
+                }
+                className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs text-slate-900 focus:border-[#0284C7] focus:outline-none"
+              />
+            </label>
+          </div>
+
+          {/* Attendees table */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#0F3D56]">Participantes y representación</h3>
+              <button
+                type="button"
+                onClick={() =>
+                  updateState((s) => ({
+                    ...s,
+                    minuta: {
+                      ...s.minuta,
+                      attendees: [
+                        ...s.minuta.attendees,
+                        {
+                          id: `att-${Date.now()}`,
+                          name: '',
+                          role: '',
+                          organization: '',
+                          attendance: 'Presencial',
+                        },
+                      ],
+                    },
+                  }))
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 text-[#0F3D56] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Agregar participante
+              </button>
+            </div>
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full min-w-[640px] text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 text-left">
+                    <th className="py-2 px-3 font-semibold">Nombre</th>
+                    <th className="py-2 px-3 font-semibold">Cargo / Rol</th>
+                    <th className="py-2 px-3 font-semibold">Organización</th>
+                    <th className="py-2 px-3 font-semibold w-44">Modalidad</th>
+                    <th className="py-2 px-2 w-10" aria-label="Quitar" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {state.minuta.attendees.map((att) => (
+                    <tr key={att.id} className="hover:bg-slate-50/60">
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          value={att.name}
+                          placeholder="Nombre completo"
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                attendees: s.minuta.attendees.map((a) =>
+                                  a.id === att.id ? { ...a, name: e.target.value } : a
+                                ),
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1 font-medium"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          value={att.role}
+                          placeholder="Cargo"
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                attendees: s.minuta.attendees.map((a) =>
+                                  a.id === att.id ? { ...a, role: e.target.value } : a
+                                ),
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          value={att.organization}
+                          placeholder="Empresa / Ente"
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                attendees: s.minuta.attendees.map((a) =>
+                                  a.id === att.id ? { ...a, organization: e.target.value } : a
+                                ),
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <select
+                          value={att.attendance}
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                attendees: s.minuta.attendees.map((a) =>
+                                  a.id === att.id
+                                    ? {
+                                        ...a,
+                                        attendance: e.target.value as 'Presencial' | 'Remoto / Coordinación',
+                                      }
+                                    : a
+                                ),
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs focus:border-[#0284C7] focus:outline-none"
+                        >
+                          <option value="Presencial">Presencial</option>
+                          <option value="Remoto / Coordinación">Remoto / Coordinación</option>
+                        </select>
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <button
+                          type="button"
+                          aria-label={`Eliminar ${att.name || 'participante'}`}
+                          onClick={() =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                attendees: s.minuta.attendees.filter((a) => a.id !== att.id),
+                              },
+                            }))
+                          }
+                          className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Agenda */}
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-[#0F3D56]">Agenda tratada</h3>
+            <ol className="list-decimal list-inside space-y-1.5 text-sm text-slate-700 leading-relaxed pl-1">
+              {state.minuta.agenda.map((point, idx) => (
+                <li key={idx}>{point}</li>
+              ))}
+            </ol>
+          </div>
+
+          {/* Editable narrative sections */}
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold text-[#0F3D56]">Desarrollo técnico de la jornada</h3>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {state.minuta.sections.map((sec) => (
+                <div key={sec.id} className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-800">{sec.title}</label>
+                  <textarea
+                    rows={5}
+                    value={sec.body}
+                    onChange={(e) =>
+                      updateState((s) => ({
+                        ...s,
+                        minuta: {
+                          ...s.minuta,
+                          sections: s.minuta.sections.map((item) =>
+                            item.id === sec.id ? { ...item, body: e.target.value } : item
+                          ),
+                        },
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs leading-relaxed text-slate-800 focus:bg-white focus:border-[#0284C7] focus:outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Commitments table */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#0F3D56]">Acuerdos y compromisos</h3>
+              <button
+                type="button"
+                onClick={() =>
+                  updateState((s) => {
+                    const nextNum = String(s.minuta.commitments.length + 1).padStart(2, '0');
+                    return {
+                      ...s,
+                      minuta: {
+                        ...s.minuta,
+                        commitments: [
+                          ...s.minuta.commitments,
+                          {
+                            id: `com-${Date.now()}`,
+                            code: `AC-${nextNum}`,
+                            description: '',
+                            responsible: '',
+                            dueDate: 'Enero 2027',
+                            status: 'Pendiente',
+                          },
+                        ],
+                      },
+                    };
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 text-[#0F3D56] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Agregar acuerdo
+              </button>
+            </div>
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full min-w-[700px] text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 text-left">
+                    <th className="py-2 px-3 font-semibold w-20">Cód.</th>
+                    <th className="py-2 px-3 font-semibold">Acuerdo / Acción</th>
+                    <th className="py-2 px-3 font-semibold w-48">Responsable</th>
+                    <th className="py-2 px-3 font-semibold w-32">Plazo</th>
+                    <th className="py-2 px-3 font-semibold w-36">Estado</th>
+                    <th className="py-2 px-2 w-10" aria-label="Quitar" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {state.minuta.commitments.map((com) => (
+                    <tr key={com.id} className="align-top hover:bg-slate-50/60">
+                      <td className="py-2.5 px-3 font-mono font-semibold text-[#0F3D56]">{com.code}</td>
+                      <td className="p-1.5">
+                        <textarea
+                          rows={2}
+                          value={com.description}
+                          placeholder="Descripción del acuerdo"
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                commitments: s.minuta.commitments.map((c) =>
+                                  c.id === com.id ? { ...c, description: e.target.value } : c
+                                ),
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1 text-xs leading-snug"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          value={com.responsible}
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                commitments: s.minuta.commitments.map((c) =>
+                                  c.id === com.id ? { ...c, responsible: e.target.value } : c
+                                ),
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1 text-xs"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          value={com.dueDate}
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                commitments: s.minuta.commitments.map((c) =>
+                                  c.id === com.id ? { ...c, dueDate: e.target.value } : c
+                                ),
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1 text-xs font-mono"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <select
+                          value={com.status}
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                commitments: s.minuta.commitments.map((c) =>
+                                  c.id === com.id ? { ...c, status: e.target.value as CommitmentStatus } : c
+                                ),
+                              },
+                            }))
+                          }
+                          className={`w-full rounded border px-2 py-1 text-xs font-medium focus:outline-none ${commitmentStatusClass(com.status)}`}
+                        >
+                          {COMMITMENT_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <button
+                          type="button"
+                          aria-label={`Eliminar acuerdo ${com.code}`}
+                          onClick={() =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                commitments: s.minuta.commitments.filter((c) => c.id !== com.id),
+                              },
+                            }))
+                          }
+                          className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* General remarks */}
+          <div className="space-y-1.5">
+            <label className="block text-sm font-semibold text-[#0F3D56]">Observaciones generales</label>
+            <textarea
+              rows={3}
+              value={state.minuta.generalRemarks}
+              onChange={(e) =>
+                updateState((s) => ({
+                  ...s,
+                  minuta: { ...s.minuta, generalRemarks: e.target.value },
+                }))
+              }
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-800 focus:bg-white focus:border-[#0284C7] focus:outline-none"
+            />
+          </div>
+
+          {/* 4-column signature strip */}
+          <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {state.minuta.signatures.map((sig) => (
+              <div key={sig.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-center">
+                <p className="text-[11px] font-semibold text-[#0284C7]">{sig.label}</p>
+                <div className="h-12 border-b border-slate-400 mx-3 mb-2" />
+                <p className="text-xs font-bold text-slate-900">{sig.name}</p>
+                <p className="text-[11px] text-slate-600">{sig.role}</p>
+                <p className="text-[11px] text-slate-500">{sig.organization}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 2: CHECKLIST DE ENTREGA (15 PUNTOS)                           */}
+      {/* ================================================================= */}
+      {activeTab === 'checklist' && (
+        <section className="space-y-5 bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
+          {/* Summary KPI strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pb-4 border-b border-slate-200">
+            <div>
+              <p className="text-xs text-slate-500">Conformes</p>
+              <p className="text-xl font-bold font-mono tabular-nums text-emerald-700">
+                {checklistSummary.ok} / {checklistSummary.total}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Pendientes</p>
+              <p className="text-xl font-bold font-mono tabular-nums text-amber-700">
+                {checklistSummary.pending}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">No conformes</p>
+              <p className={`text-xl font-bold font-mono tabular-nums ${checklistSummary.nonConf > 0 ? 'text-red-700' : 'text-slate-400'}`}>
+                {checklistSummary.nonConf}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">No aplica</p>
+              <p className="text-xl font-bold font-mono tabular-nums text-slate-600">
+                {checklistSummary.na}
+              </p>
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500">Cumplimiento</span>
+                <span className="font-bold font-mono tabular-nums text-[#0F3D56]">{checklistSummary.pct}%</span>
+              </div>
+              <svg viewBox="0 0 100 8" className="w-full h-2 mt-2 block" role="img" aria-label={`Cumplimiento ${checklistSummary.pct} por ciento`}>
+                <rect x="0" y="0" width="100" height="8" rx="4" fill="#E2E8F0" />
+                <rect x="0" y="0" width={checklistSummary.pct} height="8" rx="4" fill="#059669" />
+              </svg>
+            </div>
+          </div>
+
+          {/* Filter bar + actions */}
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+              {CHECKLIST_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    categoryFilter === cat
+                      ? 'bg-white text-[#0F3D56] shadow-sm font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowChecklistPreview(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 text-[#0F3D56] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Vista previa imprimible
+              </button>
+            </div>
+          </div>
+
+          {/* Editable 15-point table */}
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full min-w-[920px] text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#0F3D56] text-white text-left">
+                  <th className="py-2.5 px-3 font-semibold w-20">Cód.</th>
+                  <th className="py-2.5 px-3 font-semibold">Punto de verificación y criterio</th>
+                  <th className="py-2.5 px-3 font-semibold w-36">Norma / Ref.</th>
+                  <th className="py-2.5 px-3 font-semibold w-44">Medición / Registro</th>
+                  <th className="py-2.5 px-3 font-semibold w-36">Estado</th>
+                  <th className="py-2.5 px-3 font-semibold w-56">Observaciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredChecklist.map((row) => (
+                  <tr key={row.id} className="align-top hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3 font-mono font-bold text-[#0F3D56]">{row.code}</td>
+                    <td className="py-2.5 px-3">
+                      <p className="text-[11px] text-slate-500">{row.category}</p>
+                      <p className="font-semibold text-slate-900 mt-0.5">{row.item}</p>
+                      <p className="text-[11px] text-slate-600 mt-0.5">Criterio: {row.criteria}</p>
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-700 font-mono text-[11px]">{row.standardRef}</td>
+                    <td className="p-2">
+                      <input
+                        type="text"
+                        value={row.measurement}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            checklist: s.checklist.map((i) =>
+                              i.id === row.id ? { ...i, measurement: e.target.value } : i
+                            ),
+                          }))
+                        }
+                        className="w-full rounded border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                      />
+                    </td>
+                    <td className="p-2">
+                      <select
+                        value={row.status}
+                        aria-label={`Estado de ${row.code}`}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            checklist: s.checklist.map((i) =>
+                              i.id === row.id ? { ...i, status: e.target.value as ChecklistStatus } : i
+                            ),
+                          }))
+                        }
+                        className={`w-full rounded border px-2 py-1.5 text-xs font-semibold focus:outline-none ${checklistStatusClass(row.status)}`}
+                      >
+                        {CHECKLIST_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="p-2">
+                      <textarea
+                        rows={2}
+                        value={row.notes}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            checklist: s.checklist.map((i) =>
+                              i.id === row.id ? { ...i, notes: e.target.value } : i
+                            ),
+                          }))
+                        }
+                        className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-[#0284C7] focus:outline-none"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 3: INFORME TÉCNICO DRENAJE DE FONDO Ø 6"                      */}
+      {/* ================================================================= */}
+      {activeTab === 'drenaje' && (
+        <section className="space-y-6 bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
+          {/* Header & spec strip */}
+          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 pb-4 border-b border-slate-200">
+            <div>
+              <h2 className="text-base font-bold text-[#0F3D56]">
+                Informe Técnico — Ajuste de Altura del Drenaje de Fondo Ø 6&quot;
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                {state.drainReport.documentCode} · Rev. {state.drainReport.revision} · {formatDateSlash(state.drainReport.dateYmd)}
+              </p>
+            </div>
+            <p className="text-xs text-slate-600">
+              {state.drainReport.pipeMaterial} · OD {formatNumVe(state.drainReport.pipeOdMm, 2)} mm · ID {formatNumVe(state.drainReport.pipeIdMm, 2)} mm · e = {formatNumVe(state.drainReport.pipeWallMm, 2)} mm
+            </p>
+          </div>
+
+          {/* Interactive measurement inputs updating SVG & hydraulics live */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50 rounded-lg border border-slate-200 p-4">
+            <label className="block text-xs">
+              <span className="text-slate-600 font-medium">Altura inicial antes (pulg.)</span>
+              <input
+                type="number"
+                step="0.125"
+                min="0.5"
+                max="12"
+                value={state.drainReport.beforeIn}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (Number.isFinite(val)) {
+                    updateState((s) => ({ ...s, drainReport: { ...s.drainReport, beforeIn: val } }));
+                  }
+                }}
+                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm font-mono font-semibold text-amber-800 tabular-nums focus:border-[#0284C7] focus:outline-none"
+              />
+              <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                = {formatNumVe(metrics.beforeMm, 1)} mm ({formatNumVe(metrics.hdBefore, 2)}·D)
+              </span>
+            </label>
+            <label className="block text-xs">
+              <span className="text-slate-600 font-medium">Altura final verificada (pulg.)</span>
+              <input
+                type="number"
+                step="0.125"
+                min="0.5"
+                max="12"
+                value={state.drainReport.afterIn}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  if (Number.isFinite(val)) {
+                    updateState((s) => ({ ...s, drainReport: { ...s.drainReport, afterIn: val } }));
+                  }
+                }}
+                className="mt-1 w-full rounded-md border border-emerald-300 bg-white px-2.5 py-2 text-sm font-mono font-semibold text-emerald-800 tabular-nums focus:border-emerald-600 focus:outline-none"
+              />
+              <span className="text-[11px] text-emerald-700 font-mono tabular-nums">
+                = {formatNumVe(metrics.afterMm, 1)} mm ({formatNumVe(metrics.hdAfter, 2)}·D)
+              </span>
+            </label>
+            <div className="flex flex-col justify-center">
+              <span className="text-xs text-slate-500">Anillo retirado en frío (Δh)</span>
+              <span className="text-lg font-bold font-mono tabular-nums text-[#0F3D56] mt-0.5">
+                {formatNumVe(metrics.cutIn, 2)}&quot; ({formatNumVe(metrics.cutMm, 1)} mm)
+              </span>
+              <span className="text-[11px] text-slate-500">Sin soldadura en envolvente</span>
+            </div>
+            <div className="flex flex-col justify-center">
+              <span className="text-xs text-slate-500">Ganancia área de cortina</span>
+              <span className="text-lg font-bold font-mono tabular-nums text-emerald-700 mt-0.5">
+                {formatNumVe(metrics.areaRatioAfter, 2)}× A tubo (+{formatNumVe(metrics.areaGainPct, 0)}%)
+              </span>
+              <span className="text-[11px] text-slate-500">v radial = {formatNumVe(metrics.velFactorAfter * 100, 0)}% de v tubo</span>
+            </div>
+          </div>
+
+          {/* Executive summary */}
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-semibold text-[#0F3D56]">1. Resumen ejecutivo</h3>
+            <p className="text-sm text-slate-700 leading-relaxed">{state.drainReport.executiveSummary}</p>
+          </div>
+
+          {/* Comparative SVG schematic */}
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-[#0F3D56]">
+              2. Esquema comparativo en sumidero (Antes vs. Después)
+            </h3>
+            <DrainHeightSchematicSvg metrics={metrics} />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-600 pt-1">
+              <p><strong className="text-amber-800">Antes:</strong> {state.drainReport.beforeReadingNote}</p>
+              <p><strong className="text-emerald-800">Después:</strong> {state.drainReport.afterReadingNote}</p>
+            </div>
+          </div>
+
+          {/* Hydraulic table */}
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-[#0F3D56]">
+              3. Justificación hidráulica (h = 1·D · Base nominal D = {formatNumVe(metrics.pipeNominalIn, 2)}&quot;)
+            </h3>
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full min-w-[680px] text-xs border-collapse font-mono tabular-nums">
+                <thead>
+                  <tr className="bg-[#0F3D56] text-white text-left font-sans">
+                    <th className="py-2 px-3 font-semibold">Condición</th>
+                    <th className="py-2 px-3 font-semibold">Holgura h</th>
+                    <th className="py-2 px-3 font-semibold">Relación h / D</th>
+                    <th className="py-2 px-3 font-semibold">Área cortina (π·D·h)</th>
+                    <th className="py-2 px-3 font-semibold">A cortina / A tubo</th>
+                    <th className="py-2 px-3 font-semibold">v radial / v tubo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  <tr>
+                    <td className="py-2 px-3 font-sans text-slate-700">Sección transversal del tubo</td>
+                    <td className="py-2 px-3">D = {formatNumVe(metrics.pipeNominalIn, 2)}&quot;</td>
+                    <td className="py-2 px-3 text-slate-400">—</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.pipeAreaIn2, 2)} in² ({formatNumVe(metrics.pipeAreaCm2, 1)} cm²)</td>
+                    <td className="py-2 px-3">1,00× (ref.)</td>
+                    <td className="py-2 px-3">100%</td>
+                  </tr>
+                  <tr className="bg-slate-50/70">
+                    <td className="py-2 px-3 font-sans text-slate-700">Mínimo geométrico (h = D/4)</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.minEqualAreaIn, 2)}&quot; ({formatNumVe(metrics.minEqualAreaMm, 1)} mm)</td>
+                    <td className="py-2 px-3">0,25·D</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.pipeAreaIn2, 2)} in² ({formatNumVe(metrics.pipeAreaCm2, 1)} cm²)</td>
+                    <td className="py-2 px-3">1,00×</td>
+                    <td className="py-2 px-3">100%</td>
+                  </tr>
+                  <tr className="bg-amber-50/70 text-amber-950">
+                    <td className="py-2 px-3 font-sans font-semibold">Condición inicial (antes)</td>
+                    <td className="py-2 px-3">~{formatNumVe(metrics.beforeIn, 2)}&quot; ({formatNumVe(metrics.beforeMm, 1)} mm)</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.hdBefore, 2)}·D</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.curtainBeforeIn2, 2)} in² ({formatNumVe(metrics.curtainBeforeCm2, 1)} cm²)</td>
+                    <td className="py-2 px-3 font-bold">{formatNumVe(metrics.areaRatioBefore, 2)}×</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.velFactorBefore * 100, 0)}%</td>
+                  </tr>
+                  <tr className="bg-emerald-50/80 text-emerald-950 font-semibold">
+                    <td className="py-2 px-3 font-sans">Condición final (verificada)</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.afterIn, 2)}&quot; ({formatNumVe(metrics.afterMm, 1)} mm)</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.hdAfter, 2)}·D</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.curtainAfterIn2, 2)} in² ({formatNumVe(metrics.curtainAfterCm2, 1)} cm²)</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.areaRatioAfter, 2)}×</td>
+                    <td className="py-2 px-3">{formatNumVe(metrics.velFactorAfter * 100, 0)}%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Normative callouts */}
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold text-[#0F3D56]">4. Marco y llamados normativos</h3>
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full min-w-[680px] text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 text-left">
+                    <th className="py-2 px-3 font-semibold w-36">Norma</th>
+                    <th className="py-2 px-3 font-semibold w-56">Cláusula / Alcance</th>
+                    <th className="py-2 px-3 font-semibold">Aplicación directa en el Tanque T-23-07</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {NORMATIVE_CALLOUTS.map((norm) => (
+                    <tr key={norm.id} className="align-top">
+                      <td className="py-2.5 px-3 font-bold text-[#0F3D56]">{norm.standard}</td>
+                      <td className="py-2.5 px-3">
+                        <p className="font-mono text-[11px] font-semibold text-slate-800">{norm.clause}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{norm.scope}</p>
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700 leading-relaxed">{norm.application}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Execution steps & considerations */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-[#0F3D56]">5. Secuencia de ejecución en campo</h3>
+              <ol className="list-decimal list-inside space-y-2 text-xs text-slate-700 leading-relaxed">
+                {state.drainReport.executionSteps.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ol>
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-[#0F3D56]">6. Consideraciones técnicas y operativas</h3>
+              <ul className="list-disc list-inside space-y-2 text-xs text-slate-700 leading-relaxed">
+                {state.drainReport.considerations.map((note, i) => (
+                  <li key={i}>{note}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {/* Conclusions */}
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 space-y-1">
+            <h3 className="text-sm font-semibold text-emerald-900">7. Conclusión técnica</h3>
+            <p className="text-xs sm:text-sm text-emerald-950 leading-relaxed">{state.drainReport.conclusions}</p>
+          </div>
+
+          {/* Field photo gallery */}
+          <div className="space-y-3 pt-2 border-t border-slate-200">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#0F3D56]">
+                8. Galería fotográfica de campo ({filteredPhotos.length} de {CIERRE_PHOTO_GALLERY.length})
+              </h3>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+                {PHOTO_STAGES.map((stage) => (
+                  <button
+                    key={stage}
+                    type="button"
+                    onClick={() => setPhotoStageFilter(stage)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      photoStageFilter === stage
+                        ? 'bg-white text-[#0F3D56] shadow-sm font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {stage}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {filteredPhotos.map((photo) => {
+                const url = withBaseUrl(photo.imageUrl);
+                const failed = Boolean(failedImages[photo.id]);
+                return (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setLightboxPhoto(photo)}
+                    className="group text-left rounded-lg border border-slate-200 bg-white overflow-hidden hover:border-[#0284C7] transition-colors cursor-pointer flex flex-col"
+                  >
+                    <div className="aspect-[4/3] w-full bg-slate-100 overflow-hidden flex items-center justify-center">
+                      {failed ? (
+                        <div className="text-xs text-slate-500 px-3 text-center">{photo.title}</div>
+                      ) : (
+                        <img
+                          src={url}
+                          alt={photo.title}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={() => markImageFailed(photo.id)}
+                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                        />
+                      )}
+                    </div>
+                    <div className="p-3 space-y-1 flex-1">
+                      <p className="text-[11px] text-slate-500 font-mono">
+                        {photo.code} · {photo.stage}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-900 leading-snug">{photo.title}</p>
+                      <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">{photo.caption}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 4: VIDEO REPORTAJE HD + 7 CAPÍTULOS + CLIPS ORIGINALES        */}
+      {/* ================================================================= */}
+      {activeTab === 'reportaje' && (
+        <section className="space-y-6">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            {/* Main HD Player */}
+            <div className="xl:col-span-8 bg-white rounded-xl border border-slate-200 overflow-hidden">
+              <div className="aspect-video w-full bg-[#0A2B3D] relative">
+                <video
+                  ref={videoRef}
+                  src={reportageUrl}
+                  poster={reportagePosterUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                  onLoadedMetadata={(e) => {
+                    if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+                      setVideoDuration(e.currentTarget.duration);
+                    }
+                  }}
+                  onPlay={() => {
+                    if (voiceoverEnabled) {
+                      speakChapter(activeChapter.number);
+                    }
+                  }}
+                  onPause={() => stopSpeech()}
+                  onEnded={() => {
+                    stopSpeech();
+                    lastSpokenChapterRef.current = null;
+                  }}
+                  className="w-full h-full object-contain block"
+                />
+              </div>
+
+              {/* SVG chapter progress bar */}
+              <div className="px-4 pt-3">
+                <svg
+                  viewBox="0 0 1000 10"
+                  className="w-full h-2.5 block cursor-pointer"
+                  role="img"
+                  aria-label="Línea de tiempo del reportaje por capítulos"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                    const targetSec = ratio * videoDuration;
+                    const ch =
+                      VIDEO_CHAPTERS.find((c) => targetSec >= c.startSec && targetSec < c.endSec) ??
+                      VIDEO_CHAPTERS[0];
+                    handleJumpToChapter(targetSec, ch.number);
+                  }}
+                >
+                  <rect x="0" y="2" width="1000" height="6" rx="3" fill="#E2E8F0" />
+                  <rect x="0" y="2" width={progressRatio * 1000} height="6" rx="3" fill="#0284C7" />
+                  {VIDEO_CHAPTERS.slice(1).map((ch) => {
+                    const x = (ch.startSec / Math.max(1, videoDuration)) * 1000;
+                    return <rect key={ch.id} x={x - 1} y="1" width="2" height="8" fill="#FFFFFF" />;
+                  })}
+                </svg>
+              </div>
+
+              {/* Active chapter readout + controls */}
+              <div className="p-4 sm:p-5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-mono text-[#0284C7] font-semibold">
+                      Capítulo 0{activeChapter.number} de 07 · {formatSecondsMmSs(currentTime)} / {formatSecondsMmSs(videoDuration)}
+                    </p>
+                    <h2 className="text-base font-bold text-[#0F3D56] mt-0.5">{activeChapter.title}</h2>
+                    <p className="text-xs text-slate-600 mt-0.5">{activeChapter.subtitle}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleToggleVoiceover}
+                      disabled={!speechSupported}
+                      title={
+                        speechSupported
+                          ? 'Activar o desactivar locución en español sincronizada por capítulo'
+                          : 'Tu navegador no soporta síntesis de voz'
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        voiceoverEnabled
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {voiceoverEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+                      {voiceoverEnabled ? 'Locución ES activa' : 'Locución ES (opcional)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowFullScript((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      {showFullScript ? 'Ocultar guión' : 'Ver guión'}
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed bg-slate-50 rounded-lg border border-slate-200 p-3">
+                  {activeChapter.narrationEs}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span>{REPORTAJE_VIDEO_META.resolution}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{REPORTAJE_VIDEO_META.codec}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Audio original de campo en fases de torqueo</span>
+                  {!speechSupported && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>Locución automática no disponible en este navegador</span>
+                    </>
+                  )}
+                </div>
+
+                {showFullScript && (
+                  <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                    <h3 className="text-xs font-bold text-[#0F3D56]">Guión completo (7 capítulos)</h3>
+                    {VIDEO_CHAPTERS.map((ch) => (
+                      <div key={ch.id} className="text-xs text-slate-700 leading-relaxed">
+                        <span className="font-mono font-semibold text-[#0F3D56]">
+                          0{ch.number}. {formatSecondsMmSs(ch.startSec)} — {ch.title}:
+                        </span>{' '}
+                        {ch.narrationEs}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 7 Synchronized Chapters sidebar */}
+            <aside className="xl:col-span-4 bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+              <div className="pb-2 border-b border-slate-200">
+                <h3 className="text-sm font-bold text-[#0F3D56]">Capítulos sincronizados (7)</h3>
+                <p className="text-xs text-slate-500">Selecciona un capítulo para saltar en el video</p>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {VIDEO_CHAPTERS.map((ch) => {
+                  const isCurrent = ch.number === activeChapter.number;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => handleJumpToChapter(ch.startSec, ch.number)}
+                      className={`w-full text-left py-2.5 px-2.5 rounded-lg transition-colors cursor-pointer flex items-start gap-2.5 ${
+                        isCurrent ? 'bg-sky-50 text-[#0F3D56]' : 'hover:bg-slate-50 text-slate-800'
+                      }`}
+                    >
+                      <span
+                        className={`font-mono text-xs font-bold mt-0.5 w-6 shrink-0 tabular-nums ${
+                          isCurrent ? 'text-[#0284C7]' : 'text-slate-400'
+                        }`}
+                      >
+                        0{ch.number}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold leading-snug">{ch.title}</span>
+                          <span className="text-[11px] font-mono text-slate-500 shrink-0 tabular-nums">
+                            {formatSecondsMmSs(ch.startSec)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">{ch.subtitle}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono">
+                          {ch.keyTags.join(' · ')}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+          </div>
+
+          {/* 4 Unique Original Field Clips */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2 pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="text-sm font-bold text-[#0F3D56]">
+                  Clips originales de la jornada (4 videos únicos · fuente HD)
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Registro completo de las cuatro fases de torqueo del Manhole N° 2 (Ø 24&quot; · 28 espárragos). Las 3 copias duplicadas en baja resolución enviadas por WhatsApp se omitieron conservando la mejor versión de cada clip.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {ORIGINAL_FIELD_CLIPS.map((clip) => {
+                const clipUrl = withBaseUrl(clip.fileUrl);
+                const posterUrl = withBaseUrl(clip.posterUrl);
+                return (
+                  <div
+                    key={clip.id}
+                    className="rounded-lg border border-slate-200 bg-white overflow-hidden flex flex-col"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveClipModal(clip)}
+                      className="group relative aspect-[9/12] max-h-60 w-full bg-slate-900 overflow-hidden cursor-pointer"
+                      aria-label={`Reproducir ${clip.title}`}
+                    >
+                      <img
+                        src={posterUrl}
+                        alt={clip.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex items-center justify-center">
+                        <span className="h-11 w-11 rounded-lg bg-[#0F3D56]/90 text-white flex items-center justify-center group-hover:bg-[#0284C7] transition-colors">
+                          <Play className="h-5 w-5 ml-0.5" />
+                        </span>
+                      </div>
+                      <span className="absolute bottom-2 left-2.5 right-2.5 text-[11px] font-mono text-white flex items-center justify-between">
+                        <span>{clip.code}</span>
+                        <span>{formatNumVe(clip.durationSec, 1)} s</span>
+                      </span>
+                    </button>
+                    <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+                      <div className="space-y-1">
+                        <p className="text-[11px] text-[#0284C7] font-semibold">{clip.phase}</p>
+                        <p className="text-xs font-bold text-slate-900 leading-snug">{clip.title}</p>
+                        <p className="text-[11px] text-slate-600 leading-snug">{clip.description}</p>
+                        <p className="text-[10px] text-slate-400 font-mono">{clip.originalWaRef}</p>
+                      </div>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setActiveClipModal(clip)}
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 text-[#0F3D56] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                        >
+                          <Play className="h-3 w-3" />
+                          Ver
+                        </button>
+                        <a
+                          href={clipUrl}
+                          download={clip.downloadName}
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-[#0F3D56] text-white hover:bg-[#0A2B3D] whitespace-nowrap"
+                        >
+                          <Download className="h-3 w-3" />
+                          MP4
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL: PRINTABLE CHECKLIST PREVIEW                                */}
+      {/* ================================================================= */}
+      {showChecklistPreview && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Vista previa imprimible del Checklist de Entrega"
+          onClick={() => setShowChecklistPreview(false)}
+        >
+          <div
+            className="bg-white rounded-xl border border-slate-300 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0F3D56]">
+                <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                Vista previa imprimible — Checklist T-23-07
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => exportChecklistCierreT2307Pdf(state)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#0284C7] text-white hover:bg-sky-600 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  Imprimir
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cerrar vista previa"
+                  onClick={() => setShowChecklistPreview(false)}
+                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-6 overflow-y-auto space-y-4">
+              <div className="bg-[#0F3D56] text-white p-4 rounded-lg flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <img src={logoSrc} alt={T2307_ASSET_SUMMARY.contractor} referrerPolicy="no-referrer" className="h-10 bg-white rounded p-1" />
+                  <div>
+                    <h4 className="text-sm font-bold">CHECKLIST DE ENTREGA — TANQUE T-23-07 (15 PUNTOS)</h4>
+                    <p className="text-[11px] text-sky-200">{T2307_ASSET_SUMMARY.plant}</p>
+                  </div>
+                </div>
+                <div className="text-right text-[11px] font-mono tabular-nums">
+                  <p>CHK-SGM-653-T2307-20261217</p>
+                  <p>Fecha: {formatDateSlash(state.minuta.dateYmd)}</p>
+                </div>
+              </div>
+
+              <div className="text-xs text-slate-700 flex flex-wrap gap-4 font-mono tabular-nums">
+                <span>Conformes: <strong>{checklistSummary.ok}/{checklistSummary.total}</strong></span>
+                <span>Pendientes: <strong>{checklistSummary.pending}</strong></span>
+                <span>No conformes: <strong>{checklistSummary.nonConf}</strong></span>
+                <span>Cumplimiento: <strong>{checklistSummary.pct}%</strong></span>
+              </div>
+
+              <table className="w-full text-[11px] border-collapse border border-slate-300">
+                <thead>
+                  <tr className="bg-slate-100 text-left">
+                    <th className="border border-slate-300 p-1.5 w-14">Cód.</th>
+                    <th className="border border-slate-300 p-1.5">Verificación</th>
+                    <th className="border border-slate-300 p-1.5 w-32">Medición</th>
+                    <th className="border border-slate-300 p-1.5 w-24 text-center">Estado</th>
+                    <th className="border border-slate-300 p-1.5 w-44">Observaciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.checklist.map((row) => (
+                    <tr key={row.id}>
+                      <td className="border border-slate-300 p-1.5 font-mono font-bold">{row.code}</td>
+                      <td className="border border-slate-300 p-1.5">
+                        <span className="font-semibold">{row.item}</span>
+                        <span className="block text-[10px] text-slate-500">{row.standardRef}</span>
+                      </td>
+                      <td className="border border-slate-300 p-1.5 font-mono">{row.measurement}</td>
+                      <td className="border border-slate-300 p-1.5 text-center font-semibold">
+                        {row.status === 'Conforme' ? (
+                          <span className="inline-flex items-center gap-0.5 text-emerald-800">
+                            <Check className="h-3 w-3" /> Conforme
+                          </span>
+                        ) : (
+                          row.status
+                        )}
+                      </td>
+                      <td className="border border-slate-300 p-1.5 text-slate-700">{row.notes}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4">
+                {state.minuta.signatures.map((sig) => (
+                  <div key={sig.id} className="text-center border border-slate-200 p-2.5 rounded">
+                    <p className="text-[10px] text-[#0284C7] font-semibold">{sig.label}</p>
+                    <div className="h-10 border-b border-slate-400 my-1.5" />
+                    <p className="text-[11px] font-bold">{sig.name}</p>
+                    <p className="text-[10px] text-slate-500">{sig.organization}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL: PHOTO LIGHTBOX                                             */}
+      {/* ================================================================= */}
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxPhoto.title}
+          onClick={() => setLightboxPhoto(null)}
+        >
+          <div
+            className="bg-white rounded-xl overflow-hidden max-w-3xl w-full max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-[#0F3D56] text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono text-sky-200">
+                  {lightboxPhoto.code} · {lightboxPhoto.stage}
+                </p>
+                <p className="text-sm font-bold truncate">{lightboxPhoto.title}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar fotografía"
+                onClick={() => setLightboxPhoto(null)}
+                className="p-1.5 rounded hover:bg-white/15 cursor-pointer shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="bg-slate-950 flex-1 overflow-auto flex items-center justify-center p-2">
+              <img
+                src={withBaseUrl(lightboxPhoto.imageUrl)}
+                alt={lightboxPhoto.title}
+                referrerPolicy="no-referrer"
+                className="max-h-[68vh] w-auto object-contain"
+              />
+            </div>
+            <div className="p-3.5 text-xs text-slate-700 bg-slate-50 border-t border-slate-200">
+              {lightboxPhoto.caption}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL: ORIGINAL CLIP PLAYER                                       */}
+      {/* ================================================================= */}
+      {activeClipModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeClipModal.title}
+          onClick={() => setActiveClipModal(null)}
+        >
+          <div
+            className="bg-white rounded-xl overflow-hidden max-w-md w-full max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-[#0F3D56] text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono text-sky-200">
+                  {activeClipModal.code} · {activeClipModal.phase}
+                </p>
+                <p className="text-xs font-bold truncate">{activeClipModal.title}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar video"
+                onClick={() => setActiveClipModal(null)}
+                className="p-1.5 rounded hover:bg-white/15 cursor-pointer shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="bg-black flex items-center justify-center">
+              <video
+                src={withBaseUrl(activeClipModal.fileUrl)}
+                poster={withBaseUrl(activeClipModal.posterUrl)}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-[66vh] w-full object-contain"
+              />
+            </div>
+            <div className="p-3.5 flex items-center justify-between gap-3 bg-slate-50 border-t border-slate-200">
+              <p className="text-[11px] text-slate-600">{activeClipModal.originalWaRef}</p>
+              <a
+                href={withBaseUrl(activeClipModal.fileUrl)}
+                download={activeClipModal.downloadName}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#0284C7] text-white hover:bg-sky-600 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Descargar
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
