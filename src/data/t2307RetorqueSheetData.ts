@@ -222,6 +222,47 @@ export const T2307_PHOTO_EVIDENCE: T2307PhotoEvidence[] = [
   },
 ];
 
+export const T2307_SPEC_DRAWINGS: T2307PhotoEvidence[] = [
+  {
+    id: 'spec_3_4_b7_mh2',
+    itemRange: 'Plano 01',
+    title: 'Plano Técnico — Espárrago Ø 3/4"-10 UNC × 4-1/2" (B7/2H)',
+    subtitle: 'Manhole 2 (22 esp. en campo) · Req. ILE-00308 · Ítem 1',
+    timestampLabel: '17/12/2026 · Proy. 4600141942',
+    sourceType: 'photo',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/plano_esparrago_3_4_b7_mh2.jpg',
+    severity: 'ok',
+    severityLabel: 'Especificación · 3/4"',
+    castingRead: 'Ø 3/4"-10 UNC (19,05 mm) × 4-1/2" (114,3 mm) · ASTM A193 Gr. B7 / A194 Gr. 2H · Llave 1-1/4" (31,75 mm)',
+    findings: [
+      'Aplicación principal: Manhole 2 (boca de visita, 22 espárragos en campo) y referencia de pernería 3/4" (ej. bola 6" Cl. 150).',
+      'Torques recomendados (ASME PCC-1, 75% fluencia): K=0,15 → 247 lbf-pie (335 N·m) · K=0,17 → 279 lbf-pie (379 N·m) · K=0,20 → 329 lbf-pie (446 N·m).',
+      'Requisición ILE-00308 · Ítem 1 · Proyecto 4600141942 (Tanques PD Guatire) · Cantidad requerida en requisición: 6 piezas.',
+    ],
+    actionRequired:
+      'Usar espárrago completamente roscado B7 con 2 tuercas hex. pesadas 2H (llave 1-1/4") y aplicar apriete cruzado escalonado según tabla de la hoja.',
+  },
+  {
+    id: 'spec_16mm_5_8_b7',
+    itemRange: 'Plano 02',
+    title: 'Plano Técnico — Espárrago Ø 16 mm (≈ 5/8"-11 UNC) × 4-1/2"',
+    subtitle: 'Bridas y manholes · Ref. válvulas 2"–4" Cl. 150',
+    timestampLabel: '17/12/2026 · ASTM B7/2H',
+    sourceType: 'photo',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/plano_esparrago_16mm_5_8_b7.jpg',
+    severity: 'ok',
+    severityLabel: 'Especificación · 5/8"',
+    castingRead: 'Ø 16 mm (M16 / ≈ 5/8"-11 UNC [15,88 mm]) × 114,3 mm (4-1/2") · ASTM A193 Gr. B7 / A194 Gr. 2H · Llave 1-1/16" (27,0 mm)',
+    findings: [
+      'Aplicación: conjunto de espárrago y 2 tuercas hex. pesadas para bridas y manholes (ref. bola 4" y compuerta 2"/3" Cl. 150).',
+      'Torques recomendados: K=0,15 → 136 lbf-pie (184 N·m) · K=0,17 → 154 lbf-pie (209 N·m) · K=0,20 → 181 lbf-pie (245 N·m).',
+      'Secuencia en cruz: Paso 1 al 30%, Paso 2 al 70%, Paso 3 al 100% (verificación final). Rosca 5/8"-11 UNC (M16 × 2,0 opc.).',
+    ],
+    actionRequired:
+      'Verificar paso de rosca (5/8"-11 UNC vs. M16 × 2,0) antes de instalar y confirmar lubricación acorde al factor K de trabajo.',
+  },
+];
+
 const INITIAL_JOINTS: T2307JointRow[] = [
   {
     id: 'j_1_mh',

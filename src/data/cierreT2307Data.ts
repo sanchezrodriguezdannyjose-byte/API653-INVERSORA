@@ -78,7 +78,7 @@ export interface NormativeCallout {
 export interface DrainPhotoEvidence {
   id: string;
   code: string;
-  stage: 'Antes' | 'Ejecución' | 'Verificación' | 'Bridas y Válvulas' | 'Manholes';
+  stage: 'Antes' | 'Ejecución' | 'Verificación' | 'Bridas y Válvulas' | 'Manholes' | 'Planos Técnicos';
   title: string;
   caption: string;
   imageUrl: string;
@@ -169,7 +169,7 @@ export interface CierreT2307State {
 }
 
 export const CIERRE_T2307_STORAGE_KEY = 'sgm_api653_cierre_t2307_v1';
-export const CIERRE_T2307_SCHEMA_VERSION = 1;
+export const CIERRE_T2307_SCHEMA_VERSION = 2;
 
 export const REPORTAJE_VIDEO_META = {
   fileUrl: '/assets/aistudio/cierre-t2307/reportaje_cierre_t2307_2026-12-17.mp4',
@@ -179,7 +179,7 @@ export const REPORTAJE_VIDEO_META = {
   codec: 'H.264 / AAC Estéreo',
   durationSec: 93.65,
   chaptersCount: 7,
-  sizeLabel: '4,2 MB',
+  sizeLabel: '4,7 MB',
 };
 
 export const T2307_ASSET_SUMMARY = {
@@ -359,7 +359,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     stage: 'Manholes',
     title: 'Manhole N° 2 (Ø 24") abierto previo a inspección',
     caption:
-      'Boca de visita N° 2 (Ø 24" · 28 espárragos) abierta y despejada para el recorrido de inspección conjunta con el Ing. Gustavo Fajardo.',
+      'Boca de visita N° 2 (Ø 24" · 22 espárragos) abierta y despejada para el recorrido de inspección conjunta con el Ing. Gustavo Fajardo.',
     imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_11.jpg',
     width: 1080,
     height: 607,
@@ -379,14 +379,40 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     id: 'ph-17',
     code: 'FIG-13',
     stage: 'Manholes',
-    title: 'Manhole N° 2 — Cerrado y numerado (1 al 28)',
+    title: 'Manhole N° 2 — Cerrado y numerado (1 al 22)',
     caption:
-      'Tapa del Manhole N° 2 ensamblada con numeración secuencial cruzada del 1 al 28 lista para el apriete en tres fases y ronda circular.',
+      'Tapa del Manhole N° 2 ensamblada con numeración secuencial cruzada del 1 al 22 lista para el apriete en tres fases y ronda circular.',
     imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_17.jpg',
     width: 607,
     height: 1080,
   },
+  {
+    id: 'ph-18',
+    code: 'FIG-14',
+    stage: 'Planos Técnicos',
+    title: 'Plano técnico — Espárrago Ø 3/4"-10 UNC × 4-1/2" (B7/2H)',
+    caption:
+      'Especificación del conjunto espárrago ASTM A193 Gr. B7 y 2 tuercas hex. pesadas ASTM A194 Gr. 2H (llave 1-1/4" / 31,75 mm) para Manhole 2 (22 espárragos en campo). Requisición ILE-00308 · Ítem 1 · Proyecto 4600141942. Torques ASME PCC-1 (75% fluencia): 247 lbf-pie (K=0,15), 279 lbf-pie (K=0,17) y 329 lbf-pie (K=0,20).',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/plano_esparrago_3_4_b7_mh2.jpg',
+    width: 1152,
+    height: 864,
+  },
+  {
+    id: 'ph-19',
+    code: 'FIG-15',
+    stage: 'Planos Técnicos',
+    title: 'Plano técnico — Espárrago Ø 16 mm (≈ 5/8"-11 UNC) × 4-1/2"',
+    caption:
+      'Especificación del conjunto espárrago ASTM A193 Gr. B7 y 2 tuercas hex. pesadas ASTM A194 Gr. 2H (llave 1-1/16" / 27,0 mm) para bridas y manholes (ref. válvulas 2"–4" Cl. 150). Torques recomendados: 136 lbf-pie (K=0,15), 154 lbf-pie (K=0,17) y 181 lbf-pie (K=0,20).',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/plano_esparrago_16mm_5_8_b7.jpg',
+    width: 1152,
+    height: 864,
+  },
 ];
+
+export const CIERRE_STUD_SPEC_DRAWINGS: DrainPhotoEvidence[] = CIERRE_PHOTO_GALLERY.filter(
+  (p) => p.stage === 'Planos Técnicos'
+);
 
 export const VIDEO_CHAPTERS: VideoChapter[] = [
   {
@@ -431,7 +457,7 @@ export const VIDEO_CHAPTERS: VideoChapter[] = [
     title: 'Verificación Final a 6" (152,4 mm)',
     subtitle: 'Cinta métrica INGCO y balance hidráulico h = 1·D',
     startSec: 35.6,
-    endSec: 43.5,
+    endSec: 43.7,
     narrationEs:
       'La medición final confirmó exactamente seis pulgadas, equivalentes a ciento cincuenta y dos coma cuatro milímetros desde el fondo del sumidero. Esta relación igual a un diámetro cuadruplica el área de cortina respecto al tubo y evita el arrastre de sedimentos.',
     keyTags: ['6,00" exactos', 'h = 1·D', '4× A tubo'],
@@ -441,20 +467,20 @@ export const VIDEO_CHAPTERS: VideoChapter[] = [
     id: 'ch-05',
     number: 5,
     title: 'Empacadura Nueva y Tapa Manhole N° 2',
-    subtitle: 'Empacadura CNA verde, espárragos B7/2H y numeración 1–28',
-    startSec: 43.5,
-    endSec: 55.4,
+    subtitle: 'Empacadura CNA verde, espárragos B7/2H y numeración 1–22',
+    startSec: 43.7,
+    endSec: 55.6,
     narrationEs:
-      'Aprobado el interior del tanque, se instaló la empacadura verde nueva sin asbesto en el Manhole número dos de veinticuatro pulgadas. Se centraron los veintiocho espárragos B7 con tuercas dos H y se numeró la tapa del uno al veintiocho para el apriete cruzado.',
-    keyTags: ['Manhole Ø 24"', '28 espárragos', 'Numeración 1–28'],
-    sourceRef: 'FIG-12 · foto_16 · FIG-13',
+      'Aprobado el interior del tanque, se instaló la empacadura verde nueva sin asbesto en el Manhole número dos de veinticuatro pulgadas. Se centraron los veintidós espárragos B7 con tuercas dos H y se numeró la tapa del uno al veintidós para el apriete cruzado.',
+    keyTags: ['Manhole Ø 24"', '22 espárragos', 'Numeración 1–22'],
+    sourceRef: 'FIG-12 · FIG-14 · foto_16 · FIG-13',
   },
   {
     id: 'ch-06',
     number: 6,
     title: 'Apriete Controlado en 3 Fases (30 / 60 / 100%)',
     subtitle: 'Secuencia cruzada en estrella con torquímetro calibrado',
-    startSec: 55.4,
+    startSec: 55.6,
     endSec: 77.4,
     narrationEs:
       'El apriete controlado del Manhole número dos se ejecutó en tres fases cruzadas: primero al treinta por ciento, luego al sesenta por ciento y finalmente al cien por ciento del torque nominal, empleando torquímetro calibrado y contrallave de respaldo.',
@@ -487,7 +513,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     posterUrl: '/assets/aistudio/cierre-t2307/clip_01_poster.jpg',
     downloadName: 'T23-07_Clip01_Fase1_30pct.mp4',
     description:
-      'Primera ronda de apriete en patrón cruzado al 30% sobre los 28 espárragos numerados del Manhole N° 2 (Ø 24").',
+      'Primera ronda de apriete en patrón cruzado al 30% sobre los 22 espárragos numerados del Manhole N° 2 (Ø 24").',
   },
   {
     id: 'clip-02',
@@ -607,7 +633,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
       location: 'Planta de Distribución y Llenado Guatire — Área Tanque T-23-07',
       subject: 'Inspección conjunta, ajuste de drenaje de fondo Ø 6", cierre mecánico y entrega del Tanque T-23-07',
       tankCode: 'T-23-07 (Gasolina · Techo Flotante · 8.662 m³ / 54.823 bbl)',
-      contractRef: 'Mantenimiento Correctivo e Integral de Tanques — API 653 / API 650',
+      contractRef: 'Proyecto 4600141942 (Tanques PD Guatire) · Req. ILE-00308 · API 653 / API 650',
       attendees: [
         {
           id: 'att-1',
@@ -650,7 +676,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         'Recorrido de inspección interna y externa junto al Ing. Gustavo Fajardo previo al cierre definitivo.',
         'Revisión de la altura reglamentaria del drenaje de fondo Ø 6" respecto al fondo del sumidero y ejecución del ajuste a 6" (152,4 mm).',
         'Alineación y paralelismo de bridas exteriores Ø 6" y verificación de torqueo en válvulas asociadas.',
-        'Cierre mecánico de bocas de visita (Manhole N° 1 de 42 espárragos y Manhole N° 2 de 28 espárragos) con empacaduras nuevas CNA y secuencia de apriete escalonado.',
+        'Cierre mecánico de bocas de visita (Manhole N° 1 de 42 espárragos y Manhole N° 2 de 22 espárragos) con empacaduras nuevas CNA y secuencia de apriete escalonado.',
         'Revisión del Checklist de Entrega (15 puntos), acuerdos de cierre y entrega documental (informe técnico, minuta, reporte diario y video reportaje).',
       ],
       sections: [
@@ -667,7 +693,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         {
           id: 'sec-3',
           title: '3. Cierre mecánico de manholes y verificación de bridas',
-          body: 'Se ejecutó el cierre de ambas bocas de visita de la envolvente: Manhole N° 1 (Ø 30"/36" · 42 espárragos) y Manhole N° 2 (Ø 24" · 28 espárragos), instalando empacaduras nuevas de fibra comprimida sin asbesto (CNA) aptas para servicio de gasolina y espárragos centrados con proyección uniforme de hilos. En las bridas exteriores Ø 6" (válvula esférica de drenaje de fondo y válvula de compuerta Clase 150) se verificó concentricidad y paralelismo de caras con regla metálica y se aplicó torque controlado. Para el Manhole N° 2 se realizó la numeración cruzada del 1 al 28 y el apriete en cuatro rondas según ASME PCC-1-2022: Fase 1 al 30% cruzado, Fase 2 al 60% cruzado, Fase 3 al 100% cruzado y Fase 4 circular correlativa al 100%, todas documentadas en video.',
+          body: 'Se ejecutó el cierre de ambas bocas de visita de la envolvente: Manhole N° 1 (Ø 30"/36" · 42 espárragos) y Manhole N° 2 (Ø 24" · 22 espárragos), instalando empacaduras nuevas de fibra comprimida sin asbesto (CNA) aptas para servicio de gasolina y espárragos centrados con proyección uniforme de hilos (Ø 3/4"-10 UNC × 4-1/2" ASTM A193 Gr. B7 / A194 Gr. 2H, plano FIG-14 · Req. ILE-00308). En las bridas exteriores Ø 6" (válvula esférica de drenaje de fondo y válvula de compuerta Clase 150) se verificó concentricidad y paralelismo de caras con regla metálica y se aplicó torque controlado. Para el Manhole N° 2 se realizó la numeración cruzada del 1 al 22 y el apriete en cuatro rondas según ASME PCC-1-2022: Fase 1 al 30% cruzado, Fase 2 al 60% cruzado, Fase 3 al 100% cruzado y Fase 4 circular correlativa al 100%, todas documentadas en video.',
         },
         {
           id: 'sec-4',
@@ -859,10 +885,10 @@ export function createInitialCierreT2307State(): CierreT2307State {
         category: 'Cierre y Torqueo',
         item: 'Manhole N° 2 (Ø 24") — Empacadura nueva CNA y centrado de espárragos',
         standardRef: 'API 650 Tabla 5.5b · PCC-1',
-        criteria: 'Empacadura nueva CNA centrada y 28 espárragos B7/2H con proyección simétrica',
-        measurement: '28 esp. B7/2H · ~4–5 hilos',
+        criteria: 'Empacadura nueva CNA centrada y 22 espárragos B7/2H con proyección simétrica',
+        measurement: '22 esp. B7/2H · 3/4"×4-1/2"',
         status: 'Conforme',
-        notes: 'Proyección uniforme verificada en FIG-12; caras paralelas y limpias.',
+        notes: 'Proyección uniforme verificada en FIG-12. Plano técnico Ø 3/4"-10 UNC × 4-1/2" (FIG-14 · Req. ILE-00308 · Proy. 4600141942).',
       },
       {
         id: 'chk-10',
@@ -870,7 +896,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         category: 'Cierre y Torqueo',
         item: 'Numeración y apriete escalonado Manhole N° 2 (30 / 60 / 100%)',
         standardRef: 'ASME PCC-1-2022 §10',
-        criteria: 'Espárragos numerados 1–28 y tres fases en patrón cruzado en estrella',
+        criteria: 'Espárragos numerados 1–22 y tres fases en patrón cruzado en estrella',
         measurement: '30% / 60% / 100% cruzado',
         status: 'Conforme',
         notes: 'Ejecutado con torquímetro calibrado y respaldado en CLIP-01, CLIP-02 y CLIP-03.',
@@ -974,6 +1000,16 @@ export function createInitialCierreT2307State(): CierreT2307State {
   };
 }
 
+function migrateMh2StudText(text: string): string {
+  return text
+    .replace(/28 espárragos/g, '22 espárragos')
+    .replace(/28 esp\./g, '22 esp.')
+    .replace(/1–28/g, '1–22')
+    .replace(/1-28/g, '1-22')
+    .replace(/1 al 28/g, '1 al 22')
+    .replace(/veintiocho/g, 'veintidós');
+}
+
 export function loadCierreT2307State(): CierreT2307State {
   if (typeof window === 'undefined') {
     return createInitialCierreT2307State();
@@ -983,6 +1019,52 @@ export function loadCierreT2307State(): CierreT2307State {
     if (!raw) return createInitialCierreT2307State();
     const parsed = JSON.parse(raw) as Partial<CierreT2307State>;
     const base = createInitialCierreT2307State();
+    if (parsed.version === 1) {
+      const mergedMinuta: MinutaData = parsed.minuta ? { ...base.minuta, ...parsed.minuta } : base.minuta;
+      const migratedMinuta: MinutaData = {
+        ...mergedMinuta,
+        contractRef:
+          mergedMinuta.contractRef === 'Mantenimiento Correctivo e Integral de Tanques — API 653 / API 650'
+            ? base.minuta.contractRef
+            : mergedMinuta.contractRef,
+        agenda: Array.isArray(mergedMinuta.agenda)
+          ? mergedMinuta.agenda.map(migrateMh2StudText)
+          : base.minuta.agenda,
+        sections: Array.isArray(mergedMinuta.sections)
+          ? mergedMinuta.sections.map((sec) => ({ ...sec, body: migrateMh2StudText(sec.body) }))
+          : base.minuta.sections,
+      };
+      const migratedChecklist =
+        Array.isArray(parsed.checklist) && parsed.checklist.length === base.checklist.length
+          ? parsed.checklist.map((item) => {
+              const baseItem = base.checklist.find((b) => b.id === item.id);
+              const next: DeliveryChecklistItem = {
+                ...item,
+                criteria: migrateMh2StudText(item.criteria),
+                measurement:
+                  item.id === 'chk-09' && item.measurement === '28 esp. B7/2H · ~4–5 hilos' && baseItem
+                    ? baseItem.measurement
+                    : migrateMh2StudText(item.measurement),
+                notes:
+                  item.id === 'chk-09' &&
+                  item.notes === 'Proyección uniforme verificada en FIG-12; caras paralelas y limpias.' &&
+                  baseItem
+                    ? baseItem.notes
+                    : migrateMh2StudText(item.notes),
+              };
+              return next;
+            })
+          : base.checklist;
+      return {
+        version: CIERRE_T2307_SCHEMA_VERSION,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : base.updatedAt,
+        minuta: migratedMinuta,
+        checklist: migratedChecklist,
+        drainReport: parsed.drainReport
+          ? { ...base.drainReport, ...parsed.drainReport }
+          : base.drainReport,
+      };
+    }
     if (parsed.version !== CIERRE_T2307_SCHEMA_VERSION) {
       return base;
     }

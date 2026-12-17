@@ -590,7 +590,7 @@ const REPORT_2026_12_17_PHOTOS: CorrectivePhotoWitness[] = [
     title: 'Manhole N° 2 (Ø 24") Abierto Previo a Inspección',
     location: 'Tanque T23-07 · Envolvente',
     description:
-      'Boca de visita N° 2 (Ø 24" · 28 espárragos) abierta y despejada para el recorrido de inspección conjunta con el Ing. Gustavo Fajardo.',
+      'Boca de visita N° 2 (Ø 24" · 22 espárragos) abierta y despejada para el recorrido de inspección conjunta con el Ing. Gustavo Fajardo.',
     capturedAt: '17/12/2026',
     dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_11.jpg'),
     width: 1080,
@@ -645,7 +645,7 @@ const REPORT_2026_12_17_PHOTOS: CorrectivePhotoWitness[] = [
     title: 'Montaje y Alineación Final — Manhole N° 2',
     location: 'Tanque T23-07 · Manhole N° 2',
     description:
-      'Colocación de la tapa del Manhole N° 2 (Ø 24" · 28 espárragos) tras la aprobación interna del drenaje de fondo.',
+      'Colocación de la tapa del Manhole N° 2 (Ø 24" · 22 espárragos) tras la aprobación interna del drenaje de fondo.',
     capturedAt: '17/12/2026',
     dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_16.jpg'),
     width: 607,
@@ -653,14 +653,36 @@ const REPORT_2026_12_17_PHOTOS: CorrectivePhotoWitness[] = [
   },
   {
     id: 'rep-20261217-f17',
-    title: 'Manhole N° 2 Cerrado y Numerado (1 al 28)',
+    title: 'Manhole N° 2 Cerrado y Numerado (1 al 22)',
     location: 'Tanque T23-07 · Manhole N° 2',
     description:
-      'Tapa ensamblada con numeración secuencial cruzada del 1 al 28 para el apriete escalonado (30%, 60%, 100%) y ronda circular.',
+      'Tapa ensamblada con numeración secuencial cruzada del 1 al 22 para el apriete escalonado (30%, 60%, 100%) y ronda circular.',
     capturedAt: '17/12/2026',
     dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_17.jpg'),
     width: 607,
     height: 1080,
+  },
+  {
+    id: 'rep-20261217-f18',
+    title: 'Plano Técnico — Espárrago Ø 3/4"-10 UNC × 4-1/2" (B7/2H)',
+    location: 'Tanque T23-07 · Manhole N° 2 (Req. ILE-00308)',
+    description:
+      'Especificación técnica del conjunto espárrago ASTM A193 Gr. B7 y 2 tuercas hex. pesadas ASTM A194 Gr. 2H (llave 1-1/4" / 31,75 mm) para Manhole 2 (22 espárragos en campo · Proy. 4600141942 · Ítem 1 · Req. 6 pzas.). Torques ASME PCC-1: 247 / 279 / 329 lbf-pie (K = 0,15 / 0,17 / 0,20).',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/plano_esparrago_3_4_b7_mh2.jpg'),
+    width: 1152,
+    height: 864,
+  },
+  {
+    id: 'rep-20261217-f19',
+    title: 'Plano Técnico — Espárrago Ø 16 mm (≈ 5/8"-11 UNC) × 4-1/2"',
+    location: 'Tanque T23-07 · Bridas / Manholes',
+    description:
+      'Especificación técnica del conjunto espárrago ASTM A193 Gr. B7 y 2 tuercas hex. pesadas ASTM A194 Gr. 2H (llave 1-1/16" / 27,0 mm) para bridas y manholes. Torques recomendados: 136 / 154 / 181 lbf-pie (K = 0,15 / 0,17 / 0,20).',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/plano_esparrago_16mm_5_8_b7.jpg'),
+    width: 1152,
+    height: 864,
   },
 ];
 
@@ -690,12 +712,12 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     keyProgressLabel: 'Estado Cierre T23-07:',
     keyProgressValue: 'Cerrado y Verificado (100%)',
     operationalSynthesis:
-      'La jornada inició con la charla preventiva SIHO, la apertura de permisos de trabajo y la organización de los frentes operativos. En el Tanque T23-07 se ejecutó el cierre del Manhole N° 1 (Ø 30"/36" · 42 espárragos) con empacadura nueva CNA, así como la verificación de concentricidad y paralelismo de bridas exteriores Ø 6" con regla metálica y el retorqueo de la válvula de drenaje de fondo. Posteriormente se realizó el recorrido de inspección conjunta con el Ing. Gustavo Fajardo (PDVSA) y el Ing. Miranda, determinándose que la tubería vertical interna del drenaje de fondo Ø 6" presentaba una altura inicial de ~2-1/2" (63,5 mm) desde el fondo del sumidero. Para cumplir el criterio h = 1·D, se ejecutó el corte en frío de un anillo excedente de ~3-1/2" (88,9 mm) sin aplicar soldadura, confirmándose con cinta métrica INGCO la altura final exacta de 6,00" (152,4 mm). Aprobado el interior, se cerró el Manhole N° 2 (Ø 24" · 28 espárragos) con empacadura verde CNA nueva, espárragos B7/2H centrados, numeración del 1 al 28 y apriete controlado según ASME PCC-1-2022 en tres fases cruzadas (30%, 60% y 100%) más una cuarta ronda circular correlativa al 100%. Se recogieron herramientas e insumos, culminando las actividades del T23-07 con 0 incidentes. En paralelo se mantuvo activo el frente de remoción de fibra de vidrio del Tanque T23-01, y quedó pendiente definir una alternativa logística para el movimiento de la batea por ausencia del operador de grúa.',
+      'La jornada inició con la charla preventiva SIHO, la apertura de permisos de trabajo y la organización de los frentes operativos. En el Tanque T23-07 se ejecutó el cierre del Manhole N° 1 (Ø 30"/36" · 42 espárragos) con empacadura nueva CNA, así como la verificación de concentricidad y paralelismo de bridas exteriores Ø 6" con regla metálica y el retorqueo de la válvula de drenaje de fondo. Posteriormente se realizó el recorrido de inspección conjunta con el Ing. Gustavo Fajardo (PDVSA) y el Ing. Miranda, determinándose que la tubería vertical interna del drenaje de fondo Ø 6" presentaba una altura inicial de ~2-1/2" (63,5 mm) desde el fondo del sumidero. Para cumplir el criterio h = 1·D, se ejecutó el corte en frío de un anillo excedente de ~3-1/2" (88,9 mm) sin aplicar soldadura, confirmándose con cinta métrica INGCO la altura final exacta de 6,00" (152,4 mm). Aprobado el interior, se cerró el Manhole N° 2 (Ø 24" · 22 espárragos) con empacadura verde CNA nueva, espárragos B7/2H centrados (Ø 3/4"-10 UNC × 4-1/2" · Req. ILE-00308 · Proy. 4600141942), numeración del 1 al 22 y apriete controlado según ASME PCC-1-2022 en tres fases cruzadas (30%, 60% y 100%) más una cuarta ronda circular correlativa al 100%. Se recogieron herramientas e insumos, culminando las actividades del T23-07 con 0 incidentes. En paralelo, el frente de remoción de fibra de vidrio del Tanque T23-01 llevó las líneas 2 y 3 al 95% (manteniendo la línea 4 al 60%), alcanzando ~86,9% de avance acumulado (766,97 / 882,89 m²; +6,9% vs. ~80,0% del 16/12/2026; 115,92 m² pendientes). Quedó pendiente definir una alternativa logística para el movimiento de la batea por ausencia del operador de grúa.',
     kpiHighlights: [
       {
         value: 'Cerrado',
         title: 'Tanque T23-07 (2 Manholes)',
-        subtitle: 'MH-1 (42 esp.) y MH-2 (28 esp.) · 0 incidentes',
+        subtitle: 'MH-1 (42 esp.) y MH-2 (22 esp.) · 0 incidentes',
         tone: 'ok',
       },
       {
@@ -760,9 +782,9 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
       {
         id: 'chr-20261217-6',
         timeRange: 'Tarde',
-        frontEquipment: 'Tanque T23-07\nManhole N° 2 (28 esp.)',
+        frontEquipment: 'Tanque T23-07\nManhole N° 2 (22 esp.)',
         description:
-          'Montaje de empacadura nueva CNA verde, centrado de 28 espárragos B7/2H, numeración secuencial del 1 al 28 y apriete controlado en tres fases cruzadas (30%, 60% y 100% del torque nominal) más ronda circular correlativa final al 100%.',
+          'Montaje de empacadura nueva CNA verde, centrado de 22 espárragos B7/2H (Ø 3/4"-10 UNC × 4-1/2"), numeración secuencial del 1 al 22 y apriete controlado en tres fases cruzadas (30%, 60% y 100% del torque nominal) más ronda circular correlativa final al 100%.',
         statusAdvance: 'Torqueado\n4 Rondas OK',
         statusTone: 'ok',
       },
@@ -771,8 +793,8 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
         timeRange: 'Jornada',
         frontEquipment: 'Tanque T23-01 /\nLogística Batea',
         description:
-          'Continuidad operativa del frente de remoción de fibra de vidrio en el Tanque T23-01 sin detenciones. En logística externa quedó pendiente reprogramar el movimiento de la batea por inasistencia del operador de grúa.',
-        statusAdvance: 'T23-01 Activo\nGrúa Pend.',
+          'Continuidad operativa de remoción de fibra de vidrio en el Tanque T23-01: líneas 2 y 3 elevadas al 95% (línea 4 al 60%), logrando ~86,9% acumulado (766,97 / 882,89 m²; 115,92 m² pendientes). En logística externa quedó pendiente reprogramar el movimiento de la batea por inasistencia del operador de grúa.',
+        statusAdvance: 'T23-01 ~86,9%\nGrúa Pend.',
         statusTone: 'progress',
       },
       {
@@ -806,8 +828,8 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
         {
           item: 'C03',
           component: 'Manhole N° 2 (envolvente)',
-          specification: 'Ø 24" · 28 espárragos B7/2H · CNA nueva',
-          conditionAction: 'Numerado 1–28; torqueado 30/60/100% cruzado + Fase 4 circular (en video).',
+          specification: 'Ø 24" · 22 espárragos B7/2H · 3/4"-10 UNC × 4-1/2" · CNA',
+          conditionAction: 'Numerado 1–22; torqueado 30/60/100% cruzado + Fase 4 circular. Plano anexo (Req. ILE-00308 · Proy. 4600141942).',
         },
         {
           item: 'C04',
@@ -824,14 +846,20 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
         {
           item: 'C06',
           component: 'Frente Tanque T23-01',
-          specification: 'Remoción de fibra de vidrio',
-          conditionAction: 'Frente activo en paralelo durante la jornada.',
+          specification: 'Fibra: ~86,9% (766,97 / 882,89 m²)',
+          conditionAction: 'Líneas 2 y 3 al 95% (L4 al 60%); pendiente 115,92 m² (13,1%). 9 Big-Bags llenos.',
         },
         {
           item: 'C07',
           component: 'Logística de batea',
           specification: 'Requiere operador de grúa',
           conditionAction: 'Pendiente por ausencia de operador; se evalúa alternativa.',
+        },
+        {
+          item: 'C08',
+          component: 'Plano tornillería auxiliar',
+          specification: 'Ø 16 mm (≈ 5/8"-11 UNC) × 4-1/2" B7/2H',
+          conditionAction: 'Anexado para bridas/manholes (llave 1-1/16" · ref. 136–181 lbf-pie).',
         },
       ],
     },
@@ -867,17 +895,17 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
       },
       {
         item: '05',
-        activity: 'Cierre y Torqueo Manhole N° 2 (Ø 24" · 28 espárragos)',
-        description: 'Empacadura nueva CNA verde, numeración 1–28 y apriete 30/60/100% cruzado más ronda circular correlativa.',
+        activity: 'Cierre y Torqueo Manhole N° 2 (Ø 24" · 22 espárragos)',
+        description: 'Empacadura nueva CNA verde, numeración 1–22 y apriete 30/60/100% cruzado más ronda circular correlativa (plano Ø 3/4"-10 UNC anexo).',
         statusLabel: 'Completado (4 rondas)',
         progressPct: 100,
       },
       {
         item: '06',
-        activity: 'Continuidad Frente T23-01 y Logística Batea',
-        description: 'Frente de remoción de fibra en T23-01 activo; logística de batea pendiente por operador de grúa.',
-        statusLabel: 'En curso / Pendiente',
-        progressPct: 80,
+        activity: 'Remoción de Fibra T23-01 (~86,9%) y Logística Batea',
+        description: 'Líneas 2 y 3 al 95% (766,97 / 882,89 m²; 115,92 m² pendientes); logística de batea pendiente por operador de grúa.',
+        statusLabel: '~86,9% / Grúa Pend.',
+        progressPct: 87,
       },
       {
         item: '07',
@@ -891,7 +919,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     fieldEvidence: {
       front: 'Planta Guatire — Tanque T23-07 (Cierre y Entrega) y Tanque T23-01',
       observedActivity:
-        'Inspección conjunta con el Ing. Gustavo Fajardo, ajuste del drenaje de fondo Ø 6" de ~2-1/2" a 6,00" (152,4 mm), cierre de Manholes N° 1 (42 esp.) y N° 2 (28 esp.) con empacaduras CNA nuevas, apriete controlado en 3 fases cruzadas (30/60/100%) más pase circular, alineación de bridas Ø 6" y continuidad del frente T23-01.',
+        'Inspección conjunta con el Ing. Gustavo Fajardo, ajuste del drenaje de fondo Ø 6" de ~2-1/2" a 6,00" (152,4 mm), cierre de Manholes N° 1 (42 esp.) y N° 2 (22 esp.) con empacaduras CNA nuevas, apriete controlado en 3 fases cruzadas (30/60/100%) más pase circular, alineación de bridas Ø 6", planos técnicos de espárragos B7/2H (3/4" y 16 mm) y avance de remoción de fibra en T23-01 al ~86,9% (líneas 2 y 3 al 95%).',
       sihoConditions:
         'Charla preventiva diaria SIHO, permisos de trabajo vigentes, EPP completo, control seguro de acceso al sumidero y 0 incidentes durante la jornada.',
       recordDateLabel: '17/12/2026',
@@ -900,7 +928,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     photoWitnesses: REPORT_2026_12_17_PHOTOS,
     pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_17_12_2026_SGM.pdf',
     isOfficialSeed: true,
-    seedVersion: 1,
+    seedVersion: 2,
     createdAt: '2026-12-17T20:15:00.000Z',
     updatedAt: '2026-12-17T20:15:00.000Z',
   },

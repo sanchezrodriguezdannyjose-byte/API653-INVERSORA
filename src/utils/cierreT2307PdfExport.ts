@@ -3,6 +3,7 @@ import { autoTable } from 'jspdf-autotable';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import {
   CIERRE_PHOTO_GALLERY,
+  CIERRE_STUD_SPEC_DRAWINGS,
   CierreT2307State,
   ChecklistStatus,
   CommitmentStatus,
@@ -238,10 +239,83 @@ function statusColorsCommitment(status: CommitmentStatus): {
   return { fill: [254, 243, 199], text: [146, 64, 14] };
 }
 
+function drawStudSpecDrawingsSection(
+  doc: jsPDF,
+  startY: number,
+  headingLabel: string,
+  photoMap: Record<string, LoadedPdfPhoto>,
+  onNewPage: () => number
+): number {
+  const drawings = CIERRE_STUD_SPEC_DRAWINGS;
+  const loadedAny = drawings.some((d) => Boolean(photoMap[d.id]));
+  if (!loadedAny) return startY;
+
+  const gapX = 4;
+  const cols = 2;
+  const cellW = (USABLE_W - gapX * (cols - 1)) / cols;
+  const imgH = 68;
+  const cellH = imgH + 17;
+  const needed = 8 + cellH + 5;
+
+  let y = ensureSpace(doc, startY, needed, onNewPage);
+  y = drawSectionHeading(doc, y, headingLabel);
+
+  drawings.forEach((dr, idx) => {
+    const cx = MARGIN_X + idx * (cellW + gapX);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...BORDER);
+    doc.setLineWidth(0.25);
+    doc.rect(cx, y, cellW, cellH, 'FD');
+
+    const loaded = photoMap[dr.id];
+    if (loaded && loaded.dataUrl && loaded.width > 0 && loaded.height > 0) {
+      const boxW = cellW - 2.4;
+      const boxH = imgH - 2;
+      const ratio = loaded.width / loaded.height;
+      let drawW = boxW;
+      let drawH = boxH;
+      if (ratio > boxW / boxH) {
+        drawH = boxW / ratio;
+      } else {
+        drawW = boxH * ratio;
+      }
+      const ix = cx + (cellW - drawW) / 2;
+      const iy = y + 1 + (boxH - drawH) / 2;
+      doc.addImage(loaded.dataUrl, 'JPEG', ix, iy, drawW, drawH);
+    }
+
+    doc.setFillColor(...BG_SOFT);
+    doc.setDrawColor(...BORDER);
+    doc.setLineWidth(0.2);
+    doc.line(cx, y + imgH, cx + cellW, y + imgH);
+    doc.rect(cx + 0.1, y + imgH + 0.1, cellW - 0.2, cellH - imgH - 0.2, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...NAVY);
+    doc.text(
+      clean(`${dr.code} | ${dr.title}`),
+      cx + 2,
+      y + imgH + 4.0,
+      { maxWidth: cellW - 4 }
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.75);
+    doc.setTextColor(...SLATE_700);
+    const capLines = doc.splitTextToSize(clean(dr.caption), cellW - 4) as string[];
+    doc.text(capLines.slice(0, 3), cx + 2, y + imgH + 7.4);
+  });
+
+  return y + cellH + 5;
+}
+
 // ============================================================================
 // 1. MINUTA DE CIERRE CONJUNTA
 // ============================================================================
-export function buildMinutaCierreT2307PdfDoc(state: CierreT2307State): jsPDF {
+export function buildMinutaCierreT2307PdfDoc(
+  state: CierreT2307State,
+  photoMap: Record<string, LoadedPdfPhoto> = {}
+): jsPDF {
   const { minuta } = state;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const renderHeader = () =>
@@ -389,13 +463,30 @@ export function buildMinutaCierreT2307PdfDoc(state: CierreT2307State): jsPDF {
   doc.text(remLines, MARGIN_X + 3, y + 8);
   y += remH + 5;
 
+  y = drawStudSpecDrawingsSection(
+    doc,
+    y,
+    'ANEXO: PLANOS DE ESPECIFICACION TECNICA DE ESPARRAGOS (B7/2H)',
+    photoMap,
+    renderHeader
+  );
+
   drawSignatureGrid(doc, y, minuta.signatures, renderHeader);
   drawFooters(doc, minuta.documentCode, 'Minuta de Cierre Tanque T-23-07');
   return doc;
 }
 
-export function exportMinutaCierreT2307Pdf(state: CierreT2307State): void {
-  const doc = buildMinutaCierreT2307PdfDoc(state);
+export async function exportMinutaCierreT2307Pdf(state: CierreT2307State): Promise<void> {
+  const photoMap: Record<string, LoadedPdfPhoto> = {};
+  await Promise.all(
+    CIERRE_STUD_SPEC_DRAWINGS.map(async (dr) => {
+      const loaded = await loadResizedJpegDataUrl(dr.imageUrl, 960, 0.85);
+      if (loaded) {
+        photoMap[dr.id] = loaded;
+      }
+    })
+  );
+  const doc = buildMinutaCierreT2307PdfDoc(state, photoMap);
   doc.save(`MINUTA_CIERRE_T23-07_${state.minuta.dateYmd}.pdf`);
 }
 
@@ -921,6 +1012,14 @@ export function buildInformeDrenajeT2307PdfDoc(
     y += Math.ceil(keyPhotos.length / cols) * (cellH + gapY) + 4;
   }
 
+  y = drawStudSpecDrawingsSection(
+    doc,
+    y,
+    '9. PLANOS DE ESPECIFICACION TECNICA DE TORNILLERIA (B7/2H)',
+    photoMap,
+    renderHeader
+  );
+
   drawSignatureGrid(doc, y, state.minuta.signatures, renderHeader);
   drawFooters(doc, drainReport.documentCode, 'Informe Tecnico Ajuste Drenaje de Fondo T-23-07');
   return doc;
@@ -931,14 +1030,20 @@ export async function exportInformeDrenajeT2307Pdf(state: CierreT2307State): Pro
     ['ph-04', 'ph-05', 'ph-12', 'ph-13', 'ph-14', 'ph-17'].includes(p.id)
   );
   const photoMap: Record<string, LoadedPdfPhoto> = {};
-  await Promise.all(
-    keyPhotos.map(async (ph) => {
+  await Promise.all([
+    ...keyPhotos.map(async (ph) => {
       const loaded = await loadResizedJpegDataUrl(ph.imageUrl, 640, 0.8);
       if (loaded) {
         photoMap[ph.id] = loaded;
       }
-    })
-  );
+    }),
+    ...CIERRE_STUD_SPEC_DRAWINGS.map(async (dr) => {
+      const loaded = await loadResizedJpegDataUrl(dr.imageUrl, 960, 0.85);
+      if (loaded) {
+        photoMap[dr.id] = loaded;
+      }
+    }),
+  ]);
   const doc = buildInformeDrenajeT2307PdfDoc(state, photoMap);
   doc.save(`INFORME_DRENAJE_FONDO_T23-07_${state.drainReport.dateYmd}.pdf`);
 }

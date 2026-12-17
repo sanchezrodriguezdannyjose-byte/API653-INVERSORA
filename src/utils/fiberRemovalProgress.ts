@@ -1,7 +1,8 @@
 export type FiberLaneDirection = 'south_to_north' | 'north_to_south';
 export type FiberDiagramTheme = 'estudio' | 'plano';
 
-export const FIBER_REMOVAL_STORAGE_KEY = 'sgm_api653_fiber_removal_t2301_v2';
+export const FIBER_REMOVAL_STORAGE_KEY = 'sgm_api653_fiber_removal_t2301_v3';
+const LEGACY_FIBER_REMOVAL_STORAGE_KEY_V2 = 'sgm_api653_fiber_removal_t2301_v2';
 const LEGACY_FIBER_REMOVAL_STORAGE_KEY_V1 = 'sgm_api653_fiber_removal_t2301_v1';
 
 export const T2301_DEFAULT_DIAMETER_M = 33.528;
@@ -9,7 +10,7 @@ export const T2301_DEFAULT_CENTER_BAND_M = 7.0;
 export const T2301_REFERENCE_CENTER_BAND_M = 14.0;
 export const T2301_DEFAULT_LANE_COUNT = 5;
 export const T2301_DEFAULT_BIG_BAGS = 9;
-export const T2301_DEFAULT_LANE_PCTS: readonly number[] = [0, 0, 60, 60, 0];
+export const T2301_DEFAULT_LANE_PCTS: readonly number[] = [0, 95, 95, 60, 0];
 
 export interface FiberRemovalState {
   tankCode: string;
@@ -261,14 +262,14 @@ export function formatBandWidthEs(value: number): string {
 }
 
 export function formatYmdToEsDate(ymd: string): string {
-  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '16/12/2026';
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '17/12/2026';
   const [y, m, d] = ymd.split('-');
   return `${d}/${m}/${y}`;
 }
 
 export function createDefaultFiberRemovalState(todayYmd?: string): FiberRemovalState {
   const safeDate =
-    todayYmd && /^\d{4}-\d{2}-\d{2}$/.test(todayYmd) ? todayYmd : '2026-12-16';
+    todayYmd && /^\d{4}-\d{2}-\d{2}$/.test(todayYmd) ? todayYmd : '2026-12-17';
   return {
     tankCode: 'T23-01',
     diameterM: T2301_DEFAULT_DIAMETER_M,
@@ -290,8 +291,53 @@ export function loadFiberRemovalState(todayYmd?: string): FiberRemovalState {
   const fallback = createDefaultFiberRemovalState(todayYmd);
   if (typeof window === 'undefined') return fallback;
   try {
-    const rawV2 = window.localStorage.getItem(FIBER_REMOVAL_STORAGE_KEY);
-    if (!rawV2) {
+    const rawV3 = window.localStorage.getItem(FIBER_REMOVAL_STORAGE_KEY);
+    if (!rawV3) {
+      const rawV2 = window.localStorage.getItem(LEGACY_FIBER_REMOVAL_STORAGE_KEY_V2);
+      if (rawV2) {
+        const legacyV2 = JSON.parse(rawV2) as Partial<FiberRemovalState>;
+        const legacyLanes = Array.from({ length: 5 }, (_, idx) => {
+          const candidate = Array.isArray(legacyV2.lanePcts) ? Number(legacyV2.lanePcts[idx]) : NaN;
+          return Number.isFinite(candidate)
+            ? clamp(Math.round(candidate * 10) / 10, 0, 100)
+            : fallback.lanePcts[idx];
+        });
+        // Migrate lines 2 & 3 (indices 1 & 2) to 95% on v2 -> v3 upgrade while preserving user preferences
+        const migratedLanes = [...legacyLanes];
+        migratedLanes[1] = Math.max(95, migratedLanes[1]);
+        migratedLanes[2] = Math.max(95, migratedLanes[2]);
+        const legacyDate =
+          typeof legacyV2.reportDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(legacyV2.reportDate)
+            ? legacyV2.reportDate
+            : fallback.reportDate;
+        const diameterM = clamp(Number(legacyV2.diameterM ?? fallback.diameterM), 5, 80);
+        const centerBandWidthM = clamp(
+          Number(legacyV2.centerBandWidthM ?? fallback.centerBandWidthM),
+          2,
+          diameterM - 1
+        );
+        return {
+          ...fallback,
+          tankCode:
+            typeof legacyV2.tankCode === 'string' && legacyV2.tankCode.trim()
+              ? legacyV2.tankCode.trim()
+              : fallback.tankCode,
+          diameterM,
+          centerBandWidthM,
+          lanePcts: migratedLanes,
+          leftWingPct: clamp(Number(legacyV2.leftWingPct ?? fallback.leftWingPct), 0, 100),
+          rightWingPct: clamp(Number(legacyV2.rightWingPct ?? fallback.rightWingPct), 0, 100),
+          direction: legacyV2.direction === 'north_to_south' ? 'north_to_south' : 'south_to_north',
+          bigBagsFilled: Math.max(
+            0,
+            Math.round(Number(legacyV2.bigBagsFilled ?? fallback.bigBagsFilled) * 4) / 4
+          ),
+          reportDate: legacyDate <= '2026-12-16' ? '2026-12-17' : legacyDate,
+          showColumns: Boolean(legacyV2.showColumns),
+          showMidlineCallout: legacyV2.showMidlineCallout !== false,
+          visualTheme: legacyV2.visualTheme === 'plano' ? 'plano' : 'estudio',
+        };
+      }
       const rawV1 = window.localStorage.getItem(LEGACY_FIBER_REMOVAL_STORAGE_KEY_V1);
       if (!rawV1) return fallback;
       const legacy = JSON.parse(rawV1) as Partial<FiberRemovalState>;
@@ -302,16 +348,13 @@ export function loadFiberRemovalState(todayYmd?: string): FiberRemovalState {
           0,
           Math.round(Number(legacy.bigBagsFilled ?? fallback.bigBagsFilled) * 4) / 4
         ),
-        reportDate:
-          typeof legacy.reportDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(legacy.reportDate)
-            ? legacy.reportDate
-            : fallback.reportDate,
+        reportDate: fallback.reportDate,
         showColumns: Boolean(legacy.showColumns),
         showMidlineCallout: legacy.showMidlineCallout !== false,
         visualTheme: legacy.visualTheme === 'plano' ? 'plano' : 'estudio',
       };
     }
-    const parsed = JSON.parse(rawV2) as Partial<FiberRemovalState>;
+    const parsed = JSON.parse(rawV3) as Partial<FiberRemovalState>;
     const laneCount = 5;
     const lanePcts = Array.from({ length: laneCount }, (_, idx) => {
       const candidate = Array.isArray(parsed.lanePcts) ? Number(parsed.lanePcts[idx]) : NaN;

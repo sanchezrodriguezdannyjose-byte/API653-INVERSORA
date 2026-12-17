@@ -112,14 +112,14 @@ export function T2301FiberRemovalProgressView({
   const handleResetDefaults = () => {
     setState(createDefaultFiberRemovalState(todayYmd));
     setSelectedLaneIdx(null);
-    showNotice('Diagrama restaurado al valor base (~80,0% y 9 Big-Bags llenos).');
+    showNotice('Diagrama restaurado al valor base (~86,9% y 9 Big-Bags llenos).');
   };
 
-  const handleApply34Preset = (pct: number) => {
+  const handleApply23Preset = (pct: number) => {
     setState((prev) => {
       const next = [...prev.lanePcts];
+      next[1] = pct;
       next[2] = pct;
-      next[3] = pct;
       return { ...prev, lanePcts: next };
     });
   };
@@ -486,7 +486,7 @@ export function T2301FiberRemovalProgressView({
                 <div className="space-y-1 text-xs leading-relaxed text-slate-600">
                   <p className="font-semibold text-slate-900">Ajuste aplicado</p>
                   <p>
-                    Se omitió el bloque amarillo anterior y se ajustó la franja central a 7,00 m (5 partes iguales) con F3 y F4 al 60% integradas en verde (~80,0% acumulado y 9 Big-Bags llenos).
+                    Se omitió el bloque amarillo anterior y se ajustó la franja central a 7,00 m (5 partes iguales) con F2 y F3 al 95% y F4 al 60% integradas en verde (~86,9% acumulado y 9 Big-Bags llenos).
                   </p>
                 </div>
               </div>
@@ -561,8 +561,8 @@ export function T2301FiberRemovalProgressView({
                 aria-label="Proporción rápida de franja central"
               >
                 {[
-                  { width: T2301_DEFAULT_CENTER_BAND_M, label: 'Base ~80% (7 m)' },
-                  { width: T2301_REFERENCE_CENTER_BAND_M, label: 'Ref. 14 m (~61%)' },
+                  { width: T2301_DEFAULT_CENTER_BAND_M, label: 'Base ~86,9% (7 m)' },
+                  { width: T2301_REFERENCE_CENTER_BAND_M, label: 'Ref. 14 m (~74,7%)' },
                 ].map((opt) => {
                   const active = Math.abs(state.centerBandWidthM - opt.width) < 0.05;
                   return (
@@ -673,10 +673,10 @@ export function T2301FiberRemovalProgressView({
               </div>
               <button
                 type="button"
-                onClick={() => handleApply34Preset(60)}
+                onClick={() => handleApply23Preset(95)}
                 className="whitespace-nowrap text-[11px] font-medium text-emerald-800 hover:underline"
               >
-                F3 y F4 al 60%
+                F2 y F3 al 95%
               </button>
             </div>
 

@@ -2572,7 +2572,7 @@ function AppWorkspace() {
       group: 'ingenieria',
       title: 'Avance Fibra T23-01',
       subtitle: 'Piso circular · 5 franjas × 1,4 m',
-      meta: '~80,0% · 9 Big-Bags',
+      meta: '~86,9% · 9 Big-Bags',
       icon: <Layers className="h-7 w-7" />,
       windowIcon: <Layers className="h-5 w-5" />,
       windowSubtitle:

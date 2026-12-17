@@ -21,6 +21,7 @@ import {
 import { INSTITUTIONAL_META, withBaseUrl } from '../../data/activitiesData';
 import {
   CIERRE_PHOTO_GALLERY,
+  CIERRE_STUD_SPEC_DRAWINGS,
   ChecklistCategory,
   ChecklistStatus,
   CierreT2307State,
@@ -82,6 +83,7 @@ const PHOTO_STAGES: Array<'Todas' | DrainPhotoEvidence['stage']> = [
   'Verificación',
   'Bridas y Válvulas',
   'Manholes',
+  'Planos Técnicos',
 ];
 
 function checklistStatusClass(status: ChecklistStatus): string {
@@ -285,7 +287,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
     setExportingPdf(true);
     try {
       if (activeTab === 'minuta') {
-        exportMinutaCierreT2307Pdf(state);
+        await exportMinutaCierreT2307Pdf(state);
       } else if (activeTab === 'checklist') {
         exportChecklistCierreT2307Pdf(state);
       } else {
@@ -878,6 +880,54 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             />
           </div>
 
+          {/* Technical stud-bolt specification drawings */}
+          <div className="space-y-2.5 pt-2 border-t border-slate-200">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#0F3D56]">
+                Planos de especificación técnica de tornillería (B7/2H)
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                Anexos al PDF · clic para ampliar
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {CIERRE_STUD_SPEC_DRAWINGS.map((drawing) => {
+                const url = withBaseUrl(drawing.imageUrl);
+                const failed = Boolean(failedImages[drawing.id]);
+                return (
+                  <button
+                    key={drawing.id}
+                    type="button"
+                    onClick={() => setLightboxPhoto(drawing)}
+                    className="group text-left rounded-lg border border-slate-200 bg-white overflow-hidden hover:border-[#0284C7] transition-colors cursor-pointer flex flex-col"
+                  >
+                    <div className="aspect-[4/3] w-full bg-white border-b border-slate-200 p-1.5 flex items-center justify-center overflow-hidden">
+                      {failed ? (
+                        <div className="text-xs text-slate-500 px-3 text-center">{drawing.title}</div>
+                      ) : (
+                        <img
+                          src={url}
+                          alt={drawing.title}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={() => markImageFailed(drawing.id)}
+                          className="w-full h-full object-contain group-hover:scale-[1.01] transition-transform duration-200"
+                        />
+                      )}
+                    </div>
+                    <div className="p-3 space-y-1 bg-slate-50/70">
+                      <p className="text-[11px] font-mono text-slate-500">
+                        {drawing.code} · {drawing.id === 'ph-18' ? 'Req. ILE-00308 · Manhole 2' : 'Bridas / Manholes'}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-900 leading-snug">{drawing.title}</p>
+                      <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">{drawing.caption}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* 4-column signature strip */}
           <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {state.minuta.signatures.map((sig) => (
@@ -1257,7 +1307,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
           <div className="space-y-3 pt-2 border-t border-slate-200">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <h3 className="text-sm font-semibold text-[#0F3D56]">
-                8. Galería fotográfica de campo ({filteredPhotos.length} de {CIERRE_PHOTO_GALLERY.length})
+                8. Galería fotográfica y planos técnicos ({filteredPhotos.length} de {CIERRE_PHOTO_GALLERY.length})
               </h3>
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
                 {PHOTO_STAGES.map((stage) => (
@@ -1281,6 +1331,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               {filteredPhotos.map((photo) => {
                 const url = withBaseUrl(photo.imageUrl);
                 const failed = Boolean(failedImages[photo.id]);
+                const isDrawing = photo.stage === 'Planos Técnicos';
                 return (
                   <button
                     key={photo.id}
@@ -1288,7 +1339,11 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                     onClick={() => setLightboxPhoto(photo)}
                     className="group text-left rounded-lg border border-slate-200 bg-white overflow-hidden hover:border-[#0284C7] transition-colors cursor-pointer flex flex-col"
                   >
-                    <div className="aspect-[4/3] w-full bg-slate-100 overflow-hidden flex items-center justify-center">
+                    <div
+                      className={`aspect-[4/3] w-full overflow-hidden flex items-center justify-center ${
+                        isDrawing ? 'bg-white p-1 border-b border-slate-100' : 'bg-slate-100'
+                      }`}
+                    >
                       {failed ? (
                         <div className="text-xs text-slate-500 px-3 text-center">{photo.title}</div>
                       ) : (
@@ -1298,7 +1353,9 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                           loading="lazy"
                           referrerPolicy="no-referrer"
                           onError={() => markImageFailed(photo.id)}
-                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                          className={`w-full h-full group-hover:scale-[1.02] transition-transform duration-200 ${
+                            isDrawing ? 'object-contain' : 'object-cover'
+                          }`}
                         />
                       )}
                     </div>
@@ -1505,7 +1562,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                   Clips originales de la jornada (4 videos únicos · fuente HD)
                 </h3>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Registro completo de las cuatro fases de torqueo del Manhole N° 2 (Ø 24&quot; · 28 espárragos). Las 3 copias duplicadas en baja resolución enviadas por WhatsApp se omitieron conservando la mejor versión de cada clip.
+                  Registro completo de las cuatro fases de torqueo del Manhole N° 2 (Ø 24&quot; · 22 espárragos). Las 3 copias duplicadas en baja resolución enviadas por WhatsApp se omitieron conservando la mejor versión de cada clip.
                 </p>
               </div>
             </div>
@@ -1725,7 +1782,11 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="bg-slate-950 flex-1 overflow-auto flex items-center justify-center p-2">
+            <div
+              className={`flex-1 overflow-auto flex items-center justify-center p-2 ${
+                lightboxPhoto.stage === 'Planos Técnicos' ? 'bg-white' : 'bg-slate-950'
+              }`}
+            >
               <img
                 src={withBaseUrl(lightboxPhoto.imageUrl)}
                 alt={lightboxPhoto.title}

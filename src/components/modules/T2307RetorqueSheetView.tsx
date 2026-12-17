@@ -31,6 +31,7 @@ import {
   FindingSeverity,
   JointExecutionStatus,
   T2307_PHOTO_EVIDENCE,
+  T2307_SPEC_DRAWINGS,
   T2307_TANK_SPEC,
   T2307JointRow,
   T2307SheetState,
@@ -80,7 +81,9 @@ const CATEGORY_ORDER: AssemblyCategory[] = [
 ];
 
 const ALL_ASSEMBLIES = Object.values(FLANGE_ASSEMBLY_MAP);
-const EVIDENCE_MAP = Object.fromEntries(T2307_PHOTO_EVIDENCE.map((ev) => [ev.id, ev]));
+const EVIDENCE_MAP = Object.fromEntries(
+  [...T2307_PHOTO_EVIDENCE, ...T2307_SPEC_DRAWINGS].map((ev) => [ev.id, ev])
+);
 
 const QUICK_FINDINGS = [
   {
@@ -1260,6 +1263,54 @@ export function T2307RetorqueSheetView({
               </div>
             ))}
           </div>
+
+          <div className="mt-5 pt-4 border-t border-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F3D56]">
+                Planos de especificación técnica de espárragos (B7/2H)
+              </h4>
+              <span className="text-xs text-slate-500">
+                2 planos anexos al PDF · clic para ampliar
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {T2307_SPEC_DRAWINGS.map((dr) => (
+                <div
+                  key={dr.id}
+                  className="border border-slate-200 rounded-lg overflow-hidden bg-white flex flex-col"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openEvidence(dr.id)}
+                    className="relative aspect-[4/3] w-full bg-white border-b border-slate-200 p-2 overflow-hidden group cursor-pointer block text-left"
+                  >
+                    <img
+                      src={withBaseUrl(dr.imageUrl)}
+                      alt={`${dr.itemRange} — ${dr.title}`}
+                      className="w-full h-full object-contain group-hover:scale-[1.01] transition-transform duration-200"
+                      loading="lazy"
+                    />
+                    <div className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-[#0F3D56]/90 text-white rounded">
+                      {dr.itemRange}
+                    </div>
+                    <div className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-white/95 text-slate-800 border border-slate-200 rounded">
+                      <Camera className="h-3 w-3" />
+                      Ver plano
+                    </div>
+                  </button>
+                  <div className="p-3 bg-slate-50/70 space-y-1">
+                    <h5 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                      {dr.title}
+                    </h5>
+                    <p className="text-[11px] text-slate-500">{dr.subtitle}</p>
+                    <p className="text-[11px] font-mono text-slate-700 leading-snug">
+                      {dr.castingRead}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* 3. Pre-Closure Checklist */}
@@ -1455,7 +1506,13 @@ export function T2307RetorqueSheetView({
                 </div>
               )}
 
-              <div className="bg-slate-950 rounded-md overflow-hidden flex items-center justify-center">
+              <div
+                className={`rounded-md overflow-hidden flex items-center justify-center ${
+                  activeEvidence.id.startsWith('spec_')
+                    ? 'bg-white border border-slate-200 p-2'
+                    : 'bg-slate-950'
+                }`}
+              >
                 {lightboxMediaMode === 'video' && activeEvidence.videoUrl ? (
                   <video
                     controls

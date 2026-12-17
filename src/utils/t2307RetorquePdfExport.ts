@@ -9,6 +9,7 @@ import {
   FindingSeverity,
   T2307_PHOTO_EVIDENCE,
   T2307_REFERENCE_SIZES,
+  T2307_SPEC_DRAWINGS,
   T2307_TANK_SPEC,
   T2307JointRow,
   T2307SheetState,
@@ -1212,6 +1213,110 @@ export function buildT2307RetorquePdfDoc(
     doc.text(wrapped.slice(0, maxLinesFit), MARGIN_X + 3.0, notesBoxY + 4.4);
   }
 
+  /* ===================== PAGE 4: TECHNICAL STUD-BOLT SPEC DRAWINGS ===================== */
+  const hasAnyDrawing = T2307_SPEC_DRAWINGS.some((dr) => Boolean(photoMap[dr.id]));
+  if (hasAnyDrawing) {
+    doc.addPage();
+    drawPageHeader(
+      doc,
+      'ANEXO: PLANOS DE ESPECIFICACION TECNICA DE ESPARRAGOS - T-23-07',
+      'ESPECIFICACION ASTM A193 GR. B7 / A194 GR. 2H | PROYECTO 4600141942 | REQ. ILE-00308',
+      state
+    );
+    drawSectionHeading(
+      doc,
+      24.0,
+      'PLANOS DE ESPECIFICACION TECNICA DE TORNILLERIA (MANHOLE 2, BRIDAS Y VALVULAS)'
+    );
+
+    const dGap = 5.0;
+    const dCardW = (USABLE_W - dGap) / 2;
+    const dCardY = 31.0;
+    const dCardH = 166.0;
+    const dHdrH = 7.0;
+    const dImgH = 96.0;
+
+    T2307_SPEC_DRAWINGS.slice(0, 2).forEach((dr, idx) => {
+      const cx = MARGIN_X + idx * (dCardW + dGap);
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(0.25);
+      doc.rect(cx, dCardY, dCardW, dCardH, 'FD');
+
+      doc.setFillColor(...NAVY);
+      doc.rect(cx, dCardY, dCardW, dHdrH, 'F');
+      doc.setFillColor(...SKY);
+      doc.rect(cx, dCardY + dHdrH - 0.8, dCardW, 0.8, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.6);
+      doc.text(clean(`${dr.itemRange} | ${dr.title}`), cx + 2.5, dCardY + 4.4, {
+        maxWidth: dCardW - 5,
+      });
+
+      const imgBoxY = dCardY + dHdrH + 1.5;
+      const boxW = dCardW - 3.6;
+      const boxH = dImgH - 2.0;
+      const loaded = photoMap[dr.id];
+      if (loaded && loaded.dataUrl && loaded.width > 0 && loaded.height > 0) {
+        const imgRatio = loaded.width / loaded.height;
+        let drawW = boxW;
+        let drawH = boxH;
+        if (imgRatio > boxW / boxH) {
+          drawH = boxW / imgRatio;
+        } else {
+          drawW = boxH * imgRatio;
+        }
+        const dx = cx + (dCardW - drawW) / 2;
+        const dy = imgBoxY + (boxH - drawH) / 2;
+        try {
+          doc.addImage(loaded.dataUrl, 'JPEG', dx, dy, drawW, drawH, undefined, 'MEDIUM');
+        } catch {
+          // Leave clean box on decode error
+        }
+      }
+
+      const infoY = dCardY + dHdrH + dImgH + 1.0;
+      doc.setFillColor(...BG_SOFT);
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(0.2);
+      doc.rect(cx + 0.1, infoY, dCardW - 0.2, dCardH - dHdrH - dImgH - 1.1, 'F');
+      doc.line(cx, infoY, cx + dCardW, infoY);
+
+      let ty = infoY + 4.6;
+      const tw = dCardW - 6.0;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.3);
+      doc.setTextColor(...NAVY);
+      const subLines = doc.splitTextToSize(clean(`${dr.subtitle} | ${dr.timestampLabel}`), tw) as string[];
+      doc.text(subLines.slice(0, 2), cx + 3.0, ty);
+      ty += Math.min(2, subLines.length) * 3.0 + 1.6;
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.9);
+      doc.setTextColor(...SLATE_700);
+      const castLines = doc.splitTextToSize(clean(dr.castingRead), tw) as string[];
+      doc.text(castLines.slice(0, 2), cx + 3.0, ty);
+      ty += Math.min(2, castLines.length) * 2.8 + 2.0;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.9);
+      doc.setTextColor(...SLATE_900);
+      for (const f of dr.findings) {
+        const fLines = doc.splitTextToSize(clean(`- ${f}`), tw) as string[];
+        doc.text(fLines, cx + 3.0, ty);
+        ty += fLines.length * 2.85 + 1.2;
+      }
+
+      ty = Math.max(ty + 1.0, dCardY + dCardH - 13.0);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.8);
+      doc.setTextColor(...NAVY);
+      const actLines = doc.splitTextToSize(clean(`Nota de montaje: ${dr.actionRequired}`), tw) as string[];
+      doc.text(actLines.slice(0, 3), cx + 3.0, ty);
+    });
+  }
+
   drawFooters(doc, state);
   return doc;
 }
@@ -1277,12 +1382,16 @@ export async function exportT2307RetorquePdf(
   state: T2307SheetState,
   unit: TorqueUnit
 ): Promise<string> {
-  const loadedPairs = await Promise.all(
-    T2307_PHOTO_EVIDENCE.map(async (ev) => {
+  const loadedPairs = await Promise.all([
+    ...T2307_PHOTO_EVIDENCE.map(async (ev) => {
       const photo = await loadResizedJpegDataUrl(ev.imageUrl, 560, 0.78);
       return [ev.id, photo] as const;
-    })
-  );
+    }),
+    ...T2307_SPEC_DRAWINGS.map(async (dr) => {
+      const photo = await loadResizedJpegDataUrl(dr.imageUrl, 1040, 0.86);
+      return [dr.id, photo] as const;
+    }),
+  ]);
 
   const photoMap: Record<string, LoadedPdfPhoto> = {};
   for (const [id, photo] of loadedPairs) {
