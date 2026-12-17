@@ -518,46 +518,21 @@ export function buildFiberRemovalTextSummary(
   metrics: FiberRemovalMetrics
 ): string {
   const dateEs = formatYmdToEsDate(state.reportDate);
-  const dirLabel =
-    state.direction === 'south_to_north'
-      ? 'de sur a norte (desde base)'
-      : 'de norte a sur (desde tope)';
   const bagCountLabel = Number.isInteger(metrics.bigBagsFilled)
     ? String(metrics.bigBagsFilled)
     : formatFiberEsNumber(metrics.bigBagsFilled, 2);
 
-  const lines: string[] = [
-    `AVANCE DE REMOCIÓN DE FIBRA DE VIDRIO — TANQUE ${state.tankCode}`,
-    `Planta de Distribución y Llenado Guatire · Corte: ${dateEs}`,
-    `Diámetro nominal: Ø ${formatFiberEsNumber(metrics.diameterM, 3)} m · Área de piso: ${formatFiberEsNumber(metrics.totalAreaM2, 2)} m²`,
-    '',
-    `• Total verde consolidado (avance aprox.): ~${formatFiberEsNumber(metrics.totalProgressPct, 1)}% (${formatFiberEsNumber(metrics.totalDoneM2, 2)} m² de ${formatFiberEsNumber(metrics.totalAreaM2, 2)} m²)`,
-    `• Laterales completados (verde): ${formatFiberEsNumber(metrics.wingsDoneM2, 2)} m² (${formatFiberEsNumber(metrics.wingsDoneSharePct, 1)}%)`,
-    `• Zona central ${formatBandWidthEs(metrics.centerBandWidthM)} m (${metrics.laneCount} partes × ${formatFiberEsNumber(metrics.laneWidthM, 2)} m): ${formatFiberEsNumber(metrics.centerDoneM2, 2)} m² removidos (${formatFiberEsNumber(metrics.centerDoneSharePct, 1)}% del tanque)`,
-  ];
+  const activeSummary =
+    metrics.activeLanes.length > 0
+      ? `• Activo (${metrics.activeLanesLabel}): ~${formatFiberEsNumber(metrics.activeLanesCombinedPct, 0)}% (${formatFiberEsNumber(metrics.activeLanesDoneM2, 2)} m²)`
+      : '• Zona central: sin avance registrado';
 
-  if (metrics.activeLanes.length > 0) {
-    lines.push(
-      `  - ${metrics.activeLanesLabel} (integrado en verde, ${dirLabel}): ~${formatFiberEsNumber(metrics.activeLanesCombinedPct, 1)}% combinado (${formatFiberEsNumber(metrics.activeLanesDoneM2, 2)} m² de ${formatFiberEsNumber(metrics.activeLanesFullM2, 2)} m²)`
-    );
-  }
-  for (const lane of metrics.lanes) {
-    const status =
-      lane.pct <= 0
-        ? 'Pendiente'
-        : `${formatFiberEsNumber(lane.pct, 0)}% (${formatFiberEsNumber(lane.doneAreaM2, 2)} m²)`;
-    lines.push(
-      `  - Parte ${lane.index} (${formatFiberEsNumber(lane.widthM, 2)} m · ${formatFiberEsNumber(lane.fullAreaM2, 2)} m²): ${status}`
-    );
-  }
-
-  lines.push(
-    `• Fibra pendiente (gris): ${formatFiberEsNumber(metrics.totalPendingM2, 2)} m² (${formatFiberEsNumber(metrics.totalPendingPct, 1)}%)`,
-    `• Acopio: ${bagCountLabel} ${metrics.bigBagsFilled === 1 ? 'Big-Bag lleno' : 'Big-Bags llenos'} de fibra removida${
-      metrics.m2PerBigBag ? ` (~${formatFiberEsNumber(metrics.m2PerBigBag, 1)} m²/saca)` : ''
-    }.`,
-    'Nota: El avance de las franjas centrales se integra en verde y se suma con los laterales; valores geométricos aproximados por integración de segmentos circulares.'
-  );
-
-  return lines.join('\n');
+  return [
+    `AVANCE DE REMOCIÓN DE FIBRA — TANQUE ${state.tankCode}`,
+    `Corte: ${dateEs} · Ø ${formatFiberEsNumber(metrics.diameterM, 3)} m`,
+    `• Avance total aprox.: ~${formatFiberEsNumber(metrics.totalProgressPct, 1)}% (${formatFiberEsNumber(metrics.totalDoneM2, 2)} / ${formatFiberEsNumber(metrics.totalAreaM2, 2)} m²)`,
+    activeSummary,
+    `• Pendiente: ${formatFiberEsNumber(metrics.totalPendingM2, 2)} m² (${formatFiberEsNumber(metrics.totalPendingPct, 1)}%)`,
+    `• Acopio: ${bagCountLabel} ${metrics.bigBagsFilled === 1 ? 'Big-Bag lleno' : 'Big-Bags llenos'}`,
+  ].join('\n');
 }

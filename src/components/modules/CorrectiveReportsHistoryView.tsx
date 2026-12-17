@@ -1766,16 +1766,16 @@ export function CorrectiveReportsHistoryView({
                               <tbody className="divide-y divide-slate-200 bg-white">
                                 {selectedReport.technicalInventory.rows.map((row) => (
                                   <tr key={`${row.item}-${row.component}`}>
-                                    <td className="border-r border-slate-200 px-3 py-2 text-center font-mono font-bold text-slate-800">
+                                    <td className="border-r border-slate-200 px-3 py-2 text-center align-top font-mono font-bold text-slate-800">
                                       {row.item}
                                     </td>
-                                    <td className="border-r border-slate-200 px-3 py-2 font-semibold text-slate-900">
+                                    <td className="border-r border-slate-200 px-3 py-2 align-top font-semibold text-slate-900">
                                       {row.component}
                                     </td>
-                                    <td className="border-r border-slate-200 px-3 py-2 font-mono text-[11px] text-slate-800">
+                                    <td className="border-r border-slate-200 px-3 py-2 align-top font-mono text-[11px] text-slate-800">
                                       {row.specification}
                                     </td>
-                                    <td className="px-3 py-2 leading-relaxed text-slate-700">
+                                    <td className="whitespace-pre-line px-3 py-2 align-top leading-relaxed text-slate-700">
                                       {row.conditionAction}
                                     </td>
                                   </tr>

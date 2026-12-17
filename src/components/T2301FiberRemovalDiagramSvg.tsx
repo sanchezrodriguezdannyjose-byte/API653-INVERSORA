@@ -250,10 +250,6 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
     const frontY = frontYM !== null ? toSvgY(frontYM) : null;
     const frontPastMidM =
       frontYM !== null ? (isSouthToNorth ? frontYM : -frontYM) : null;
-    const frontReachM =
-      mergedCluster && mergedCluster.length > 0
-        ? mergedCluster.reduce((acc, l) => acc + l.reachFromStartMidM, 0) / mergedCluster.length
-        : metrics.primaryReachFromStartM;
 
     // Consolidated horizontal progress bar math (bottom executive summary)
     const barX = 72;
@@ -314,11 +310,11 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
       };
     });
 
-    // Dynamic consolidated-sum legend subline
+    // Dynamic active-lane legend title
     const greenBreakdownTitle =
       metrics.activeLanes.length === 0
-        ? 'Suma: solo laterales'
-        : `Suma: lat. + ${metrics.activeLanesLabel.toLowerCase()}`;
+        ? 'Zona central (sin avance)'
+        : `${metrics.activeLanesLabel} (en verde)`;
 
     // Right callout vertical offset so label never collides with midline text
     const frontLabelY =
@@ -597,7 +593,7 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
             fontWeight="500"
             fill="#475569"
           >
-            Revestimiento de fibra de vidrio  ·  Corte: {dateEs}  ·  Medidas aproximadas de referencia
+            Corte: {dateEs}  ·  Avance aproximado
           </text>
 
           <line x1="856" y1="58" x2="856" y2="170" stroke="#E2E8F0" strokeWidth="1" />
@@ -1208,27 +1204,31 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
                     >
                       {isCompactBand ? '0%' : 'Pend.'}
                     </text>
-                    <text
-                      x={xm}
-                      y={cy + (isCompactBand ? 110 : 112)}
-                      textAnchor="middle"
-                      fontFamily={MONO_FONT}
-                      fontSize={isCompactBand ? '7.1' : '8.6'}
-                      fontWeight="600"
-                      fill="#334155"
-                    >
-                      {formatFiberEsNumber(lane.fullAreaM2, 1)}
-                    </text>
-                    <text
-                      x={xm}
-                      y={cy + (isCompactBand ? 119 : 123)}
-                      textAnchor="middle"
-                      fontFamily={MONO_FONT}
-                      fontSize={isCompactBand ? '6.5' : '7.6'}
-                      fill="#64748B"
-                    >
-                      m²
-                    </text>
+                    {!isCompactBand && (
+                      <>
+                        <text
+                          x={xm}
+                          y={cy + 112}
+                          textAnchor="middle"
+                          fontFamily={MONO_FONT}
+                          fontSize="8.6"
+                          fontWeight="600"
+                          fill="#334155"
+                        >
+                          {formatFiberEsNumber(lane.fullAreaM2, 1)}
+                        </text>
+                        <text
+                          x={xm}
+                          y={cy + 123}
+                          textAnchor="middle"
+                          fontFamily={MONO_FONT}
+                          fontSize="7.6"
+                          fill="#64748B"
+                        >
+                          m²
+                        </text>
+                      </>
+                    )}
                   </>
                 )}
 
@@ -1237,7 +1237,7 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
                   <>
                     <text
                       x={xm}
-                      y={0.5 * (Math.max(grayTop, isSouthToNorth ? tagY + 14 : grayTop) + grayBot) - 4}
+                      y={0.5 * (Math.max(grayTop, isSouthToNorth ? tagY + 14 : grayTop) + grayBot) + (isCompactBand ? 3 : -4)}
                       textAnchor="middle"
                       fontFamily={MONO_FONT}
                       fontSize={isCompactBand ? '7.9' : '9.8'}
@@ -1247,40 +1247,29 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
                       {formatFiberEsNumber(100 - lane.pct, 0)}%
                     </text>
                     {!isCompactBand && (
-                      <text
-                        x={xm}
-                        y={0.5 * (Math.max(grayTop, isSouthToNorth ? tagY + 14 : grayTop) + grayBot) + 8}
-                        textAnchor="middle"
-                        fontFamily={SANS_FONT}
-                        fontSize="8.2"
-                        fontWeight="500"
-                        fill="#475569"
-                      >
-                        pend.
-                      </text>
-                    )}
-                    <text
-                      x={xm}
-                      y={0.5 * (Math.max(grayTop, isSouthToNorth ? tagY + 14 : grayTop) + grayBot) + (isCompactBand ? 7 : 20)}
-                      textAnchor="middle"
-                      fontFamily={MONO_FONT}
-                      fontSize={isCompactBand ? '6.9' : '7.9'}
-                      fill="#475569"
-                    >
-                      {formatFiberEsNumber(lane.pendingAreaM2, 1)}
-                      {isCompactBand ? '' : ' m²'}
-                    </text>
-                    {isCompactBand && (
-                      <text
-                        x={xm}
-                        y={0.5 * (Math.max(grayTop, isSouthToNorth ? tagY + 14 : grayTop) + grayBot) + 15.5}
-                        textAnchor="middle"
-                        fontFamily={MONO_FONT}
-                        fontSize="6.3"
-                        fill="#64748B"
-                      >
-                        m²
-                      </text>
+                      <>
+                        <text
+                          x={xm}
+                          y={0.5 * (Math.max(grayTop, isSouthToNorth ? tagY + 14 : grayTop) + grayBot) + 8}
+                          textAnchor="middle"
+                          fontFamily={SANS_FONT}
+                          fontSize="8.2"
+                          fontWeight="500"
+                          fill="#475569"
+                        >
+                          pend.
+                        </text>
+                        <text
+                          x={xm}
+                          y={0.5 * (Math.max(grayTop, isSouthToNorth ? tagY + 14 : grayTop) + grayBot) + 20}
+                          textAnchor="middle"
+                          fontFamily={MONO_FONT}
+                          fontSize="7.9"
+                          fill="#475569"
+                        >
+                          {formatFiberEsNumber(lane.pendingAreaM2, 1)} m²
+                        </text>
+                      </>
                     )}
                   </>
                 )}
@@ -1300,35 +1289,19 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
                   </text>
                 )}
 
-                {/* Bottom/far-end area readout on completed green lane */}
-                {lane.pct > 0.1 && !isUltraCompactBand && doneH >= 90 && (
-                  <>
-                    <text
-                      x={xm}
-                      y={isSouthToNorth ? yBot - (isCompactBand ? 27 : 22) : yTop + (isCompactBand ? 41 : 44)}
-                      textAnchor="middle"
-                      fontFamily={MONO_FONT}
-                      fontSize={isCompactBand ? '6.9' : '8.3'}
-                      fontWeight="700"
-                      fill="#064E3B"
-                    >
-                      {formatFiberEsNumber(lane.doneAreaM2, 1)}
-                      {isCompactBand ? '' : ' m²'}
-                    </text>
-                    {isCompactBand && (
-                      <text
-                        x={xm}
-                        y={isSouthToNorth ? yBot - 18.5 : yTop + 49.5}
-                        textAnchor="middle"
-                        fontFamily={MONO_FONT}
-                        fontSize="6.2"
-                        fontWeight="600"
-                        fill="#065F46"
-                      >
-                        m²
-                      </text>
-                    )}
-                  </>
+                {/* Bottom/far-end area readout on wide completed green lane */}
+                {lane.pct > 0.1 && !isCompactBand && doneH >= 90 && (
+                  <text
+                    x={xm}
+                    y={isSouthToNorth ? yBot - 22 : yTop + 44}
+                    textAnchor="middle"
+                    fontFamily={MONO_FONT}
+                    fontSize="8.3"
+                    fontWeight="700"
+                    fill="#064E3B"
+                  >
+                    {formatFiberEsNumber(lane.doneAreaM2, 1)} m²
+                  </text>
                 )}
 
                 {/* Individual mid-lane area when NOT in a merged plaque */}
@@ -1511,17 +1484,8 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
             >
               Mitad (50%)
             </text>
-            <text
-              x="868"
-              y={frontY !== null && !isSouthToNorth && Math.abs(frontY - cy) < 28 ? cy + 7 : cy + 16.5}
-              fontFamily={SANS_FONT}
-              fontSize="8.8"
-              fill="#64748B"
-            >
-              Eje horizontal E–O
-            </text>
 
-            {refLane && frontY !== null && frontPastMidM !== null && frontReachM !== null && refLane.pct > 0 && refLane.pct < 100 && (
+            {refLane && frontY !== null && frontPastMidM !== null && refLane.pct > 0 && refLane.pct < 100 && (
               <g>
                 {/* Guide line from top edge of rightmost active lane out to vertical span */}
                 <line
@@ -1587,15 +1551,6 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
                   {frontPastMidM >= 0
                     ? `+${formatFiberEsNumber(frontPastMidM, 1)} m ${isSouthToNorth ? 'sobre' : 'bajo'} la mitad`
                     : `${formatFiberEsNumber(frontPastMidM, 1)} m de la mitad`}
-                </text>
-                <text
-                  x="868"
-                  y={frontLabelY + 26.5}
-                  fontFamily={MONO_FONT}
-                  fontSize="8.8"
-                  fill="#475569"
-                >
-                  ~{formatFiberEsNumber(frontReachM, 1)} m desde {isSouthToNorth ? 'base sur' : 'tope norte'}
                 </text>
               </g>
             )}
@@ -1754,17 +1709,17 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
             letterSpacing="1.2"
             fill="#0F3D56"
           >
-            AVANCE APROXIMADO DE REMOCIÓN DE FIBRA DE VIDRIO
+            AVANCE DE REMOCIÓN DE FIBRA
           </text>
           <text
             x={barX}
             y="996"
             fontFamily={SANS_FONT}
-            fontSize="11"
+            fontSize="11.2"
             fontWeight="500"
             fill="#334155"
           >
-            Total verde: {formatFiberEsNumber(metrics.wingsDoneM2, 2)} m² (lat.) + {formatFiberEsNumber(metrics.centerDoneM2, 2)} m² ({metrics.activeLanes.length > 0 ? metrics.activeLanesLabel.toLowerCase() : 'franja central'}) = {formatFiberEsNumber(metrics.totalDoneM2, 2)} m²  ·  Pendiente: {formatFiberEsNumber(metrics.totalPendingM2, 2)} m²
+            Removido: {formatFiberEsNumber(metrics.totalDoneM2, 2)} m²  ·  Pendiente: {formatFiberEsNumber(metrics.totalPendingM2, 2)} m² ({formatFiberEsNumber(metrics.totalPendingPct, 1)}%)
           </text>
 
           {/* Unified Consolidated Green Horizontal Progress Bar */}
@@ -1839,37 +1794,39 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
             <rect x="72" y="1084" width="28" height="20" rx="2.5" fill={`url(#${uid}-green-floor)`} stroke="#14532D" strokeWidth="1" />
             <rect x="72" y="1084" width="28" height="20" rx="2.5" fill={`url(#${uid}-steel-plates)`} />
             <text x="110" y="1093.5" fontFamily={SANS_FONT} fontSize="11.4" fontWeight="700" fill="#0F172A">
-              Listo / Removido (total verde)
+              Listo / Removido
             </text>
             <text x="110" y="1106.5" fontFamily={MONO_FONT} fontSize="9.8" fill="#475569">
-              {formatFiberEsNumber(metrics.totalDoneM2, 2)} m² · ~{formatFiberEsNumber(metrics.totalProgressPct, 1)}% del fondo
+              {formatFiberEsNumber(metrics.totalDoneM2, 2)} m² · ~{formatFiberEsNumber(metrics.totalProgressPct, 1)}%
             </text>
 
-            {/* Row 2: Consolidated Green Breakdown */}
+            {/* Row 2: Active Central Lanes */}
             <rect x="72" y="1126" width="28" height="20" rx="2.5" fill={`url(#${uid}-green-floor)`} stroke="#065F46" strokeWidth="1" />
             <rect x="72" y="1126" width="28" height="20" rx="2.5" fill={`url(#${uid}-green-hatch)`} />
             <text x="110" y="1135.5" fontFamily={SANS_FONT} fontSize="11.2" fontWeight="700" fill="#0F172A">
               {greenBreakdownTitle}
             </text>
-            <text x="110" y="1148.5" fontFamily={MONO_FONT} fontSize="9.5" fill="#475569">
-              {formatFiberEsNumber(metrics.wingsDoneM2, 2)} + {formatFiberEsNumber(metrics.centerDoneM2, 2)} = {formatFiberEsNumber(metrics.totalDoneM2, 2)} m²
+            <text x="110" y="1148.5" fontFamily={MONO_FONT} fontSize="9.6" fill="#475569">
+              {metrics.activeLanes.length > 0
+                ? `${formatFiberEsNumber(metrics.centerDoneM2, 2)} m² · +${formatFiberEsNumber(metrics.centerDoneSharePct, 1)}% del fondo`
+                : '0,00 m²'}
             </text>
 
             {/* Row 3: Gray */}
             <rect x="72" y="1168" width="28" height="20" rx="2.5" fill={`url(#${uid}-gray-fiber)`} stroke="#475569" strokeWidth="1" />
             <rect x="72" y="1168" width="28" height="20" rx="2.5" fill={`url(#${uid}-fiber-grid)`} />
             <text x="110" y="1177.5" fontFamily={SANS_FONT} fontSize="11.6" fontWeight="700" fill="#0F172A">
-              Fibra pendiente (zona central)
+              Fibra pendiente
             </text>
             <text x="110" y="1190.5" fontFamily={MONO_FONT} fontSize="9.8" fill="#475569">
-              {formatFiberEsNumber(metrics.totalPendingM2, 2)} m² · {formatFiberEsNumber(metrics.totalPendingPct, 1)}% restante
+              {formatFiberEsNumber(metrics.totalPendingM2, 2)} m² · {formatFiberEsNumber(metrics.totalPendingPct, 1)}%
             </text>
 
             {/* Row 4: Shell & Midline */}
             <line x1="72" y1="1214" x2="100" y2="1214" stroke="#0F293A" strokeWidth="2.8" />
             <line x1="72" y1="1223" x2="100" y2="1223" stroke="#0F293A" strokeWidth="1.2" strokeDasharray="4 3" />
             <text x="110" y="1218.5" fontFamily={SANS_FONT} fontSize="11.2" fontWeight="700" fill="#0F172A">
-              Envolvente y eje mitad (50%)
+              Envolvente y mitad (50%)
             </text>
             <text x="110" y="1231.5" fontFamily={MONO_FONT} fontSize="9.6" fill="#475569">
               Ø {formatFiberEsNumber(metrics.diameterM, 3)} m · Franja {formatBandWidthEs(metrics.centerBandWidthM)} m
@@ -1998,7 +1955,7 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
               letterSpacing="1.0"
               fill="#0F3D56"
             >
-              ACOPIO DE FIBRA REMOVIDA
+              ACOPIO DE FIBRA
             </text>
 
             {/* Count headline */}
@@ -2030,7 +1987,7 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
               fontWeight="500"
               fill="#475569"
             >
-              de fibra de vidrio removida
+              de fibra removida
             </text>
 
             {/* Subtle soft staging tray for realistic Big-Bag icons */}
@@ -2105,17 +2062,17 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
               </g>
             )}
 
-            {/* Quiet yield telemetry */}
+            {/* Quiet staging note */}
             <text
               x="742"
               y="1246"
-              fontFamily={MONO_FONT}
-              fontSize="9.5"
+              fontFamily={SANS_FONT}
+              fontSize="9.6"
               fill="#475569"
             >
-              {metrics.m2PerBigBag && metrics.estimatedRemainingBigBags !== null
-                ? `Rend. ~${formatFiberEsNumber(metrics.m2PerBigBag, 1)} m²/saca · ~${Math.round(metrics.estimatedRemainingBigBags)} est. rest.`
-                : 'Registro en sitio · Súper-sacos FIBC'}
+              {metrics.bigBagsFilled > 0
+                ? 'Acopio registrado en sitio'
+                : 'Sin sacos registrados'}
             </text>
           </g>
         </g>
@@ -2123,13 +2080,13 @@ export const T2301FiberRemovalDiagramSvg = forwardRef<SVGSVGElement, T2301FiberR
         {/* 8. Quiet Institutional Footer Bar */}
         <g fontFamily={SANS_FONT} fontSize="10" fill="#475569">
           <text x="48" y="1296" fontWeight="600">
-            {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.rif} · SGM API 653
+            {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.rif}
           </text>
           <text x="540" y="1296" textAnchor="middle" fontFamily={MONO_FONT} fontSize="9.6">
-            Piso nominal Ø {formatFiberEsNumber(metrics.diameterM, 3)} m = {formatFiberEsNumber(metrics.totalAreaM2, 2)} m²
+            Ø {formatFiberEsNumber(metrics.diameterM, 3)} m · {formatFiberEsNumber(metrics.totalAreaM2, 2)} m²
           </text>
           <text x="1032" y="1296" textAnchor="end">
-            Corte {dateEs} · Avance aproximado
+            Corte {dateEs} · Referencia
           </text>
         </g>
       </svg>

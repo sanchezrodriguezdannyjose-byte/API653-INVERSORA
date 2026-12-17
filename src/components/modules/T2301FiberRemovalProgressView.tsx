@@ -66,6 +66,7 @@ export function T2301FiberRemovalProgressView({
   );
   const [selectedLaneIdx, setSelectedLaneIdx] = useState<number | null>(null);
   const [showReference, setShowReference] = useState(false);
+  const [showMathDetails, setShowMathDetails] = useState(false);
   const [referenceFailed, setReferenceFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [exportingKind, setExportingKind] = useState<'png' | 'pdf' | null>(null);
@@ -111,7 +112,7 @@ export function T2301FiberRemovalProgressView({
   const handleResetDefaults = () => {
     setState(createDefaultFiberRemovalState(todayYmd));
     setSelectedLaneIdx(null);
-    showNotice('Diagrama restaurado: franja de 7,00 m (5 × 1,40 m), F3 y F4 al 60% (~80,0%) y 9 Big-Bags llenos.');
+    showNotice('Diagrama restaurado al valor base (~80,0% y 9 Big-Bags llenos).');
   };
 
   const handleApply34Preset = (pct: number) => {
@@ -224,42 +225,39 @@ export function T2301FiberRemovalProgressView({
       <div className="grid grid-cols-1 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
         <div className="px-4 py-3">
           <p className="text-[11px] font-medium text-slate-500">
-            Avance total verde ({state.tankCode})
+            Avance total ({state.tankCode})
           </p>
           <p className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-emerald-800">
             ~{formatFiberEsNumber(metrics.totalProgressPct, 1)}
             <span className="ml-0.5 text-sm font-semibold">%</span>
           </p>
           <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-            {formatFiberEsNumber(metrics.totalDoneM2, 2)} m² de{' '}
+            {formatFiberEsNumber(metrics.totalDoneM2, 2)} /{' '}
             {formatFiberEsNumber(metrics.totalAreaM2, 2)} m²
           </p>
         </div>
 
         <div className="px-4 py-3 sm:border-l sm:border-slate-200 lg:border-l-0">
           <p className="text-[11px] font-medium text-slate-500">
-            {metrics.activeLanesLabel} (en verde)
+            {metrics.activeLanesLabel}
           </p>
           <p className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-[#0F3D56]">
             +{formatFiberEsNumber(metrics.centerDoneM2, 2)}{' '}
             <span className="text-sm font-semibold">m²</span>
           </p>
           <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-            {formatFiberEsNumber(metrics.wingsDoneM2, 1)} lat. +{' '}
-            {formatFiberEsNumber(metrics.centerDoneM2, 1)} ={' '}
-            {formatFiberEsNumber(metrics.totalDoneM2, 1)} m²
+            {formatFiberEsNumber(metrics.centerDoneSharePct, 1)}% del fondo
           </p>
         </div>
 
         <div className="px-4 py-3 sm:border-t sm:border-slate-200 lg:border-t-0">
-          <p className="text-[11px] font-medium text-slate-500">Fibra pendiente (gris)</p>
+          <p className="text-[11px] font-medium text-slate-500">Fibra pendiente</p>
           <p className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-900">
             {formatFiberEsNumber(metrics.totalPendingM2, 2)}{' '}
             <span className="text-sm font-semibold text-slate-600">m²</span>
           </p>
           <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-            {formatFiberEsNumber(metrics.totalPendingPct, 1)}% restante · franja{' '}
-            {formatBandWidthEs(metrics.centerBandWidthM)} m
+            {formatFiberEsNumber(metrics.totalPendingPct, 1)}% restante
           </p>
         </div>
 
@@ -268,13 +266,11 @@ export function T2301FiberRemovalProgressView({
           <p className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-900">
             {bagCountLabel}{' '}
             <span className="text-sm font-semibold text-slate-600">
-              {metrics.bigBagsFilled === 1 ? 'saca llena' : 'sacos llenos'}
+              {metrics.bigBagsFilled === 1 ? 'saco' : 'sacos'}
             </span>
           </p>
-          <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
-            {metrics.m2PerBigBag && metrics.estimatedRemainingBigBags !== null
-              ? `~${formatFiberEsNumber(metrics.m2PerBigBag, 1)} m²/saca · ~${Math.round(metrics.estimatedRemainingBigBags)} est. rest.`
-              : 'Fibra de vidrio removida'}
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Fibra de vidrio removida
           </p>
         </div>
       </div>
@@ -422,7 +418,7 @@ export function T2301FiberRemovalProgressView({
                 {formatFiberEsNumber(metrics.diameterM, 3)} m)
               </h3>
               <p className="text-[11px] text-slate-500">
-                Haga clic sobre cualquiera de las 5 franjas centrales para ajustar su avance. Exportación HD 2160 × 2700 px.
+                Seleccione una franja en el diagrama para ajustar su avance.
               </p>
             </div>
             <button
@@ -469,16 +465,14 @@ export function T2301FiberRemovalProgressView({
               ) : (
                 <ChevronRight className="h-3.5 w-3.5" />
               )}
-              {showReference
-                ? 'Ocultar imagen de referencia recibida'
-                : 'Ver imagen de referencia recibida (bloque amarillo anterior omitido)'}
+              {showReference ? 'Ocultar referencia original' : 'Ver referencia original'}
             </button>
 
             {showReference && (
               <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-start">
                 {referenceFailed ? (
                   <p className="text-xs text-slate-500">
-                    La imagen de referencia original no está disponible en esta sesión.
+                    Imagen de referencia no disponible en esta sesión.
                   </p>
                 ) : (
                   <img
@@ -489,10 +483,10 @@ export function T2301FiberRemovalProgressView({
                     className="h-auto w-full max-w-[220px] shrink-0 border border-slate-200 object-contain"
                   />
                 )}
-                <div className="space-y-1.5 text-xs leading-relaxed text-slate-600">
-                  <p className="font-semibold text-slate-900">Cambios aplicados sobre la referencia</p>
+                <div className="space-y-1 text-xs leading-relaxed text-slate-600">
+                  <p className="font-semibold text-slate-900">Ajuste aplicado</p>
                   <p>
-                    Se eliminó el bloque amarillo escalonado inferior (4,0 m / 3,0 m) y se ajustó la proporción entre los laterales verdes y la franja gris central de los 14 m del croquis original a 7,00 m (5 partes iguales de 1,40 m), manteniendo las partes 3 y 4 por encima de la mitad del círculo (~60% de cada parte) integradas en verde. Así, los laterales (649,91 m² · 73,6%) más F3 y F4 (56,21 m² · 6,4%) suman 706,12 m² de 882,89 m² (~80,0% de avance real sobre la geometría circular), con el logotipo oficial correcto de {INSTITUTIONAL_META.empresa} ({INSTITUTIONAL_META.rif}) y los 9 Big-Bags llenos.
+                    Se omitió el bloque amarillo anterior y se ajustó la franja central a 7,00 m (5 partes iguales) con F3 y F4 al 60% integradas en verde (~80,0% acumulado y 9 Big-Bags llenos).
                   </p>
                 </div>
               </div>
@@ -598,16 +592,9 @@ export function T2301FiberRemovalProgressView({
             </div>
 
             <div>
-              <div className="mb-1 flex items-baseline justify-between">
-                <span className="text-[11px] font-medium text-slate-600">
-                  Big-Bags llenos de fibra
-                </span>
-                <span className="font-mono text-[10.5px] tabular-nums text-slate-500">
-                  {metrics.m2PerBigBag
-                    ? `~${formatFiberEsNumber(metrics.m2PerBigBag, 1)} m²/saca`
-                    : '—'}
-                </span>
-              </div>
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">
+                Big-Bags llenos de fibra
+              </span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -682,9 +669,7 @@ export function T2301FiberRemovalProgressView({
                 <h3 className="text-xs font-semibold text-slate-900">
                   5 partes iguales ({formatFiberEsNumber(metrics.laneWidthM, 2)} m c/u)
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  Izquierda a derecha (Oeste → Este)
-                </p>
+                <p className="text-[11px] text-slate-500">Oeste → Este</p>
               </div>
               <button
                 type="button"
@@ -754,19 +739,14 @@ export function T2301FiberRemovalProgressView({
               })}
             </div>
 
-            {metrics.primaryPastMidlineM !== null && metrics.primaryReachFromStartM !== null && (
-              <p className="text-[11px] leading-relaxed text-slate-500">
-                Con el avance actual, el frente verde en franjas se ubica a{' '}
+            {metrics.primaryPastMidlineM !== null && (
+              <p className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                <span>Frente activo</span>
                 <span className="font-mono font-semibold tabular-nums text-slate-800">
                   {metrics.primaryPastMidlineM >= 0
-                    ? `+${formatFiberEsNumber(metrics.primaryPastMidlineM, 2)} m`
-                    : `${formatFiberEsNumber(metrics.primaryPastMidlineM, 2)} m`}
-                </span>{' '}
-                respecto a la mitad del círculo (~
-                <span className="font-mono tabular-nums text-slate-700">
-                  {formatFiberEsNumber(metrics.primaryReachFromStartM, 1)} m
-                </span>{' '}
-                desde el borde {state.direction === 'south_to_north' ? 'sur' : 'norte'}).
+                    ? `+${formatFiberEsNumber(metrics.primaryPastMidlineM, 2)} m ${state.direction === 'south_to_north' ? 'sobre mitad' : 'tras mitad'}`
+                    : `${formatFiberEsNumber(metrics.primaryPastMidlineM, 2)} m de la mitad`}
+                </span>
               </p>
             )}
           </div>
@@ -815,48 +795,67 @@ export function T2301FiberRemovalProgressView({
             ))}
           </div>
 
-          {/* Section 4: Transparent Math Summary */}
-          <div className="space-y-2 p-4">
-            <h3 className="text-xs font-semibold text-slate-900">Base de cálculo geométrico</h3>
-            <dl className="space-y-1.5 text-[11px]">
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-slate-500">Área total (π × R²)</dt>
-                <dd className="font-mono font-medium tabular-nums text-slate-900">
-                  {formatFiberEsNumber(metrics.totalAreaM2, 2)} m²
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-slate-500">Laterales (2 × segmento)</dt>
-                <dd className="font-mono font-medium tabular-nums text-emerald-800">
-                  {formatFiberEsNumber(metrics.wingsDoneM2, 2)} m² (
-                  {formatFiberEsNumber(metrics.wingsDoneSharePct, 1)}%)
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-slate-500">Franja central ({formatBandWidthEs(metrics.centerBandWidthM)} m)</dt>
-                <dd className="font-mono font-medium tabular-nums text-slate-800">
-                  {formatFiberEsNumber(metrics.centerFullM2, 2)} m²
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-slate-500">Removido en franjas (verde)</dt>
-                <dd className="font-mono font-medium tabular-nums text-emerald-800">
-                  +{formatFiberEsNumber(metrics.centerDoneM2, 2)} m² (
-                  {formatFiberEsNumber(metrics.centerDoneSharePct, 1)}%)
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-2 border-t border-slate-100 pt-1.5">
-                <dt className="font-semibold text-slate-900">Total verde consolidado</dt>
-                <dd className="font-mono font-bold tabular-nums text-emerald-800">
-                  {formatFiberEsNumber(metrics.totalDoneM2, 2)} m² (~
-                  {formatFiberEsNumber(metrics.totalProgressPct, 1)}%)
-                </dd>
-              </div>
-            </dl>
-            <p className="pt-1 text-[10.5px] leading-relaxed text-slate-500">
-              Cada franja integra exactamente la curvatura del arco circular (R ={' '}
-              {formatFiberEsNumber(metrics.radiusM, 3)} m). Los cambios se guardan automáticamente en este equipo para futuras actualizaciones diarias.
-            </p>
+          {/* Section 4: Collapsible Area Breakdown */}
+          <div className="p-4">
+            <button
+              type="button"
+              onClick={() => setShowMathDetails((v) => !v)}
+              aria-expanded={showMathDetails}
+              className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-slate-900 hover:text-[#0F3D56]"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {showMathDetails ? (
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
+                )}
+                Detalle de áreas
+              </span>
+              <span className="font-mono text-[11px] font-bold tabular-nums text-emerald-800">
+                {formatFiberEsNumber(metrics.totalDoneM2, 2)} m² (~
+                {formatFiberEsNumber(metrics.totalProgressPct, 1)}%)
+              </span>
+            </button>
+
+            {showMathDetails && (
+              <dl className="mt-3 space-y-1.5 border-t border-slate-100 pt-2.5 text-[11px]">
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-500">Área total (π × R²)</dt>
+                  <dd className="font-mono font-medium tabular-nums text-slate-900">
+                    {formatFiberEsNumber(metrics.totalAreaM2, 2)} m²
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-500">Laterales</dt>
+                  <dd className="font-mono font-medium tabular-nums text-emerald-800">
+                    {formatFiberEsNumber(metrics.wingsDoneM2, 2)} m² (
+                    {formatFiberEsNumber(metrics.wingsDoneSharePct, 1)}%)
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-500">
+                    Franja central ({formatBandWidthEs(metrics.centerBandWidthM)} m)
+                  </dt>
+                  <dd className="font-mono font-medium tabular-nums text-slate-800">
+                    {formatFiberEsNumber(metrics.centerFullM2, 2)} m²
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-slate-500">Removido en franjas</dt>
+                  <dd className="font-mono font-medium tabular-nums text-emerald-800">
+                    +{formatFiberEsNumber(metrics.centerDoneM2, 2)} m² (
+                    {formatFiberEsNumber(metrics.centerDoneSharePct, 1)}%)
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-t border-slate-100 pt-1.5">
+                  <dt className="font-semibold text-slate-900">Total consolidado</dt>
+                  <dd className="font-mono font-bold tabular-nums text-emerald-800">
+                    {formatFiberEsNumber(metrics.totalDoneM2, 2)} m² (~
+                    {formatFiberEsNumber(metrics.totalProgressPct, 1)}%)
+                  </dd>
+                </div>
+              </dl>
+            )}
           </div>
         </aside>
       </div>

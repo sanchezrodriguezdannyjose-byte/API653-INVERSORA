@@ -2571,7 +2571,7 @@ function AppWorkspace() {
       icon: <Layers className="h-7 w-7" />,
       windowIcon: <Layers className="h-5 w-5" />,
       windowSubtitle:
-        'Diagrama realista de avance de remoción de fibra de vidrio del Tanque T23-01 (Ø 33,528 m · franja central de 7 m en 5 partes iguales · PNG/SVG/PDF)',
+        'Avance de remoción de fibra de vidrio — Tanque T23-01 (Ø 33,528 m · PNG/SVG/PDF)',
     },
     {
       id: 'auditoria_tpm',
