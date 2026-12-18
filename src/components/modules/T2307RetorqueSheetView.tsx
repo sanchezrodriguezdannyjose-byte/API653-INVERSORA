@@ -47,6 +47,7 @@ import {
   formatTorqueNum,
 } from '../../utils/boltingTorqueEngine';
 import { exportT2307RetorquePdf } from '../../utils/t2307RetorquePdfExport';
+import { ControlledDocHeader } from '../ControlledDocHeader';
 
 export interface T2307RetorqueSheetViewProps {
   unit: TorqueUnit;
@@ -471,38 +472,15 @@ export function T2307RetorqueSheetView({
 
       {/* Official Printable Sheet */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden print:border-slate-400 print:rounded-none">
-        {/* Institutional Header with Company Logo */}
-        <div className="bg-[#0F3D56] text-white px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <img
-              src={INSTITUTIONAL_META.officialLogoPath}
-              alt={INSTITUTIONAL_META.empresa}
-              className="h-12 sm:h-14 w-auto object-contain bg-white px-2 py-1 rounded border border-slate-200 shrink-0"
-            />
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200 truncate">
-                {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.rif}
-              </div>
-              <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-white leading-tight">
-                HOJA DE CONTROL DE TORQUEO Y RETORQUEO — TANQUE {T2307_TANK_SPEC.tankId}
-              </h2>
-              <p className="mt-0.5 text-xs text-sky-100">
-                {T2307_TANK_SPEC.product} · {T2307_TANK_SPEC.roofType} · Ø {T2307_TANK_SPEC.diameterM} × H {T2307_TANK_SPEC.heightM} · {T2307_TANK_SPEC.capacity}
-              </p>
-            </div>
-          </div>
-
-          <div className="md:text-right shrink-0 border-t border-white/15 pt-2 md:border-t-0 md:pt-0">
-            <div className="font-mono tabular-nums text-xs sm:text-sm font-bold text-white">
-              {sheet.header.documentCode}
-            </div>
-            <div className="text-[11px] text-sky-200 font-medium">
-              ASME PCC-1-2022 · API 650 / API 653
-            </div>
-            <div className="text-[11px] text-sky-100">
-              Fecha: {formatDateEs(sheet.header.dateYmd)} · Planta Guatire
-            </div>
-          </div>
+        {/* Institutional Controlled Document Header */}
+        <div className="bg-white p-3 sm:p-4 border-b border-slate-200 print:p-0 print:border-b-0">
+          <ControlledDocHeader
+            title={`HOJA DE CONTROL DE TORQUEO Y RETORQUEO — TANQUE ${T2307_TANK_SPEC.tankId}`}
+            subtitle={`${T2307_TANK_SPEC.product} · ${T2307_TANK_SPEC.roofType} · Ø ${T2307_TANK_SPEC.diameterM} × H ${T2307_TANK_SPEC.heightM} · ${T2307_TANK_SPEC.capacity} | ASME PCC-1-2022 · API 650 / API 653`}
+            documentCode={sheet.header.documentCode}
+            revision="00"
+            issueDateLabel={formatDateEs(sheet.header.dateYmd)}
+          />
         </div>
 
         {/* Editable Header Metadata Grid */}
@@ -787,7 +765,7 @@ export function T2307RetorqueSheetView({
 
         {/* 1. Interactive Annotation Matrix */}
         <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-bold uppercase tracking-wider text-[#0F3D56]">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
             1. Matriz de torqueo y anotaciones de campo ({sheet.joints.length} juntas)
           </div>
           <div className="text-[11px] text-slate-600">
@@ -798,7 +776,7 @@ export function T2307RetorqueSheetView({
         <div className="overflow-x-auto border-b border-slate-200">
           <table className="w-full min-w-[1180px] border-collapse text-xs">
             <thead>
-              <tr className="bg-[#0F3D56] text-white text-[10px] font-bold uppercase tracking-wider">
+              <tr className="bg-neutral-900 text-white text-[10px] font-bold uppercase tracking-wider">
                 <th className="px-2 py-2.5 text-center border-r border-white/15 w-20">Ítem</th>
                 <th className="px-2.5 py-2.5 text-left border-r border-white/15 min-w-[190px]">
                   Equipo / Cara / Hallazgo

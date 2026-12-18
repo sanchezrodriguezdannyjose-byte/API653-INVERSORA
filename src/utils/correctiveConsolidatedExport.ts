@@ -43,7 +43,12 @@ import {
   resolveImageSourceToDataUrl,
 } from './correctiveReportsHistory';
 import { listAllEvidences, optimizeCapturedImage } from './evidenceStorage';
-import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
+import { getOfficialLogoDataUrl } from './officialLogoAsset';
+import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import { OFFICIAL_LOGO_ASPECT_RATIO } from './officialLogoBase64';
 import { dataUrlToUint8Array, rasterizeImageUrlToPngBytes } from './testigosValuacionData';
 
@@ -294,52 +299,21 @@ export async function generateConsolidatedCorrectivePdfBlob(
   );
   const scopedReports = reports.filter((r) => doesReportMatchScope(r, scopeAsset));
 
-  const logoBoxW = 24;
-  const logoBoxH = 16;
-  const logoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - logoBoxW, 9.5, logoBoxW, logoBoxH, true);
-  const hdrMaxW = contentWidth - (logoW > 0 ? logoW + 7 : 0);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(185, 28, 28);
-  doc.text(
-    doc.splitTextToSize(
-      `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif} · ${INSTITUTIONAL_META.sistema}`,
-      hdrMaxW
-    ) as string[],
-    marginX,
-    13
-  );
-
-  doc.setFontSize(13.5);
-  doc.setTextColor(15, 23, 42);
-  const titleLines = doc.splitTextToSize(
-    `INFORME CONSOLIDADO DE MANTENIMIENTO PREVENTIVO (LIMPIEZA E INSPECCIÓN) Y TESTIGOS FOTOGRÁFICOS — ${
+  const consolidatedDocCode = INSTITUTIONAL_META.documentoMaster || 'INF-CONS-PREV-SGM';
+  const headerGeom = drawControlledDocHeader(doc, {
+    title: `INFORME CONSOLIDADO DE MANTENIMIENTO PREVENTIVO - ${
       scopeAsset === 'Todos' ? 'CAMPAÑA T-23-01 A T-23-08' : scopeAsset
     }`,
-    hdrMaxW
-  ) as string[];
-  doc.text(titleLines, marginX, 18.5);
-
-  const subY = 18.5 + titleLines.length * 5.2 + 1;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    doc.splitTextToSize(
-      `Documento: ${INSTITUTIONAL_META.documentoMaster} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${issuedStamp}`,
-      contentWidth
-    ) as string[],
+    subtitle: `Limpieza, inspección y testigos fotográficos | ${INSTITUTIONAL_META.planta}`,
+    documentCode: consolidatedDocCode,
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(issuedStamp),
     marginX,
-    subY
-  );
+    headerY: 11,
+    minHeaderH: 24,
+  });
 
-  const dividerY = subY + 7.5;
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.5);
-  doc.line(marginX, dividerY, pageWidth - marginX, dividerY);
-
-  let cursorY = dividerY + 6;
+  let cursorY = headerGeom.contentTopY;
 
   // Section 1: Identificación Operativa
   doc.setFont('helvetica', 'bold');
@@ -586,23 +560,17 @@ export async function generateConsolidatedCorrectivePdfBlob(
     doc.text(sigLabel.split('\n'), sx + 2, cursorY + 14);
   });
 
-  const totalPages = doc.getNumberOfPages();
-  for (let p = 1; p <= totalPages; p += 1) {
-    doc.setPage(p);
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.25);
-    doc.line(marginX, pageHeight - 13.5, pageWidth - marginX, pageHeight - 13.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(71, 85, 105);
-    doc.text(
-      `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif} · Reporte Consolidado Preventivo · ${issuedStamp}`,
-      marginX,
-      pageHeight - 8.5
-    );
-    doc.setFont('helvetica', 'normal');
-    doc.text(`Página ${p} de ${totalPages}`, pageWidth - marginX, pageHeight - 8.5, { align: 'right' });
-  }
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: headerGeom,
+    documentCode: consolidatedDocCode,
+    revision: '00',
+    dateLabel: issuedStamp,
+    extraNote: 'Reporte Consolidado Preventivo',
+    pageNumbersWithHeader: [1],
+    footerLineOffset: 13.5,
+    footerTextOffset: 8.5,
+    fontSize: 6.8,
+  });
 
   return doc.output('blob');
 }

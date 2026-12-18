@@ -43,12 +43,13 @@ import {
   saveCierreT2307State,
 } from '../../data/cierreT2307Data';
 import {
+  CHECKLIST_T2307_DOC_CODE,
   exportChecklistCierreT2307Pdf,
   exportInformeDrenajeT2307Pdf,
   exportMinutaCierreT2307Pdf,
 } from '../../utils/cierreT2307PdfExport';
+import { ControlledDocHeader, ControlledSignatureStrip } from '../ControlledDocHeader';
 import { DrainHeightSchematicSvg } from '../DrainHeightSchematicSvg';
-import { OfficialLogo } from '../OfficialLogo';
 
 type ActiveTab = 'minuta' | 'checklist' | 'drenaje' | 'reportaje';
 
@@ -78,14 +79,19 @@ const COMMITMENT_STATUSES: CommitmentStatus[] = [
   'Pendiente',
 ];
 
-const PHOTO_STAGES: Array<'Todas' | DrainPhotoEvidence['stage']> = [
+type DrainFieldPhotoStage = Exclude<DrainPhotoEvidence['stage'], 'Planos Técnicos'>;
+
+const DRAIN_FIELD_PHOTOS = CIERRE_PHOTO_GALLERY.filter(
+  (p) => p.stage !== 'Planos Técnicos'
+);
+
+const PHOTO_STAGES: Array<'Todas' | DrainFieldPhotoStage> = [
   'Todas',
   'Antes',
   'Ejecución',
   'Verificación',
   'Bridas y Válvulas',
   'Manholes',
-  'Planos Técnicos',
 ];
 
 function checklistStatusClass(status: ChecklistStatus): string {
@@ -108,7 +114,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   const [confirmReset, setConfirmReset] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'Todas' | ChecklistCategory>('Todas');
   const [showChecklistPreview, setShowChecklistPreview] = useState(false);
-  const [photoStageFilter, setPhotoStageFilter] = useState<'Todas' | DrainPhotoEvidence['stage']>('Todas');
+  const [photoStageFilter, setPhotoStageFilter] = useState<'Todas' | DrainFieldPhotoStage>('Todas');
   const [lightboxPhoto, setLightboxPhoto] = useState<DrainPhotoEvidence | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
@@ -206,8 +212,8 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   const filteredPhotos = useMemo(
     () =>
       photoStageFilter === 'Todas'
-        ? CIERRE_PHOTO_GALLERY
-        : CIERRE_PHOTO_GALLERY.filter((p) => p.stage === photoStageFilter),
+        ? DRAIN_FIELD_PHOTOS
+        : DRAIN_FIELD_PHOTOS.filter((p) => p.stage === photoStageFilter),
     [photoStageFilter]
   );
 
@@ -320,7 +326,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   return (
     <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 py-5 space-y-5 text-slate-900">
       {/* Institutional Header */}
-      <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <section className="rounded-xl border border-slate-200 bg-white overflow-hidden print:hidden">
         <div className="bg-[#0F3D56] text-white px-5 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-start sm:items-center gap-4 min-w-0">
             <div className="bg-white rounded-lg p-2 shrink-0 border border-white/20">
@@ -436,9 +442,9 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       {/* TAB 1: MINUTA DE CIERRE                                           */}
       {/* ================================================================= */}
       {activeTab === 'minuta' && (
-        <section className="space-y-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+        <section className="space-y-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-6 print:border-0 print:p-0 print:rounded-none">
           {/* Compact utility bar above the controlled document sheet */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 print:hidden">
             <span className="font-medium text-slate-600">
               Formato oficial estructurado · Campos editables con guardado local automático
             </span>
@@ -472,86 +478,36 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             )}
           </div>
 
-          {/* Controlled 3-column institutional header matching the Official Daily Report */}
-          <div className="overflow-hidden rounded border border-slate-300 bg-white">
-            <div className="grid grid-cols-1 divide-y divide-slate-300 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-              <div className="flex items-center justify-center bg-white p-3 lg:col-span-2">
-                <OfficialLogo className="h-14 w-auto" frameClassName="border-0 p-0" />
-              </div>
-              <div className="flex flex-col justify-center px-4 py-3 lg:col-span-6">
-                <div className="text-[11px] font-extrabold uppercase tracking-wide text-red-700">
-                  {INSTITUTIONAL_META.empresa.toUpperCase()} | {INSTITUTIONAL_META.rif}
-                </div>
-                <div className="mt-0.5 text-sm font-extrabold uppercase text-slate-950 sm:text-base">
-                  MINUTA DE CIERRE Y ENTREGA — TANQUE {T2307_ASSET_SUMMARY.tankCode}
-                </div>
-                <div className="mt-1 text-xs text-slate-600">
-                  Activo:{' '}
-                  <strong className="font-semibold text-slate-800">
-                    Tanque {T2307_ASSET_SUMMARY.tankCode} ({T2307_ASSET_SUMMARY.product})
-                  </strong>{' '}
-                  | Fecha:{' '}
-                  <strong className="font-semibold text-slate-800">
-                    {formatDateLongEsWithWeekday(state.minuta.dateYmd)}
-                  </strong>
-                </div>
-              </div>
-              <div className="bg-white text-[11px] lg:col-span-4">
-                <div className="grid h-full grid-rows-4 divide-y divide-slate-300">
-                  <div className="grid grid-cols-12 items-center divide-x divide-slate-300">
-                    <span className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-800">
-                      Código:
-                    </span>
-                    <input
-                      type="text"
-                      aria-label="Código de documento"
-                      value={state.minuta.documentCode}
-                      onChange={(e) =>
-                        updateState((s) => ({
-                          ...s,
-                          minuta: { ...s.minuta, documentCode: e.target.value },
-                        }))
-                      }
-                      className="col-span-8 w-full bg-white px-2.5 py-1 font-mono text-[11px] font-bold text-slate-900 focus:bg-sky-50/40 focus:outline-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-12 items-center divide-x divide-slate-300">
-                    <span className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-800">
-                      Revisión:
-                    </span>
-                    <input
-                      type="text"
-                      aria-label="Revisión del documento"
-                      value={state.minuta.revision}
-                      onChange={(e) =>
-                        updateState((s) => ({
-                          ...s,
-                          minuta: { ...s.minuta, revision: e.target.value },
-                        }))
-                      }
-                      className="col-span-8 w-full bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-900 focus:bg-sky-50/40 focus:outline-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-12 items-center divide-x divide-slate-300">
-                    <span className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-800">
-                      Emisión:
-                    </span>
-                    <span className="col-span-8 px-2.5 py-1 font-mono text-[11px] text-slate-900 tabular-nums">
-                      {formatDateSlash(state.minuta.issueDateYmd || state.minuta.dateYmd)}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-12 items-center divide-x divide-slate-300">
-                    <span className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-800">
-                      Página:
-                    </span>
-                    <span className="col-span-8 px-2.5 py-1 text-[11px] text-slate-700">
-                      1 de N (automática en PDF)
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+          <ControlledDocHeader
+            title={`MINUTA DE CIERRE Y ENTREGA — TANQUE ${T2307_ASSET_SUMMARY.tankCode}`}
+            subtitle={
+              <>
+                Activo:{' '}
+                <strong className="font-semibold text-slate-800">
+                  Tanque {T2307_ASSET_SUMMARY.tankCode} ({T2307_ASSET_SUMMARY.product})
+                </strong>{' '}
+                | Fecha:{' '}
+                <strong className="font-semibold text-slate-800">
+                  {formatDateLongEsWithWeekday(state.minuta.dateYmd)}
+                </strong>
+              </>
+            }
+            documentCode={state.minuta.documentCode}
+            onCodeChange={(value) =>
+              updateState((s) => ({
+                ...s,
+                minuta: { ...s.minuta, documentCode: value },
+              }))
+            }
+            revision={state.minuta.revision}
+            onRevisionChange={(value) =>
+              updateState((s) => ({
+                ...s,
+                minuta: { ...s.minuta, revision: value },
+              }))
+            }
+            issueDateLabel={formatDateSlash(state.minuta.issueDateYmd || state.minuta.dateYmd)}
+          />
 
           {/* 1. DATOS GENERALES Y RESUMEN EJECUTIVO */}
           <div className="space-y-4">
@@ -1262,18 +1218,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
               7. CONTROL DE APROBACIÓN Y FIRMAS
             </h4>
-            <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50/70 text-center text-xs sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-              {state.minuta.signatures.map((sig) => (
-                <div key={sig.id} className="px-4 py-4">
-                  <div className="text-[11px] font-semibold text-slate-600">{sig.label}</div>
-                  <div className="mt-8 border-t border-slate-400 pt-1.5 font-bold text-slate-900">
-                    {sig.name}
-                  </div>
-                  <div className="text-[11px] text-slate-600">{sig.role}</div>
-                  <div className="text-[10px] text-slate-500">{sig.organization}</div>
-                </div>
-              ))}
-            </div>
+            <ControlledSignatureStrip signatures={state.minuta.signatures} />
           </div>
         </section>
       )}
@@ -1282,153 +1227,243 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       {/* TAB 2: CHECKLIST DE ENTREGA (15 PUNTOS)                           */}
       {/* ================================================================= */}
       {activeTab === 'checklist' && (
-        <section className="space-y-5 bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
-          {/* Summary KPI strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pb-4 border-b border-slate-200">
-            <div>
-              <p className="text-xs text-slate-500">Conformes</p>
-              <p className="text-xl font-bold font-mono tabular-nums text-emerald-700">
-                {checklistSummary.ok} / {checklistSummary.total}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Pendientes</p>
-              <p className="text-xl font-bold font-mono tabular-nums text-amber-700">
-                {checklistSummary.pending}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">No conformes</p>
-              <p className={`text-xl font-bold font-mono tabular-nums ${checklistSummary.nonConf > 0 ? 'text-red-700' : 'text-slate-400'}`}>
-                {checklistSummary.nonConf}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">No aplica</p>
-              <p className="text-xl font-bold font-mono tabular-nums text-slate-600">
-                {checklistSummary.na}
-              </p>
-            </div>
-            <div className="col-span-2 sm:col-span-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500">Cumplimiento</span>
-                <span className="font-bold font-mono tabular-nums text-[#0F3D56]">{checklistSummary.pct}%</span>
-              </div>
-              <svg viewBox="0 0 100 8" className="w-full h-2 mt-2 block" role="img" aria-label={`Cumplimiento ${checklistSummary.pct} por ciento`}>
-                <rect x="0" y="0" width="100" height="8" rx="4" fill="#E2E8F0" />
-                <rect x="0" y="0" width={checklistSummary.pct} height="8" rx="4" fill="#059669" />
-              </svg>
-            </div>
+        <section className="space-y-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-6 print:border-0 print:p-0 print:rounded-none">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 print:hidden">
+            <span className="font-medium text-slate-600">
+              Formato oficial estructurado · {checklistSummary.total} puntos editables con guardado local automático
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowChecklistPreview(true)}
+              className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Vista previa imprimible
+            </button>
           </div>
 
-          {/* Filter bar + actions */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-              {CHECKLIST_CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  className={`px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    categoryFilter === cat
-                      ? 'bg-white text-[#0F3D56] shadow-sm font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowChecklistPreview(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 text-[#0F3D56] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                Vista previa imprimible
-              </button>
-            </div>
-          </div>
+          <ControlledDocHeader
+            title={`CHECKLIST DE ENTREGA — TANQUE ${T2307_ASSET_SUMMARY.tankCode} (${checklistSummary.total} PUNTOS)`}
+            subtitle={
+              <>
+                Activo:{' '}
+                <strong className="font-semibold text-slate-800">
+                  Tanque {T2307_ASSET_SUMMARY.tankCode} ({T2307_ASSET_SUMMARY.product})
+                </strong>{' '}
+                | Fecha:{' '}
+                <strong className="font-semibold text-slate-800">
+                  {formatDateLongEsWithWeekday(state.minuta.dateYmd)}
+                </strong>
+              </>
+            }
+            documentCode={CHECKLIST_T2307_DOC_CODE}
+            revision={state.minuta.revision}
+            issueDateLabel={formatDateSlash(state.minuta.issueDateYmd || state.minuta.dateYmd)}
+          />
 
-          {/* Editable 15-point table */}
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full min-w-[920px] text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#0F3D56] text-white text-left">
-                  <th className="py-2.5 px-3 font-semibold w-20">Cód.</th>
-                  <th className="py-2.5 px-3 font-semibold">Punto de verificación y criterio</th>
-                  <th className="py-2.5 px-3 font-semibold w-36">Norma / Ref.</th>
-                  <th className="py-2.5 px-3 font-semibold w-44">Medición / Registro</th>
-                  <th className="py-2.5 px-3 font-semibold w-36">Estado</th>
-                  <th className="py-2.5 px-3 font-semibold w-56">Observaciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredChecklist.map((row) => (
-                  <tr key={row.id} className="align-top hover:bg-slate-50/70">
-                    <td className="py-2.5 px-3 font-mono font-bold text-[#0F3D56]">{row.code}</td>
-                    <td className="py-2.5 px-3">
-                      <p className="text-[11px] text-slate-500">{row.category}</p>
-                      <p className="font-semibold text-slate-900 mt-0.5">{row.item}</p>
-                      <p className="text-[11px] text-slate-600 mt-0.5">Criterio: {row.criteria}</p>
+          {/* 1. DATOS GENERALES Y RESUMEN DE VERIFICACIÓN */}
+          <div className="space-y-4">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              1. DATOS GENERALES Y RESUMEN DE VERIFICACIÓN
+            </h4>
+
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[600px] border-collapse text-left text-xs">
+                <tbody className="divide-y divide-slate-200">
+                  <tr>
+                    <th className="w-40 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Empresa Ejecutora:
+                    </th>
+                    <td className="px-3 py-2 font-medium text-slate-900">
+                      {INSTITUTIONAL_META.empresa}
                     </td>
-                    <td className="py-2.5 px-3 text-slate-700 font-mono text-[11px]">{row.standardRef}</td>
-                    <td className="p-2">
-                      <input
-                        type="text"
-                        value={row.measurement}
-                        onChange={(e) =>
-                          updateState((s) => ({
-                            ...s,
-                            checklist: s.checklist.map((i) =>
-                              i.id === row.id ? { ...i, measurement: e.target.value } : i
-                            ),
-                          }))
-                        }
-                        className="w-full rounded border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono text-slate-900 focus:border-[#0284C7] focus:outline-none"
-                      />
-                    </td>
-                    <td className="p-2">
-                      <select
-                        value={row.status}
-                        aria-label={`Estado de ${row.code}`}
-                        onChange={(e) =>
-                          updateState((s) => ({
-                            ...s,
-                            checklist: s.checklist.map((i) =>
-                              i.id === row.id ? { ...i, status: e.target.value as ChecklistStatus } : i
-                            ),
-                          }))
-                        }
-                        className={`w-full rounded border px-2 py-1.5 text-xs font-semibold focus:outline-none ${checklistStatusClass(row.status)}`}
-                      >
-                        {CHECKLIST_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="p-2">
-                      <textarea
-                        rows={2}
-                        value={row.notes}
-                        onChange={(e) =>
-                          updateState((s) => ({
-                            ...s,
-                            checklist: s.checklist.map((i) =>
-                              i.id === row.id ? { ...i, notes: e.target.value } : i
-                            ),
-                          }))
-                        }
-                        className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-[#0284C7] focus:outline-none"
-                      />
+                    <th className="w-40 border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Fecha de Cierre:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900 tabular-nums">
+                      {formatDateSlash(state.minuta.dateYmd)}
                     </td>
                   </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Activo / Tanque:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900">
+                      {state.minuta.tankCode} ({T2307_ASSET_SUMMARY.product})
+                    </td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Instalación / Área:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900">{state.minuta.location}</td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Normativa Aplicable:
+                    </th>
+                    <td className="px-3 py-2 font-mono text-[11px] text-slate-800">
+                      API 650 / API 653 / ASME PCC-1
+                    </td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Referencia / Contrato:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900">{state.minuta.contractRef}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="grid grid-cols-2 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50 text-center sm:grid-cols-5 sm:divide-x sm:divide-y-0">
+              <div className="px-3 py-2.5">
+                <p className="text-[11px] font-semibold text-slate-500">Conformes</p>
+                <p className="mt-0.5 font-mono text-lg font-extrabold text-emerald-700 tabular-nums">
+                  {checklistSummary.ok} / {checklistSummary.total}
+                </p>
+              </div>
+              <div className="px-3 py-2.5">
+                <p className="text-[11px] font-semibold text-slate-500">Pendientes</p>
+                <p className="mt-0.5 font-mono text-lg font-extrabold text-amber-700 tabular-nums">
+                  {checklistSummary.pending}
+                </p>
+              </div>
+              <div className="px-3 py-2.5">
+                <p className="text-[11px] font-semibold text-slate-500">No conformes</p>
+                <p className={`mt-0.5 font-mono text-lg font-extrabold tabular-nums ${checklistSummary.nonConf > 0 ? 'text-red-700' : 'text-slate-400'}`}>
+                  {checklistSummary.nonConf}
+                </p>
+              </div>
+              <div className="px-3 py-2.5">
+                <p className="text-[11px] font-semibold text-slate-500">No aplica</p>
+                <p className="mt-0.5 font-mono text-lg font-extrabold text-slate-700 tabular-nums">
+                  {checklistSummary.na}
+                </p>
+              </div>
+              <div className="col-span-2 px-3 py-2.5 sm:col-span-1">
+                <p className="text-[11px] font-semibold text-slate-500">Cumplimiento</p>
+                <p className="mt-0.5 font-mono text-lg font-extrabold text-slate-900 tabular-nums">
+                  {checklistSummary.pct}%
+                </p>
+                <svg viewBox="0 0 100 6" className="mx-auto mt-1 block h-1.5 w-24" role="img" aria-label={`Cumplimiento ${checklistSummary.pct} por ciento`}>
+                  <rect x="0" y="0" width="100" height="6" rx="3" fill="#CBD5E1" />
+                  <rect x="0" y="0" width={checklistSummary.pct} height="6" rx="3" fill="#059669" />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. LISTA DE VERIFICACIÓN INTEGRAL */}
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 border-b border-slate-300 pb-1.5 lg:flex-row lg:items-center lg:justify-between">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                2. LISTA DE VERIFICACIÓN INTEGRAL ({checklistSummary.total} PUNTOS)
+              </h4>
+              <div className="flex items-center gap-1 overflow-x-auto rounded bg-slate-100 p-1 print:hidden">
+                {CHECKLIST_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    className={`shrink-0 cursor-pointer whitespace-nowrap rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      categoryFilter === cat
+                        ? 'bg-white font-semibold text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {cat}
+                  </button>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[920px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="bg-neutral-900 text-[11px] font-bold text-white">
+                    <th className="w-20 border-r border-neutral-700 px-3 py-2.5 text-center">Cód.</th>
+                    <th className="border-r border-neutral-700 px-3 py-2.5">Categoría / Punto de verificación y criterio</th>
+                    <th className="w-36 border-r border-neutral-700 px-3 py-2.5">Norma / Ref.</th>
+                    <th className="w-44 border-r border-neutral-700 px-3 py-2.5">Medición / Registro</th>
+                    <th className="w-36 border-r border-neutral-700 px-3 py-2.5 text-center">Estado</th>
+                    <th className="w-56 px-3 py-2.5">Observaciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white">
+                  {filteredChecklist.map((row) => (
+                    <tr key={row.id} className="align-top odd:bg-white even:bg-slate-50/50 hover:bg-slate-50">
+                      <td className="border-r border-slate-200 px-3 py-2.5 text-center font-mono font-bold text-slate-900 tabular-nums">
+                        {row.code}
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5">
+                        <p className="text-[11px] font-medium text-slate-500">{row.category}</p>
+                        <p className="mt-0.5 font-semibold text-slate-900">{row.item}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-600">Criterio: {row.criteria}</p>
+                      </td>
+                      <td className="border-r border-slate-200 px-3 py-2.5 font-mono text-[11px] text-slate-700">
+                        {row.standardRef}
+                      </td>
+                      <td className="border-r border-slate-200 p-1.5">
+                        <input
+                          type="text"
+                          value={row.measurement}
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              checklist: s.checklist.map((i) =>
+                                i.id === row.id ? { ...i, measurement: e.target.value } : i
+                              ),
+                            }))
+                          }
+                          className="w-full rounded border border-transparent bg-transparent px-2 py-1 font-mono text-xs font-semibold text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:bg-white focus:outline-none"
+                        />
+                      </td>
+                      <td className="border-r border-slate-200 p-1.5">
+                        <select
+                          value={row.status}
+                          aria-label={`Estado de ${row.code}`}
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              checklist: s.checklist.map((i) =>
+                                i.id === row.id ? { ...i, status: e.target.value as ChecklistStatus } : i
+                              ),
+                            }))
+                          }
+                          className={`w-full rounded border px-2 py-1 text-xs font-semibold focus:outline-none ${checklistStatusClass(row.status)}`}
+                        >
+                          {CHECKLIST_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-1.5">
+                        <textarea
+                          rows={2}
+                          value={row.notes}
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              checklist: s.checklist.map((i) =>
+                                i.id === row.id ? { ...i, notes: e.target.value } : i
+                              ),
+                            }))
+                          }
+                          className="w-full rounded border border-transparent bg-transparent px-2 py-1 text-xs text-slate-700 hover:border-slate-200 focus:border-slate-400 focus:bg-white focus:outline-none"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 3. CONTROL DE APROBACIÓN Y FIRMAS */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              3. CONTROL DE APROBACIÓN Y FIRMAS
+            </h4>
+            <ControlledSignatureStrip signatures={state.minuta.signatures} />
           </div>
         </section>
       )}
@@ -1437,174 +1472,292 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       {/* TAB 3: INFORME TÉCNICO DRENAJE DE FONDO Ø 6"                      */}
       {/* ================================================================= */}
       {activeTab === 'drenaje' && (
-        <section className="space-y-6 bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
-          {/* Header & spec strip */}
-          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 pb-4 border-b border-slate-200">
-            <div>
-              <h2 className="text-base font-bold text-[#0F3D56]">
-                Informe Técnico — Ajuste de Altura del Drenaje de Fondo Ø 6&quot;
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-                {state.drainReport.documentCode} · Rev. {state.drainReport.revision} · {formatDateSlash(state.drainReport.dateYmd)}
-              </p>
+        <section className="space-y-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-6 print:border-0 print:p-0 print:rounded-none">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 print:hidden">
+            <span className="font-medium text-slate-600">
+              Formato oficial estructurado · Mediciones hidráulicas editables con cálculo y guardado automático
+            </span>
+          </div>
+
+          <ControlledDocHeader
+            title={'INFORME TÉCNICO — AJUSTE DRENAJE DE FONDO Ø 6"'}
+            subtitle={
+              <>
+                Activo:{' '}
+                <strong className="font-semibold text-slate-800">
+                  Tanque {T2307_ASSET_SUMMARY.tankCode} ({T2307_ASSET_SUMMARY.product})
+                </strong>{' '}
+                | Fecha:{' '}
+                <strong className="font-semibold text-slate-800">
+                  {formatDateLongEsWithWeekday(state.drainReport.dateYmd)}
+                </strong>
+              </>
+            }
+            documentCode={state.drainReport.documentCode}
+            onCodeChange={(value) =>
+              updateState((s) => ({
+                ...s,
+                drainReport: { ...s.drainReport, documentCode: value },
+              }))
+            }
+            revision={state.drainReport.revision}
+            onRevisionChange={(value) =>
+              updateState((s) => ({
+                ...s,
+                drainReport: { ...s.drainReport, revision: value },
+              }))
+            }
+            issueDateLabel={formatDateSlash(state.drainReport.dateYmd)}
+          />
+
+          {/* 1. DATOS GENERALES Y RESUMEN EJECUTIVO */}
+          <div className="space-y-4">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              1. DATOS GENERALES Y RESUMEN EJECUTIVO
+            </h4>
+
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[620px] border-collapse text-left text-xs">
+                <tbody className="divide-y divide-slate-200">
+                  <tr>
+                    <th className="w-40 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Empresa Ejecutora:
+                    </th>
+                    <td className="px-3 py-2 font-medium text-slate-900">
+                      {INSTITUTIONAL_META.empresa}
+                    </td>
+                    <th className="w-44 border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Fecha de Emisión:
+                    </th>
+                    <td className="px-3 py-2 font-mono text-slate-900 tabular-nums">
+                      {formatDateSlash(state.drainReport.dateYmd)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Activo / Tanque:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900">
+                      Tanque {T2307_ASSET_SUMMARY.tankCode} ({T2307_ASSET_SUMMARY.product} · Techo Flotante)
+                    </td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Instalación / Área:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900">{state.minuta.location}</td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Tubería / Calibre:
+                    </th>
+                    <td className="px-3 py-2 font-mono text-slate-900 tabular-nums">
+                      Ø {formatNumVe(state.drainReport.pipeNominalIn, 0)}&quot; NPS Sch 40
+                    </td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Material:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900">{state.drainReport.pipeMaterial}</td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      OD / ID / Espesor:
+                    </th>
+                    <td className="px-3 py-2 font-mono text-slate-900 tabular-nums">
+                      {formatNumVe(state.drainReport.pipeOdMm, 2)} / {formatNumVe(state.drainReport.pipeIdMm, 2)} / {formatNumVe(state.drainReport.pipeWallMm, 2)} mm
+                    </td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Referencia / Contrato:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900">{state.minuta.contractRef}</td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Altura Inicial (pulg.):
+                    </th>
+                    <td className="px-2 py-1">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          aria-label="Altura inicial antes en pulgadas"
+                          step="0.125"
+                          min="0.5"
+                          max="12"
+                          value={state.drainReport.beforeIn}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value);
+                            if (Number.isFinite(val)) {
+                              updateState((s) => ({ ...s, drainReport: { ...s.drainReport, beforeIn: val } }));
+                            }
+                          }}
+                          className="w-24 rounded border border-slate-300 bg-white px-2 py-1 font-mono text-xs font-bold text-amber-800 tabular-nums focus:border-slate-500 focus:outline-none"
+                        />
+                        <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+                          ({formatNumVe(metrics.beforeMm, 1)} mm · h₀ = {formatNumVe(metrics.hdBefore, 2)}·D)
+                        </span>
+                      </div>
+                    </td>
+                    <th className="border-l border-slate-200 bg-emerald-50 px-3 py-2 font-bold text-emerald-900">
+                      Altura Final (pulg.):
+                    </th>
+                    <td className="bg-emerald-50/40 px-2 py-1">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          aria-label="Altura final verificada en pulgadas"
+                          step="0.125"
+                          min="0.5"
+                          max="12"
+                          value={state.drainReport.afterIn}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value);
+                            if (Number.isFinite(val)) {
+                              updateState((s) => ({ ...s, drainReport: { ...s.drainReport, afterIn: val } }));
+                            }
+                          }}
+                          className="w-24 rounded border border-emerald-300 bg-white px-2 py-1 font-mono text-xs font-bold text-emerald-800 tabular-nums focus:border-emerald-600 focus:outline-none"
+                        />
+                        <span className="font-mono text-[11px] font-semibold text-emerald-800 tabular-nums">
+                          ({formatNumVe(metrics.afterMm, 1)} mm · h = {formatNumVe(metrics.hdAfter, 2)}·D)
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-            <p className="text-xs text-slate-600">
-              {state.drainReport.pipeMaterial} · OD {formatNumVe(state.drainReport.pipeOdMm, 2)} mm · ID {formatNumVe(state.drainReport.pipeIdMm, 2)} mm · e = {formatNumVe(state.drainReport.pipeWallMm, 2)} mm
+
+            <p className="text-xs leading-relaxed text-slate-800 sm:text-[13px]">
+              <strong className="font-bold text-slate-950">Síntesis Ejecutiva: </strong>
+              {state.drainReport.executiveSummary}
             </p>
-          </div>
 
-          {/* Interactive measurement inputs updating SVG & hydraulics live */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50 rounded-lg border border-slate-200 p-4">
-            <label className="block text-xs">
-              <span className="text-slate-600 font-medium">Altura inicial antes (pulg.)</span>
-              <input
-                type="number"
-                step="0.125"
-                min="0.5"
-                max="12"
-                value={state.drainReport.beforeIn}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (Number.isFinite(val)) {
-                    updateState((s) => ({ ...s, drainReport: { ...s.drainReport, beforeIn: val } }));
-                  }
-                }}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm font-mono font-semibold text-amber-800 tabular-nums focus:border-[#0284C7] focus:outline-none"
-              />
-              <span className="text-[11px] text-slate-500 font-mono tabular-nums">
-                = {formatNumVe(metrics.beforeMm, 1)} mm ({formatNumVe(metrics.hdBefore, 2)}·D)
-              </span>
-            </label>
-            <label className="block text-xs">
-              <span className="text-slate-600 font-medium">Altura final verificada (pulg.)</span>
-              <input
-                type="number"
-                step="0.125"
-                min="0.5"
-                max="12"
-                value={state.drainReport.afterIn}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  if (Number.isFinite(val)) {
-                    updateState((s) => ({ ...s, drainReport: { ...s.drainReport, afterIn: val } }));
-                  }
-                }}
-                className="mt-1 w-full rounded-md border border-emerald-300 bg-white px-2.5 py-2 text-sm font-mono font-semibold text-emerald-800 tabular-nums focus:border-emerald-600 focus:outline-none"
-              />
-              <span className="text-[11px] text-emerald-700 font-mono tabular-nums">
-                = {formatNumVe(metrics.afterMm, 1)} mm ({formatNumVe(metrics.hdAfter, 2)}·D)
-              </span>
-            </label>
-            <div className="flex flex-col justify-center">
-              <span className="text-xs text-slate-500">Anillo retirado en frío (Δh)</span>
-              <span className="text-lg font-bold font-mono tabular-nums text-[#0F3D56] mt-0.5">
-                {formatNumVe(metrics.cutIn, 2)}&quot; ({formatNumVe(metrics.cutMm, 1)} mm)
-              </span>
-              <span className="text-[11px] text-slate-500">Sin soldadura en envolvente</span>
-            </div>
-            <div className="flex flex-col justify-center">
-              <span className="text-xs text-slate-500">Ganancia área de cortina</span>
-              <span className="text-lg font-bold font-mono tabular-nums text-emerald-700 mt-0.5">
-                {formatNumVe(metrics.areaRatioAfter, 2)}× A tubo (+{formatNumVe(metrics.areaGainPct, 0)}%)
-              </span>
-              <span className="text-[11px] text-slate-500">v radial = {formatNumVe(metrics.velFactorAfter * 100, 0)}% de v tubo</span>
+            {/* Contiguous 3-Column KPI Strip matching Minuta & Daily Report */}
+            <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div className="px-4 py-3 text-center">
+                <div className="font-mono text-lg font-extrabold text-amber-800 tabular-nums">
+                  ~{formatNumVe(metrics.beforeIn, 2)}&quot;
+                </div>
+                <div className="mt-0.5 text-xs font-bold text-slate-800">
+                  Condición Inicial (Antes)
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  {formatNumVe(metrics.beforeMm, 1)} mm · h₀ = {formatNumVe(metrics.hdBefore, 2)}·D · Cortina {formatNumVe(metrics.areaRatioBefore, 2)}×
+                </div>
+              </div>
+              <div className="px-4 py-3 text-center">
+                <div className="font-mono text-lg font-extrabold text-emerald-700 tabular-nums">
+                  {formatNumVe(metrics.afterIn, 2)}&quot;
+                </div>
+                <div className="mt-0.5 text-xs font-bold text-slate-800">
+                  Altura Final Verificada ({formatNumVe(metrics.afterMm, 1)} mm)
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  h = {formatNumVe(metrics.hdAfter, 2)}·D · Anillo retirado {formatNumVe(metrics.cutIn, 2)}&quot; ({formatNumVe(metrics.cutMm, 1)} mm)
+                </div>
+              </div>
+              <div className="px-4 py-3 text-center">
+                <div className="font-mono text-lg font-extrabold text-emerald-700 tabular-nums">
+                  {formatNumVe(metrics.areaRatioAfter, 2)}×
+                </div>
+                <div className="mt-0.5 text-xs font-bold text-slate-800">
+                  Relación A cortina / A tubo
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  +{formatNumVe(metrics.areaGainPct, 0)}% área · v radial = {formatNumVe(metrics.velFactorAfter * 100, 0)}% de v tubo
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Executive summary */}
-          <div className="space-y-1.5">
-            <h3 className="text-sm font-semibold text-[#0F3D56]">1. Resumen ejecutivo</h3>
-            <p className="text-sm text-slate-700 leading-relaxed">{state.drainReport.executiveSummary}</p>
-          </div>
-
-          {/* Comparative SVG schematic */}
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-[#0F3D56]">
-              2. Esquema comparativo en sumidero (Antes vs. Después)
-            </h3>
+          {/* 2. ESQUEMA COMPARATIVO EN SUMIDERO */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              2. ESQUEMA COMPARATIVO EN SUMIDERO (ANTES VS. DESPUÉS)
+            </h4>
             <DrainHeightSchematicSvg metrics={metrics} />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-600 pt-1">
+            <div className="grid grid-cols-1 gap-3 pt-1 text-xs text-slate-600 md:grid-cols-2">
               <p><strong className="text-amber-800">Antes:</strong> {state.drainReport.beforeReadingNote}</p>
               <p><strong className="text-emerald-800">Después:</strong> {state.drainReport.afterReadingNote}</p>
             </div>
           </div>
 
-          {/* Hydraulic table */}
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-[#0F3D56]">
-              3. Justificación hidráulica (h = 1·D · Base nominal D = {formatNumVe(metrics.pipeNominalIn, 2)}&quot;)
-            </h3>
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full min-w-[680px] text-xs border-collapse font-mono tabular-nums">
+          {/* 3. JUSTIFICACIÓN HIDRÁULICA */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              3. JUSTIFICACIÓN HIDRÁULICA (h = 1·D · BASE NOMINAL D = {formatNumVe(metrics.pipeNominalIn, 2)}&quot;)
+            </h4>
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[680px] border-collapse font-mono text-xs tabular-nums">
                 <thead>
-                  <tr className="bg-[#0F3D56] text-white text-left font-sans">
-                    <th className="py-2 px-3 font-semibold">Condición</th>
-                    <th className="py-2 px-3 font-semibold">Holgura h</th>
-                    <th className="py-2 px-3 font-semibold">Relación h / D</th>
-                    <th className="py-2 px-3 font-semibold">Área cortina (π·D·h)</th>
-                    <th className="py-2 px-3 font-semibold">A cortina / A tubo</th>
-                    <th className="py-2 px-3 font-semibold">v radial / v tubo</th>
+                  <tr className="bg-neutral-900 font-sans text-[11px] font-bold text-white">
+                    <th className="border-r border-neutral-700 px-3 py-2.5 text-left">Condición</th>
+                    <th className="border-r border-neutral-700 px-3 py-2.5 text-center">Holgura h</th>
+                    <th className="border-r border-neutral-700 px-3 py-2.5 text-center">Relación h / D</th>
+                    <th className="border-r border-neutral-700 px-3 py-2.5 text-center">Área cortina (π·D·h)</th>
+                    <th className="border-r border-neutral-700 px-3 py-2.5 text-center">A cortina / A tubo</th>
+                    <th className="px-3 py-2.5 text-center">v radial / v tubo</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 bg-white">
                   <tr>
-                    <td className="py-2 px-3 font-sans text-slate-700">Sección transversal del tubo</td>
-                    <td className="py-2 px-3">D = {formatNumVe(metrics.pipeNominalIn, 2)}&quot;</td>
-                    <td className="py-2 px-3 text-slate-400">—</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.pipeAreaIn2, 2)} in² ({formatNumVe(metrics.pipeAreaCm2, 1)} cm²)</td>
-                    <td className="py-2 px-3">1,00× (ref.)</td>
-                    <td className="py-2 px-3">100%</td>
+                    <td className="border-r border-slate-200 px-3 py-2 font-sans text-slate-800">Sección transversal del tubo</td>
+                    <td className="border-r border-slate-200 px-3 py-2 text-center">D = {formatNumVe(metrics.pipeNominalIn, 2)}&quot;</td>
+                    <td className="border-r border-slate-200 px-3 py-2 text-center text-slate-400">—</td>
+                    <td className="border-r border-slate-200 px-3 py-2 text-center">{formatNumVe(metrics.pipeAreaIn2, 2)} in² ({formatNumVe(metrics.pipeAreaCm2, 1)} cm²)</td>
+                    <td className="border-r border-slate-200 px-3 py-2 text-center">1,00× (ref.)</td>
+                    <td className="px-3 py-2 text-center">100%</td>
                   </tr>
                   <tr className="bg-slate-50/70">
-                    <td className="py-2 px-3 font-sans text-slate-700">Mínimo geométrico (h = D/4)</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.minEqualAreaIn, 2)}&quot; ({formatNumVe(metrics.minEqualAreaMm, 1)} mm)</td>
-                    <td className="py-2 px-3">0,25·D</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.pipeAreaIn2, 2)} in² ({formatNumVe(metrics.pipeAreaCm2, 1)} cm²)</td>
-                    <td className="py-2 px-3">1,00×</td>
-                    <td className="py-2 px-3">100%</td>
+                    <td className="border-r border-slate-200 px-3 py-2 font-sans text-slate-800">Mínimo geométrico (h = D/4)</td>
+                    <td className="border-r border-slate-200 px-3 py-2 text-center">{formatNumVe(metrics.minEqualAreaIn, 2)}&quot; ({formatNumVe(metrics.minEqualAreaMm, 1)} mm)</td>
+                    <td className="border-r border-slate-200 px-3 py-2 text-center">0,25·D</td>
+                    <td className="border-r border-slate-200 px-3 py-2 text-center">{formatNumVe(metrics.pipeAreaIn2, 2)} in² ({formatNumVe(metrics.pipeAreaCm2, 1)} cm²)</td>
+                    <td className="border-r border-slate-200 px-3 py-2 text-center">1,00×</td>
+                    <td className="px-3 py-2 text-center">100%</td>
                   </tr>
-                  <tr className="bg-amber-50/70 text-amber-950">
-                    <td className="py-2 px-3 font-sans font-semibold">Condición inicial (antes)</td>
-                    <td className="py-2 px-3">~{formatNumVe(metrics.beforeIn, 2)}&quot; ({formatNumVe(metrics.beforeMm, 1)} mm)</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.hdBefore, 2)}·D</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.curtainBeforeIn2, 2)} in² ({formatNumVe(metrics.curtainBeforeCm2, 1)} cm²)</td>
-                    <td className="py-2 px-3 font-bold">{formatNumVe(metrics.areaRatioBefore, 2)}×</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.velFactorBefore * 100, 0)}%</td>
+                  <tr className="bg-amber-50/80 text-amber-950">
+                    <td className="border-r border-amber-200/70 px-3 py-2 font-sans font-semibold">Condición inicial (antes)</td>
+                    <td className="border-r border-amber-200/70 px-3 py-2 text-center">~{formatNumVe(metrics.beforeIn, 2)}&quot; ({formatNumVe(metrics.beforeMm, 1)} mm)</td>
+                    <td className="border-r border-amber-200/70 px-3 py-2 text-center">{formatNumVe(metrics.hdBefore, 2)}·D</td>
+                    <td className="border-r border-amber-200/70 px-3 py-2 text-center">{formatNumVe(metrics.curtainBeforeIn2, 2)} in² ({formatNumVe(metrics.curtainBeforeCm2, 1)} cm²)</td>
+                    <td className="border-r border-amber-200/70 px-3 py-2 text-center font-bold">{formatNumVe(metrics.areaRatioBefore, 2)}×</td>
+                    <td className="px-3 py-2 text-center">{formatNumVe(metrics.velFactorBefore * 100, 0)}%</td>
                   </tr>
-                  <tr className="bg-emerald-50/80 text-emerald-950 font-semibold">
-                    <td className="py-2 px-3 font-sans">Condición final (verificada)</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.afterIn, 2)}&quot; ({formatNumVe(metrics.afterMm, 1)} mm)</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.hdAfter, 2)}·D</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.curtainAfterIn2, 2)} in² ({formatNumVe(metrics.curtainAfterCm2, 1)} cm²)</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.areaRatioAfter, 2)}×</td>
-                    <td className="py-2 px-3">{formatNumVe(metrics.velFactorAfter * 100, 0)}%</td>
+                  <tr className="bg-emerald-50/80 font-semibold text-emerald-950">
+                    <td className="border-r border-emerald-200/70 px-3 py-2 font-sans">Condición final (verificada)</td>
+                    <td className="border-r border-emerald-200/70 px-3 py-2 text-center">{formatNumVe(metrics.afterIn, 2)}&quot; ({formatNumVe(metrics.afterMm, 1)} mm)</td>
+                    <td className="border-r border-emerald-200/70 px-3 py-2 text-center">{formatNumVe(metrics.hdAfter, 2)}·D</td>
+                    <td className="border-r border-emerald-200/70 px-3 py-2 text-center">{formatNumVe(metrics.curtainAfterIn2, 2)} in² ({formatNumVe(metrics.curtainAfterCm2, 1)} cm²)</td>
+                    <td className="border-r border-emerald-200/70 px-3 py-2 text-center">{formatNumVe(metrics.areaRatioAfter, 2)}×</td>
+                    <td className="px-3 py-2 text-center">{formatNumVe(metrics.velFactorAfter * 100, 0)}%</td>
                   </tr>
                 </tbody>
               </table>
             </div>
           </div>
 
-          {/* Normative callouts */}
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-[#0F3D56]">4. Marco y llamados normativos</h3>
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full min-w-[680px] text-xs border-collapse">
+          {/* 4. MARCO Y LLAMADOS NORMATIVOS */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              4. MARCO Y LLAMADOS NORMATIVOS
+            </h4>
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[680px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 text-left">
-                    <th className="py-2 px-3 font-semibold w-36">Norma</th>
-                    <th className="py-2 px-3 font-semibold w-56">Cláusula / Alcance</th>
-                    <th className="py-2 px-3 font-semibold">Aplicación directa en el Tanque T-23-07</th>
+                  <tr className="bg-sky-950 text-[11px] font-bold text-white">
+                    <th className="w-36 border-r border-sky-800 px-3 py-2">Norma</th>
+                    <th className="w-56 border-r border-sky-800 px-3 py-2">Cláusula / Alcance</th>
+                    <th className="px-3 py-2">Aplicación directa en el Tanque T-23-07</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 bg-white">
                   {NORMATIVE_CALLOUTS.map((norm) => (
-                    <tr key={norm.id} className="align-top">
-                      <td className="py-2.5 px-3 font-bold text-[#0F3D56]">{norm.standard}</td>
-                      <td className="py-2.5 px-3">
+                    <tr key={norm.id} className="align-top odd:bg-white even:bg-slate-50/50">
+                      <td className="border-r border-slate-200 px-3 py-2.5 font-bold text-slate-900">{norm.standard}</td>
+                      <td className="border-r border-slate-200 px-3 py-2.5">
                         <p className="font-mono text-[11px] font-semibold text-slate-800">{norm.clause}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">{norm.scope}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">{norm.scope}</p>
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700 leading-relaxed">{norm.application}</td>
+                      <td className="px-3 py-2.5 leading-relaxed text-slate-700">{norm.application}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1612,47 +1765,86 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* Execution steps & considerations */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold text-[#0F3D56]">5. Secuencia de ejecución en campo</h3>
-              <ol className="list-decimal list-inside space-y-2 text-xs text-slate-700 leading-relaxed">
-                {state.drainReport.executionSteps.map((step, i) => (
-                  <li key={i}>{step}</li>
-                ))}
-              </ol>
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold text-[#0F3D56]">6. Consideraciones técnicas y operativas</h3>
-              <ul className="list-disc list-inside space-y-2 text-xs text-slate-700 leading-relaxed">
-                {state.drainReport.considerations.map((note, i) => (
-                  <li key={i}>{note}</li>
-                ))}
-              </ul>
+          {/* 5. SECUENCIA DE EJECUCIÓN EN CAMPO */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              5. SECUENCIA DE EJECUCIÓN EN CAMPO
+            </h4>
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[520px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="bg-sky-950 text-[11px] font-bold text-white">
+                    <th className="w-14 border-r border-sky-800 px-3 py-2 text-center">N°</th>
+                    <th className="px-3 py-2">Actividad Ejecutada en Sitio</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white">
+                  {state.drainReport.executionSteps.map((step, i) => (
+                    <tr key={i} className="odd:bg-white even:bg-slate-50/50">
+                      <td className="border-r border-slate-200 px-3 py-2 text-center font-mono font-bold text-slate-900 tabular-nums">
+                        {String(i + 1).padStart(2, '0')}
+                      </td>
+                      <td className="px-3 py-2 leading-relaxed text-slate-800">{step}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
 
-          {/* Conclusions */}
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 space-y-1">
-            <h3 className="text-sm font-semibold text-emerald-900">7. Conclusión técnica</h3>
-            <p className="text-xs sm:text-sm text-emerald-950 leading-relaxed">{state.drainReport.conclusions}</p>
+          {/* 6. CONSIDERACIONES TÉCNICAS Y OPERATIVAS */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              6. CONSIDERACIONES TÉCNICAS Y OPERATIVAS
+            </h4>
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[520px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="bg-neutral-900 text-[11px] font-bold text-white">
+                    <th className="w-14 border-r border-neutral-700 px-3 py-2 text-center">N°</th>
+                    <th className="px-3 py-2">Consideración Técnica / Operativa</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white">
+                  {state.drainReport.considerations.map((note, i) => (
+                    <tr key={i} className="odd:bg-white even:bg-slate-50/50">
+                      <td className="border-r border-slate-200 px-3 py-2 text-center font-mono font-bold text-slate-900 tabular-nums">
+                        {String(i + 1).padStart(2, '0')}
+                      </td>
+                      <td className="px-3 py-2 leading-relaxed text-slate-800">{note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          {/* Field photo gallery */}
-          <div className="space-y-3 pt-2 border-t border-slate-200">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#0F3D56]">
-                8. Galería fotográfica y planos técnicos ({filteredPhotos.length} de {CIERRE_PHOTO_GALLERY.length})
-              </h3>
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+          {/* 7. CONCLUSIÓN TÉCNICA */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              7. CONCLUSIÓN TÉCNICA
+            </h4>
+            <div className="rounded border border-emerald-600 bg-emerald-50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-950">
+              <strong className="font-bold text-emerald-900">Conclusión Técnica: </strong>
+              {state.drainReport.conclusions}
+            </div>
+          </div>
+
+          {/* 8. REGISTRO FOTOGRÁFICO DE CAMPO (excluye planos técnicos de tornillería) */}
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 border-b border-slate-300 pb-1.5 sm:flex-row sm:items-center sm:justify-between">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                8. REGISTRO FOTOGRÁFICO DE CAMPO ({filteredPhotos.length} de {DRAIN_FIELD_PHOTOS.length})
+              </h4>
+              <div className="flex items-center gap-1 overflow-x-auto rounded bg-slate-100 p-1 print:hidden">
                 {PHOTO_STAGES.map((stage) => (
                   <button
                     key={stage}
                     type="button"
                     onClick={() => setPhotoStageFilter(stage)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    className={`shrink-0 cursor-pointer whitespace-nowrap rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       photoStageFilter === stage
-                        ? 'bg-white text-[#0F3D56] shadow-sm font-semibold'
+                        ? 'bg-white font-semibold text-slate-900 shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1662,25 +1854,20 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredPhotos.map((photo) => {
                 const url = withBaseUrl(photo.imageUrl);
                 const failed = Boolean(failedImages[photo.id]);
-                const isDrawing = photo.stage === 'Planos Técnicos';
                 return (
                   <button
                     key={photo.id}
                     type="button"
                     onClick={() => setLightboxPhoto(photo)}
-                    className="group text-left rounded-lg border border-slate-200 bg-white overflow-hidden hover:border-[#0284C7] transition-colors cursor-pointer flex flex-col"
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded border border-slate-300 bg-white text-left transition-colors hover:border-slate-500"
                   >
-                    <div
-                      className={`aspect-[4/3] w-full overflow-hidden flex items-center justify-center ${
-                        isDrawing ? 'bg-white p-1 border-b border-slate-100' : 'bg-slate-100'
-                      }`}
-                    >
+                    <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-200 bg-slate-100">
                       {failed ? (
-                        <div className="text-xs text-slate-500 px-3 text-center">{photo.title}</div>
+                        <div className="px-3 text-center text-xs text-slate-500">{photo.title}</div>
                       ) : (
                         <img
                           src={url}
@@ -1688,23 +1875,29 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                           loading="lazy"
                           referrerPolicy="no-referrer"
                           onError={() => markImageFailed(photo.id)}
-                          className={`w-full h-full group-hover:scale-[1.02] transition-transform duration-200 ${
-                            isDrawing ? 'object-contain' : 'object-cover'
-                          }`}
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                         />
                       )}
                     </div>
-                    <div className="p-3 space-y-1 flex-1">
-                      <p className="text-[11px] text-slate-500 font-mono">
+                    <div className="flex-1 space-y-1 bg-slate-50/70 p-2.5">
+                      <p className="font-mono text-[11px] text-slate-500">
                         {photo.code} · {photo.stage}
                       </p>
-                      <p className="text-xs font-semibold text-slate-900 leading-snug">{photo.title}</p>
-                      <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">{photo.caption}</p>
+                      <p className="text-xs font-bold leading-snug text-slate-900">{photo.title}</p>
+                      <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-600">{photo.caption}</p>
                     </div>
                   </button>
                 );
               })}
             </div>
+          </div>
+
+          {/* 9. CONTROL DE APROBACIÓN Y FIRMAS */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              9. CONTROL DE APROBACIÓN Y FIRMAS
+            </h4>
+            <ControlledSignatureStrip signatures={state.minuta.signatures} />
           </div>
         </section>
       )}
@@ -2015,71 +2208,74 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 </button>
               </div>
             </div>
-            <div className="p-6 overflow-y-auto space-y-4">
-              <div className="bg-[#0F3D56] text-white p-4 rounded-lg flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <img src={logoSrc} alt={T2307_ASSET_SUMMARY.contractor} referrerPolicy="no-referrer" className="h-10 bg-white rounded p-1" />
-                  <div>
-                    <h4 className="text-sm font-bold">CHECKLIST DE ENTREGA — TANQUE T-23-07 (15 PUNTOS)</h4>
-                    <p className="text-[11px] text-sky-200">{T2307_ASSET_SUMMARY.plant}</p>
-                  </div>
+            <div className="space-y-4 overflow-y-auto p-6">
+              <ControlledDocHeader
+                forceHorizontal
+                title={`CHECKLIST DE ENTREGA — TANQUE ${T2307_ASSET_SUMMARY.tankCode} (${checklistSummary.total} PUNTOS)`}
+                subtitle={`${T2307_ASSET_SUMMARY.plant} · API 650 / API 653 / ASME PCC-1`}
+                documentCode={CHECKLIST_T2307_DOC_CODE}
+                revision={state.minuta.revision}
+                issueDateLabel={formatDateSlash(state.minuta.issueDateYmd || state.minuta.dateYmd)}
+                pageLabel="1 de 1 (impresión)"
+              />
+
+              <div className="grid grid-cols-4 divide-x divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50 text-center font-mono text-xs tabular-nums">
+                <div className="px-2 py-2">
+                  <span className="block font-sans text-[10px] font-semibold text-slate-500">Conformes</span>
+                  <strong className="text-emerald-700">{checklistSummary.ok}/{checklistSummary.total}</strong>
                 </div>
-                <div className="text-right text-[11px] font-mono tabular-nums">
-                  <p>CHK-SGM-653-T2307-20261217</p>
-                  <p>Fecha: {formatDateSlash(state.minuta.dateYmd)}</p>
+                <div className="px-2 py-2">
+                  <span className="block font-sans text-[10px] font-semibold text-slate-500">Pendientes</span>
+                  <strong className="text-amber-700">{checklistSummary.pending}</strong>
+                </div>
+                <div className="px-2 py-2">
+                  <span className="block font-sans text-[10px] font-semibold text-slate-500">No conformes</span>
+                  <strong className={checklistSummary.nonConf > 0 ? 'text-red-700' : 'text-slate-500'}>{checklistSummary.nonConf}</strong>
+                </div>
+                <div className="px-2 py-2">
+                  <span className="block font-sans text-[10px] font-semibold text-slate-500">Cumplimiento</span>
+                  <strong className="text-slate-900">{checklistSummary.pct}%</strong>
                 </div>
               </div>
 
-              <div className="text-xs text-slate-700 flex flex-wrap gap-4 font-mono tabular-nums">
-                <span>Conformes: <strong>{checklistSummary.ok}/{checklistSummary.total}</strong></span>
-                <span>Pendientes: <strong>{checklistSummary.pending}</strong></span>
-                <span>No conformes: <strong>{checklistSummary.nonConf}</strong></span>
-                <span>Cumplimiento: <strong>{checklistSummary.pct}%</strong></span>
-              </div>
-
-              <table className="w-full text-[11px] border-collapse border border-slate-300">
-                <thead>
-                  <tr className="bg-slate-100 text-left">
-                    <th className="border border-slate-300 p-1.5 w-14">Cód.</th>
-                    <th className="border border-slate-300 p-1.5">Verificación</th>
-                    <th className="border border-slate-300 p-1.5 w-32">Medición</th>
-                    <th className="border border-slate-300 p-1.5 w-24 text-center">Estado</th>
-                    <th className="border border-slate-300 p-1.5 w-44">Observaciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.checklist.map((row) => (
-                    <tr key={row.id}>
-                      <td className="border border-slate-300 p-1.5 font-mono font-bold">{row.code}</td>
-                      <td className="border border-slate-300 p-1.5">
-                        <span className="font-semibold">{row.item}</span>
-                        <span className="block text-[10px] text-slate-500">{row.standardRef}</span>
-                      </td>
-                      <td className="border border-slate-300 p-1.5 font-mono">{row.measurement}</td>
-                      <td className="border border-slate-300 p-1.5 text-center font-semibold">
-                        {row.status === 'Conforme' ? (
-                          <span className="inline-flex items-center gap-0.5 text-emerald-800">
-                            <Check className="h-3 w-3" /> Conforme
-                          </span>
-                        ) : (
-                          row.status
-                        )}
-                      </td>
-                      <td className="border border-slate-300 p-1.5 text-slate-700">{row.notes}</td>
+              <div className="overflow-hidden rounded border border-slate-300">
+                <table className="w-full border-collapse text-[11px]">
+                  <thead>
+                    <tr className="bg-neutral-900 text-left text-white">
+                      <th className="w-14 border-r border-neutral-700 p-1.5 text-center">Cód.</th>
+                      <th className="border-r border-neutral-700 p-1.5">Verificación</th>
+                      <th className="w-32 border-r border-neutral-700 p-1.5">Medición</th>
+                      <th className="w-24 border-r border-neutral-700 p-1.5 text-center">Estado</th>
+                      <th className="w-44 p-1.5">Observaciones</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {state.checklist.map((row) => (
+                      <tr key={row.id} className="odd:bg-white even:bg-slate-50/50">
+                        <td className="border-r border-slate-200 p-1.5 text-center font-mono font-bold text-slate-900">{row.code}</td>
+                        <td className="border-r border-slate-200 p-1.5">
+                          <span className="font-semibold text-slate-900">{row.item}</span>
+                          <span className="block text-[10px] text-slate-500">{row.standardRef}</span>
+                        </td>
+                        <td className="border-r border-slate-200 p-1.5 font-mono">{row.measurement}</td>
+                        <td className="border-r border-slate-200 p-1.5 text-center font-semibold">
+                          {row.status === 'Conforme' ? (
+                            <span className="inline-flex items-center gap-0.5 text-emerald-800">
+                              <Check className="h-3 w-3" /> Conforme
+                            </span>
+                          ) : (
+                            row.status
+                          )}
+                        </td>
+                        <td className="p-1.5 text-slate-700">{row.notes}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4">
-                {state.minuta.signatures.map((sig) => (
-                  <div key={sig.id} className="text-center border border-slate-200 p-2.5 rounded">
-                    <p className="text-[10px] text-[#0284C7] font-semibold">{sig.label}</p>
-                    <div className="h-10 border-b border-slate-400 my-1.5" />
-                    <p className="text-[11px] font-bold">{sig.name}</p>
-                    <p className="text-[10px] text-slate-500">{sig.organization}</p>
-                  </div>
-                ))}
+              <div className="pt-2">
+                <ControlledSignatureStrip signatures={state.minuta.signatures} compact />
               </div>
             </div>
           </div>

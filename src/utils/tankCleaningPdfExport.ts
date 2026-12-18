@@ -2,7 +2,11 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import { FRAC_TANK_T2303 } from '../data/fracTankData';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import {
   GuatireFleetRow,
   TankCleaningInput,
@@ -129,31 +133,6 @@ function drawSectionHeading(
   return y + 4.4;
 }
 
-function drawFooters(
-  doc: jsPDF,
-  margin: number,
-  pageWidth: number,
-  pageHeight: number,
-  leftText: string
-): void {
-  const totalPages = doc.getNumberOfPages();
-  for (let i = 1; i <= totalPages; i += 1) {
-    doc.setPage(i);
-    const yLine = pageHeight - 12;
-    doc.setDrawColor(...BORDER_GRAY);
-    doc.setLineWidth(0.28);
-    doc.line(margin, yLine, pageWidth - margin, yLine);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(...SLATE_MUTED);
-    doc.text(pdfSafeText(leftText), margin, yLine + 4);
-    doc.text(pdfSafeText(`Página ${i} de ${totalPages}`), pageWidth - margin, yLine + 4, {
-      align: 'right',
-    });
-  }
-}
-
 function drawPlaceholderDrawing(
   doc: jsPDF,
   x: number,
@@ -210,45 +189,20 @@ export function exportTankCleaningPdf({
   // ===========================================================================
   // PAGE 1: EXECUTIVE VALUATION SUMMARY, INPUT SPECS & CLEANING ACTIVITIES
   // ===========================================================================
-  const logoW = drawOfficialLogoInPdf(doc, margin, 9, 34, 13, false);
-  const titleX = logoW > 0 ? margin + logoW + 4 : margin;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12.6);
-  doc.setTextColor(...NAVY);
-  doc.text(pdfSafeText(`Tanque ${cleanCode} · Memoria de Cálculo y Valuación`), titleX, 14);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(...SLATE_MUTED);
-  doc.text(
-    pdfSafeText(
-      `Consolidado de superficies internas limpiadas (Ø nom = ${formatEsNumber(result.dNomM, 3)} m · Espesor = ${formatEsNumber(result.tMm, 1, true)} mm)`
-    ),
-    titleX,
-    18.5
-  );
-  doc.text(pdfSafeText(`${INSTITUTIONAL_META.planta} · Criterio: ${precisionLabel}`), titleX, 22.3);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.4);
-  doc.setTextColor(...NAVY);
-  doc.text(pdfSafeText(`Fecha: ${formatDateEs(input.sheetDate)}`), pageWidth - margin, 14, {
-    align: 'right',
+  const cleanDocCode = `MCV-LIMP-${cleanCode.replace(/[^A-Za-z0-9-]/g, '')}`;
+  const headerGeom = drawControlledDocHeader(doc, {
+    title: `MEMORIA DE CÁLCULO Y VALUACIÓN - TANQUE ${cleanCode}`,
+    subtitle: `Ø nom = ${formatEsNumber(result.dNomM, 3)} m · e = ${formatEsNumber(result.tMm, 1, true)} mm · ${input.fuelType || 'Hidrocarburo'} | ${precisionLabel}`,
+    documentCode: cleanDocCode,
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(input.sheetDate),
+    marginX: margin,
+    headerY: 8,
+    minHeaderH: 17,
+    maxHeaderH: 17,
+    compact: true,
+    contentGap: 3,
   });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(...SLATE_MUTED);
-  doc.text(pdfSafeText('API 650 / API 653 / API 2015'), pageWidth - margin, 18.5, {
-    align: 'right',
-  });
-  doc.text(pdfSafeText(`Producto: ${input.fuelType || 'Hidrocarburo'}`), pageWidth - margin, 22.3, {
-    align: 'right',
-  });
-
-  doc.setDrawColor(...NAVY);
-  doc.setLineWidth(0.7);
-  doc.line(margin, 25, pageWidth - margin, 25);
 
   // Reviewers bar (faithful to reference valuation sheet)
   let cursorY = 28;
@@ -953,13 +907,17 @@ export function exportTankCleaningPdf({
     drawPlaceholderDrawing(doc, p3DrawX, p3Y, p3DrawW, plantaH, 'Lámina 3 no disponible en este entorno');
   }
 
-  drawFooters(
-    doc,
-    margin,
-    pageWidth,
-    pageHeight,
-    `Tanque ${cleanCode} · Memoria de Cálculo y Valuación · ${INSTITUTIONAL_META.empresa} (${INSTITUTIONAL_META.rif})`
-  );
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: headerGeom,
+    documentCode: cleanDocCode,
+    revision: '00',
+    dateLabel: formatDateEs(input.sheetDate),
+    extraNote: `Tanque ${cleanCode} · Memoria de Cálculo y Valuación`,
+    pageNumbersWithHeader: [1],
+    footerLineOffset: 12,
+    footerTextOffset: 8,
+    fontSize: 6.8,
+  });
 
   const safeSlug = cleanCode.replace(/[^A-Za-z0-9_-]/g, '');
   const filename = `Reporte_Detallado_Limpieza_${safeSlug}_${input.sheetDate}.pdf`;
@@ -983,43 +941,20 @@ export function exportGuatireFleetPdf({
   const margin = 12;
   const contentW = pageWidth - margin * 2; // 255.4 mm
 
-  const logoW = drawOfficialLogoInPdf(doc, margin, 8.5, 34, 13, false);
-  const titleX = logoW > 0 ? margin + logoW + 4 : margin;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(...NAVY);
-  doc.text(
-    pdfSafeText('Consolidado Comparativo de Limpieza — Planta de Distribución Guatire'),
-    titleX,
-    13.8
-  );
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.9);
-  doc.setTextColor(...SLATE_MUTED);
-  doc.text(
-    pdfSafeText(
-      'Cálculo automático de superficies internas para los 8 tanques oficiales (T 23-01 a T 23-08) · Fuente: MEDIDAS_TANQUES_PLANTA_GUATIRE.pdf'
-    ),
-    titleX,
-    18.3
-  );
-  doc.text(
-    pdfSafeText(`Elaboró: ${preparedBy || INSTITUTIONAL_META.residente} · Normas: API 650 / API 653 / API 2015 / GTEC 6.2`),
-    titleX,
-    22
-  );
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.setTextColor(...NAVY);
-  doc.text(pdfSafeText(`Fecha: ${formatDateEs(sheetDate)}`), pageWidth - margin, 13.8, {
-    align: 'right',
+  const fleetDocCode = 'CMP-LIMP-GUATIRE-8T';
+  const fleetHeaderGeom = drawControlledDocHeader(doc, {
+    title: 'CONSOLIDADO COMPARATIVO DE LIMPIEZA - PLANTA GUATIRE',
+    subtitle: `Superficies internas (T 23-01 a T 23-08) · Elaboró: ${preparedBy || INSTITUTIONAL_META.residente} | API 650 / API 653 / API 2015`,
+    documentCode: fleetDocCode,
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(sheetDate),
+    marginX: margin,
+    headerY: 8,
+    minHeaderH: 16.8,
+    maxHeaderH: 16.8,
+    compact: true,
+    contentGap: 3,
   });
-
-  doc.setDrawColor(...NAVY);
-  doc.setLineWidth(0.7);
-  doc.line(margin, 24.8, pageWidth - margin, 24.8);
 
   const totals = fleet.reduce(
     (acc, r) => ({
@@ -1187,13 +1122,17 @@ export function exportGuatireFleetPdf({
     doc.text(pdfSafeText(line), margin, y + 4.8 + idx * 3.8);
   });
 
-  drawFooters(
-    doc,
-    margin,
-    pageWidth,
-    pageHeight,
-    `Comparativo Planta Guatire (8 Tanques) · ${INSTITUTIONAL_META.empresa} (${INSTITUTIONAL_META.rif})`
-  );
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: fleetHeaderGeom,
+    documentCode: fleetDocCode,
+    revision: '00',
+    dateLabel: formatDateEs(sheetDate),
+    extraNote: 'Comparativo Planta Guatire (8 Tanques)',
+    pageNumbersWithHeader: [1],
+    footerLineOffset: 12,
+    footerTextOffset: 8,
+    fontSize: 6.6,
+  });
 
   const filename = `Comparativo_Limpieza_Planta_Guatire_${sheetDate}.pdf`;
   doc.save(filename);

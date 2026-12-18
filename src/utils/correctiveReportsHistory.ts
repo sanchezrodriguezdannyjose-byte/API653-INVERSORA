@@ -1,8 +1,11 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META, withBaseUrl } from '../data/activitiesData';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
-import { OFFICIAL_LOGO_ASPECT_RATIO } from './officialLogoBase64';
+import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export const CORRECTIVE_REPORTS_STORAGE_KEY = 'sgm_api653_corrective_reports_history_v1';
@@ -858,7 +861,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
         {
           item: 'C08',
           component: 'Plano tornillería auxiliar',
-          specification: 'Ø 16 mm (≈ 5/8"-11 UNC) × 4-1/2" B7/2H',
+          specification: 'Ø 16 mm (~5/8"-11 UNC) × 4-1/2" B7/2H',
           conditionAction: 'Anexado para bridas/manholes (llave 1-1/16" · ref. 136–181 lbf-pie).',
         },
       ],
@@ -2511,60 +2514,21 @@ export async function generateCorrectiveReportPdfBlob(
   const companyFull = (report.contractor || 'INVERSORA LA EXPERTA B.G., C.A.').toUpperCase();
   const headerBannerTitle = report.reportTitle || 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO';
 
-  // Official 2-cell bordered header box (Logo left | Corporate Title right)
-  const headerY = 12;
-  const logoColW = 46;
-  const rightX = marginX + logoColW + 5;
-  const rightMaxW = usableW - logoColW - 8;
+  // Official 3-column controlled document header box
+  const headerGeom = drawControlledDocHeader(doc, {
+    title: headerBannerTitle,
+    subtitle: `Frentes Activos: ${activeFronts}  |  Fecha: ${weekdayLongDate}`,
+    documentCode: report.code,
+    revision: report.revision || '01',
+    issueDateLabel: formatControlledDateSlash(report.dateYmd),
+    companyName: companyFull,
+    marginX,
+    headerY: 12,
+    minHeaderH: 24,
+    contentGap: 8,
+  });
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  const titleLines = doc.splitTextToSize(headerBannerTitle, rightMaxW) as string[];
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  const metaLines = doc.splitTextToSize(
-    `Frentes Activos: ${activeFronts}  |  Fecha: ${weekdayLongDate}`,
-    rightMaxW
-  ) as string[];
-
-  const titleStartY = headerY + 12.2;
-  const titleLineStep = 4.8;
-  const metaStartY = titleStartY + Math.max(1, titleLines.length) * titleLineStep + 1.2;
-  const headerH = Math.max(24, metaStartY - headerY + metaLines.length * 3.8 + 2.5);
-
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.35);
-  doc.rect(marginX, headerY, usableW, headerH);
-  doc.line(marginX + logoColW, headerY, marginX + logoColW, headerY + headerH);
-
-  const maxLogoW = logoColW - 8;
-  const maxLogoH = headerH - 4;
-  let renderLogoW = maxLogoW;
-  let renderLogoH = renderLogoW / OFFICIAL_LOGO_ASPECT_RATIO;
-  if (renderLogoH > maxLogoH) {
-    renderLogoH = maxLogoH;
-    renderLogoW = renderLogoH * OFFICIAL_LOGO_ASPECT_RATIO;
-  }
-  const logoX = marginX + (logoColW - renderLogoW) / 2;
-  const logoY = headerY + (headerH - renderLogoH) / 2;
-  drawOfficialLogoInPdf(doc, logoX, logoY, renderLogoW, renderLogoH, false);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.8);
-  doc.setTextColor(185, 28, 28);
-  doc.text(`${companyFull} | ${INSTITUTIONAL_META.rif}`, rightX, headerY + 6.2);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(15, 23, 42);
-  doc.text(titleLines, rightX, titleStartY);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(metaLines, rightX, metaStartY);
-
-  let cursorY = headerY + headerH + 8;
+  let cursorY = headerGeom.contentTopY;
 
   // Section 1: 1. DATOS GENERALES Y RESUMEN EJECUTIVO
   doc.setFont('helvetica', 'bold');
@@ -3045,22 +3009,17 @@ export async function generateCorrectiveReportPdfBlob(
     });
   }
 
-  const pageCount = doc.getNumberOfPages();
-  for (let p = 1; p <= pageCount; p += 1) {
-    doc.setPage(p);
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.25);
-    doc.line(marginX, pageHeight - 14, pageWidth - marginX, pageHeight - 14);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.4);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `${companyFull} · ${INSTITUTIONAL_META.rif} · ${report.code} · ${report.executionDateLong}`,
-      marginX,
-      pageHeight - 9.5
-    );
-    doc.text(`Página ${p} de ${pageCount}`, pageWidth - marginX, pageHeight - 9.5, { align: 'right' });
-  }
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: headerGeom,
+    documentCode: report.code,
+    revision: report.revision || '01',
+    dateLabel: report.executionDateLong,
+    companyName: companyFull,
+    pageNumbersWithHeader: [1],
+    footerLineOffset: 14,
+    footerTextOffset: 9.5,
+    fontSize: 7.2,
+  });
 
   return doc.output('blob');
 }

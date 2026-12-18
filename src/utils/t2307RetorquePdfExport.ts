@@ -22,7 +22,12 @@ import {
   formatTorqueNum,
   generateBoltSequence,
 } from './boltingTorqueEngine';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import {
+  computeControlledHeaderGeometry,
+  drawControlledDocHeader,
+  drawControlledSectionHeading,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import { pdfSafeText } from './tankCleaningPdfExport';
 
 export interface LoadedPdfPhoto {
@@ -128,76 +133,36 @@ function severityPalette(sev: FindingSeverity): {
   return { bg: [236, 253, 245], fg: [6, 95, 70], border: [110, 231, 183] };
 }
 
+const RETORQUE_HEADER_LAYOUT = {
+  marginX: MARGIN_X,
+  headerY: 6,
+  minHeaderH: 16,
+  maxHeaderH: 16,
+  compact: true,
+  contentGap: 3,
+} as const;
+
 function drawPageHeader(
   doc: jsPDF,
   title: string,
   subtitle: string,
   state: T2307SheetState
 ): void {
-  const barY = 6;
-  const barH = 16;
-
-  doc.setFillColor(...NAVY);
-  doc.rect(MARGIN_X, barY, USABLE_W, barH, 'F');
-
-  const logoW = drawOfficialLogoInPdf(doc, MARGIN_X + 2.2, barY + 1.8, 30, 12.4, true);
-  const textX = MARGIN_X + (logoW > 0 ? logoW + 6 : 4);
-
-  doc.setTextColor(186, 230, 253);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.6);
-  doc.text(
-    clean(`${INSTITUTIONAL_META.empresa.toUpperCase()}  |  ${INSTITUTIONAL_META.rif}`),
-    textX,
-    barY + 4.9
-  );
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.4);
-  doc.text(clean(title), textX, barY + 10.2);
-
-  doc.setTextColor(224, 242, 254);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.2);
-  doc.text(clean(INSTITUTIONAL_META.planta), textX, barY + 14.0);
-
-  const rightX = MARGIN_X + USABLE_W - 2.6;
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.6);
-  doc.text(clean(state.header.documentCode), rightX, barY + 5.6, { align: 'right' });
-
-  doc.setTextColor(186, 230, 253);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.3);
-  doc.text(clean(subtitle), rightX, barY + 9.8, { align: 'right' });
-
-  doc.setTextColor(224, 242, 254);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.2);
-  doc.text(
-    clean(`TANQUE ${T2307_TANK_SPEC.tankId} | FECHA: ${formatDateDisplay(state.header.dateYmd)}`),
-    rightX,
-    barY + 13.8,
-    { align: 'right' }
-  );
+  drawControlledDocHeader(doc, {
+    ...RETORQUE_HEADER_LAYOUT,
+    title,
+    subtitle: `${subtitle} | ${INSTITUTIONAL_META.planta}`,
+    documentCode: state.header.documentCode,
+    revision: '00',
+    issueDateLabel: formatDateDisplay(state.header.dateYmd),
+  });
 }
 
 function drawSectionHeading(doc: jsPDF, y: number, text: string): void {
-  doc.setFillColor(...BG_MUTED);
-  doc.setDrawColor(...BORDER);
-  doc.setLineWidth(0.2);
-  doc.rect(MARGIN_X, y, USABLE_W, 5.2, 'FD');
-
-  doc.setDrawColor(...NAVY);
-  doc.setLineWidth(0.6);
-  doc.line(MARGIN_X, y, MARGIN_X, y + 5.2);
-
-  doc.setTextColor(...NAVY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.text(clean(text), MARGIN_X + 2.8, y + 3.6);
+  drawControlledSectionHeading(doc, y, text, MARGIN_X, USABLE_W, {
+    compact: true,
+    fontSize: 7.4,
+  });
 }
 
 function drawMetaCell(
@@ -365,31 +330,23 @@ function drawVectorStarDiagram(
 }
 
 function drawFooters(doc: jsPDF, state: T2307SheetState): void {
-  const totalPages = doc.getNumberOfPages();
-  for (let p = 1; p <= totalPages; p += 1) {
-    doc.setPage(p);
-    doc.setDrawColor(...BORDER);
-    doc.setLineWidth(0.2);
-    doc.line(MARGIN_X, PAGE_H - 9.2, MARGIN_X + USABLE_W, PAGE_H - 9.2);
-
-    doc.setTextColor(...SLATE_500);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.6);
-    doc.text(
-      clean(
-        `${INSTITUTIONAL_META.empresa} (${INSTITUTIONAL_META.rif}) | ${state.header.documentCode} | Tanque ${T2307_TANK_SPEC.tankId} (${T2307_TANK_SPEC.product}) | Prohibido retorquear bajo presion.`
-      ),
-      MARGIN_X,
-      PAGE_H - 5.6
-    );
-
-    doc.setTextColor(...NAVY);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.0);
-    doc.text(`Pagina ${p} de ${totalPages}`, MARGIN_X + USABLE_W, PAGE_H - 5.6, {
-      align: 'right',
-    });
-  }
+  const geom = computeControlledHeaderGeometry(doc, {
+    ...RETORQUE_HEADER_LAYOUT,
+    title: 'HOJA DE CONTROL DE TORQUEO Y RETORQUEO',
+    documentCode: state.header.documentCode,
+    revision: '00',
+    issueDateLabel: formatDateDisplay(state.header.dateYmd),
+  });
+  stampControlledDocPaginationAndFooter(doc, {
+    geom,
+    documentCode: state.header.documentCode,
+    revision: '00',
+    dateLabel: formatDateDisplay(state.header.dateYmd),
+    extraNote: `Tanque ${T2307_TANK_SPEC.tankId} (${T2307_TANK_SPEC.product}) · Prohibido retorquear bajo presión.`,
+    footerLineOffset: 9.2,
+    footerTextOffset: 5.6,
+    fontSize: 5.6,
+  });
 }
 
 export function buildT2307RetorquePdfDoc(

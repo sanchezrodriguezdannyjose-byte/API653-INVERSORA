@@ -70,6 +70,7 @@ import {
 } from '../../utils/correctiveConsolidatedExport';
 import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
 import { OfficialLogo } from '../OfficialLogo';
+import { ControlledDocHeader } from '../ControlledDocHeader';
 import { HydrostaticPtsReportsPanel } from './HydrostaticPtsReportsPanel';
 import { DailyReportsAccessGate } from './DailyReportsAccessGate';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
@@ -1562,32 +1563,25 @@ export function CorrectiveReportsHistoryView({
               {detailTab === 'resumen' ? (
                 <div className="space-y-6 p-4 sm:p-6">
                   {/* Institutional Document Header matching Official PDF */}
-                  <div className="overflow-hidden rounded border border-slate-300 bg-white">
-                    <div className="grid grid-cols-1 divide-y divide-slate-300 sm:grid-cols-12 sm:divide-x sm:divide-y-0">
-                      <div className="flex items-center justify-center bg-white p-3 sm:col-span-3">
-                        <OfficialLogo className="h-14 w-auto" frameClassName="border-0 p-0" />
-                      </div>
-                      <div className="flex flex-col justify-center px-4 py-3 sm:col-span-9">
-                        <div className="text-[11px] font-extrabold uppercase tracking-wide text-red-700">
-                          {(selectedReport.contractor || 'INVERSORA LA EXPERTA B.G., C.A.').toUpperCase()} |{' '}
-                          {INSTITUTIONAL_META.rif}
-                        </div>
-                        <div className="mt-0.5 text-sm font-extrabold uppercase text-slate-950 sm:text-base">
-                          {selectedReport.reportTitle || 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO'}
-                        </div>
-                        <div className="mt-1 text-xs text-slate-600">
-                          Frentes Activos:{' '}
-                          <strong className="font-semibold text-slate-800">
-                            {selectedReport.activeFrontsLabel || selectedReport.asset}
-                          </strong>{' '}
-                          | Fecha:{' '}
-                          <strong className="font-semibold text-slate-800">
-                            {formatYmdToSpanishWithWeekday(selectedReport.dateYmd)}
-                          </strong>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  <ControlledDocHeader
+                    companyName={selectedReport.contractor || 'INVERSORA LA EXPERTA B.G., C.A.'}
+                    title={selectedReport.reportTitle || 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO'}
+                    subtitle={
+                      <>
+                        Frentes Activos:{' '}
+                        <strong className="font-semibold text-slate-800">
+                          {selectedReport.activeFrontsLabel || selectedReport.asset}
+                        </strong>{' '}
+                        | Fecha:{' '}
+                        <strong className="font-semibold text-slate-800">
+                          {formatYmdToSpanishWithWeekday(selectedReport.dateYmd)}
+                        </strong>
+                      </>
+                    }
+                    documentCode={selectedReport.code}
+                    revision={selectedReport.revision || '01'}
+                    issueDateLabel={formatYmdToSlashDate(selectedReport.dateYmd)}
+                  />
 
                   {/* Section 1: 1. DATOS GENERALES Y RESUMEN EJECUTIVO */}
                   <div className="space-y-4">

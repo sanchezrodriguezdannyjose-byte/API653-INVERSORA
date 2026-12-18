@@ -1012,7 +1012,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         code: 'CHK-15',
         category: 'Orden y Documentación',
         item: 'Orden y limpieza del área, cierre de permisos y entrega del dossier',
-        standardRef: 'ISO 9001 / API 653 §13',
+        standardRef: 'API 653 §13 / Control Documental',
         criteria: 'Área despejada; minuta, checklist, informe drenaje y video entregados',
         measurement: 'Área limpia · Dossier listo',
         status: 'Conforme',

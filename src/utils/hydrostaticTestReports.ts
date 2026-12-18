@@ -17,7 +17,11 @@ import {
   WidthType,
 } from 'docx';
 import { INSTITUTIONAL_META, TANK_INFO, TankId } from '../data/activitiesData';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import { emitLocalStoreChanged } from './cloudSyncBus';
 import {
   DEFAULT_CONTRATISTA_LOGO_DATA_URL,
@@ -500,40 +504,20 @@ export async function generateHydrostaticReportPdfBlob(
   const marginX = 14;
   const contentW = pageWidth - marginX * 2;
 
-  // Running top bar
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    `INVERSORA LA EXPERTA B.G., C.A.  |  REPORTE Y PTS PRUEBA HIDROSTÁTICA  |  CÓDIGO: ${record.ptsCode} (${record.reportCode})`,
-    pageWidth - marginX,
-    10.5,
-    { align: 'right' }
-  );
-
-  // Dark Navy Title Banner matching Official PTS PDF
-  doc.setFillColor(23, 55, 94);
-  doc.rect(marginX, 13, contentW, 20, 'F');
-  drawOfficialLogoInPdf(doc, marginX + 2.5, 15.2, 26, 15.5, true);
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text('INVERSORA LA EXPERTA B.G., C.A.', pageWidth / 2 + 12, 18.5, { align: 'center' });
-  doc.setFontSize(10.5);
-  doc.text(
-    'REPORTE TÉCNICO Y PROCEDIMIENTO DE TRABAJO SEGURO (PTS)',
-    pageWidth / 2 + 12,
-    24,
-    { align: 'center' }
-  );
-  doc.setFontSize(9.5);
-  doc.text(
-    `PRUEBA HIDROSTÁTICA DE ${record.circuitTested.toUpperCase()} — TANQUE ${record.tankDisplayCode}`,
-    pageWidth / 2 + 12,
-    29.5,
-    { align: 'center' }
-  );
+  const docCode = record.reportCode || record.ptsCode;
+  const headerGeom = drawControlledDocHeader(doc, {
+    title: 'REPORTE TÉCNICO Y PTS - PRUEBA HIDROSTÁTICA',
+    subtitle: `${record.circuitTested} | Tanque ${record.tankDisplayCode} (${record.fuelType}) | ${record.ptsCode}`,
+    documentCode: docCode,
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(record.executionDateYmd),
+    marginX,
+    headerY: 10,
+    minHeaderH: 22,
+    maxHeaderH: 22,
+    compact: true,
+    contentGap: 2,
+  });
 
   const plannerName =
     record.signatures.planificadorPor?.trim() || INSTITUTIONAL_META.planificador;
@@ -905,19 +889,17 @@ export async function generateHydrostaticReportPdfBlob(
     },
   });
 
-  const totalPages = doc.getNumberOfPages();
-  for (let p = 1; p <= totalPages; p += 1) {
-    doc.setPage(p);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.2);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `Planta de Distribución y Llenado Guatire — Tanque ${record.tankDisplayCode} — ${record.ptsCode} / ${record.reportCode} — Sistema de Gestión HSE / API 650 / API 653`,
-      marginX,
-      pageHeight - 8
-    );
-    doc.text(`Página ${p} de ${totalPages}`, pageWidth - marginX, pageHeight - 8, { align: 'right' });
-  }
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: headerGeom,
+    documentCode: docCode,
+    revision: '00',
+    dateLabel: formatYmdLongEs(record.executionDateYmd),
+    extraNote: `Tanque ${record.tankDisplayCode}`,
+    pageNumbersWithHeader: [1],
+    footerLineOffset: 12,
+    footerTextOffset: 8,
+    fontSize: 6.4,
+  });
 
   return doc.output('blob');
 }

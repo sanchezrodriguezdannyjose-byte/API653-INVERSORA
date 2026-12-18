@@ -11,7 +11,12 @@ import {
   formatTorqueByUnit,
   formatTorqueNum,
 } from './boltingTorqueEngine';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import {
+  computeControlledHeaderGeometry,
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import { pdfSafeText } from './tankCleaningPdfExport';
 
 export interface BoltingPdfMetadata {
@@ -120,62 +125,52 @@ export async function renderSvgElementToPngDataUrl(
   }
 }
 
-function drawPageHeader(doc: jsPDF, pageTitle: string, subtitle: string, codeLabel: string): void {
-  const pageW = doc.internal.pageSize.getWidth();
-  const margin = 12;
+const BOLTING_HEADER_LAYOUT = {
+  marginX: 12,
+  headerY: 8,
+  minHeaderH: 18,
+  maxHeaderH: 18,
+  compact: true,
+  contentGap: 3,
+} as const;
 
-  doc.setFillColor(...NAVY);
-  doc.rect(margin, 8, pageW - margin * 2, 18, 'F');
-
-  const logoW = drawOfficialLogoInPdf(doc, margin + 2, 10.5, 32, 13, true);
-  const textX = logoW > 0 ? margin + logoW + 6 : margin + 4;
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.text(clean(pageTitle), textX, 15.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(186, 230, 253);
-  doc.text(clean(subtitle), textX, 20.5);
-  doc.text(
-    clean(`${INSTITUTIONAL_META.empresa} (${INSTITUTIONAL_META.rif}) - ${INSTITUTIONAL_META.planta}`),
-    textX,
-    24.2
-  );
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(224, 242, 254);
-  doc.text(clean(codeLabel), pageW - margin - 3, 15.5, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.text('API 650 / API 653 / ASME PCC-1', pageW - margin - 3, 20.5, { align: 'right' });
+function drawPageHeader(
+  doc: jsPDF,
+  pageTitle: string,
+  subtitle: string,
+  codeLabel: string,
+  issueDateLabel = ''
+): void {
+  const normalizedCode = codeLabel.replace(/^(COD|OT):\s*/i, '').trim() || codeLabel;
+  drawControlledDocHeader(doc, {
+    ...BOLTING_HEADER_LAYOUT,
+    title: pageTitle,
+    subtitle: `${subtitle} | API 650 / API 653 / ASME PCC-1`,
+    documentCode: normalizedCode,
+    revision: '00',
+    issueDateLabel: issueDateLabel || INSTITUTIONAL_META.planta,
+  });
 }
 
-function drawPageFooters(doc: jsPDF, meta: BoltingPdfMetadata): void {
-  const total = doc.getNumberOfPages();
-  const pageW = doc.internal.pageSize.getWidth();
-  const pageH = doc.internal.pageSize.getHeight();
-  const margin = 12;
-
-  for (let p = 1; p <= total; p++) {
-    doc.setPage(p);
-    doc.setDrawColor(...BORDER_LIGHT);
-    doc.setLineWidth(0.3);
-    doc.line(margin, pageH - 11, pageW - margin, pageH - 11);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(...SLATE_MUTED);
-    doc.text(
-      clean(
-        `${INSTITUTIONAL_META.selloCodigo} | Tanque ${meta.tankId} | Fecha: ${meta.dateYmd} | Confirmar planitud, grado y longitud en campo antes de presurizar.`
-      ),
-      margin,
-      pageH - 7
-    );
-    doc.text(`Pagina ${p} de ${total}`, pageW - margin, pageH - 7, { align: 'right' });
-  }
+function drawPageFooters(doc: jsPDF, meta: BoltingPdfMetadata, docCode: string): void {
+  const dateSlash = formatControlledDateSlash(meta.dateYmd);
+  const geom = computeControlledHeaderGeometry(doc, {
+    ...BOLTING_HEADER_LAYOUT,
+    title: 'PROTOCOLO DE TORQUEO Y RETORQUEO',
+    documentCode: docCode,
+    revision: '00',
+    issueDateLabel: dateSlash,
+  });
+  stampControlledDocPaginationAndFooter(doc, {
+    geom,
+    documentCode: docCode,
+    revision: '00',
+    dateLabel: dateSlash,
+    extraNote: `Tanque ${meta.tankId} · Confirmar planitud, grado y longitud antes de presurizar.`,
+    footerLineOffset: 11,
+    footerTextOffset: 7,
+    fontSize: 6.2,
+  });
 }
 
 export function buildBoltingTorquePdfDoc(
@@ -188,11 +183,13 @@ export function buildBoltingTorquePdfDoc(
   const contentW = pageW - margin * 2;
 
   // PAGE 1: Calculation Sheet + 5-Round Table + Diagram
+  const issueDateSlash = formatControlledDateSlash(meta.dateYmd);
   drawPageHeader(
     doc,
     'PROTOCOLO DE TORQUEO Y RETORQUEO DE BRIDAS Y MANHOLES',
     `${result.assembly.name} (${result.assembly.standardRef})`,
-    `COD: ${result.assembly.code}`
+    `COD: ${result.assembly.code}`,
+    issueDateSlash
   );
 
   // Identification metadata grid
@@ -516,9 +513,10 @@ export function buildBoltingTorquePdfDoc(
   doc.addPage('letter', 'portrait');
   drawPageHeader(
     doc,
-    'PROCEDIMIENTO DE RETORQUEO, TOLERANCIAS Y APROBACION',
+    'PROCEDIMIENTO DE RETORQUEO, TOLERANCIAS Y APROBACIÓN',
     `${result.assembly.code} - ${result.gasket.shortName} - Tanque ${meta.tankId}`,
-    `OT: ${meta.otCode || 'S/N'}`
+    `COD: ${result.assembly.code}`,
+    issueDateSlash
   );
 
   let y2 = 31;
@@ -665,7 +663,7 @@ export function buildBoltingTorquePdfDoc(
     doc.text(clean(s.org), sx + (sigW - 2) / 2, sigY + 26, { align: 'center' });
   });
 
-  drawPageFooters(doc, meta);
+  drawPageFooters(doc, meta, result.assembly.code);
   return doc;
 }
 

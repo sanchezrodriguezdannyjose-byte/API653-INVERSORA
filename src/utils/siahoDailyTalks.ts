@@ -1,7 +1,11 @@
 import { jsPDF } from 'jspdf';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import { emitLocalStoreChanged } from './cloudSyncBus';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 
 export const SIAHO_DAILY_TALKS_STORAGE_KEY = 'sgm_api653_siaho_daily_talks_v1';
 
@@ -1669,28 +1673,20 @@ export function generateSihoDailyTalkPdfBlob(params: {
   const contentW = pageW - marginX * 2;
   let y = 12;
 
-  // Institutional Header
-  doc.setFillColor(15, 41, 66);
-  doc.rect(marginX, y, contentW, 20, 'F');
-  drawOfficialLogoInPdf(doc, marginX + 2.5, y + 2.5, 26, 15, true);
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.text('CHARLA DIARIA DE SEGURIDAD SIHO (5 MINUTOS)', marginX + 32, y + 7.2);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.text(
-    `${INSTITUTIONAL_META.planta} · ${INSTITUTIONAL_META.sistema}`,
-    marginX + 32,
-    y + 12.2
-  );
-  doc.text(
-    `Código Tema: ${topic.code} · Fecha: ${log?.talkDateYmd ?? dateYmd} · Duración Estándar: 05:00 min`,
-    marginX + 32,
-    y + 16.8
-  );
+  const talkDate = log?.talkDateYmd ?? dateYmd;
+  const headerGeom = drawControlledDocHeader(doc, {
+    title: 'CHARLA DIARIA DE SEGURIDAD SIHO (5 MINUTOS)',
+    subtitle: `${INSTITUTIONAL_META.planta} | Duración estándar: 05:00 min`,
+    documentCode: topic.code,
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(talkDate),
+    marginX,
+    headerY: y,
+    minHeaderH: 20,
+    maxHeaderH: 20,
+    compact: true,
+    contentGap: 4,
+  });
 
   y += 24;
 
@@ -1860,15 +1856,17 @@ export function generateSihoDailyTalkPdfBlob(params: {
     doc.text(label, sx + sigW / 2, sigY + 10.5, { align: 'center' });
   });
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    `SGM API 653 · Charla Diaria SIHO 5 Minutos (${topic.code}) · ${dateYmd}`,
-    pageW / 2,
-    pageH - 5.5,
-    { align: 'center' }
-  );
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: headerGeom,
+    documentCode: topic.code,
+    revision: '00',
+    dateLabel: formatControlledDateSlash(talkDate),
+    extraNote: 'Charla Diaria SIHO (5 min)',
+    pageNumbersWithHeader: [1],
+    footerLineOffset: 7.5,
+    footerTextOffset: 4.5,
+    fontSize: 6.2,
+  });
 
   return doc.output('blob');
 }

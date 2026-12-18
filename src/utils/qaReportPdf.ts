@@ -24,7 +24,12 @@ import {
 } from '../types/fieldState';
 import { QaPhotoEvidenceItem } from './evidenceStorage';
 import { emitLocalStoreChanged } from './cloudSyncBus';
-import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
+import { getOfficialLogoDataUrl } from './officialLogoAsset';
+import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 
 type JsPdfWithAutoTable = jsPDF & {
   lastAutoTable?: { finalY: number };
@@ -330,62 +335,21 @@ export function generateQaQualityReportPdfBlob(input: QaReportPdfInput): Blob {
   const signedCount = signatures.filter((s) => s.signed).length;
   const allSigned = signedCount === 4;
 
-  const bannerTextWidth = contentWidth - 36;
-
-  // Institutional Top Banner (dynamically wrapped inside bannerTextWidth)
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  const headerTopLines = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · ASEGURAMIENTO QA/QC`,
-    bannerTextWidth
-  ) as string[];
-  doc.setFontSize(11.5);
-  const bannerTitleLines = doc.splitTextToSize(
-    `REPORTE ESTRUCTURADO DE CONTROL DE CALIDAD QA/QC — ${workOrder.otCode}`,
-    bannerTextWidth
-  ) as string[];
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  const bannerSubLines = doc.splitTextToSize(
-    `Código Reporte: ${resolvedRecord.reportCode} · Emisión: ${formatShortStamp(
-      resolvedRecord.generatedAt
-    )} · Flujo: ${
+  const headerGeom = drawControlledDocHeader(doc, {
+    title: `REPORTE DE CONTROL DE CALIDAD QA/QC - ${workOrder.otCode}`,
+    subtitle: `Flujo: ${
       resolvedRecord.triggerType === 'auto_completion'
         ? 'Generación Automática al Completar OT (4/4 Firmas)'
         : 'Emisión Manual Auditada'
-    }`,
-    bannerTextWidth
-  ) as string[];
-
-  const bannerHeight = Math.max(
-    22,
-    6 +
-      headerTopLines.length * 3.8 +
-      bannerTitleLines.length * 4.8 +
-      bannerSubLines.length * 3.6 +
-      3
-  );
-
-  doc.setFillColor(15, 23, 42);
-  doc.rect(marginX, 11, contentWidth, bannerHeight, 'F');
-  drawOfficialLogoInPdf(doc, marginX + contentWidth - 22.5, 14, 18.5, 12.5);
-
-  let cursorY = 15.8;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(56, 189, 248);
-  doc.text(headerTopLines, marginX + 4, cursorY);
-  cursorY += headerTopLines.length * 3.8 + 1.2;
-
-  doc.setFontSize(11.5);
-  doc.setTextColor(255, 255, 255);
-  doc.text(bannerTitleLines, marginX + 4, cursorY);
-  cursorY += bannerTitleLines.length * 4.8 + 0.6;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(226, 232, 240);
-  doc.text(bannerSubLines, marginX + 4, cursorY);
+    } | ${INSTITUTIONAL_META.planta}`,
+    documentCode: resolvedRecord.reportCode,
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(resolvedRecord.generatedAt),
+    marginX,
+    headerY: 11,
+    minHeaderH: 24,
+  });
+  const bannerHeight = headerGeom.headerH;
 
   // Status Verdict Strip (dynamically sized)
   const stripY = 11 + bannerHeight + 2.5;
@@ -772,21 +736,21 @@ export function generateQaQualityReportPdfBlob(input: QaReportPdfInput): Blob {
   ) as string[];
   doc.text(stampSubLines, marginX + 4, stampY + 10.2);
 
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: headerGeom,
+    documentCode: resolvedRecord.reportCode,
+    revision: '00',
+    dateLabel: formatShortStamp(resolvedRecord.generatedAt),
+    extraNote: 'Control QA/QC',
+    pageNumbersWithHeader: [1],
+    footerLineOffset: 12.5,
+    footerTextOffset: 8.5,
+    fontSize: 6.8,
+  });
+
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i += 1) {
     doc.setPage(i);
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.2);
-    doc.line(marginX, pageHeight - 12.5, pageWidth - marginX, pageHeight - 12.5);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.3);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `${INSTITUTIONAL_META.empresa} · ${resolvedRecord.reportCode} · Control QA/QC`,
-      marginX,
-      pageHeight - 8,
-      { maxWidth: contentWidth - 34 }
-    );
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7);
     doc.setTextColor(184, 134, 11);
@@ -796,12 +760,6 @@ export function generateQaQualityReportPdfBlob(input: QaReportPdfInput): Blob {
       pageHeight - 4.2,
       { align: 'center' }
     );
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.3);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Página ${i} de ${pageCount}`, pageWidth - marginX, pageHeight - 8, {
-      align: 'right',
-    });
   }
 
   return doc.output('blob');
