@@ -666,6 +666,61 @@ const REPORT_2026_12_17_PHOTOS: CorrectivePhotoWitness[] = [
     height: 1080,
   },
   {
+    id: 'rep-20261217-int01',
+    title: 'Inspección Interna — Perímetro bajo Techo Flotante',
+    location: 'Tanque T23-07 · Interior (Pared–Fondo)',
+    description:
+      'Registro de inspección interna conjunta previa al cierre junto al Ing. Gustavo Fajardo: zona perimetral bajo el pontón del techo flotante limpia, seca y libre de lodos o residuos.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_18_interior_perimetro.jpg'),
+    width: 360,
+    height: 640,
+  },
+  {
+    id: 'rep-20261217-int02',
+    title: 'Inspección Interna — Fondo y Parches API 653',
+    location: 'Tanque T23-07 · Interior (Fondo)',
+    description:
+      'Vista panorámica del piso del tanque con parches solapados de esquinas redondeadas y cordones de soldadura recubiertos con imprimante epóxico gris, limpios y secos.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_21_interior_parches_fondo.jpg'),
+    width: 360,
+    height: 640,
+  },
+  {
+    id: 'rep-20261217-int03',
+    title: 'Inspección Interna — Pata de Soporte y Placa de Desgaste',
+    location: 'Tanque T23-07 · Interior (Techo Flotante)',
+    description:
+      'Apoyo de pata de soporte del techo flotante sobre placa de desgaste circular junto a parches de fondo pintados en imprimante gris, verificado previo al cierre.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_20_interior_pata_techo.jpg'),
+    width: 360,
+    height: 640,
+  },
+  {
+    id: 'rep-20261217-int04',
+    title: 'Inspección Interna — Sumidero y Codo de Drenaje Ø 6"',
+    location: 'Tanque T23-07 · Interior (Sumidero)',
+    description:
+      'Vista del sumidero circular de drenaje de fondo con el codo interno Ø 6", línea interna soportada al fondo, parches de piso y patas del techo flotante en condición conforme.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_22_interior_sumidero_drenaje.jpg'),
+    width: 360,
+    height: 640,
+  },
+  {
+    id: 'rep-20261217-int05',
+    title: 'Inspección Interna — Vista Longitudinal hacia Manhole',
+    location: 'Tanque T23-07 · Interior (Fondo / Boca de Visita)',
+    description:
+      'Panorámica final a lo largo del fondo limpio y seco hacia la boca de visita abierta, confirmando ausencia total de herramientas, trapos u objetos extraños antes del cierre.',
+    capturedAt: '17/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_19_interior_fondo_manhole.jpg'),
+    width: 360,
+    height: 640,
+  },
+  {
     id: 'rep-20261217-f18',
     title: 'Plano Técnico — Espárrago Ø 3/4"-10 UNC × 4-1/2" (B7/2H)',
     location: 'Tanque T23-07 · Manhole N° 2 (Req. ILE-00308)',
@@ -922,7 +977,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     fieldEvidence: {
       front: 'Planta Guatire — Tanque T23-07 (Cierre y Entrega) y Tanque T23-01',
       observedActivity:
-        'Inspección conjunta con el Ing. Gustavo Fajardo, ajuste del drenaje de fondo Ø 6" de ~2-1/2" a 6,00" (152,4 mm), cierre de Manholes N° 1 (42 esp.) y N° 2 (22 esp.) con empacaduras CNA nuevas, apriete controlado en 3 fases cruzadas (30/60/100%) más pase circular, alineación de bridas Ø 6", planos técnicos de espárragos B7/2H (3/4" y 16 mm) y avance de remoción de fibra en T23-01 al ~86,9% (líneas 2 y 3 al 95%).',
+        'Inspección interna conjunta con el Ing. Gustavo Fajardo (5 registros fotográficos de fondo, parches API 653, patas de techo flotante, sumidero y boca de visita despejada), ajuste del drenaje de fondo Ø 6" de ~2-1/2" a 6,00" (152,4 mm), cierre de Manholes N° 1 (42 esp.) y N° 2 (22 esp.) con empacaduras CNA nuevas, apriete controlado en 3 fases cruzadas (30/60/100%) más pase circular, alineación de bridas Ø 6", planos técnicos de espárragos B7/2H (3/4" y 16 mm) y avance de remoción de fibra en T23-01 al ~86,9% (líneas 2 y 3 al 95%).',
       sihoConditions:
         'Charla preventiva diaria SIHO, permisos de trabajo vigentes, EPP completo, control seguro de acceso al sumidero y 0 incidentes durante la jornada.',
       recordDateLabel: '17/12/2026',
@@ -931,7 +986,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
     photoWitnesses: REPORT_2026_12_17_PHOTOS,
     pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_17_12_2026_SGM.pdf',
     isOfficialSeed: true,
-    seedVersion: 2,
+    seedVersion: 3,
     createdAt: '2026-12-17T20:15:00.000Z',
     updatedAt: '2026-12-17T20:15:00.000Z',
   },

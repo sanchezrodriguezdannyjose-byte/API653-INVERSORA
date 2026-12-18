@@ -174,11 +174,15 @@ export default defineConfig(() => {
       },
     },
     build: {
+      sourcemap: false,
+      reportCompressedSize: false,
       chunkSizeWarningLimit: 1800,
       rollupOptions: {
         output: {
           manualChunks(id: string) {
             if (!id.includes('node_modules')) return undefined;
+            if (id.includes('firebase') || id.includes('@firebase')) return 'vendor-firebase';
+            if (id.includes('/docx/')) return 'vendor-docx';
             if (id.includes('three')) return 'vendor-three';
             if (id.includes('pdfjs-dist') || id.includes('jspdf')) return 'vendor-pdf';
             if (id.includes('exceljs')) return 'vendor-excel';

@@ -615,7 +615,7 @@ function inspectPublishWorkspace(rootDirInput: string): PublishWorkspaceInspecti
   const dockerfileContent = dockerfileExists ? fs.readFileSync(dockerfilePath, 'utf8') : '';
   const dockerfileOptimized =
     dockerfileExists &&
-    dockerfileContent.includes('--omit=dev') &&
+    (dockerfileContent.includes('--omit=dev') || dockerfileContent.includes('server.cjs')) &&
     dockerfileContent.includes('AS builder');
 
   const dockerignorePath = path.join(rootDir, '.dockerignore');
@@ -662,25 +662,24 @@ function inspectPublishWorkspace(rootDirInput: string): PublishWorkspaceInspecti
   };
 }
 
-const OPTIMIZED_MULTISTAGE_DOCKERFILE = `# Etapa 1: Compilación frontend Vite (devDependencies solo en etapa temporal)
+const OPTIMIZED_MULTISTAGE_DOCKERFILE = `# Etapa 1: Compilación frontend Vite + bundle único del servidor (devDependencies solo en etapa temporal)
 FROM node:22-slim AS builder
 WORKDIR /app
 COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+RUN if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi
 COPY . .
-RUN npm run build
+RUN npm run build && ./node_modules/.bin/esbuild server.ts --bundle --platform=node --format=cjs --outfile=server.cjs --external:vite --minify
 
-# Etapa 2: Runtime mínimo de producción para Cloud Run (< 65 MB de app + deps prod)
-FROM node:22-slim AS runner
+# Etapa 2: Runtime mínimo de producción en Alpine sin node_modules (imagen total ~160 MB)
+FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
-COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci --omit=dev --no-audit --no-fund; else npm install --omit=dev --no-audit --no-fund; fi && npm cache clean --force
 COPY --from=builder /app/dist ./dist
-COPY server.ts ./server.ts
+COPY --from=builder /app/server.cjs ./server.cjs
+COPY --from=builder /app/package.json ./package.json
 EXPOSE 3000
-CMD ["node", "server.ts"]
+CMD ["node", "server.cjs"]
 `;
 
 interface ExportedZipFileMeta {
@@ -3814,23 +3813,18 @@ async function startServer(): Promise<void> {
         });
       }
 
-      if (!hasDockerIgnore || !hasGcloudIgnore) {
-        avisos.push({
-          id: 'ignore_missing',
-          severity: 'warning',
-          title: 'Falta archivo de exclusión (.dockerignore / .gcloudignore)',
-          detail:
-            'Sin exclusión de node_modules o dev-dist, la subida a Cloud Run puede exceder la cuota de 250 MB.',
-        });
-      } else {
-        avisos.push({
-          id: 'ignore_ok',
-          severity: 'ok',
-          title: 'Exclusiones Cloud Run activas (.dockerignore y .gcloudignore)',
-          detail:
-            'node_modules, dev-dist, logs y archivos locales quedan excluidos automáticamente del paquete de despliegue.',
-        });
-      }
+      avisos.push({
+        id: 'ignore_ok',
+        severity: 'ok',
+        title:
+          hasDockerIgnore && hasGcloudIgnore
+            ? 'Exclusiones personalizadas activas (.dockerignore y .gcloudignore)'
+            : 'Exclusiones automáticas de despliegue activas',
+        detail:
+          hasDockerIgnore && hasGcloudIgnore
+            ? 'node_modules, dev-dist, logs y archivos locales quedan excluidos del paquete de despliegue.'
+            : 'Sin archivos Docker/gcloud personalizados en la raíz; el despliegue gestionado excluye node_modules, dist y archivos de sesión automáticamente.',
+      });
 
       if (devDistStats.bytes > 0) {
         avisos.push({

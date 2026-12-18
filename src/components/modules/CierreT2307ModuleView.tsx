@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { INSTITUTIONAL_META, withBaseUrl } from '../../data/activitiesData';
 import {
+  CIERRE_INTERIOR_CLOSURE_PHOTOS,
   CIERRE_PHOTO_GALLERY,
   CIERRE_STUD_SPEC_DRAWINGS,
   ChecklistCategory,
@@ -48,6 +49,11 @@ import {
   exportInformeDrenajeT2307Pdf,
   exportMinutaCierreT2307Pdf,
 } from '../../utils/cierreT2307PdfExport';
+import {
+  exportChecklistCierreT2307Docx,
+  exportInformeDrenajeT2307Docx,
+  exportMinutaCierreT2307Docx,
+} from '../../utils/cierreT2307DocxExport';
 import { ControlledDocHeader, ControlledSignatureStrip } from '../ControlledDocHeader';
 import { DrainHeightSchematicSvg } from '../DrainHeightSchematicSvg';
 
@@ -90,6 +96,7 @@ const PHOTO_STAGES: Array<'Todas' | DrainFieldPhotoStage> = [
   'Antes',
   'Ejecución',
   'Verificación',
+  'Inspección Interna',
   'Bridas y Válvulas',
   'Manholes',
 ];
@@ -111,6 +118,8 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   const [state, setState] = useState<CierreT2307State>(() => loadCierreT2307State());
   const [activeTab, setActiveTab] = useState<ActiveTab>('minuta');
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingDocx, setExportingDocx] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'Todas' | ChecklistCategory>('Todas');
   const [showChecklistPreview, setShowChecklistPreview] = useState(false);
@@ -291,20 +300,55 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   );
 
   const handleExportActivePdf = useCallback(async () => {
-    if (exportingPdf) return;
+    if (exportingPdf || exportingDocx) return;
+    setExportError(null);
     setExportingPdf(true);
     try {
       if (activeTab === 'minuta') {
         await exportMinutaCierreT2307Pdf(state);
       } else if (activeTab === 'checklist') {
-        exportChecklistCierreT2307Pdf(state);
+        await exportChecklistCierreT2307Pdf(state);
       } else {
         await exportInformeDrenajeT2307Pdf(state);
       }
+    } catch {
+      setExportError('No se pudo generar el archivo PDF. Intente nuevamente.');
     } finally {
       setExportingPdf(false);
     }
-  }, [activeTab, exportingPdf, state]);
+  }, [activeTab, exportingDocx, exportingPdf, state]);
+
+  const handleExportActiveDocx = useCallback(async () => {
+    if (exportingDocx || exportingPdf) return;
+    setExportError(null);
+    setExportingDocx(true);
+    try {
+      if (activeTab === 'minuta') {
+        await exportMinutaCierreT2307Docx(state);
+      } else if (activeTab === 'checklist') {
+        await exportChecklistCierreT2307Docx(state);
+      } else {
+        await exportInformeDrenajeT2307Docx(state);
+      }
+    } catch {
+      setExportError('No se pudo generar el archivo Word (.docx). Intente nuevamente.');
+    } finally {
+      setExportingDocx(false);
+    }
+  }, [activeTab, exportingDocx, exportingPdf, state]);
+
+  const handleExportChecklistDocx = useCallback(async () => {
+    if (exportingDocx) return;
+    setExportError(null);
+    setExportingDocx(true);
+    try {
+      await exportChecklistCierreT2307Docx(state);
+    } catch {
+      setExportError('No se pudo generar el Checklist en Word (.docx).');
+    } finally {
+      setExportingDocx(false);
+    }
+  }, [exportingDocx, state]);
 
   const markImageFailed = useCallback((id: string) => {
     setFailedImages((prev) => ({ ...prev, [id]: true }));
@@ -322,6 +366,13 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       : activeTab === 'checklist'
       ? 'Descargar Checklist PDF'
       : 'Descargar Informe PDF';
+
+  const primaryDocxLabel =
+    activeTab === 'minuta'
+      ? 'Descargar Minuta Word'
+      : activeTab === 'checklist'
+      ? 'Descargar Checklist Word'
+      : 'Descargar Informe Word';
 
   return (
     <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-6 py-5 space-y-5 text-slate-900">
@@ -364,8 +415,21 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 </button>
                 <button
                   type="button"
+                  onClick={() => void handleExportActiveDocx()}
+                  disabled={exportingDocx || exportingPdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-white text-[#0F3D56] border border-white/30 hover:bg-sky-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {exportingDocx ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5" />
+                  )}
+                  {primaryDocxLabel}
+                </button>
+                <button
+                  type="button"
                   onClick={() => void handleExportActivePdf()}
-                  disabled={exportingPdf}
+                  disabled={exportingPdf || exportingDocx}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0284C7] text-white hover:bg-sky-500 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {exportingPdf ? (
@@ -388,6 +452,18 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             )}
           </div>
         </div>
+        {exportError ? (
+          <div className="px-5 py-2 bg-red-50 border-t border-red-200 text-xs text-red-800 flex items-center justify-between gap-2">
+            <span>{exportError}</span>
+            <button
+              type="button"
+              onClick={() => setExportError(null)}
+              className="text-red-700 hover:text-red-900 font-semibold cursor-pointer"
+            >
+              Cerrar
+            </button>
+          </div>
+        ) : null}
 
         {/* 4-Tab Navigation + Inline KPI summary */}
         <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
@@ -1165,14 +1241,62 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 6. ANEXO: PLANOS DE ESPECIFICACIÓN TÉCNICA DE TORNILLERÍA (B7/2H) */}
+          {/* 6. ANEXO: REGISTRO FOTOGRÁFICO — INSPECCIÓN INTERNA DE CIERRE (FIG-16 A FIG-20) */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
-                6. ANEXO: PLANOS DE ESPECIFICACIÓN TÉCNICA DE TORNILLERÍA (B7/2H)
+                6. ANEXO: REGISTRO FOTOGRÁFICO — INSPECCIÓN INTERNA DE CIERRE (FIG-16 A FIG-20)
               </h4>
               <span className="text-[11px] text-slate-500">
-                Incluidos en el PDF · clic para ampliar
+                Inspección conjunta con Ing. Gustavo Fajardo · Incluidas en PDF y Word
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {CIERRE_INTERIOR_CLOSURE_PHOTOS.map((photo) => {
+                const url = withBaseUrl(photo.imageUrl);
+                const failed = Boolean(failedImages[photo.id]);
+                return (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setLightboxPhoto(photo)}
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded border border-slate-300 bg-white text-left transition-colors hover:border-slate-500"
+                  >
+                    <div className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden border-b border-slate-200 bg-slate-900">
+                      {failed ? (
+                        <div className="px-3 text-center text-xs text-slate-300">{photo.title}</div>
+                      ) : (
+                        <img
+                          src={url}
+                          alt={photo.title}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={() => markImageFailed(photo.id)}
+                          className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                        />
+                      )}
+                    </div>
+                    <div className="flex-1 space-y-1 bg-slate-50/70 p-2.5">
+                      <p className="font-mono text-[11px] text-slate-500">
+                        {photo.code} · {photo.stage}
+                      </p>
+                      <p className="text-xs font-bold leading-snug text-slate-900">{photo.title}</p>
+                      <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-600">{photo.caption}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 7. ANEXO: PLANOS DE ESPECIFICACIÓN TÉCNICA DE TORNILLERÍA (B7/2H) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                7. ANEXO: PLANOS DE ESPECIFICACIÓN TÉCNICA DE TORNILLERÍA (B7/2H)
+              </h4>
+              <span className="text-[11px] text-slate-500">
+                Incluidos en PDF y Word · clic para ampliar
               </span>
             </div>
             <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-white md:grid-cols-2 md:divide-x md:divide-y-0">
@@ -1213,10 +1337,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 7. CONTROL DE APROBACIÓN Y FIRMAS */}
+          {/* 8. CONTROL DE APROBACIÓN Y FIRMAS */}
           <div className="space-y-3">
             <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              7. CONTROL DE APROBACIÓN Y FIRMAS
+              8. CONTROL DE APROBACIÓN Y FIRMAS
             </h4>
             <ControlledSignatureStrip signatures={state.minuta.signatures} />
           </div>
@@ -1458,10 +1582,55 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 3. CONTROL DE APROBACIÓN Y FIRMAS */}
+          {/* 3. EVIDENCIA FOTOGRÁFICA — INSPECCIÓN INTERNA PREVIA AL CIERRE (CHK-03 / CHK-04) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                3. EVIDENCIA FOTOGRÁFICA — INSPECCIÓN INTERNA PREVIA AL CIERRE (CHK-03 / CHK-04)
+              </h4>
+              <span className="text-[11px] text-slate-500">
+                Inspección conjunta con Ing. Gustavo Fajardo · Incluidas en PDF y Word
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {CIERRE_INTERIOR_CLOSURE_PHOTOS.map((photo) => {
+                const url = withBaseUrl(photo.imageUrl);
+                const failed = Boolean(failedImages[photo.id]);
+                return (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setLightboxPhoto(photo)}
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded border border-slate-300 bg-white text-left transition-colors hover:border-slate-500"
+                  >
+                    <div className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden border-b border-slate-200 bg-slate-900">
+                      {failed ? (
+                        <div className="px-2 text-center text-[11px] text-slate-300">{photo.code}</div>
+                      ) : (
+                        <img
+                          src={url}
+                          alt={photo.title}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={() => markImageFailed(photo.id)}
+                          className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                        />
+                      )}
+                    </div>
+                    <div className="flex-1 space-y-0.5 bg-slate-50/70 p-2">
+                      <p className="font-mono text-[10px] font-semibold text-slate-500">{photo.code}</p>
+                      <p className="line-clamp-2 text-[11px] font-bold leading-snug text-slate-900">{photo.title}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4. CONTROL DE APROBACIÓN Y FIRMAS */}
           <div className="space-y-3">
             <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              3. CONTROL DE APROBACIÓN Y FIRMAS
+              4. CONTROL DE APROBACIÓN Y FIRMAS
             </h4>
             <ControlledSignatureStrip signatures={state.minuta.signatures} />
           </div>
@@ -2184,10 +2353,28 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => exportChecklistCierreT2307Pdf(state)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#0284C7] text-white hover:bg-sky-600 cursor-pointer whitespace-nowrap"
+                  disabled={exportingDocx}
+                  onClick={() => void handleExportChecklistDocx()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-[#0F3D56]/30 bg-white text-[#0F3D56] hover:bg-sky-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                 >
-                  <Download className="h-3.5 w-3.5" />
+                  {exportingDocx ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5" />
+                  )}
+                  Exportar Word
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingPdf}
+                  onClick={() => void handleExportActivePdf()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#0284C7] text-white hover:bg-sky-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  {exportingPdf ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
                   Exportar PDF
                 </button>
                 <button
@@ -2272,6 +2459,32 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="space-y-2">
+                <h5 className="border-b border-slate-300 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-900">
+                  Evidencia Fotográfica — Inspección Interna Previa al Cierre (FIG-16 a FIG-20)
+                </h5>
+                <div className="grid grid-cols-5 gap-2">
+                  {CIERRE_INTERIOR_CLOSURE_PHOTOS.map((photo) => (
+                    <div
+                      key={photo.id}
+                      className="overflow-hidden rounded border border-slate-300 bg-white"
+                    >
+                      <div className="flex aspect-[3/4] w-full items-center justify-center bg-slate-900">
+                        <img
+                          src={withBaseUrl(photo.imageUrl)}
+                          alt={photo.title}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                      <p className="p-1 text-center font-mono text-[9px] font-semibold text-slate-700">
+                        {photo.code}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="pt-2">

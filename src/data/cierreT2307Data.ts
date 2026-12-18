@@ -85,7 +85,14 @@ export interface NormativeCallout {
 export interface DrainPhotoEvidence {
   id: string;
   code: string;
-  stage: 'Antes' | 'Ejecución' | 'Verificación' | 'Bridas y Válvulas' | 'Manholes' | 'Planos Técnicos';
+  stage:
+    | 'Antes'
+    | 'Ejecución'
+    | 'Verificación'
+    | 'Inspección Interna'
+    | 'Bridas y Válvulas'
+    | 'Manholes'
+    | 'Planos Técnicos';
   title: string;
   caption: string;
   imageUrl: string;
@@ -184,9 +191,9 @@ export const REPORTAJE_VIDEO_META = {
   downloadName: 'Reportaje_Cierre_T23-07_2026-12-17.mp4',
   resolution: '1280 × 720 (HD 720p)',
   codec: 'H.264 / AAC Estéreo',
-  durationSec: 93.65,
+  durationSec: 108.65,
   chaptersCount: 7,
-  sizeLabel: '4,7 MB',
+  sizeLabel: '4,6 MB',
 };
 
 export const T2307_ASSET_SUMMARY = {
@@ -414,10 +421,69 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     width: 1152,
     height: 864,
   },
+  {
+    id: 'ph-20',
+    code: 'FIG-16',
+    stage: 'Inspección Interna',
+    title: 'Perímetro interno bajo techo flotante (unión pared–fondo)',
+    caption:
+      'Inspección interna conjunta previa al cierre junto al Ing. Gustavo Fajardo: zona perimetral bajo el pontón del techo flotante limpia, seca y libre de lodos o residuos.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_18_interior_perimetro.jpg',
+    width: 360,
+    height: 640,
+  },
+  {
+    id: 'ph-21',
+    code: 'FIG-17',
+    stage: 'Inspección Interna',
+    title: 'Fondo interno reparado con parches API 653 protegidos',
+    caption:
+      'Vista panorámica del piso del Tanque T-23-07 mostrando los parches solapados de esquinas redondeadas y cordones de soldadura recubiertos con imprimante epóxico gris, completamente limpios y secos.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_21_interior_parches_fondo.jpg',
+    width: 360,
+    height: 640,
+  },
+  {
+    id: 'ph-22',
+    code: 'FIG-18',
+    stage: 'Inspección Interna',
+    title: 'Pata de soporte de techo flotante y placa de desgaste',
+    caption:
+      'Detalle de apoyo de pata de soporte del techo flotante sobre su placa de desgaste circular junto a parches de fondo pintados en imprimante gris; área despejada y verificada antes del cierre.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_20_interior_pata_techo.jpg',
+    width: 360,
+    height: 640,
+  },
+  {
+    id: 'ph-23',
+    code: 'FIG-19',
+    stage: 'Inspección Interna',
+    title: 'Vista del sumidero circular y codo de drenaje Ø 6"',
+    caption:
+      'Recorrido interno hacia el sumidero de drenaje de fondo mostrando el codo y tubería interna Ø 6", línea interna soportada al fondo, parches de piso y patas del techo flotante en condición conforme.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_22_interior_sumidero_drenaje.jpg',
+    width: 360,
+    height: 640,
+  },
+  {
+    id: 'ph-24',
+    code: 'FIG-20',
+    stage: 'Inspección Interna',
+    title: 'Panorámica longitudinal hacia boca de visita abierta',
+    caption:
+      'Barrido visual final a lo largo del fondo limpio y seco hacia la tubería interna inclinada y la boca de visita abierta al fondo, confirmando ausencia total de herramientas, trapos u objetos extraños previo al cierre.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_19_interior_fondo_manhole.jpg',
+    width: 360,
+    height: 640,
+  },
 ];
 
 export const CIERRE_STUD_SPEC_DRAWINGS: DrainPhotoEvidence[] = CIERRE_PHOTO_GALLERY.filter(
   (p) => p.stage === 'Planos Técnicos'
+);
+
+export const CIERRE_INTERIOR_CLOSURE_PHOTOS: DrainPhotoEvidence[] = CIERRE_PHOTO_GALLERY.filter(
+  (p) => p.stage === 'Inspección Interna'
 );
 
 export const VIDEO_CHAPTERS: VideoChapter[] = [
@@ -460,22 +526,22 @@ export const VIDEO_CHAPTERS: VideoChapter[] = [
   {
     id: 'ch-04',
     number: 4,
-    title: 'Verificación Final a 6" (152,4 mm)',
-    subtitle: 'Cinta métrica INGCO y balance hidráulico h = 1·D',
+    title: 'Verificación Final a 6" e Inspección Interna',
+    subtitle: 'Cinta INGCO (152,4 mm), balance h = 1·D y recorrido interno (FIG-16 a FIG-20)',
     startSec: 35.6,
-    endSec: 43.7,
+    endSec: 58.7,
     narrationEs:
-      'La medición final confirmó exactamente seis pulgadas, equivalentes a ciento cincuenta y dos coma cuatro milímetros desde el fondo del sumidero. Esta relación igual a un diámetro cuadruplica el área de cortina respecto al tubo y evita el arrastre de sedimentos.',
-    keyTags: ['6,00" exactos', 'h = 1·D', '4× A tubo'],
-    sourceRef: 'FIG-05 · Cuadro hidráulico',
+      'La medición final confirmó exactamente seis pulgadas, equivalentes a ciento cincuenta y dos coma cuatro milímetros desde el fondo del sumidero. Esta relación igual a un diámetro cuadruplica el área de cortina respecto al tubo. A continuación, el recorrido de inspección interna conjunta con el ingeniero Gustavo Fajardo documentó el perímetro bajo el pontón, los parches API 653 protegidos, las patas del techo flotante, el sumidero de drenaje y el fondo limpio y seco hacia la boca de visita abierta.',
+    keyTags: ['6,00" exactos', 'h = 1·D', 'FIG-16 a FIG-20'],
+    sourceRef: 'FIG-05 · Cuadro hidráulico · FIG-16 a FIG-20',
   },
   {
     id: 'ch-05',
     number: 5,
     title: 'Empacadura Nueva y Tapa Manhole N° 2',
     subtitle: 'Empacadura CNA verde, espárragos B7/2H y numeración 1–22',
-    startSec: 43.7,
-    endSec: 55.6,
+    startSec: 58.7,
+    endSec: 70.6,
     narrationEs:
       'Aprobado el interior del tanque, se instaló la empacadura verde nueva sin asbesto en el Manhole número dos de veinticuatro pulgadas. Se centraron los veintidós espárragos B7 con tuercas dos H y se numeró la tapa del uno al veintidós para el apriete cruzado.',
     keyTags: ['Manhole Ø 24"', '22 espárragos', 'Numeración 1–22'],
@@ -486,8 +552,8 @@ export const VIDEO_CHAPTERS: VideoChapter[] = [
     number: 6,
     title: 'Apriete Controlado en 3 Fases (30 / 60 / 100%)',
     subtitle: 'Secuencia cruzada en estrella con torquímetro calibrado',
-    startSec: 55.6,
-    endSec: 77.4,
+    startSec: 70.6,
+    endSec: 92.4,
     narrationEs:
       'El apriete controlado del Manhole número dos se ejecutó en tres fases cruzadas: primero al treinta por ciento, luego al sesenta por ciento y finalmente al cien por ciento del torque nominal, empleando torquímetro calibrado y contrallave de respaldo.',
     keyTags: ['30% · 60% · 100%', 'Patrón cruzado', 'Clips HD'],
@@ -498,8 +564,8 @@ export const VIDEO_CHAPTERS: VideoChapter[] = [
     number: 7,
     title: 'Reapriete Correlativo Circular y Cierre Final',
     subtitle: 'Ronda circular perimetral y entrega del Tanque T-23-07',
-    startSec: 77.4,
-    endSec: 93.65,
+    startSec: 92.4,
+    endSec: 108.65,
     narrationEs:
       'Para finalizar, se aplicó la cuarta ronda circular correlativa al cien por ciento del torque nominal, compensando la relajación elástica de la empacadura. El Tanque T-23-07 queda cerrado, verificado y listo para su entrega formal sin incidentes.',
     keyTags: ['Fase 4 circular', 'Cierre conforme', '0 accidentes'],
@@ -750,7 +816,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         {
           id: 'sec-2',
           title: '2. Inspección conjunta y ajuste del drenaje de fondo Ø 6"',
-          body: 'Durante la inspección realizada junto al Ing. Gustavo Fajardo se revisó la tubería vertical interna del drenaje de fondo (Ø 6" NPS) dentro del sumidero circular. La lectura inicial con cinta métrica registró aproximadamente 2-1/2" (63,5 mm) desde el fondo del sumidero hasta el extremo del tubo. Con el fin de cumplir el criterio normativo e hidráulico (h = 1·D, igual al calibre nominal de 6"), se acordó y ejecutó en conjunto con el Ing. Miranda y la cuadrilla mecánica de Inversora La Experta B.G., C.A. el corte en frío de un anillo excedente de aproximadamente 3-1/2" (88,9 mm) mediante disco abrasivo y cinta guía perimetral, sin aplicar soldadura sobre ningún componente a presión. La verificación final confirmó exactamente 6,00" (152,4 mm) desde el fondo del sumidero hasta el extremo del tubo.',
+          body: 'Durante la inspección realizada junto al Ing. Gustavo Fajardo se revisó el estado integral del interior del Tanque T-23-07 —perímetro bajo el pontón del techo flotante, parches solapados API 653 con imprimante epóxico gris, patas de soporte sobre placas de desgaste, sumidero y limpieza general del fondo (FIG-16 a FIG-20)— así como la tubería vertical interna del drenaje de fondo (Ø 6" NPS) dentro del sumidero circular. La lectura inicial con cinta métrica registró aproximadamente 2-1/2" (63,5 mm) desde el fondo del sumidero hasta el extremo del tubo. Con el fin de cumplir el criterio normativo e hidráulico (h = 1·D, igual al calibre nominal de 6"), se acordó y ejecutó en conjunto con el Ing. Miranda y la cuadrilla mecánica de Inversora La Experta B.G., C.A. el corte en frío de un anillo excedente de aproximadamente 3-1/2" (88,9 mm) mediante disco abrasivo y cinta guía perimetral, sin aplicar soldadura sobre ningún componente a presión. La verificación final confirmó exactamente 6,00" (152,4 mm) desde el fondo del sumidero hasta el extremo del tubo.',
         },
         {
           id: 'sec-3',
@@ -884,7 +950,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         criteria: 'Fondo, sumidero y piso limpios, secos y sin trapos, pernos o herramientas',
         measurement: 'Inspección visual OK',
         status: 'Conforme',
-        notes: 'Confirmado previo al cierre del Manhole N° 2; conteo de herramientas completo.',
+        notes: 'Confirmado previo al cierre del Manhole N° 2; fondo limpio, seco y conteo de herramientas completo (ver FIG-16 a FIG-20).',
       },
       {
         id: 'chk-04',
@@ -895,7 +961,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         criteria: 'Presencia de inspección PDVSA validando condiciones internas antes de cerrar',
         measurement: 'Ing. Gustavo Fajardo',
         status: 'Conforme',
-        notes: 'Inspección realizada en sitio junto al Ing. Danny Sánchez y el Ing. Miranda.',
+        notes: 'Inspección realizada en sitio junto al Ing. Danny Sánchez y el Ing. Miranda; documentada en FIG-16 a FIG-20.',
       },
       {
         id: 'chk-05',

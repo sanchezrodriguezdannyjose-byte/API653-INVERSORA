@@ -208,7 +208,7 @@ export function PublishOptimizerModal({ isOpen, onClose }: PublishOptimizerModal
     () => new Set()
   );
   const [updateGitignore, setUpdateGitignore] = useState(true);
-  const [generateDockerfile, setGenerateDockerfile] = useState(true);
+  const [generateDockerfile, setGenerateDockerfile] = useState(false);
   const [fileFilter, setFileFilter] = useState<FileFilterTab>('unused');
 
   const apiBase = useMemo(
@@ -312,7 +312,7 @@ export function PublishOptimizerModal({ isOpen, onClose }: PublishOptimizerModal
         }
         setInspection(data.inspection);
         setUpdateGitignore(!data.inspection.configs.gitignoreHasAistudio);
-        setGenerateDockerfile(!data.inspection.configs.dockerfileOptimized);
+        setGenerateDockerfile(false);
         if (!preserveSelection) {
           setSelectedPaths(
             new Set(
@@ -704,7 +704,7 @@ export function PublishOptimizerModal({ isOpen, onClose }: PublishOptimizerModal
       );
       setSelectedBrowserCacheNames(new Set());
       setUpdateGitignore(!data.inspection.configs.gitignoreHasAistudio);
-      setGenerateDockerfile(!data.inspection.configs.dockerfileOptimized);
+      setGenerateDockerfile(false);
     } catch {
       setActionError('Error de red al aplicar los cambios en el servidor.');
     } finally {
@@ -1130,22 +1130,21 @@ export function PublishOptimizerModal({ isOpen, onClose }: PublishOptimizerModal
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900">
                           <Container className="h-3.5 w-3.5 text-sky-700" />
-                          Dockerfile Optimizado (&lt; 65 MB)
+                          Dockerfile Optimizado (solo exportación externa)
                         </span>
                         <span
                           className={`text-[11px] font-semibold ${
                             inspection.configs.dockerfileOptimized
                               ? 'text-emerald-700'
-                              : 'text-amber-700'
+                              : 'text-slate-600'
                           }`}
                         >
-                          {inspection.configs.dockerfileOptimized ? 'Configurado' : 'Pendiente'}
+                          {inspection.configs.dockerfileOptimized ? 'Configurado' : 'Opcional'}
                         </span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-600">
-                        Build multi-etapa Node 22 con <code className="font-mono">--omit=dev</code>:
-                        conserva solo <code className="font-mono">dist/</code>,{' '}
-                        <code className="font-mono">server.ts</code> y runtime mínimo.
+                        Solo necesario para servidores Docker propios; no lo active para publicación
+                        gestionada directa.
                       </p>
                     </div>
                   </label>
