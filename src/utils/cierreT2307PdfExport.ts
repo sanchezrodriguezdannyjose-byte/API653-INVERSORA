@@ -11,10 +11,13 @@ import {
   NORMATIVE_CALLOUTS,
   T2307_ASSET_SUMMARY,
   computeHydraulicMetrics,
+  formatDateLongEs,
+  formatDateLongEsWithWeekday,
   formatDateSlash,
   formatNumVe,
 } from '../data/cierreT2307Data';
 import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import { OFFICIAL_LOGO_ASPECT_RATIO } from './officialLogoBase64';
 import { LoadedPdfPhoto, loadResizedJpegDataUrl } from './t2307RetorquePdfExport';
 import { pdfSafeText } from './tankCleaningPdfExport';
 
@@ -57,8 +60,9 @@ function clean(raw: string | number | undefined | null): string {
     .replace(/«/g, '"')
     .replace(/»/g, '"')
     .replace(/®/g, '(R)')
-    .replace(/—/g, '-')
+    .replace(/—/g, ' - ')
     .replace(/–/g, '-')
+    .replace(/(\d)·([A-Za-z])/g, '$1*$2')
     .replace(/·/g, ' | ')
     .replace(/Ø\s*/g, 'D=')
     .replace(/×/g, 'x')
@@ -66,8 +70,28 @@ function clean(raw: string | number | undefined | null): string {
     .replace(/≈/g, '~')
     .replace(/§/g, 'Sec. ')
     .replace(/º/g, 'o')
+    .replace(/N°/g, 'N_ORD_')
     .replace(/°/g, ' deg')
+    .replace(/N_ORD_/g, 'N°')
+    .replace(/ {2,}/g, ' ')
     .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+}
+
+function cleanMinuta(raw: string | number | undefined | null): string {
+  if (raw === null || raw === undefined) return '';
+  return pdfSafeText(String(raw))
+    .replace(/↔/g, '<->')
+    .replace(/→/g, '->')
+    .replace(/₀/g, '0')
+    .replace(/₁/g, '1')
+    .replace(/₂/g, '2')
+    .replace(/«/g, '"')
+    .replace(/»/g, '"')
+    .replace(/®/g, '(R)')
+    .replace(/º/g, '°')
+    .replace(/ {2,}/g, ' ')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+    .trim();
 }
 
 function getLastY(doc: jsPDF, fallback: number): number {
@@ -244,24 +268,32 @@ function drawStudSpecDrawingsSection(
   startY: number,
   headingLabel: string,
   photoMap: Record<string, LoadedPdfPhoto>,
-  onNewPage: () => number
+  onNewPage: () => number,
+  opts?: { marginX?: number; usableW?: number; dailyStyle?: boolean }
 ): number {
   const drawings = CIERRE_STUD_SPEC_DRAWINGS;
   const loadedAny = drawings.some((d) => Boolean(photoMap[d.id]));
   if (!loadedAny) return startY;
 
-  const gapX = 4;
+  const mX = opts?.marginX ?? MARGIN_X;
+  const uW = opts?.usableW ?? USABLE_W;
+  const gapX = opts?.dailyStyle ? 0 : 4;
   const cols = 2;
-  const cellW = (USABLE_W - gapX * (cols - 1)) / cols;
-  const imgH = 68;
-  const cellH = imgH + 17;
-  const needed = 8 + cellH + 5;
+  const cellW = (uW - gapX * (cols - 1)) / cols;
+  const imgH = opts?.dailyStyle ? 60 : 68;
+  const cellH = opts?.dailyStyle ? imgH + 20.5 : imgH + 17;
+  const needed = 10 + cellH + 5;
+  const fmt = opts?.dailyStyle ? cleanMinuta : clean;
 
   let y = ensureSpace(doc, startY, needed, onNewPage);
-  y = drawSectionHeading(doc, y, headingLabel);
+  if (opts?.dailyStyle) {
+    y = drawDailyStyleSectionHeading(doc, y, headingLabel, mX, uW);
+  } else {
+    y = drawSectionHeading(doc, y, headingLabel);
+  }
 
   drawings.forEach((dr, idx) => {
-    const cx = MARGIN_X + idx * (cellW + gapX);
+    const cx = mX + idx * (cellW + gapX);
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...BORDER);
     doc.setLineWidth(0.25);
@@ -291,188 +323,659 @@ function drawStudSpecDrawingsSection(
     doc.rect(cx + 0.1, y + imgH + 0.1, cellW - 0.2, cellH - imgH - 0.2, 'F');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.4);
-    doc.setTextColor(...NAVY);
+    doc.setFontSize(6.5);
+    doc.setTextColor(...(opts?.dailyStyle ? SLATE_900 : NAVY));
     doc.text(
-      clean(`${dr.code} | ${dr.title}`),
-      cx + 2,
+      fmt(`${dr.code} · ${dr.title}`),
+      cx + 2.2,
       y + imgH + 4.0,
-      { maxWidth: cellW - 4 }
+      { maxWidth: cellW - 4.4 }
     );
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.75);
     doc.setTextColor(...SLATE_700);
-    const capLines = doc.splitTextToSize(clean(dr.caption), cellW - 4) as string[];
-    doc.text(capLines.slice(0, 3), cx + 2, y + imgH + 7.4);
+    const capLines = doc.splitTextToSize(fmt(dr.caption), cellW - 4.4) as string[];
+    doc.text(capLines.slice(0, opts?.dailyStyle ? 4 : 3), cx + 2.2, y + imgH + 7.5);
   });
 
   return y + cellH + 5;
 }
 
+function drawDailyStyleSectionHeading(
+  doc: jsPDF,
+  y: number,
+  label: string,
+  marginX: number,
+  usableW: number
+): number {
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.8);
+  doc.setTextColor(...SLATE_900);
+  doc.text(cleanMinuta(label), marginX, y + 3.2);
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.3);
+  doc.line(marginX, y + 4.9, marginX + usableW, y + 4.9);
+  return y + 7.5;
+}
+
+interface MinutaHeaderGeometry {
+  headerY: number;
+  headerH: number;
+  contentTopY: number;
+  pageValueX: number;
+  pageValueY: number;
+}
+
+function computeMinutaHeaderGeometry(
+  doc: jsPDF,
+  marginX: number,
+  usableW: number,
+  weekdayLongDate: string
+): MinutaHeaderGeometry {
+  const headerY = 11;
+  const logoColW = 36;
+  const ctrlColW = 54;
+  const centerMaxW = usableW - logoColW - ctrlColW - 6;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  const titleLines = doc.splitTextToSize(
+    cleanMinuta(`MINUTA DE CIERRE Y ENTREGA - TANQUE ${T2307_ASSET_SUMMARY.tankCode}`),
+    centerMaxW
+  ) as string[];
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.9);
+  const metaLines = doc.splitTextToSize(
+    cleanMinuta(`Activo: Tanque ${T2307_ASSET_SUMMARY.tankCode} (${T2307_ASSET_SUMMARY.product}) | Fecha: ${weekdayLongDate}`),
+    centerMaxW
+  ) as string[];
+
+  const blockH = 3.6 + 1.6 + Math.max(1, titleLines.length) * 4.0 + 1.3 + Math.max(1, metaLines.length) * 3.1;
+  const headerH = Math.max(24, blockH + 8.0);
+  const rowH = headerH / 4;
+  const ctrlLabelW = 15.5;
+  const ctrlX = marginX + usableW - ctrlColW;
+
+  return {
+    headerY,
+    headerH,
+    contentTopY: headerY + headerH + 6,
+    pageValueX: ctrlX + ctrlLabelW + 2,
+    pageValueY: headerY + rowH * 3 + rowH / 2 + 1.0,
+  };
+}
+
+function drawMinutaControlledHeader(
+  doc: jsPDF,
+  minuta: CierreT2307State['minuta'],
+  marginX: number,
+  usableW: number,
+  weekdayLongDate: string,
+  geom: MinutaHeaderGeometry
+): number {
+  const { headerY, headerH } = geom;
+  const logoColW = 36;
+  const ctrlColW = 54;
+  const ctrlLabelW = 15.5;
+  const centerX = marginX + logoColW + 3.2;
+  const centerMaxW = usableW - logoColW - ctrlColW - 6.4;
+  const ctrlX = marginX + usableW - ctrlColW;
+  const rowH = headerH / 4;
+
+  // Outer white bordered box matching official daily report
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.35);
+  doc.rect(marginX, headerY, usableW, headerH, 'FD');
+
+  // Vertical column dividers
+  doc.line(marginX + logoColW, headerY, marginX + logoColW, headerY + headerH);
+  doc.line(ctrlX, headerY, ctrlX, headerY + headerH);
+
+  // Left cell: proportional official logo with balanced breathing margin
+  const maxLogoW = logoColW - 7;
+  const maxLogoH = headerH - 5.5;
+  let renderLogoW = maxLogoW;
+  let renderLogoH = renderLogoW / OFFICIAL_LOGO_ASPECT_RATIO;
+  if (renderLogoH > maxLogoH) {
+    renderLogoH = maxLogoH;
+    renderLogoW = renderLogoH * OFFICIAL_LOGO_ASPECT_RATIO;
+  }
+  const logoX = marginX + (logoColW - renderLogoW) / 2;
+  const logoY = headerY + (headerH - renderLogoH) / 2;
+  drawOfficialLogoInPdf(doc, logoX, logoY, renderLogoW, renderLogoH, false);
+
+  // Center cell: vertically centered red identity, bold title, active/date subtitle
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  const titleLines = doc.splitTextToSize(
+    cleanMinuta(`MINUTA DE CIERRE Y ENTREGA - TANQUE ${T2307_ASSET_SUMMARY.tankCode}`),
+    centerMaxW
+  ) as string[];
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.9);
+  const metaLines = doc.splitTextToSize(
+    cleanMinuta(`Activo: Tanque ${T2307_ASSET_SUMMARY.tankCode} (${T2307_ASSET_SUMMARY.product}) | Fecha: ${weekdayLongDate}`),
+    centerMaxW
+  ) as string[];
+
+  const totalTextH = 2.8 + 4.9 + (Math.max(1, titleLines.length) - 1) * 4.0 + 4.4 + (Math.max(1, metaLines.length) - 1) * 3.1;
+  const companyBaselineY = headerY + (headerH - totalTextH) / 2 + 2.5;
+  const titleBaselineY = companyBaselineY + 4.9;
+  const metaBaselineY = titleBaselineY + Math.max(1, titleLines.length) * 4.0 + 0.6;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.1);
+  doc.setTextColor(185, 28, 28);
+  doc.text(
+    cleanMinuta(`${INSTITUTIONAL_META.empresa.toUpperCase()} | ${INSTITUTIONAL_META.rif}`),
+    centerX,
+    companyBaselineY,
+    { maxWidth: centerMaxW }
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...SLATE_900);
+  doc.text(titleLines, centerX, titleBaselineY);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(metaLines, centerX, metaBaselineY);
+
+  // Right cell: 4-row document control matrix (page number stamped in final loop)
+  const ctrlRows: Array<{ label: string; value: string; bold?: boolean }> = [
+    { label: 'Código:', value: cleanMinuta(minuta.documentCode), bold: true },
+    { label: 'Revisión:', value: cleanMinuta(minuta.revision), bold: true },
+    { label: 'Emisión:', value: cleanMinuta(formatDateSlash(minuta.issueDateYmd || minuta.dateYmd)) },
+    { label: 'Página:', value: '' },
+  ];
+
+  ctrlRows.forEach((row, idx) => {
+    const ry = headerY + idx * rowH;
+    doc.setFillColor(...BG_MUTED);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.25);
+    doc.rect(ctrlX, ry, ctrlLabelW, rowH, 'FD');
+    doc.setFillColor(255, 255, 255);
+    doc.rect(ctrlX + ctrlLabelW, ry, ctrlColW - ctrlLabelW, rowH, 'FD');
+
+    const textY = ry + rowH / 2 + 1.0;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...SLATE_900);
+    doc.text(row.label, ctrlX + 1.8, textY);
+
+    if (row.value) {
+      doc.setFont('helvetica', row.bold ? 'bold' : 'normal');
+      doc.setFontSize(idx === 0 ? 6.0 : 6.4);
+      doc.setTextColor(30, 41, 59);
+      doc.text(row.value, ctrlX + ctrlLabelW + 2, textY, {
+        maxWidth: ctrlColW - ctrlLabelW - 3.2,
+      });
+    }
+  });
+
+  return geom.contentTopY;
+}
+
 // ============================================================================
-// 1. MINUTA DE CIERRE CONJUNTA
+// 1. MINUTA DE CIERRE CONJUNTA (Formato estructurado oficial)
 // ============================================================================
 export function buildMinutaCierreT2307PdfDoc(
   state: CierreT2307State,
   photoMap: Record<string, LoadedPdfPhoto> = {}
 ): jsPDF {
-  const { minuta } = state;
+  const { minuta, checklist, drainReport } = state;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
-  const renderHeader = () =>
-    drawInstitutionalHeader(
-      doc,
-      'MINUTA DE CIERRE Y ENTREGA - TANQUE T-23-07',
-      'Inspeccion conjunta PDVSA / Contratista | Cierre mecanico y ajuste de drenaje de fondo',
-      minuta.documentCode,
-      minuta.revision,
-      minuta.dateYmd
-    );
+  const mX = 14;
+  const uW = PAGE_W - mX * 2;
+  const weekdayLongDate = formatDateLongEsWithWeekday(minuta.dateYmd);
+  const longDate = formatDateLongEs(minuta.dateYmd);
+  const companyFull = INSTITUTIONAL_META.empresa.toUpperCase();
+  const geom = computeMinutaHeaderGeometry(doc, mX, uW, weekdayLongDate);
+  const drawnHeaderPages = new Set<number>();
 
-  let y = renderHeader();
+  const ensureHeaderOnCurrentPage = (): number => {
+    const pageNum = doc.getCurrentPageInfo().pageNumber;
+    if (!drawnHeaderPages.has(pageNum)) {
+      drawnHeaderPages.add(pageNum);
+      drawMinutaControlledHeader(doc, minuta, mX, uW, weekdayLongDate, geom);
+    }
+    return geom.contentTopY;
+  };
 
-  // Identification metadata table
+  let y = ensureHeaderOnCurrentPage();
+
+  // 1. DATOS GENERALES Y RESUMEN EJECUTIVO
+  y = drawDailyStyleSectionHeading(doc, y, '1. DATOS GENERALES Y RESUMEN EJECUTIVO', mX, uW);
+
   autoTable(doc, {
     startY: y,
-    margin: { left: MARGIN_X, right: MARGIN_X },
+    margin: { left: mX, right: mX, top: geom.contentTopY, bottom: 16 },
     theme: 'grid',
-    styles: { fontSize: 7.4, cellPadding: 2, textColor: SLATE_900, lineColor: BORDER, lineWidth: 0.2 },
+    styles: {
+      fontSize: 7.7,
+      cellPadding: 2.0,
+      textColor: [30, 41, 59],
+      lineColor: BORDER,
+      lineWidth: 0.25,
+    },
+    columnStyles: {
+      0: { fontStyle: 'bold', cellWidth: 34, fillColor: BG_MUTED, textColor: SLATE_900 },
+      1: { cellWidth: 59 },
+      2: { fontStyle: 'bold', cellWidth: 35, fillColor: BG_MUTED, textColor: SLATE_900 },
+      3: { cellWidth: 'auto' },
+    },
+    didDrawPage: () => {
+      ensureHeaderOnCurrentPage();
+    },
     body: [
+      ['Empresa Ejecutora:', cleanMinuta(INSTITUTIONAL_META.empresa), 'Fecha de Cierre:', cleanMinuta(longDate)],
+      ['Instalación / Área:', cleanMinuta(minuta.location), 'Ing. Residente:', cleanMinuta(minuta.residentEngineer)],
       [
-        { content: 'Asunto:', styles: { fontStyle: 'bold', fillColor: BG_MUTED, textColor: NAVY, cellWidth: 26 } },
-        { content: clean(minuta.subject), colSpan: 3 },
+        'Gerencia Operaciones:',
+        cleanMinuta(minuta.operationsManager),
+        'Planificación / SIHO:',
+        cleanMinuta(minuta.planningSiho),
       ],
       [
-        { content: 'Activo / Tanque:', styles: { fontStyle: 'bold', fillColor: BG_MUTED, textColor: NAVY } },
-        { content: clean(minuta.tankCode), styles: { cellWidth: 74 } },
-        { content: 'Fecha:', styles: { fontStyle: 'bold', fillColor: BG_MUTED, textColor: NAVY, cellWidth: 20 } },
-        { content: clean(formatDateSlash(minuta.dateYmd)) },
+        'Proceso / Área:',
+        cleanMinuta(minuta.processArea),
+        'Estado del Registro:',
+        { content: cleanMinuta(minuta.documentStatus), styles: { fontStyle: 'bold', textColor: [6, 95, 70] } },
       ],
-      [
-        { content: 'Ubicacion:', styles: { fontStyle: 'bold', fillColor: BG_MUTED, textColor: NAVY } },
-        { content: clean(minuta.location) },
-        { content: 'Referencia:', styles: { fontStyle: 'bold', fillColor: BG_MUTED, textColor: NAVY } },
-        { content: clean(minuta.contractRef) },
-      ],
+      ['Activo / Tanque:', cleanMinuta(minuta.tankCode), 'Referencia / Contrato:', cleanMinuta(minuta.contractRef)],
+      ['Asunto:', { content: cleanMinuta(minuta.subject), colSpan: 3, styles: { fontStyle: 'bold' } }],
     ],
   });
-  y = getLastY(doc, y + 20) + 4;
+  y = getLastY(doc, y + 36) + 4.5;
 
-  // Attendees
-  y = drawSectionHeading(doc, y, 'PARTICIPANTES Y REPRESENTACION');
+  // Síntesis Ejecutiva
+  if (minuta.executiveSummary.trim()) {
+    const synPrefix = 'Síntesis Ejecutiva: ';
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    const synLines = doc.splitTextToSize(
+      cleanMinuta(`${synPrefix}${minuta.executiveSummary.trim()}`),
+      uW
+    ) as string[];
+    y = ensureSpace(doc, y, synLines.length * 3.8 + 3, ensureHeaderOnCurrentPage);
+    synLines.forEach((line, idx) => {
+      if (idx === 0 && line.startsWith(synPrefix)) {
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(...SLATE_900);
+        doc.text(synPrefix, mX, y);
+        const pw = doc.getTextWidth(synPrefix);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(30, 41, 59);
+        doc.text(line.slice(synPrefix.length), mX + pw, y);
+      } else {
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(30, 41, 59);
+        doc.text(line, mX, y);
+      }
+      y += 3.8;
+    });
+    y += 2.2;
+  }
+
+  // 3-Column KPI Highlight Strip matching official daily report
+  const metrics = computeHydraulicMetrics(
+    drainReport.pipeNominalIn,
+    drainReport.beforeIn,
+    drainReport.afterIn
+  );
+  const okCount = checklist.filter((i) => i.status === 'Conforme').length;
+  const pendingCount = checklist.filter((i) => i.status === 'Pendiente').length;
+  const kpiCards: Array<{
+    value: string;
+    title: string;
+    subtitle: string;
+    tone: 'ok' | 'neutral';
+  }> = [
+    {
+      value: 'Cerrado',
+      title: 'Tanque T-23-07 (2 Manholes)',
+      subtitle: 'MH-1 (42 esp.) y MH-2 (22 esp.) · 0 incidentes',
+      tone: 'ok',
+    },
+    {
+      value: `${formatNumVe(metrics.afterIn, 2)}"`,
+      title: `Drenaje de Fondo Ø 6" (${formatNumVe(metrics.afterMm, 1)} mm)`,
+      subtitle: `Antes ${formatNumVe(metrics.beforeIn, 2)}" · h = ${formatNumVe(metrics.hdAfter, 2)}·D · Cortina ${formatNumVe(metrics.areaRatioAfter, 2)}× A tubo`,
+      tone: 'ok',
+    },
+    {
+      value: `${okCount} / ${checklist.length}`,
+      title: 'Checklist de Entrega T23-07',
+      subtitle: `${okCount} conformes · ${pendingCount} pendiente(s)`,
+      tone: 'neutral',
+    },
+  ];
+
+  const kpiW = uW / 3;
+  const kpiH = 20.5;
+  y = ensureSpace(doc, y, kpiH + 6, ensureHeaderOnCurrentPage);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.25);
+  kpiCards.forEach((card, i) => {
+    const cx = mX + i * kpiW;
+    const centerX = cx + kpiW / 2;
+    doc.setFillColor(...BG_SOFT);
+    doc.rect(cx, y, kpiW, kpiH, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11.5);
+    if (card.tone === 'ok') {
+      doc.setTextColor(4, 120, 87);
+    } else {
+      doc.setTextColor(...SLATE_900);
+    }
+    doc.text(cleanMinuta(card.value), centerX, y + 6.9, { align: 'center', maxWidth: kpiW - 4 });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(30, 41, 59);
+    doc.text(cleanMinuta(card.title), centerX, y + 12.0, { align: 'center', maxWidth: kpiW - 4 });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...SLATE_500);
+    doc.text(cleanMinuta(card.subtitle), centerX, y + 16.2, { align: 'center', maxWidth: kpiW - 4 });
+  });
+  y += kpiH + 6;
+
+  // 2. PARTICIPANTES Y REPRESENTACIÓN
+  y = ensureSpace(doc, y, 30, ensureHeaderOnCurrentPage);
+  y = drawDailyStyleSectionHeading(doc, y, '2. PARTICIPANTES Y REPRESENTACIÓN', mX, uW);
   autoTable(doc, {
     startY: y,
-    margin: { left: MARGIN_X, right: MARGIN_X },
+    margin: { left: mX, right: mX, top: geom.contentTopY, bottom: 16 },
     theme: 'grid',
-    headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontSize: 7.2, fontStyle: 'bold', cellPadding: 1.8 },
-    styles: { fontSize: 7.1, cellPadding: 1.7, textColor: SLATE_900, lineColor: BORDER, lineWidth: 0.2 },
-    alternateRowStyles: { fillColor: BG_SOFT },
-    head: [['Nombre', 'Cargo / Rol', 'Organizacion', 'Modalidad']],
+    headStyles: {
+      fillColor: [30, 30, 30],
+      textColor: [255, 255, 255],
+      fontSize: 7.8,
+      fontStyle: 'bold',
+      cellPadding: 2.1,
+      valign: 'middle',
+    },
+    styles: {
+      fontSize: 7.5,
+      cellPadding: 1.9,
+      textColor: [30, 41, 59],
+      lineColor: BORDER,
+      lineWidth: 0.25,
+      valign: 'middle',
+    },
+    didDrawPage: () => {
+      ensureHeaderOnCurrentPage();
+    },
+    head: [
+      [
+        'Nombre',
+        'Cargo / Rol',
+        'Organización',
+        { content: 'Modalidad', styles: { halign: 'center' } },
+      ],
+    ],
     body: minuta.attendees.map((att) => [
-      clean(att.name),
-      clean(att.role),
-      clean(att.organization),
-      clean(att.attendance),
+      cleanMinuta(att.name),
+      cleanMinuta(att.role),
+      cleanMinuta(att.organization),
+      cleanMinuta(att.attendance),
     ]),
     columnStyles: {
-      0: { cellWidth: 42, fontStyle: 'bold' },
-      1: { cellWidth: 52 },
-      2: { cellWidth: 58 },
-      3: { cellWidth: 39.9 },
+      0: { cellWidth: 42, fontStyle: 'bold', textColor: SLATE_900 },
+      1: { cellWidth: 50 },
+      2: { cellWidth: 'auto' },
+      3: { cellWidth: 38, halign: 'center' },
     },
   });
-  y = getLastY(doc, y + 25) + 4;
+  y = getLastY(doc, y + 25) + 6;
 
-  // Agenda
-  y = ensureSpace(doc, y, 28, renderHeader);
-  y = drawSectionHeading(doc, y, 'AGENDA TRATADA');
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.4);
-  doc.setTextColor(...SLATE_900);
-  minuta.agenda.forEach((point, idx) => {
-    const lines = doc.splitTextToSize(clean(`${idx + 1}. ${point}`), USABLE_W - 4) as string[];
-    y = ensureSpace(doc, y, lines.length * 3.6 + 1.5, renderHeader);
-    doc.text(lines, MARGIN_X + 2, y + 2.8);
-    y += lines.length * 3.5 + 1.2;
-  });
-  y += 2;
-
-  // Narrative sections
-  y = ensureSpace(doc, y, 24, renderHeader);
-  y = drawSectionHeading(doc, y, 'DESARROLLO TECNICO DE LA JORNADA');
-  minuta.sections.forEach((sec) => {
-    const bodyLines = doc.splitTextToSize(clean(sec.body), USABLE_W - 4) as string[];
-    y = ensureSpace(doc, y, bodyLines.length * 3.6 + 9, renderHeader);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(...NAVY);
-    doc.text(clean(sec.title), MARGIN_X + 1.5, y + 3.2);
-    y += 4.6;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.35);
-    doc.setTextColor(...SLATE_900);
-    doc.text(bodyLines, MARGIN_X + 2, y + 2.6);
-    y += bodyLines.length * 3.45 + 3.2;
-  });
-
-  // Commitments
-  y = ensureSpace(doc, y, 36, renderHeader);
-  y = drawSectionHeading(doc, y, 'ACUERDOS Y COMPROMISOS');
+  // 3. AGENDA TRATADA
+  y = ensureSpace(doc, y, 28, ensureHeaderOnCurrentPage);
+  y = drawDailyStyleSectionHeading(doc, y, '3. AGENDA TRATADA', mX, uW);
   autoTable(doc, {
     startY: y,
-    margin: { left: MARGIN_X, right: MARGIN_X, top: 31, bottom: 16 },
+    margin: { left: mX, right: mX, top: geom.contentTopY, bottom: 16 },
     theme: 'grid',
-    headStyles: { fillColor: NAVY, textColor: [255, 255, 255], fontSize: 7.1, fontStyle: 'bold', cellPadding: 1.8 },
-    styles: { fontSize: 7, cellPadding: 1.8, textColor: SLATE_900, lineColor: BORDER, lineWidth: 0.2, valign: 'top' },
-    head: [['Cod.', 'Acuerdo / Accion', 'Responsable', 'Plazo', 'Estado']],
-    didDrawPage: (data) => {
-      if (data.pageNumber > 1) {
-        renderHeader();
-      }
+    headStyles: {
+      fillColor: [15, 55, 95],
+      textColor: [255, 255, 255],
+      fontSize: 7.8,
+      fontStyle: 'bold',
+      cellPadding: 2.0,
+      valign: 'middle',
+    },
+    styles: {
+      fontSize: 7.4,
+      cellPadding: 1.8,
+      textColor: [30, 41, 59],
+      lineColor: BORDER,
+      lineWidth: 0.25,
+      valign: 'middle',
+    },
+    didDrawPage: () => {
+      ensureHeaderOnCurrentPage();
+    },
+    head: [[{ content: 'N°', styles: { halign: 'center' } }, 'Punto de Agenda']],
+    body: minuta.agenda.map((point, idx) => [String(idx + 1).padStart(2, '0'), cleanMinuta(point)]),
+    columnStyles: {
+      0: { cellWidth: 12, halign: 'center', fontStyle: 'bold', textColor: SLATE_900 },
+      1: { cellWidth: 'auto' },
+    },
+  });
+  y = getLastY(doc, y + 25) + 6;
+
+  // 4. DESARROLLO TÉCNICO DE LA JORNADA
+  y = ensureSpace(doc, y, 32, ensureHeaderOnCurrentPage);
+  y = drawDailyStyleSectionHeading(doc, y, '4. DESARROLLO TÉCNICO DE LA JORNADA', mX, uW);
+  minuta.sections.forEach((sec) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.45);
+    const bodyLines = doc.splitTextToSize(cleanMinuta(sec.body), uW - 6) as string[];
+    const barH = 5.6;
+    const bodyH = Math.max(9, bodyLines.length * 3.55 + 4.0);
+    y = ensureSpace(doc, y, barH + bodyH + 2.5, ensureHeaderOnCurrentPage);
+
+    doc.setFillColor(...BG_MUTED);
+    doc.setDrawColor(...BORDER);
+    doc.setLineWidth(0.25);
+    doc.rect(mX, y, uW, barH, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.7);
+    doc.setTextColor(...SLATE_900);
+    doc.text(cleanMinuta(sec.title), mX + 3, y + 3.9);
+
+    doc.setFillColor(255, 255, 255);
+    doc.rect(mX, y + barH, uW, bodyH, 'FD');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.45);
+    doc.setTextColor(30, 41, 59);
+    doc.text(bodyLines, mX + 3, y + barH + 4.1);
+    y += barH + bodyH + 2.2;
+  });
+  y += 3.5;
+
+  // 5. ACUERDOS Y COMPROMISOS
+  y = ensureSpace(doc, y, 34, ensureHeaderOnCurrentPage);
+  y = drawDailyStyleSectionHeading(doc, y, '5. ACUERDOS Y COMPROMISOS', mX, uW);
+  autoTable(doc, {
+    startY: y,
+    margin: { left: mX, right: mX, top: geom.contentTopY, bottom: 16 },
+    theme: 'grid',
+    headStyles: {
+      fillColor: [30, 30, 30],
+      textColor: [255, 255, 255],
+      fontSize: 7.7,
+      fontStyle: 'bold',
+      cellPadding: 2.0,
+      valign: 'middle',
+    },
+    styles: {
+      fontSize: 7.25,
+      cellPadding: 1.9,
+      textColor: [30, 41, 59],
+      lineColor: BORDER,
+      lineWidth: 0.25,
+      valign: 'top',
+    },
+    head: [
+      [
+        { content: 'Cód.', styles: { halign: 'center' } },
+        'Acuerdo / Acción',
+        'Responsable',
+        { content: 'Plazo', styles: { halign: 'center' } },
+        { content: 'Estado', styles: { halign: 'center' } },
+      ],
+    ],
+    didDrawPage: () => {
+      ensureHeaderOnCurrentPage();
     },
     body: minuta.commitments.map((c) => {
       const pal = statusColorsCommitment(c.status);
       return [
-        { content: clean(c.code), styles: { fontStyle: 'bold', cellWidth: 14 } },
-        { content: clean(c.description) },
-        { content: clean(c.responsible), styles: { cellWidth: 38 } },
-        { content: clean(c.dueDate), styles: { cellWidth: 22 } },
+        { content: cleanMinuta(c.code), styles: { fontStyle: 'bold', cellWidth: 14, halign: 'center', textColor: SLATE_900 } },
+        { content: cleanMinuta(c.description) },
+        { content: cleanMinuta(c.responsible), styles: { cellWidth: 38 } },
+        { content: cleanMinuta(c.dueDate), styles: { cellWidth: 23, halign: 'center' } },
         {
-          content: clean(c.status),
+          content: cleanMinuta(c.status),
           styles: { cellWidth: 24, fillColor: pal.fill, textColor: pal.text, fontStyle: 'bold', halign: 'center' },
         },
       ];
     }),
   });
-  y = getLastY(doc, y + 30) + 4;
+  y = getLastY(doc, y + 28) + 4.5;
 
-  // General remarks
-  const remLines = doc.splitTextToSize(clean(minuta.generalRemarks), USABLE_W - 6) as string[];
-  const remH = Math.max(12, remLines.length * 3.5 + 7);
-  y = ensureSpace(doc, y, remH + 34, renderHeader);
+  // Amber Callout Box matching Official Daily Report
+  if (minuta.generalRemarks.trim()) {
+    const lead = 'Observaciones Generales y Cierre: ';
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.9);
+    const noteLines = doc.splitTextToSize(
+      cleanMinuta(`${lead}${minuta.generalRemarks.trim()}`),
+      uW - 7
+    ) as string[];
+    const boxH = Math.max(13, noteLines.length * 3.85 + 5.0);
+    y = ensureSpace(doc, y, boxH + 6, ensureHeaderOnCurrentPage);
+
+    doc.setFillColor(255, 251, 235);
+    doc.setDrawColor(217, 119, 6);
+    doc.setLineWidth(0.4);
+    doc.rect(mX, y, uW, boxH, 'FD');
+
+    let noteY = y + 4.8;
+    noteLines.forEach((line, idx) => {
+      if (idx === 0 && line.startsWith(lead)) {
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(146, 64, 14);
+        doc.text(lead, mX + 3.5, noteY);
+        const lw = doc.getTextWidth(lead);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(69, 26, 3);
+        doc.text(line.slice(lead.length), mX + 3.5 + lw, noteY);
+      } else {
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(69, 26, 3);
+        doc.text(line, mX + 3.5, noteY);
+      }
+      noteY += 3.85;
+    });
+    y += boxH + 6;
+  }
+
+  // 6. ANEXO: PLANOS DE ESPECIFICACIÓN TÉCNICA DE TORNILLERÍA (B7/2H)
+  const hasDrawings = CIERRE_STUD_SPEC_DRAWINGS.some((d) => Boolean(photoMap[d.id]));
+  if (hasDrawings) {
+    y = drawStudSpecDrawingsSection(
+      doc,
+      y,
+      '6. ANEXO: PLANOS DE ESPECIFICACIÓN TÉCNICA DE TORNILLERÍA (B7/2H)',
+      photoMap,
+      ensureHeaderOnCurrentPage,
+      { marginX: mX, usableW: uW, dailyStyle: true }
+    );
+    y += 1.5;
+  }
+
+  // 7. CONTROL DE APROBACIÓN Y FIRMAS (contiguous equal-width 4-column box matching daily report)
+  const sigSectionNum = hasDrawings ? '7' : '6';
+  const sigSlots = minuta.signatures.slice(0, 4);
+  const sigCols = Math.max(1, sigSlots.length);
+  const sigColW = uW / sigCols;
+  const sigBoxH = 31;
+  y = ensureSpace(doc, y, sigBoxH + 12, ensureHeaderOnCurrentPage);
+  y = drawDailyStyleSectionHeading(doc, y, `${sigSectionNum}. CONTROL DE APROBACIÓN Y FIRMAS`, mX, uW);
+
   doc.setFillColor(...BG_SOFT);
   doc.setDrawColor(...BORDER);
   doc.setLineWidth(0.25);
-  doc.rect(MARGIN_X, y, USABLE_W, remH, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(...NAVY);
-  doc.text('OBSERVACIONES GENERALES', MARGIN_X + 3, y + 4.2);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.1);
-  doc.setTextColor(...SLATE_700);
-  doc.text(remLines, MARGIN_X + 3, y + 8);
-  y += remH + 5;
+  doc.rect(mX, y, uW, sigBoxH, 'FD');
 
-  y = drawStudSpecDrawingsSection(
-    doc,
-    y,
-    'ANEXO: PLANOS DE ESPECIFICACION TECNICA DE ESPARRAGOS (B7/2H)',
-    photoMap,
-    renderHeader
-  );
+  sigSlots.forEach((slot, idx) => {
+    const sx = mX + idx * sigColW;
+    const cx = sx + sigColW / 2;
+    if (idx > 0) {
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(0.25);
+      doc.line(sx, y, sx, y + sigBoxH);
+    }
 
-  drawSignatureGrid(doc, y, minuta.signatures, renderHeader);
-  drawFooters(doc, minuta.documentCode, 'Minuta de Cierre Tanque T-23-07');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(71, 85, 105);
+    doc.text(cleanMinuta(slot.label), cx, y + 5.2, { align: 'center', maxWidth: sigColW - 4 });
+
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.3);
+    doc.line(sx + 6, y + 17.5, sx + sigColW - 6, y + 17.5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(...SLATE_900);
+    doc.text(cleanMinuta(slot.name), cx, y + 21.3, { align: 'center', maxWidth: sigColW - 4 });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.3);
+    doc.setTextColor(71, 85, 105);
+    doc.text(cleanMinuta(slot.role), cx, y + 24.7, { align: 'center', maxWidth: sigColW - 4 });
+
+    doc.setFontSize(5.9);
+    doc.setTextColor(...SLATE_500);
+    doc.text(cleanMinuta(slot.organization), cx, y + 27.8, { align: 'center', maxWidth: sigColW - 4 });
+  });
+
+  // Final pass: stamp exact page count in BOTH the controlled header and footer on every page
+  const pageCount = doc.getNumberOfPages();
+  for (let p = 1; p <= pageCount; p += 1) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`${p} de ${pageCount}`, geom.pageValueX, geom.pageValueY);
+
+    doc.setDrawColor(...BORDER);
+    doc.setLineWidth(0.25);
+    doc.line(mX, PAGE_H - 13, PAGE_W - mX, PAGE_H - 13);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.1);
+    doc.setTextColor(...SLATE_500);
+    doc.text(
+      cleanMinuta(`${companyFull} · ${INSTITUTIONAL_META.rif} · ${minuta.documentCode} · Rev. ${minuta.revision} · ${longDate}`),
+      mX,
+      PAGE_H - 9.0
+    );
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...SLATE_700);
+    doc.text(`Página ${p} de ${pageCount}`, PAGE_W - mX, PAGE_H - 9.0, { align: 'right' });
+  }
+
   return doc;
 }
 

@@ -35,6 +35,7 @@ import {
   VIDEO_CHAPTERS,
   computeHydraulicMetrics,
   createInitialCierreT2307State,
+  formatDateLongEsWithWeekday,
   formatDateSlash,
   formatNumVe,
   formatSecondsMmSs,
@@ -47,6 +48,7 @@ import {
   exportMinutaCierreT2307Pdf,
 } from '../../utils/cierreT2307PdfExport';
 import { DrainHeightSchematicSvg } from '../DrainHeightSchematicSvg';
+import { OfficialLogo } from '../OfficialLogo';
 
 type ActiveTab = 'minuta' | 'checklist' | 'drenaje' | 'reportaje';
 
@@ -434,30 +436,26 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       {/* TAB 1: MINUTA DE CIERRE                                           */}
       {/* ================================================================= */}
       {activeTab === 'minuta' && (
-        <section className="space-y-6 bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-200">
-            <div>
-              <h2 className="text-base font-bold text-[#0F3D56]">
-                Minuta de Cierre Conjunta — Ing. Gustavo Fajardo
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
-                {state.minuta.documentCode} · Rev. {state.minuta.revision} · Guardado local automático
-              </p>
-            </div>
+        <section className="space-y-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+          {/* Compact utility bar above the controlled document sheet */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span className="font-medium text-slate-600">
+              Formato oficial estructurado · Campos editables con guardado local automático
+            </span>
             {confirmReset ? (
               <div className="flex items-center gap-2">
                 <span className="text-xs text-amber-800">¿Restablecer borrador original?</span>
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="px-2.5 py-1.5 text-xs font-semibold rounded-md bg-red-600 text-white hover:bg-red-700 cursor-pointer whitespace-nowrap"
+                  className="cursor-pointer whitespace-nowrap rounded-md bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Confirmar
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmReset(false)}
-                  className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                  className="cursor-pointer whitespace-nowrap rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Cancelar
                 </button>
@@ -466,7 +464,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               <button
                 type="button"
                 onClick={() => setConfirmReset(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Restablecer
@@ -474,58 +472,339 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             )}
           </div>
 
-          {/* Editable metadata grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <label className="block text-xs">
-              <span className="text-slate-600 font-medium">Código de minuta</span>
-              <input
-                type="text"
-                value={state.minuta.documentCode}
-                onChange={(e) =>
-                  updateState((s) => ({ ...s, minuta: { ...s.minuta, documentCode: e.target.value } }))
-                }
-                className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-[#0284C7] focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs">
-              <span className="text-slate-600 font-medium">Fecha</span>
-              <input
-                type="date"
-                value={state.minuta.dateYmd}
-                onChange={(e) =>
-                  updateState((s) => ({ ...s, minuta: { ...s.minuta, dateYmd: e.target.value } }))
-                }
-                className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs font-mono text-slate-900 focus:border-[#0284C7] focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs md:col-span-2">
-              <span className="text-slate-600 font-medium">Ubicación / Área</span>
-              <input
-                type="text"
-                value={state.minuta.location}
-                onChange={(e) =>
-                  updateState((s) => ({ ...s, minuta: { ...s.minuta, location: e.target.value } }))
-                }
-                className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs text-slate-900 focus:border-[#0284C7] focus:outline-none"
-              />
-            </label>
-            <label className="block text-xs md:col-span-2 lg:col-span-4">
-              <span className="text-slate-600 font-medium">Asunto</span>
-              <input
-                type="text"
-                value={state.minuta.subject}
-                onChange={(e) =>
-                  updateState((s) => ({ ...s, minuta: { ...s.minuta, subject: e.target.value } }))
-                }
-                className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-xs text-slate-900 focus:border-[#0284C7] focus:outline-none"
-              />
-            </label>
+          {/* Controlled 3-column institutional header matching the Official Daily Report */}
+          <div className="overflow-hidden rounded border border-slate-300 bg-white">
+            <div className="grid grid-cols-1 divide-y divide-slate-300 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+              <div className="flex items-center justify-center bg-white p-3 lg:col-span-2">
+                <OfficialLogo className="h-14 w-auto" frameClassName="border-0 p-0" />
+              </div>
+              <div className="flex flex-col justify-center px-4 py-3 lg:col-span-6">
+                <div className="text-[11px] font-extrabold uppercase tracking-wide text-red-700">
+                  {INSTITUTIONAL_META.empresa.toUpperCase()} | {INSTITUTIONAL_META.rif}
+                </div>
+                <div className="mt-0.5 text-sm font-extrabold uppercase text-slate-950 sm:text-base">
+                  MINUTA DE CIERRE Y ENTREGA — TANQUE {T2307_ASSET_SUMMARY.tankCode}
+                </div>
+                <div className="mt-1 text-xs text-slate-600">
+                  Activo:{' '}
+                  <strong className="font-semibold text-slate-800">
+                    Tanque {T2307_ASSET_SUMMARY.tankCode} ({T2307_ASSET_SUMMARY.product})
+                  </strong>{' '}
+                  | Fecha:{' '}
+                  <strong className="font-semibold text-slate-800">
+                    {formatDateLongEsWithWeekday(state.minuta.dateYmd)}
+                  </strong>
+                </div>
+              </div>
+              <div className="bg-white text-[11px] lg:col-span-4">
+                <div className="grid h-full grid-rows-4 divide-y divide-slate-300">
+                  <div className="grid grid-cols-12 items-center divide-x divide-slate-300">
+                    <span className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-800">
+                      Código:
+                    </span>
+                    <input
+                      type="text"
+                      aria-label="Código de documento"
+                      value={state.minuta.documentCode}
+                      onChange={(e) =>
+                        updateState((s) => ({
+                          ...s,
+                          minuta: { ...s.minuta, documentCode: e.target.value },
+                        }))
+                      }
+                      className="col-span-8 w-full bg-white px-2.5 py-1 font-mono text-[11px] font-bold text-slate-900 focus:bg-sky-50/40 focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-12 items-center divide-x divide-slate-300">
+                    <span className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-800">
+                      Revisión:
+                    </span>
+                    <input
+                      type="text"
+                      aria-label="Revisión del documento"
+                      value={state.minuta.revision}
+                      onChange={(e) =>
+                        updateState((s) => ({
+                          ...s,
+                          minuta: { ...s.minuta, revision: e.target.value },
+                        }))
+                      }
+                      className="col-span-8 w-full bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-900 focus:bg-sky-50/40 focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-12 items-center divide-x divide-slate-300">
+                    <span className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-800">
+                      Emisión:
+                    </span>
+                    <span className="col-span-8 px-2.5 py-1 font-mono text-[11px] text-slate-900 tabular-nums">
+                      {formatDateSlash(state.minuta.issueDateYmd || state.minuta.dateYmd)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-12 items-center divide-x divide-slate-300">
+                    <span className="col-span-4 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-800">
+                      Página:
+                    </span>
+                    <span className="col-span-8 px-2.5 py-1 text-[11px] text-slate-700">
+                      1 de N (automática en PDF)
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* Attendees table */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#0F3D56]">Participantes y representación</h3>
+          {/* 1. DATOS GENERALES Y RESUMEN EJECUTIVO */}
+          <div className="space-y-4">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              1. DATOS GENERALES Y RESUMEN EJECUTIVO
+            </h4>
+
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[600px] border-collapse text-left text-xs">
+                <tbody className="divide-y divide-slate-200">
+                  <tr>
+                    <th className="w-40 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Empresa Ejecutora:
+                    </th>
+                    <td className="px-3 py-2 font-medium text-slate-900">
+                      {INSTITUTIONAL_META.empresa}
+                    </td>
+                    <th className="w-40 border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Fecha de Cierre:
+                    </th>
+                    <td className="px-2 py-1 text-slate-900">
+                      <input
+                        type="date"
+                        aria-label="Fecha de cierre"
+                        value={state.minuta.dateYmd}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: {
+                              ...s.minuta,
+                              dateYmd: e.target.value,
+                              issueDateYmd: e.target.value,
+                            },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent px-1.5 py-1 font-mono text-xs text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Instalación / Área:
+                    </th>
+                    <td className="px-2 py-1 text-slate-900">
+                      <input
+                        type="text"
+                        aria-label="Instalación o área"
+                        value={state.minuta.location}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: { ...s.minuta, location: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      />
+                    </td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Ing. Residente:
+                    </th>
+                    <td className="px-2 py-1 text-slate-900">
+                      <input
+                        type="text"
+                        aria-label="Ingeniero residente"
+                        value={state.minuta.residentEngineer}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: { ...s.minuta, residentEngineer: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Gerencia Operaciones:
+                    </th>
+                    <td className="px-2 py-1 text-slate-900">
+                      <input
+                        type="text"
+                        aria-label="Gerencia de operaciones"
+                        value={state.minuta.operationsManager}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: { ...s.minuta, operationsManager: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      />
+                    </td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Planificación / SIHO:
+                    </th>
+                    <td className="px-2 py-1 text-slate-900">
+                      <input
+                        type="text"
+                        aria-label="Planificación y SIHO"
+                        value={state.minuta.planningSiho}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: { ...s.minuta, planningSiho: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Proceso / Área:
+                    </th>
+                    <td className="px-2 py-1 text-slate-900">
+                      <input
+                        type="text"
+                        aria-label="Proceso o área"
+                        value={state.minuta.processArea}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: { ...s.minuta, processArea: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      />
+                    </td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Estado del Registro:
+                    </th>
+                    <td className="px-2 py-1 text-slate-900">
+                      <select
+                        aria-label="Estado del registro"
+                        value={state.minuta.documentStatus}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: { ...s.minuta, documentStatus: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent bg-white px-1.5 py-1 text-xs font-semibold text-emerald-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      >
+                        <option value="Vigente">Vigente</option>
+                        <option value="En revisión">En revisión</option>
+                        <option value="Emitido para firma">Emitido para firma</option>
+                        <option value="Aprobado">Aprobado</option>
+                      </select>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Activo / Tanque:
+                    </th>
+                    <td className="px-3 py-2 text-slate-900">{state.minuta.tankCode}</td>
+                    <th className="border-l border-slate-200 bg-slate-100 px-3 py-2 font-bold text-slate-800">
+                      Referencia / Contrato:
+                    </th>
+                    <td className="px-2 py-1 text-slate-900">
+                      <input
+                        type="text"
+                        aria-label="Referencia o contrato"
+                        value={state.minuta.contractRef}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: { ...s.minuta, contractRef: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent px-1.5 py-1 text-xs text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="bg-slate-100 px-3 py-2 font-bold text-slate-800">Asunto:</th>
+                    <td colSpan={3} className="px-2 py-1 font-semibold text-slate-900">
+                      <input
+                        type="text"
+                        aria-label="Asunto de la minuta"
+                        value={state.minuta.subject}
+                        onChange={(e) =>
+                          updateState((s) => ({
+                            ...s,
+                            minuta: { ...s.minuta, subject: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-transparent px-1.5 py-1 text-xs font-semibold text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-950">Síntesis Ejecutiva:</label>
+              <textarea
+                rows={3}
+                value={state.minuta.executiveSummary}
+                onChange={(e) =>
+                  updateState((s) => ({
+                    ...s,
+                    minuta: { ...s.minuta, executiveSummary: e.target.value },
+                  }))
+                }
+                className="w-full rounded border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-800 focus:border-slate-400 focus:outline-none"
+              />
+            </div>
+
+            {/* 3-Column KPI Highlight Strip matching Official Daily Report */}
+            <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div className="px-4 py-3 text-center">
+                <div className="text-lg font-extrabold text-emerald-700 tabular-nums">Cerrado</div>
+                <div className="mt-0.5 text-xs font-bold text-slate-800">
+                  Tanque T-23-07 (2 Manholes)
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  MH-1 (42 esp.) y MH-2 (22 esp.) · 0 incidentes
+                </div>
+              </div>
+              <div className="px-4 py-3 text-center">
+                <div className="text-lg font-extrabold text-emerald-700 tabular-nums">
+                  {formatNumVe(metrics.afterIn, 2)}&quot;
+                </div>
+                <div className="mt-0.5 text-xs font-bold text-slate-800">
+                  Drenaje de Fondo Ø 6&quot; ({formatNumVe(metrics.afterMm, 1)} mm)
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  Antes {formatNumVe(metrics.beforeIn, 2)}&quot; · h = {formatNumVe(metrics.hdAfter, 2)}·D · Cortina{' '}
+                  {formatNumVe(metrics.areaRatioAfter, 2)}× A tubo
+                </div>
+              </div>
+              <div className="px-4 py-3 text-center">
+                <div className="text-lg font-extrabold text-slate-900 tabular-nums">
+                  {checklistSummary.ok} / {checklistSummary.total}
+                </div>
+                <div className="mt-0.5 text-xs font-bold text-slate-800">
+                  Checklist de Entrega T23-07
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  {checklistSummary.ok} conformes · {checklistSummary.pending} pendiente(s)
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. PARTICIPANTES Y REPRESENTACIÓN */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                2. PARTICIPANTES Y REPRESENTACIÓN
+              </h4>
               <button
                 type="button"
                 onClick={() =>
@@ -546,27 +825,29 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                     },
                   }))
                 }
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 text-[#0F3D56] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Agregar participante
               </button>
             </div>
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full min-w-[640px] text-xs border-collapse">
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[640px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 text-left">
-                    <th className="py-2 px-3 font-semibold">Nombre</th>
-                    <th className="py-2 px-3 font-semibold">Cargo / Rol</th>
-                    <th className="py-2 px-3 font-semibold">Organización</th>
-                    <th className="py-2 px-3 font-semibold w-44">Modalidad</th>
-                    <th className="py-2 px-2 w-10" aria-label="Quitar" />
+                  <tr className="bg-neutral-900 text-[11px] font-bold text-white">
+                    <th className="border-r border-neutral-700 px-3 py-2.5">Nombre</th>
+                    <th className="border-r border-neutral-700 px-3 py-2.5">Cargo / Rol</th>
+                    <th className="border-r border-neutral-700 px-3 py-2.5">Organización</th>
+                    <th className="w-44 border-r border-neutral-700 px-3 py-2.5 text-center">
+                      Modalidad
+                    </th>
+                    <th className="w-10 px-2 py-2.5" aria-label="Quitar" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 bg-white">
                   {state.minuta.attendees.map((att) => (
-                    <tr key={att.id} className="hover:bg-slate-50/60">
-                      <td className="p-1.5">
+                    <tr key={att.id} className="hover:bg-slate-50/70">
+                      <td className="border-r border-slate-200 p-1.5">
                         <input
                           type="text"
                           value={att.name}
@@ -582,10 +863,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1 font-medium"
+                          className="w-full rounded border border-transparent px-2 py-1 font-semibold text-slate-900 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
                         />
                       </td>
-                      <td className="p-1.5">
+                      <td className="border-r border-slate-200 p-1.5">
                         <input
                           type="text"
                           value={att.role}
@@ -601,10 +882,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1"
+                          className="w-full rounded border border-transparent px-2 py-1 text-slate-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
                         />
                       </td>
-                      <td className="p-1.5">
+                      <td className="border-r border-slate-200 p-1.5">
                         <input
                           type="text"
                           value={att.organization}
@@ -620,10 +901,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1"
+                          className="w-full rounded border border-transparent px-2 py-1 text-slate-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
                         />
                       </td>
-                      <td className="p-1.5">
+                      <td className="border-r border-slate-200 p-1.5">
                         <select
                           value={att.attendance}
                           onChange={(e) =>
@@ -642,7 +923,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs focus:border-[#0284C7] focus:outline-none"
+                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
                         >
                           <option value="Presencial">Presencial</option>
                           <option value="Remoto / Coordinación">Remoto / Coordinación</option>
@@ -661,7 +942,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                          className="cursor-pointer rounded p-1 text-slate-400 hover:text-red-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -673,48 +954,92 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* Agenda */}
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-[#0F3D56]">Agenda tratada</h3>
-            <ol className="list-decimal list-inside space-y-1.5 text-sm text-slate-700 leading-relaxed pl-1">
-              {state.minuta.agenda.map((point, idx) => (
-                <li key={idx}>{point}</li>
-              ))}
-            </ol>
+          {/* 3. AGENDA TRATADA */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              3. AGENDA TRATADA
+            </h4>
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[520px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="bg-sky-950 text-[11px] font-bold text-white">
+                    <th className="w-14 border-r border-sky-800 px-3 py-2 text-center">N°</th>
+                    <th className="px-3 py-2">Punto de Agenda</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white">
+                  {state.minuta.agenda.map((point, idx) => (
+                    <tr key={idx}>
+                      <td className="border-r border-slate-200 px-3 py-2 text-center font-mono font-bold text-slate-800 tabular-nums">
+                        {String(idx + 1).padStart(2, '0')}
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          aria-label={`Punto de agenda ${idx + 1}`}
+                          value={point}
+                          onChange={(e) =>
+                            updateState((s) => ({
+                              ...s,
+                              minuta: {
+                                ...s.minuta,
+                                agenda: s.minuta.agenda.map((item, i) =>
+                                  i === idx ? e.target.value : item
+                                ),
+                              },
+                            }))
+                          }
+                          className="w-full rounded border border-transparent px-2 py-1 text-xs leading-relaxed text-slate-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          {/* Editable narrative sections */}
-          <div className="space-y-4">
-            <h3 className="text-sm font-semibold text-[#0F3D56]">Desarrollo técnico de la jornada</h3>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* 4. DESARROLLO TÉCNICO DE LA JORNADA */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              4. DESARROLLO TÉCNICO DE LA JORNADA
+            </h4>
+            <div className="divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-white">
               {state.minuta.sections.map((sec) => (
-                <div key={sec.id} className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-800">{sec.title}</label>
-                  <textarea
-                    rows={5}
-                    value={sec.body}
-                    onChange={(e) =>
-                      updateState((s) => ({
-                        ...s,
-                        minuta: {
-                          ...s.minuta,
-                          sections: s.minuta.sections.map((item) =>
-                            item.id === sec.id ? { ...item, body: e.target.value } : item
-                          ),
-                        },
-                      }))
-                    }
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs leading-relaxed text-slate-800 focus:bg-white focus:border-[#0284C7] focus:outline-none"
-                  />
+                <div key={sec.id}>
+                  <div className="border-b border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-900">
+                    {sec.title}
+                  </div>
+                  <div className="p-2">
+                    <textarea
+                      rows={4}
+                      aria-label={sec.title}
+                      value={sec.body}
+                      onChange={(e) =>
+                        updateState((s) => ({
+                          ...s,
+                          minuta: {
+                            ...s.minuta,
+                            sections: s.minuta.sections.map((item) =>
+                              item.id === sec.id ? { ...item, body: e.target.value } : item
+                            ),
+                          },
+                        }))
+                      }
+                      className="w-full rounded border border-transparent bg-white px-2 py-1 text-xs leading-relaxed text-slate-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
+                    />
+                  </div>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Commitments table */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#0F3D56]">Acuerdos y compromisos</h3>
+          {/* 5. ACUERDOS Y COMPROMISOS */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                5. ACUERDOS Y COMPROMISOS
+              </h4>
               <button
                 type="button"
                 onClick={() =>
@@ -739,29 +1064,31 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                     };
                   })
                 }
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 text-[#0F3D56] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Agregar acuerdo
               </button>
             </div>
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full min-w-[700px] text-xs border-collapse">
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[700px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 text-left">
-                    <th className="py-2 px-3 font-semibold w-20">Cód.</th>
-                    <th className="py-2 px-3 font-semibold">Acuerdo / Acción</th>
-                    <th className="py-2 px-3 font-semibold w-48">Responsable</th>
-                    <th className="py-2 px-3 font-semibold w-32">Plazo</th>
-                    <th className="py-2 px-3 font-semibold w-36">Estado</th>
-                    <th className="py-2 px-2 w-10" aria-label="Quitar" />
+                  <tr className="bg-neutral-900 text-[11px] font-bold text-white">
+                    <th className="w-20 border-r border-neutral-700 px-3 py-2.5 text-center">Cód.</th>
+                    <th className="border-r border-neutral-700 px-3 py-2.5">Acuerdo / Acción</th>
+                    <th className="w-48 border-r border-neutral-700 px-3 py-2.5">Responsable</th>
+                    <th className="w-32 border-r border-neutral-700 px-3 py-2.5 text-center">Plazo</th>
+                    <th className="w-36 border-r border-neutral-700 px-3 py-2.5 text-center">Estado</th>
+                    <th className="w-10 px-2 py-2.5" aria-label="Quitar" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 bg-white">
                   {state.minuta.commitments.map((com) => (
-                    <tr key={com.id} className="align-top hover:bg-slate-50/60">
-                      <td className="py-2.5 px-3 font-mono font-semibold text-[#0F3D56]">{com.code}</td>
-                      <td className="p-1.5">
+                    <tr key={com.id} className="align-top hover:bg-slate-50/70">
+                      <td className="border-r border-slate-200 px-3 py-2.5 text-center font-mono font-bold text-slate-900 tabular-nums">
+                        {com.code}
+                      </td>
+                      <td className="border-r border-slate-200 p-1.5">
                         <textarea
                           rows={2}
                           value={com.description}
@@ -777,10 +1104,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1 text-xs leading-snug"
+                          className="w-full rounded border border-transparent px-2 py-1 text-xs leading-snug text-slate-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
                         />
                       </td>
-                      <td className="p-1.5">
+                      <td className="border-r border-slate-200 p-1.5">
                         <input
                           type="text"
                           value={com.responsible}
@@ -795,10 +1122,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1 text-xs"
+                          className="w-full rounded border border-transparent px-2 py-1 text-xs text-slate-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
                         />
                       </td>
-                      <td className="p-1.5">
+                      <td className="border-r border-slate-200 p-1.5">
                         <input
                           type="text"
                           value={com.dueDate}
@@ -813,10 +1140,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="w-full rounded border border-transparent hover:border-slate-200 focus:border-[#0284C7] focus:outline-none px-2 py-1 text-xs font-mono"
+                          className="w-full rounded border border-transparent px-2 py-1 text-center font-mono text-xs text-slate-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
                         />
                       </td>
-                      <td className="p-1.5">
+                      <td className="border-r border-slate-200 p-1.5">
                         <select
                           value={com.status}
                           onChange={(e) =>
@@ -830,7 +1157,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className={`w-full rounded border px-2 py-1 text-xs font-medium focus:outline-none ${commitmentStatusClass(com.status)}`}
+                          className={`w-full rounded border px-2 py-1 text-xs font-semibold focus:outline-none ${commitmentStatusClass(com.status)}`}
                         >
                           {COMMITMENT_STATUSES.map((st) => (
                             <option key={st} value={st}>
@@ -852,7 +1179,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               },
                             }))
                           }
-                          className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                          className="cursor-pointer rounded p-1 text-slate-400 hover:text-red-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -862,35 +1189,37 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 </tbody>
               </table>
             </div>
+
+            {/* Amber Callout Box matching Official Daily Report */}
+            <div className="rounded border border-amber-600 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
+              <label className="mb-1 block font-bold text-amber-900">
+                Observaciones Generales y Cierre:
+              </label>
+              <textarea
+                rows={3}
+                value={state.minuta.generalRemarks}
+                onChange={(e) =>
+                  updateState((s) => ({
+                    ...s,
+                    minuta: { ...s.minuta, generalRemarks: e.target.value },
+                  }))
+                }
+                className="w-full rounded border border-amber-300/70 bg-amber-50/60 px-2 py-1 text-xs leading-relaxed text-amber-950 focus:border-amber-600 focus:bg-white focus:outline-none"
+              />
+            </div>
           </div>
 
-          {/* General remarks */}
-          <div className="space-y-1.5">
-            <label className="block text-sm font-semibold text-[#0F3D56]">Observaciones generales</label>
-            <textarea
-              rows={3}
-              value={state.minuta.generalRemarks}
-              onChange={(e) =>
-                updateState((s) => ({
-                  ...s,
-                  minuta: { ...s.minuta, generalRemarks: e.target.value },
-                }))
-              }
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-800 focus:bg-white focus:border-[#0284C7] focus:outline-none"
-            />
-          </div>
-
-          {/* Technical stud-bolt specification drawings */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-200">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#0F3D56]">
-                Planos de especificación técnica de tornillería (B7/2H)
-              </h3>
+          {/* 6. ANEXO: PLANOS DE ESPECIFICACIÓN TÉCNICA DE TORNILLERÍA (B7/2H) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                6. ANEXO: PLANOS DE ESPECIFICACIÓN TÉCNICA DE TORNILLERÍA (B7/2H)
+              </h4>
               <span className="text-[11px] text-slate-500">
-                Anexos al PDF · clic para ampliar
+                Incluidos en el PDF · clic para ampliar
               </span>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-white md:grid-cols-2 md:divide-x md:divide-y-0">
               {CIERRE_STUD_SPEC_DRAWINGS.map((drawing) => {
                 const url = withBaseUrl(drawing.imageUrl);
                 const failed = Boolean(failedImages[drawing.id]);
@@ -899,11 +1228,11 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                     key={drawing.id}
                     type="button"
                     onClick={() => setLightboxPhoto(drawing)}
-                    className="group text-left rounded-lg border border-slate-200 bg-white overflow-hidden hover:border-[#0284C7] transition-colors cursor-pointer flex flex-col"
+                    className="group flex cursor-pointer flex-col bg-white text-left transition-colors hover:bg-slate-50/60"
                   >
-                    <div className="aspect-[4/3] w-full bg-white border-b border-slate-200 p-1.5 flex items-center justify-center overflow-hidden">
+                    <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-200 bg-white p-2">
                       {failed ? (
-                        <div className="text-xs text-slate-500 px-3 text-center">{drawing.title}</div>
+                        <div className="px-3 text-center text-xs text-slate-500">{drawing.title}</div>
                       ) : (
                         <img
                           src={url}
@@ -911,16 +1240,16 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                           loading="lazy"
                           referrerPolicy="no-referrer"
                           onError={() => markImageFailed(drawing.id)}
-                          className="w-full h-full object-contain group-hover:scale-[1.01] transition-transform duration-200"
+                          className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.01]"
                         />
                       )}
                     </div>
-                    <div className="p-3 space-y-1 bg-slate-50/70">
-                      <p className="text-[11px] font-mono text-slate-500">
+                    <div className="space-y-1 bg-slate-50/70 p-3">
+                      <p className="font-mono text-[11px] text-slate-500">
                         {drawing.code} · {drawing.id === 'ph-18' ? 'Req. ILE-00308 · Manhole 2' : 'Bridas / Manholes'}
                       </p>
-                      <p className="text-xs font-semibold text-slate-900 leading-snug">{drawing.title}</p>
-                      <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">{drawing.caption}</p>
+                      <p className="text-xs font-bold leading-snug text-slate-950">{drawing.title}</p>
+                      <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-600">{drawing.caption}</p>
                     </div>
                   </button>
                 );
@@ -928,17 +1257,23 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 4-column signature strip */}
-          <div className="pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {state.minuta.signatures.map((sig) => (
-              <div key={sig.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-center">
-                <p className="text-[11px] font-semibold text-[#0284C7]">{sig.label}</p>
-                <div className="h-12 border-b border-slate-400 mx-3 mb-2" />
-                <p className="text-xs font-bold text-slate-900">{sig.name}</p>
-                <p className="text-[11px] text-slate-600">{sig.role}</p>
-                <p className="text-[11px] text-slate-500">{sig.organization}</p>
-              </div>
-            ))}
+          {/* 7. CONTROL DE APROBACIÓN Y FIRMAS */}
+          <div className="space-y-3">
+            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              7. CONTROL DE APROBACIÓN Y FIRMAS
+            </h4>
+            <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50/70 text-center text-xs sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+              {state.minuta.signatures.map((sig) => (
+                <div key={sig.id} className="px-4 py-4">
+                  <div className="text-[11px] font-semibold text-slate-600">{sig.label}</div>
+                  <div className="mt-8 border-t border-slate-400 pt-1.5 font-bold text-slate-900">
+                    {sig.name}
+                  </div>
+                  <div className="text-[11px] text-slate-600">{sig.role}</div>
+                  <div className="text-[10px] text-slate-500">{sig.organization}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       )}

@@ -36,10 +36,17 @@ export interface MinutaData {
   documentCode: string;
   revision: string;
   dateYmd: string;
+  issueDateYmd: string;
+  documentStatus: string;
+  processArea: string;
   location: string;
   subject: string;
   tankCode: string;
   contractRef: string;
+  residentEngineer: string;
+  operationsManager: string;
+  planningSiho: string;
+  executiveSummary: string;
   attendees: MinutaAttendee[];
   agenda: string[];
   sections: MinutaNarrativeSection[];
@@ -169,7 +176,7 @@ export interface CierreT2307State {
 }
 
 export const CIERRE_T2307_STORAGE_KEY = 'sgm_api653_cierre_t2307_v1';
-export const CIERRE_T2307_SCHEMA_VERSION = 2;
+export const CIERRE_T2307_SCHEMA_VERSION = 3;
 
 export const REPORTAJE_VIDEO_META = {
   fileUrl: '/assets/aistudio/cierre-t2307/reportaje_cierre_t2307_2026-12-17.mp4',
@@ -195,7 +202,6 @@ export const T2307_ASSET_SUMMARY = {
   closureDateLong: 'jueves 17 de diciembre de 2026',
   contractor: 'Inversora La Experta B.G., C.A.',
   rif: 'J-410856882',
-  subcontractor: 'Inversiones Miranda Fernández C.A.',
   client: 'PDVSA — Planta de Distribución Guatire',
 };
 
@@ -622,6 +628,54 @@ export function formatDateSlash(ymd: string): string {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
+const SPANISH_WEEKDAYS = [
+  'domingo',
+  'lunes',
+  'martes',
+  'miércoles',
+  'jueves',
+  'viernes',
+  'sábado',
+];
+
+const SPANISH_MONTHS = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+
+export function formatDateLongEs(ymd: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!match) return ymd;
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthName = SPANISH_MONTHS[monthIdx];
+  if (!monthName) return formatDateSlash(ymd);
+  return `${day} de ${monthName} de ${year}`;
+}
+
+export function formatDateLongEsWithWeekday(ymd: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!match) return ymd;
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthName = SPANISH_MONTHS[monthIdx];
+  if (!monthName) return formatDateSlash(ymd);
+  const weekday = SPANISH_WEEKDAYS[new Date(Date.UTC(year, monthIdx, day)).getUTCDay()] ?? '';
+  return weekday ? `${weekday} ${day} de ${monthName} de ${year}` : `${day} de ${monthName} de ${year}`;
+}
+
 export function createInitialCierreT2307State(): CierreT2307State {
   return {
     version: CIERRE_T2307_SCHEMA_VERSION,
@@ -630,10 +684,18 @@ export function createInitialCierreT2307State(): CierreT2307State {
       documentCode: 'MIN-SGM-653-T2307-20261217',
       revision: '01',
       dateYmd: '2026-12-17',
+      issueDateYmd: '2026-12-17',
+      documentStatus: 'Vigente',
+      processArea: 'Mantenimiento Mayor de Tanques',
       location: 'Planta de Distribución y Llenado Guatire — Área Tanque T-23-07',
       subject: 'Inspección conjunta, ajuste de drenaje de fondo Ø 6", cierre mecánico y entrega del Tanque T-23-07',
       tankCode: 'T-23-07 (Gasolina · Techo Flotante · 8.662 m³ / 54.823 bbl)',
       contractRef: 'Proyecto 4600141942 (Tanques PD Guatire) · Req. ILE-00308 · API 653 / API 650',
+      residentEngineer: 'Ing. Danny Sánchez',
+      operationsManager: 'Ing. Samuel Gill',
+      planningSiho: 'Ing. Yrania Blanco / Juan Álvarez',
+      executiveSummary:
+        'En inspección conjunta con PDVSA (Ing. Gustavo Fajardo) se verificó el interior del Tanque T-23-07 y se ejecutó el ajuste en frío de la tubería interna de drenaje de fondo Ø 6" de ~2-1/2" (63,5 mm) a 6,00" (152,4 mm), cumpliendo el criterio hidráulico h = 1·D sin trabajos de soldadura. Aprobada la condición interna, se completó el cierre mecánico de los Manholes N° 1 (42 espárragos) y N° 2 (22 espárragos B7/2H) con empacaduras nuevas CNA, verificación de bridas exteriores Ø 6" y apriete controlado en cuatro fases, culminando con 0 incidentes SIHO.',
       attendees: [
         {
           id: 'att-1',
@@ -652,8 +714,8 @@ export function createInitialCierreT2307State(): CierreT2307State {
         {
           id: 'att-3',
           name: 'Ing. Miranda',
-          role: 'Ingeniero Ejecutor (Ajuste y Cierre)',
-          organization: 'Inversiones Miranda Fernández C.A.',
+          role: 'Ingeniero de Campo',
+          organization: 'Inversora La Experta B.G., C.A.',
           attendance: 'Presencial',
         },
         {
@@ -688,7 +750,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         {
           id: 'sec-2',
           title: '2. Inspección conjunta y ajuste del drenaje de fondo Ø 6"',
-          body: 'Durante la inspección realizada junto al Ing. Gustavo Fajardo se revisó la tubería vertical interna del drenaje de fondo (Ø 6" NPS) dentro del sumidero circular. La lectura inicial con cinta métrica registró aproximadamente 2-1/2" (63,5 mm) desde el fondo del sumidero hasta el extremo del tubo. Con el fin de cumplir el criterio normativo e hidráulico (h = 1·D, igual al calibre nominal de 6"), se acordó y ejecutó con el equipo del Ing. Miranda el corte en frío de un anillo excedente de aproximadamente 3-1/2" (88,9 mm) mediante disco abrasivo y cinta guía perimetral, sin aplicar soldadura sobre ningún componente a presión. La verificación final confirmó exactamente 6,00" (152,4 mm) desde el fondo del sumidero hasta el extremo del tubo.',
+          body: 'Durante la inspección realizada junto al Ing. Gustavo Fajardo se revisó la tubería vertical interna del drenaje de fondo (Ø 6" NPS) dentro del sumidero circular. La lectura inicial con cinta métrica registró aproximadamente 2-1/2" (63,5 mm) desde el fondo del sumidero hasta el extremo del tubo. Con el fin de cumplir el criterio normativo e hidráulico (h = 1·D, igual al calibre nominal de 6"), se acordó y ejecutó en conjunto con el Ing. Miranda y la cuadrilla mecánica de Inversora La Experta B.G., C.A. el corte en frío de un anillo excedente de aproximadamente 3-1/2" (88,9 mm) mediante disco abrasivo y cinta guía perimetral, sin aplicar soldadura sobre ningún componente a presión. La verificación final confirmó exactamente 6,00" (152,4 mm) desde el fondo del sumidero hasta el extremo del tubo.',
         },
         {
           id: 'sec-3',
@@ -761,32 +823,32 @@ export function createInitialCierreT2307State(): CierreT2307State {
         'El recorte del drenaje de fondo se realizó exclusivamente sobre el extremo inferior libre de la tubería interna (zona no sometida a presión), sin trabajos de soldadura, manteniendo intacta la condición estructural de la envolvente y el fondo. La presente minuta se emite como cierre formal del ejercicio 2026 para el Tanque T-23-07.',
       signatures: [
         {
-          id: 'sig-1',
-          label: 'Por PDVSA / Inspección',
-          name: 'Ing. Gustavo Fajardo',
-          role: 'Inspector / Representante Técnico',
-          organization: 'PDVSA — Planta Guatire',
-        },
-        {
           id: 'sig-2',
-          label: 'Por Contratista / Residencia',
+          label: 'Elaborado por:',
           name: 'Ing. Danny Sánchez',
           role: 'Ingeniero Residente en Planta',
           organization: 'Inversora La Experta B.G., C.A.',
         },
         {
           id: 'sig-3',
-          label: 'Por Ejecución Mecánica',
+          label: 'Revisado por:',
           name: 'Ing. Miranda',
-          role: 'Ingeniero Ejecutor',
-          organization: 'Inversiones Miranda Fernández C.A.',
+          role: 'Ingeniero de Campo',
+          organization: 'Inversora La Experta B.G., C.A.',
         },
         {
           id: 'sig-4',
-          label: 'Visto Bueno / Gerencia',
+          label: 'Aprobado por:',
           name: 'Ing. Samuel Gill',
-          role: 'Gerencia / Dirección de Obra',
+          role: 'Gerente de Operaciones',
           organization: 'Inversora La Experta B.G., C.A.',
+        },
+        {
+          id: 'sig-1',
+          label: 'Por PDVSA / Inspección:',
+          name: 'Ing. Gustavo Fajardo',
+          role: 'Inspector / Representante Técnico',
+          organization: 'PDVSA — Planta Guatire',
         },
       ],
     },
@@ -1010,6 +1072,99 @@ function migrateMh2StudText(text: string): string {
     .replace(/veintiocho/g, 'veintidós');
 }
 
+function migrateLegacyCompanyName(text: string): string {
+  return text
+    .replace(
+      new RegExp('Inversiones\\s+Miranda\\s+Fern[aá]ndez,?\\s*C\\.?A\\.?', 'gi'),
+      'Inversora La Experta B.G., C.A.'
+    )
+    .replace(
+      /con el equipo del Ing\. Miranda/g,
+      'en conjunto con el Ing. Miranda y la cuadrilla mecánica de Inversora La Experta B.G., C.A.'
+    );
+}
+
+function isMirandaEntry(id: string, name: string): boolean {
+  return id === 'att-3' || id === 'sig-3' || /Ing\.\s*Miranda/i.test(name);
+}
+
+function migrateMinutaToV3(rawMinuta: MinutaData, baseMinuta: MinutaData): MinutaData {
+  const merged: MinutaData = {
+    ...baseMinuta,
+    ...rawMinuta,
+    issueDateYmd: rawMinuta.issueDateYmd || rawMinuta.dateYmd || baseMinuta.issueDateYmd,
+    documentStatus: rawMinuta.documentStatus || baseMinuta.documentStatus,
+    processArea: rawMinuta.processArea || baseMinuta.processArea,
+    residentEngineer: rawMinuta.residentEngineer || baseMinuta.residentEngineer,
+    operationsManager: rawMinuta.operationsManager || baseMinuta.operationsManager,
+    planningSiho: rawMinuta.planningSiho || baseMinuta.planningSiho,
+    executiveSummary: rawMinuta.executiveSummary || baseMinuta.executiveSummary,
+  };
+
+  const attendees = Array.isArray(merged.attendees)
+    ? merged.attendees.map((att) => {
+        const isMiranda = isMirandaEntry(att.id, att.name);
+        const nextOrg = isMiranda ? 'Inversora La Experta B.G., C.A.' : migrateLegacyCompanyName(att.organization);
+        const nextRole =
+          isMiranda && /Ingeniero\s+Ejecutor/i.test(att.role) ? 'Ingeniero de Campo' : migrateLegacyCompanyName(att.role);
+        return { ...att, role: nextRole, organization: nextOrg };
+      })
+    : baseMinuta.attendees;
+
+  let signatures = Array.isArray(merged.signatures)
+    ? merged.signatures.map((sig) => {
+        const isMiranda = isMirandaEntry(sig.id, sig.name);
+        let nextLabel = migrateLegacyCompanyName(sig.label);
+        if (nextLabel === 'Por Contratista / Residencia') nextLabel = 'Elaborado por:';
+        else if (/^Por\s+Ejecuci[oó]n\s+Mec[aá]nica$/i.test(nextLabel)) nextLabel = 'Revisado por:';
+        else if (nextLabel === 'Visto Bueno / Gerencia') nextLabel = 'Aprobado por:';
+        else if (nextLabel === 'Por PDVSA / Inspección') nextLabel = 'Por PDVSA / Inspección:';
+
+        const nextOrg = isMiranda ? 'Inversora La Experta B.G., C.A.' : migrateLegacyCompanyName(sig.organization);
+        const nextRole =
+          isMiranda && /Ingeniero\s+Ejecutor/i.test(sig.role) ? 'Ingeniero de Campo' : migrateLegacyCompanyName(sig.role);
+        return { ...sig, label: nextLabel, role: nextRole, organization: nextOrg };
+      })
+    : baseMinuta.signatures;
+
+  // Reorder legacy 4-slot sequence [PDVSA, Residencia, Miranda, Gerencia] to [Elaborado, Revisado, Aprobado, PDVSA]
+  if (
+    signatures.length === 4 &&
+    signatures[0]?.id === 'sig-1' &&
+    signatures[1]?.id === 'sig-2' &&
+    signatures[2]?.id === 'sig-3' &&
+    signatures[3]?.id === 'sig-4'
+  ) {
+    signatures = [signatures[1], signatures[2], signatures[3], signatures[0]];
+  }
+
+  return {
+    ...merged,
+    subject: migrateLegacyCompanyName(merged.subject),
+    location: migrateLegacyCompanyName(merged.location),
+    contractRef: migrateLegacyCompanyName(merged.contractRef),
+    executiveSummary: migrateLegacyCompanyName(merged.executiveSummary),
+    generalRemarks: migrateLegacyCompanyName(merged.generalRemarks),
+    attendees,
+    agenda: Array.isArray(merged.agenda) ? merged.agenda.map(migrateLegacyCompanyName) : baseMinuta.agenda,
+    sections: Array.isArray(merged.sections)
+      ? merged.sections.map((sec) => ({
+          ...sec,
+          title: migrateLegacyCompanyName(sec.title),
+          body: migrateLegacyCompanyName(sec.body),
+        }))
+      : baseMinuta.sections,
+    commitments: Array.isArray(merged.commitments)
+      ? merged.commitments.map((c) => ({
+          ...c,
+          description: migrateLegacyCompanyName(c.description),
+          responsible: migrateLegacyCompanyName(c.responsible),
+        }))
+      : baseMinuta.commitments,
+    signatures,
+  };
+}
+
 export function loadCierreT2307State(): CierreT2307State {
   if (typeof window === 'undefined') {
     return createInitialCierreT2307State();
@@ -1019,50 +1174,67 @@ export function loadCierreT2307State(): CierreT2307State {
     if (!raw) return createInitialCierreT2307State();
     const parsed = JSON.parse(raw) as Partial<CierreT2307State>;
     const base = createInitialCierreT2307State();
-    if (parsed.version === 1) {
-      const mergedMinuta: MinutaData = parsed.minuta ? { ...base.minuta, ...parsed.minuta } : base.minuta;
-      const migratedMinuta: MinutaData = {
-        ...mergedMinuta,
-        contractRef:
-          mergedMinuta.contractRef === 'Mantenimiento Correctivo e Integral de Tanques — API 653 / API 650'
-            ? base.minuta.contractRef
-            : mergedMinuta.contractRef,
-        agenda: Array.isArray(mergedMinuta.agenda)
-          ? mergedMinuta.agenda.map(migrateMh2StudText)
-          : base.minuta.agenda,
-        sections: Array.isArray(mergedMinuta.sections)
-          ? mergedMinuta.sections.map((sec) => ({ ...sec, body: migrateMh2StudText(sec.body) }))
-          : base.minuta.sections,
-      };
-      const migratedChecklist =
+    if (parsed.version === 1 || parsed.version === 2) {
+      let workingMinuta: MinutaData = parsed.minuta ? { ...base.minuta, ...parsed.minuta } : base.minuta;
+      let workingChecklist: DeliveryChecklistItem[] =
         Array.isArray(parsed.checklist) && parsed.checklist.length === base.checklist.length
-          ? parsed.checklist.map((item) => {
-              const baseItem = base.checklist.find((b) => b.id === item.id);
-              const next: DeliveryChecklistItem = {
-                ...item,
-                criteria: migrateMh2StudText(item.criteria),
-                measurement:
-                  item.id === 'chk-09' && item.measurement === '28 esp. B7/2H · ~4–5 hilos' && baseItem
-                    ? baseItem.measurement
-                    : migrateMh2StudText(item.measurement),
-                notes:
-                  item.id === 'chk-09' &&
-                  item.notes === 'Proyección uniforme verificada en FIG-12; caras paralelas y limpias.' &&
-                  baseItem
-                    ? baseItem.notes
-                    : migrateMh2StudText(item.notes),
-              };
-              return next;
-            })
+          ? parsed.checklist
           : base.checklist;
+
+      if (parsed.version === 1) {
+        workingMinuta = {
+          ...workingMinuta,
+          contractRef:
+            workingMinuta.contractRef === 'Mantenimiento Correctivo e Integral de Tanques — API 653 / API 650'
+              ? base.minuta.contractRef
+              : workingMinuta.contractRef,
+          agenda: Array.isArray(workingMinuta.agenda)
+            ? workingMinuta.agenda.map(migrateMh2StudText)
+            : base.minuta.agenda,
+          sections: Array.isArray(workingMinuta.sections)
+            ? workingMinuta.sections.map((sec) => ({ ...sec, body: migrateMh2StudText(sec.body) }))
+            : base.minuta.sections,
+        };
+        workingChecklist = workingChecklist.map((item) => {
+          const baseItem = base.checklist.find((b) => b.id === item.id);
+          return {
+            ...item,
+            criteria: migrateMh2StudText(item.criteria),
+            measurement:
+              item.id === 'chk-09' && item.measurement === '28 esp. B7/2H · ~4–5 hilos' && baseItem
+                ? baseItem.measurement
+                : migrateMh2StudText(item.measurement),
+            notes:
+              item.id === 'chk-09' &&
+              item.notes === 'Proyección uniforme verificada en FIG-12; caras paralelas y limpias.' &&
+              baseItem
+                ? baseItem.notes
+                : migrateMh2StudText(item.notes),
+          };
+        });
+      }
+
+      const migratedMinuta = migrateMinutaToV3(workingMinuta, base.minuta);
+      const migratedChecklist = workingChecklist.map((item) => ({
+        ...item,
+        notes: migrateLegacyCompanyName(item.notes),
+      }));
+      const migratedDrain = parsed.drainReport
+        ? {
+            ...base.drainReport,
+            ...parsed.drainReport,
+            executiveSummary: migrateLegacyCompanyName(
+              parsed.drainReport.executiveSummary ?? base.drainReport.executiveSummary
+            ),
+          }
+        : base.drainReport;
+
       return {
         version: CIERRE_T2307_SCHEMA_VERSION,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : base.updatedAt,
         minuta: migratedMinuta,
         checklist: migratedChecklist,
-        drainReport: parsed.drainReport
-          ? { ...base.drainReport, ...parsed.drainReport }
-          : base.drainReport,
+        drainReport: migratedDrain,
       };
     }
     if (parsed.version !== CIERRE_T2307_SCHEMA_VERSION) {
