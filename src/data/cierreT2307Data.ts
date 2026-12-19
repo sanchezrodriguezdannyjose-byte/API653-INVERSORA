@@ -174,16 +174,61 @@ export interface OriginalFieldClip {
   description: string;
 }
 
+export type ChecklistPhotoGroup =
+  | 'valvulas'
+  | 'sellos'
+  | 'igualacion_potencial'
+  | 'puesta_a_tierra'
+  | 'manholes';
+
+export interface ChecklistFieldPhoto {
+  id: string;
+  group: ChecklistPhotoGroup;
+  code: string;
+  stage: string;
+  title: string;
+  caption: string;
+  imageUrl: string;
+  width: number;
+  height: number;
+  dateLabel: string;
+}
+
+export interface ChecklistUploadedPhoto {
+  id: string;
+  group: ChecklistPhotoGroup;
+  code: string;
+  title: string;
+  caption: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+  capturedAt: string;
+}
+
+export interface ChecklistPhotoGroupMeta {
+  key: ChecklistPhotoGroup;
+  number: string;
+  codePrefix: string;
+  title: string;
+  shortTitle: string;
+  checklistRef: string;
+  description: string;
+  pendingNote: string;
+  extraPendingNote?: string;
+}
+
 export interface CierreT2307State {
   version: number;
   updatedAt: string;
   minuta: MinutaData;
   checklist: DeliveryChecklistItem[];
   drainReport: DrainReportData;
+  checklistPhotos?: ChecklistUploadedPhoto[];
 }
 
 export const CIERRE_T2307_STORAGE_KEY = 'sgm_api653_cierre_t2307_v1';
-export const CIERRE_T2307_SCHEMA_VERSION = 3;
+export const CIERRE_T2307_SCHEMA_VERSION = 4;
 
 export const REPORTAJE_VIDEO_META = {
   fileUrl: '/assets/aistudio/cierre-t2307/reportaje_cierre_t2307_2026-12-17.mp4',
@@ -485,6 +530,292 @@ export const CIERRE_STUD_SPEC_DRAWINGS: DrainPhotoEvidence[] = CIERRE_PHOTO_GALL
 export const CIERRE_INTERIOR_CLOSURE_PHOTOS: DrainPhotoEvidence[] = CIERRE_PHOTO_GALLERY.filter(
   (p) => p.stage === 'Inspección Interna'
 );
+
+export const CHECKLIST_PHOTO_GROUPS: ChecklistPhotoGroupMeta[] = [
+  {
+    key: 'valvulas',
+    number: '3.1',
+    codePrefix: 'VAL',
+    title: 'Válvulas',
+    shortTitle: 'Válvulas',
+    checklistRef: 'CHK-12 / CHK-13',
+    description:
+      'Inspección visual de estado físico, alineación de bridas y retorqueo en válvulas de compuerta y bola del Tanque T-23-07.',
+    pendingNote:
+      'Pendiente de adjuntar registro fotográfico adicional de válvulas del Tanque T-23-07.',
+  },
+  {
+    key: 'sellos',
+    number: '3.2',
+    codePrefix: 'SEL',
+    title: 'Sellos y Empacaduras',
+    shortTitle: 'Sellos / Empacaduras',
+    checklistRef: 'CHK-08 / CHK-09 / CHK-12',
+    description:
+      'Verificación de empacaduras nuevas CNA en manholes y anillo centrador espirometálico (SWG) en bridas Ø 6".',
+    pendingNote:
+      'Pendiente de adjuntar registro fotográfico de sellos del Tanque T-23-07.',
+    extraPendingNote:
+      'Sello perimetral de techo flotante (primario / secundario): pendiente de adjuntar fotografía de campo verificada del Tanque T-23-07.',
+  },
+  {
+    key: 'igualacion_potencial',
+    number: '3.3',
+    codePrefix: 'POT',
+    title: 'Sistema de Igualación de Potencial',
+    shortTitle: 'Igualación de potencial',
+    checklistRef: 'Revisión de campo / API 545 / NFPA 780',
+    description:
+      'Verificación visual de puentes equipotenciales (shunts / bonding), cables flexibles y continuidad eléctrica entre envolvente y techo flotante.',
+    pendingNote:
+      'Pendiente de adjuntar evidencia fotográfica de campo del Tanque T-23-07 (puentes equipotenciales, shunts y continuidad eléctrica). No se utilizan imágenes de otros tanques.',
+  },
+  {
+    key: 'puesta_a_tierra',
+    number: '3.4',
+    codePrefix: 'TIE',
+    title: 'Sistema de Puesta a Tierra',
+    shortTitle: 'Puesta a tierra',
+    checklistRef: 'Revisión de campo / API RP 2003 / COVENIN 200',
+    description:
+      'Revisión de jabalinas, conductores de descarga a tierra, conectores en envolvente y registro de medición de resistencia.',
+    pendingNote:
+      'Pendiente de adjuntar evidencia fotográfica de campo del Tanque T-23-07 (jabalinas, cables, conectores y lectura de resistencia). No se utilizan imágenes de otros tanques.',
+  },
+  {
+    key: 'manholes',
+    number: '3.5',
+    codePrefix: 'MH',
+    title: 'Manholes',
+    shortTitle: 'Manholes',
+    checklistRef: 'CHK-08 / CHK-09 / CHK-10 / CHK-11',
+    description:
+      'Apertura, inspección, montaje de empacadura CNA, instalación de espárragos, alineación de tapa y cierre numerado en Manholes N° 1 (42 esp.) y N° 2 (22 esp.).',
+    pendingNote:
+      'Pendiente de adjuntar registro fotográfico adicional de manholes del Tanque T-23-07.',
+  },
+];
+
+export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
+  // 3.1 VÁLVULAS (6 fotos reales verificadas de T-23-07)
+  {
+    id: 'chk-val-01',
+    group: 'valvulas',
+    code: 'VAL-01',
+    stage: 'Válvulas',
+    title: 'Válvula compuerta MCT 20" Cl. 150 WCB',
+    caption:
+      'Inspección visual de válvula de compuerta MCT Ø 20" Clase 150 en cuerpo de acero fundido WCB del Tanque T-23-07 (16/12/2026).',
+    imageUrl: '/assets/aistudio/IMG_20261216_155138_737_14cc355e.jpg',
+    width: 432,
+    height: 960,
+    dateLabel: '16/12/2026',
+  },
+  {
+    id: 'chk-val-02',
+    group: 'valvulas',
+    code: 'VAL-02',
+    stage: 'Válvulas',
+    title: 'Válvula compuerta CNV 14" Cl. 150 (sin volante)',
+    caption:
+      'Válvula de compuerta CNV Ø 14" Clase 150 con operador de engranajes; se registra observación de volante faltante para seguimiento.',
+    imageUrl: '/assets/aistudio/t2307_cnv_150_still.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '16/12/2026',
+  },
+  {
+    id: 'chk-val-03',
+    group: 'valvulas',
+    code: 'VAL-03',
+    stage: 'Válvulas',
+    title: 'Válvula de bola drenaje de fondo Ø 6" (retorqueo)',
+    caption:
+      'Aplicación de torque controlado sobre bridas de válvula esférica Ø 6" identificada como drenaje de fondo (17/12/2026).',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_08.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-val-04',
+    group: 'valvulas',
+    code: 'VAL-04',
+    stage: 'Válvulas',
+    title: 'Válvula compuerta MCT Ø 6" Cl. 150 OS&Y',
+    caption:
+      'Ajuste y verificación de apriete en válvula de compuerta MCT Ø 6" Clase 150 tipo vástago ascendente (OS&Y) del Tanque T-23-07.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_09.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-val-05',
+    group: 'valvulas',
+    code: 'VAL-05',
+    stage: 'Válvulas',
+    title: 'Brida válvula compuerta Ø 6" (06A 14367 PDVSA)',
+    caption:
+      'Control de paralelismo y alineación de caras con regla metálica en brida de válvula de compuerta Ø 6" Clase 150 (06A 14367 PDVSA).',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_10.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-val-06',
+    group: 'valvulas',
+    code: 'VAL-06',
+    stage: 'Válvulas',
+    title: 'Válvula de bola 4" Cl. 150 (drenaje, salida abierta)',
+    caption:
+      'Inspección visual de válvula esférica de drenaje Ø 4" Clase 150 con salida abierta previa a verificación de cierre y hermeticidad.',
+    imageUrl: '/assets/aistudio/IMG_20261216_155002_523_d55cea6b.jpg',
+    width: 960,
+    height: 432,
+    dateLabel: '16/12/2026',
+  },
+
+  // 3.2 SELLOS Y EMPACADURAS (3 fotos reales verificadas de bridas/manholes T-23-07)
+  {
+    id: 'chk-sel-01',
+    group: 'sellos',
+    code: 'SEL-01',
+    stage: 'Sellos y Empacaduras',
+    title: 'Sello espirometálico SWG (anillo amarillo) Ø 6"',
+    caption:
+      'Verificación de concentricidad con regla metálica y anillo centrador amarillo de empacadura espirometálica (SWG) en brida Ø 6".',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_06.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-sel-02',
+    group: 'sellos',
+    code: 'SEL-02',
+    stage: 'Sellos y Empacaduras',
+    title: 'Empacadura nueva CNA verde en Manhole N° 1',
+    caption:
+      'Asiento de empacadura nueva verde de fibra comprimida sin asbesto (CNA) en el perímetro de sellado del Manhole N° 1.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_01.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-sel-03',
+    group: 'sellos',
+    code: 'SEL-03',
+    stage: 'Sellos y Empacaduras',
+    title: 'Empacadura CNA verde y proyección B7/2H en MH-2',
+    caption:
+      'Detalle de empacadura nueva CNA centrada y proyección simétrica de espárrago ASTM A193 B7 / A194 2H en Manhole N° 2.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_15.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+
+  // 3.5 MANHOLES (6 fotos reales verificadas de T-23-07)
+  {
+    id: 'chk-mh-01',
+    group: 'manholes',
+    code: 'MH-01',
+    stage: 'Manholes',
+    title: 'Manhole N° 1 abierto (42 perforaciones)',
+    caption:
+      'Estado previo del Manhole N° 1 de cuerpo circular abierto con 42 perforaciones limpias para montaje de empacadura y tapa (16/12/2026).',
+    imageUrl: '/assets/aistudio/IMG_20261216_155451_885_d2cc622b.jpg',
+    width: 432,
+    height: 960,
+    dateLabel: '16/12/2026',
+  },
+  {
+    id: 'chk-mh-02',
+    group: 'manholes',
+    code: 'MH-02',
+    stage: 'Manholes',
+    title: 'Manhole N° 1 — Montaje de empacadura CNA',
+    caption:
+      'Presentación de tapa del Manhole N° 1 (42 espárragos) con empacadura nueva verde CNA colocada en la cara de sellado.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_01.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-mh-03',
+    group: 'manholes',
+    code: 'MH-03',
+    stage: 'Manholes',
+    title: 'Manhole N° 1 — 42 espárragos instalados',
+    caption:
+      'Enroscado de los 42 espárragos y tuercas en el Manhole N° 1 previo a la secuencia de apriete escalonado.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_03.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-mh-04',
+    group: 'manholes',
+    code: 'MH-04',
+    stage: 'Manholes',
+    title: 'Manhole N° 2 (Ø 24") abierto previo a inspección',
+    caption:
+      'Boca de visita N° 2 (Ø 24" · 22 espárragos) abierta y despejada para el recorrido conjunto con el Ing. Gustavo Fajardo.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_11.jpg',
+    width: 960,
+    height: 540,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-mh-05',
+    group: 'manholes',
+    code: 'MH-05',
+    stage: 'Manholes',
+    title: 'Manhole N° 2 — Montaje y alineación de tapa',
+    caption:
+      'Posicionamiento y centrado de la tapa del Manhole N° 2 con cuadrilla mecánica de Inversora La Experta B.G., C.A.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_16.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+  {
+    id: 'chk-mh-06',
+    group: 'manholes',
+    code: 'MH-06',
+    stage: 'Manholes',
+    title: 'Manhole N° 2 — Cerrado y numerado (1 al 22)',
+    caption:
+      'Tapa del Manhole N° 2 ensamblada con numeración secuencial cruzada del 1 al 22 para las cuatro rondas de torqueo ASME PCC-1.',
+    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_17.jpg',
+    width: 540,
+    height: 960,
+    dateLabel: '17/12/2026',
+  },
+];
+
+export function checklistUploadedToFieldPhoto(
+  ph: ChecklistUploadedPhoto
+): ChecklistFieldPhoto {
+  const groupMeta = CHECKLIST_PHOTO_GROUPS.find((g) => g.key === ph.group);
+  return {
+    id: ph.id,
+    group: ph.group,
+    code: ph.code,
+    stage: groupMeta?.title ?? 'Revisión de Campo',
+    title: ph.title,
+    caption: ph.caption,
+    imageUrl: ph.dataUrl,
+    width: ph.width,
+    height: ph.height,
+    dateLabel: ph.capturedAt,
+  };
+}
 
 export const VIDEO_CHAPTERS: VideoChapter[] = [
   {
@@ -1125,6 +1456,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
       residentName: 'Ing. Danny Sánchez',
       managerName: 'Ing. Samuel Gill',
     },
+    checklistPhotos: [],
   };
 }
 
@@ -1240,7 +1572,18 @@ export function loadCierreT2307State(): CierreT2307State {
     if (!raw) return createInitialCierreT2307State();
     const parsed = JSON.parse(raw) as Partial<CierreT2307State>;
     const base = createInitialCierreT2307State();
-    if (parsed.version === 1 || parsed.version === 2) {
+    const validUploadedPhotos: ChecklistUploadedPhoto[] = Array.isArray(parsed.checklistPhotos)
+      ? parsed.checklistPhotos.filter(
+          (p): p is ChecklistUploadedPhoto =>
+            Boolean(p) &&
+            typeof p.id === 'string' &&
+            typeof p.group === 'string' &&
+            typeof p.dataUrl === 'string' &&
+            p.dataUrl.startsWith('data:image/')
+        )
+      : [];
+
+    if (parsed.version === 1 || parsed.version === 2 || parsed.version === 3) {
       let workingMinuta: MinutaData = parsed.minuta ? { ...base.minuta, ...parsed.minuta } : base.minuta;
       let workingChecklist: DeliveryChecklistItem[] =
         Array.isArray(parsed.checklist) && parsed.checklist.length === base.checklist.length
@@ -1301,6 +1644,7 @@ export function loadCierreT2307State(): CierreT2307State {
         minuta: migratedMinuta,
         checklist: migratedChecklist,
         drainReport: migratedDrain,
+        checklistPhotos: validUploadedPhotos,
       };
     }
     if (parsed.version !== CIERRE_T2307_SCHEMA_VERSION) {
@@ -1317,17 +1661,20 @@ export function loadCierreT2307State(): CierreT2307State {
       drainReport: parsed.drainReport
         ? { ...base.drainReport, ...parsed.drainReport }
         : base.drainReport,
+      checklistPhotos: validUploadedPhotos,
     };
   } catch {
     return createInitialCierreT2307State();
   }
 }
 
-export function saveCierreT2307State(state: CierreT2307State): void {
-  if (typeof window === 'undefined') return;
+export function saveCierreT2307State(state: CierreT2307State): boolean {
+  if (typeof window === 'undefined') return true;
   try {
     window.localStorage.setItem(CIERRE_T2307_STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
-    // Ignore localStorage quota failures cleanly
+    // Signal localStorage quota failure so the UI can warn gracefully
+    return false;
   }
 }

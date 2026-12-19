@@ -5,6 +5,7 @@ import {
   Footer,
   Header,
   HeadingLevel,
+  HeightRule,
   ITableCellBorders,
   ImageRun,
   Packer,
@@ -21,9 +22,12 @@ import {
 } from 'docx';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import {
+  CHECKLIST_PHOTO_GROUPS,
+  CHECKLIST_VERIFIED_PHOTOS,
   CIERRE_INTERIOR_CLOSURE_PHOTOS,
   CIERRE_PHOTO_GALLERY,
   CIERRE_STUD_SPEC_DRAWINGS,
+  ChecklistFieldPhoto,
   ChecklistStatus,
   CierreT2307State,
   CommitmentStatus,
@@ -32,6 +36,7 @@ import {
   MinutaSignatureSlot,
   NORMATIVE_CALLOUTS,
   T2307_ASSET_SUMMARY,
+  checklistUploadedToFieldPhoto,
   computeHydraulicMetrics,
   formatDateLongEs,
   formatDateLongEsWithWeekday,
@@ -860,6 +865,191 @@ function buildPhotoGridTable(
   });
 }
 
+function makeChecklistSubheadingTable(label: string, metaRight: string): Table {
+  const leftW = 6800;
+  const rightW = USABLE_W_TWIPS - leftW;
+  return new Table({
+    width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [leftW, rightW],
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          makeCell({
+            text: label,
+            bold: true,
+            fillHex: COLOR_BG_MUTED,
+            textColor: COLOR_SLATE_900,
+            widthDxa: leftW,
+            fontSizeHalfPt: 16,
+            margins: { top: 45, bottom: 45, left: 85, right: 60 },
+          }),
+          makeCell({
+            text: metaRight,
+            fillHex: COLOR_BG_MUTED,
+            textColor: COLOR_SLATE_500,
+            align: AlignmentType.RIGHT,
+            widthDxa: rightW,
+            fontSizeHalfPt: 13,
+            margins: { top: 45, bottom: 45, left: 60, right: 85 },
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function makePendingEvidenceTable(title: string, note: string): Table {
+  const dashedBorder = {
+    style: BorderStyle.DASHED,
+    size: 6,
+    color: '94A3B8',
+  } as const;
+  return new Table({
+    width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [USABLE_W_TWIPS],
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          makeCell({
+            widthDxa: USABLE_W_TWIPS,
+            fillHex: COLOR_BG_SOFT,
+            borders: {
+              top: dashedBorder,
+              bottom: dashedBorder,
+              left: dashedBorder,
+              right: dashedBorder,
+            },
+            margins: { top: 100, bottom: 100, left: 130, right: 130 },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 30, line: 210 },
+                children: [
+                  new TextRun({
+                    text: title,
+                    font: FONT_FAMILY,
+                    size: 15,
+                    bold: true,
+                    color: '475569',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 0, line: 210 },
+                children: [
+                  new TextRun({
+                    text: note,
+                    font: FONT_FAMILY,
+                    size: 14,
+                    color: COLOR_SLATE_500,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function buildChecklistFieldPhotoGridTable(
+  photos: ChecklistFieldPhoto[],
+  photoMap: Record<string, DocxImageBinary>,
+  cols: 3 = 3,
+  imgMaxH = 180
+): Table {
+  const baseW = Math.floor(USABLE_W_TWIPS / cols);
+  const widths = Array.from({ length: cols }, (_, i) =>
+    i === cols - 1 ? USABLE_W_TWIPS - baseW * (cols - 1) : baseW
+  );
+  const imgMaxW = Math.round(baseW / 15) - 18;
+
+  const rows: TableRow[] = [];
+  for (let start = 0; start < photos.length; start += cols) {
+    const slice = photos.slice(start, start + cols);
+    const cells: TableCell[] = [];
+    for (let c = 0; c < cols; c += 1) {
+      const ph = slice[c];
+      if (!ph) {
+        cells.push(makeCell({ widthDxa: widths[c], fillHex: COLOR_BG_SOFT, text: '' }));
+        continue;
+      }
+      const bin = photoMap[ph.id];
+      const fit = bin ? fitDimensions(bin.width, bin.height, imgMaxW, imgMaxH) : null;
+      const cellChildren: Paragraph[] = [
+        bin && fit
+          ? new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 0, after: 50 },
+              children: [
+                new ImageRun({
+                  type: bin.type,
+                  data: bin.bytes,
+                  transformation: fit,
+                }),
+              ],
+            })
+          : new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 200, after: 200 },
+              children: [
+                new TextRun({
+                  text: `[${ph.code}]`,
+                  font: FONT_FAMILY,
+                  size: 15,
+                  color: COLOR_SLATE_500,
+                }),
+              ],
+            }),
+        new Paragraph({
+          spacing: { before: 0, after: 15, line: 195 },
+          children: [
+            new TextRun({
+              text: `${ph.code} · ${ph.dateLabel}`,
+              font: FONT_FAMILY,
+              size: 13,
+              bold: true,
+              color: COLOR_SLATE_900,
+            }),
+          ],
+        }),
+        new Paragraph({
+          spacing: { before: 0, after: 0, line: 190 },
+          children: [
+            new TextRun({
+              text: ph.title,
+              font: FONT_FAMILY,
+              size: 13,
+              color: COLOR_SLATE_700,
+            }),
+          ],
+        }),
+      ];
+      cells.push(
+        makeCell({
+          widthDxa: widths[c],
+          fillHex: 'FFFFFF',
+          vAlign: VerticalAlign.TOP,
+          margins: { top: 60, bottom: 60, left: 65, right: 65 },
+          children: cellChildren,
+        })
+      );
+    }
+    rows.push(new TableRow({ cantSplit: true, children: cells }));
+  }
+
+  return new Table({
+    width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: widths,
+    rows,
+  });
+}
+
 function statusPaletteChecklist(status: ChecklistStatus): { fill: string; text: string } {
   if (status === 'Conforme') return { fill: 'ECFDF5', text: '065F46' };
   if (status === 'No conforme') return { fill: 'FEE2E2', text: '991B1B' };
@@ -1247,7 +1437,7 @@ export async function buildMinutaCierreT2307DocxBlob(
     ],
   });
 
-  const attWidths = [2400, 2850, 3260, USABLE_W_TWIPS - 2400 - 2850 - 3260];
+  const attWidths = [2200, 2500, 2960, USABLE_W_TWIPS - 2200 - 2500 - 2960];
   const attendeesTable = new Table({
     width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
@@ -1260,18 +1450,33 @@ export async function buildMinutaCierreT2307DocxBlob(
           makeCell({ text: 'Nombre', bold: true, fillHex: COLOR_HEAD_PRIMARY, textColor: 'FFFFFF', widthDxa: attWidths[0], fontSizeHalfPt: 16 }),
           makeCell({ text: 'Cargo / Rol', bold: true, fillHex: COLOR_HEAD_PRIMARY, textColor: 'FFFFFF', widthDxa: attWidths[1], fontSizeHalfPt: 16 }),
           makeCell({ text: 'Organización', bold: true, fillHex: COLOR_HEAD_PRIMARY, textColor: 'FFFFFF', widthDxa: attWidths[2], fontSizeHalfPt: 16 }),
-          makeCell({ text: 'Modalidad', bold: true, fillHex: COLOR_HEAD_PRIMARY, textColor: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: attWidths[3], fontSizeHalfPt: 16 }),
+          makeCell({ text: 'Firma', bold: true, fillHex: COLOR_HEAD_PRIMARY, textColor: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: attWidths[3], fontSizeHalfPt: 16 }),
         ],
       }),
       ...minuta.attendees.map(
         (att, idx) =>
           new TableRow({
             cantSplit: true,
+            height: { value: 760, rule: HeightRule.ATLEAST },
             children: [
               makeCell({ text: att.name, bold: true, textColor: COLOR_SLATE_900, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[0], fontSizeHalfPt: 15 }),
               makeCell({ text: att.role, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[1], fontSizeHalfPt: 15 }),
               makeCell({ text: att.organization, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[2], fontSizeHalfPt: 15 }),
-              makeCell({ text: att.attendance, align: AlignmentType.CENTER, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[3], fontSizeHalfPt: 15 }),
+              makeCell({
+                fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF',
+                widthDxa: attWidths[3],
+                vAlign: VerticalAlign.BOTTOM,
+                margins: { top: 60, bottom: 110, left: 130, right: 130 },
+                children: [
+                  new Paragraph({
+                    spacing: { before: 320, after: 0 },
+                    border: {
+                      bottom: { style: BorderStyle.SINGLE, size: 4, color: '94A3B8' },
+                    },
+                    children: [new TextRun({ text: ' ', font: FONT_FAMILY, size: 12 })],
+                  }),
+                ],
+              }),
             ],
           })
       ),
@@ -1470,8 +1675,50 @@ export async function buildChecklistCierreT2307DocxBlob(
   const weekdayLongDate = formatDateLongEsWithWeekday(minuta.dateYmd);
   const longDate = formatDateLongEs(minuta.dateYmd);
   const logo = getOfficialLogoBinary();
-  const resolvedPhotos =
-    photoMap ?? (await loadPhotoBinaries(CIERRE_INTERIOR_CLOSURE_PHOTOS, 720, 0.85));
+  const uploadedFieldPhotos = (state.checklistPhotos ?? []).map(checklistUploadedToFieldPhoto);
+  const resolvedPhotos: Record<string, DocxImageBinary> = photoMap
+    ? { ...photoMap }
+    : await (async () => {
+        const bundledMap = await loadPhotoBinaries(
+          [
+            ...CIERRE_INTERIOR_CLOSURE_PHOTOS,
+            ...CHECKLIST_VERIFIED_PHOTOS.map((p) => ({
+              id: p.id,
+              code: p.code,
+              stage: 'Bridas y Válvulas' as const,
+              title: p.title,
+              caption: p.caption,
+              imageUrl: p.imageUrl,
+              width: p.width,
+              height: p.height,
+            })),
+          ],
+          720,
+          0.84
+        );
+        await Promise.all(
+          (state.checklistPhotos ?? []).map(async (ph) => {
+            const loaded = await loadResizedJpegDataUrl(ph.dataUrl, 720, 0.82);
+            const bin = loadedPhotoToDocxBinary(loaded);
+            if (bin) {
+              bundledMap[ph.id] = bin;
+            } else {
+              try {
+                const isPng = ph.dataUrl.startsWith('data:image/png');
+                bundledMap[ph.id] = {
+                  bytes: dataUrlToUint8Array(ph.dataUrl),
+                  width: ph.width,
+                  height: ph.height,
+                  type: isPng ? 'png' : 'jpg',
+                };
+              } catch {
+                // Skip invalid data URL cleanly
+              }
+            }
+          })
+        );
+        return bundledMap;
+      })();
 
   const okCount = checklist.filter((i) => i.status === 'Conforme').length;
   const pendCount = checklist.filter((i) => i.status === 'Pendiente').length;
@@ -1592,6 +1839,44 @@ export async function buildChecklistCierreT2307DocxBlob(
   ];
 
   let nextSec = 3;
+  children.push(
+    makeSectionHeading(`${nextSec}. Evidencia Fotográfica de Revisión de Campo (T-23-07)`)
+  );
+  CHECKLIST_PHOTO_GROUPS.forEach((group) => {
+    const groupPhotos: ChecklistFieldPhoto[] = [
+      ...CHECKLIST_VERIFIED_PHOTOS.filter((p) => p.group === group.key),
+      ...uploadedFieldPhotos.filter((p) => p.group === group.key),
+    ];
+    children.push(
+      new Paragraph({ spacing: { before: 80, after: 0 }, children: [] }),
+      makeChecklistSubheadingTable(
+        `${group.number} ${group.title}`,
+        `${group.checklistRef} · ${groupPhotos.length > 0 ? `${groupPhotos.length} foto(s)` : 'Pendiente'}`
+      )
+    );
+    if (groupPhotos.length > 0) {
+      children.push(
+        new Paragraph({ spacing: { before: 35, after: 0 }, children: [] }),
+        buildChecklistFieldPhotoGridTable(groupPhotos, resolvedPhotos, 3, 175)
+      );
+      if (group.extraPendingNote) {
+        children.push(
+          new Paragraph({ spacing: { before: 40, after: 0 }, children: [] }),
+          makePendingEvidenceTable('Registro complementario pendiente', group.extraPendingNote)
+        );
+      }
+    } else {
+      children.push(
+        new Paragraph({ spacing: { before: 35, after: 0 }, children: [] }),
+        makePendingEvidenceTable(
+          'Evidencia fotográfica pendiente de carga (T-23-07)',
+          group.pendingNote
+        )
+      );
+    }
+  });
+  nextSec += 1;
+
   if (CIERRE_INTERIOR_CLOSURE_PHOTOS.some((p) => Boolean(resolvedPhotos[p.id]))) {
     children.push(
       makeSectionHeading(

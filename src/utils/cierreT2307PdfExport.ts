@@ -2,9 +2,12 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import {
+  CHECKLIST_PHOTO_GROUPS,
+  CHECKLIST_VERIFIED_PHOTOS,
   CIERRE_INTERIOR_CLOSURE_PHOTOS,
   CIERRE_PHOTO_GALLERY,
   CIERRE_STUD_SPEC_DRAWINGS,
+  ChecklistFieldPhoto,
   ChecklistStatus,
   CierreT2307State,
   CommitmentStatus,
@@ -12,6 +15,7 @@ import {
   HydraulicComparisonMetrics,
   NORMATIVE_CALLOUTS,
   T2307_ASSET_SUMMARY,
+  checklistUploadedToFieldPhoto,
   computeHydraulicMetrics,
   formatDateLongEs,
   formatDateLongEsWithWeekday,
@@ -332,6 +336,151 @@ function drawFieldPhotoGridSection(
   return y + 5.5;
 }
 
+function drawChecklistSubheading(
+  doc: jsPDF,
+  y: number,
+  label: string,
+  metaRight: string
+): number {
+  doc.setFillColor(...BG_MUTED);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.25);
+  doc.rect(MARGIN_X, y, USABLE_W, 6.2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(...SLATE_900);
+  doc.text(cleanControlledText(label), MARGIN_X + 2.6, y + 4.2);
+
+  if (metaRight) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...SLATE_500);
+    doc.text(cleanControlledText(metaRight), MARGIN_X + USABLE_W - 2.6, y + 4.1, {
+      align: 'right',
+    });
+  }
+  return y + 7.6;
+}
+
+function drawPendingEvidenceBox(
+  doc: jsPDF,
+  startY: number,
+  title: string,
+  note: string,
+  onNewPage: () => number,
+  minH = 17
+): number {
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  const noteLines = doc.splitTextToSize(cleanControlledText(note), USABLE_W - 10) as string[];
+  const boxH = Math.max(minH, 9.2 + noteLines.length * 3.3);
+  const y = ensureSpace(doc, startY, boxH + 3, onNewPage);
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.3);
+  doc.setLineDashPattern([1.6, 1.2], 0);
+  doc.rect(MARGIN_X, y, USABLE_W, boxH, 'FD');
+  doc.setLineDashPattern([], 0);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.0);
+  doc.setTextColor(71, 85, 105);
+  doc.text(cleanControlledText(title), MARGIN_X + 4, y + 5.2);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.6);
+  doc.setTextColor(100, 116, 139);
+  doc.text(noteLines, MARGIN_X + 4, y + 9.2);
+
+  return y + boxH + 3.5;
+}
+
+function drawChecklistFieldPhotoCards(
+  doc: jsPDF,
+  startY: number,
+  photos: ChecklistFieldPhoto[],
+  photoMap: Record<string, LoadedPdfPhoto>,
+  onNewPage: () => number,
+  imgH = 44
+): number {
+  if (photos.length === 0) return startY;
+
+  const cols = 3;
+  const gapX = 3.5;
+  const gapY = 3.2;
+  const cellW = (USABLE_W - gapX * (cols - 1)) / cols;
+  const captionH = 14.2;
+  const cellH = imgH + captionH;
+
+  let y = startY;
+  for (let i = 0; i < photos.length; i += cols) {
+    const rowPhotos = photos.slice(i, i + cols);
+    if (i > 0) {
+      y += gapY;
+    }
+    y = ensureSpace(doc, y, cellH + 2.5, onNewPage);
+
+    rowPhotos.forEach((ph, col) => {
+      const cx = MARGIN_X + col * (cellW + gapX);
+      const cy = y;
+
+      doc.setFillColor(15, 23, 42);
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(0.25);
+      doc.rect(cx, cy, cellW, cellH, 'FD');
+
+      const loaded = photoMap[ph.id];
+      if (loaded && loaded.dataUrl && loaded.width > 0 && loaded.height > 0) {
+        const boxW = cellW - 1.6;
+        const boxH = imgH - 1.6;
+        const ratio = loaded.width / loaded.height;
+        let drawW = boxW;
+        let drawH = boxH;
+        if (ratio > boxW / boxH) {
+          drawH = boxW / ratio;
+        } else {
+          drawW = boxH * ratio;
+        }
+        const ix = cx + (cellW - drawW) / 2;
+        const iy = cy + 0.8 + (boxH - drawH) / 2;
+        const imgFmt = loaded.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+        doc.addImage(loaded.dataUrl, imgFmt, ix, iy, drawW, drawH);
+      } else {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(203, 213, 225);
+        doc.text(cleanControlledText(ph.code), cx + cellW / 2, cy + imgH / 2, {
+          align: 'center',
+        });
+      }
+
+      doc.setFillColor(...BG_SOFT);
+      doc.setDrawColor(...BORDER);
+      doc.setLineWidth(0.2);
+      doc.rect(cx + 0.1, cy + imgH, cellW - 0.2, captionH - 0.1, 'F');
+      doc.line(cx, cy + imgH, cx + cellW, cy + imgH);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.2);
+      doc.setTextColor(...SLATE_900);
+      doc.text(cleanControlledText(`${ph.code} · ${ph.dateLabel}`), cx + 2, cy + imgH + 3.8, {
+        maxWidth: cellW - 4,
+      });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.85);
+      doc.setTextColor(...SLATE_700);
+      const capLines = doc.splitTextToSize(cleanControlledText(ph.title), cellW - 4) as string[];
+      doc.text(capLines.slice(0, 3), cx + 2, cy + imgH + 7.2);
+    });
+
+    y += cellH;
+  }
+
+  return y + 3.5;
+}
+
 // ============================================================================
 // 1. MINUTA DE CIERRE CONJUNTA (Formato estructurado oficial)
 // ============================================================================
@@ -460,6 +609,7 @@ export function buildMinutaCierreT2307PdfDoc(
     styles: {
       fontSize: 7.5,
       cellPadding: 1.9,
+      minCellHeight: 13,
       textColor: SLATE_800,
       lineColor: BORDER,
       lineWidth: 0.25,
@@ -468,25 +618,34 @@ export function buildMinutaCierreT2307PdfDoc(
     didDrawPage: () => {
       ensureHeaderOnCurrentPage();
     },
+    didDrawCell: (data) => {
+      if (data.section === 'body' && data.column.index === 3) {
+        const padX = 4;
+        const lineY = data.cell.y + data.cell.height - 3.2;
+        doc.setDrawColor(148, 163, 184);
+        doc.setLineWidth(0.25);
+        doc.line(data.cell.x + padX, lineY, data.cell.x + data.cell.width - padX, lineY);
+      }
+    },
     head: [
       [
         'Nombre',
         'Cargo / Rol',
         'Organización',
-        { content: 'Modalidad', styles: { halign: 'center' } },
+        { content: 'Firma', styles: { halign: 'center' } },
       ],
     ],
     body: minuta.attendees.map((att) => [
       cleanControlledText(att.name),
       cleanControlledText(att.role),
       cleanControlledText(att.organization),
-      cleanControlledText(att.attendance),
+      '',
     ]),
     columnStyles: {
-      0: { cellWidth: 42, fontStyle: 'bold', textColor: SLATE_900 },
-      1: { cellWidth: 50 },
+      0: { cellWidth: 40, fontStyle: 'bold', textColor: SLATE_900 },
+      1: { cellWidth: 46 },
       2: { cellWidth: 'auto' },
-      3: { cellWidth: 38, halign: 'center' },
+      3: { cellWidth: 48, halign: 'center' },
     },
   });
   y = getLastY(doc, y + 25) + 6;
@@ -832,6 +991,59 @@ export function buildChecklistCierreT2307PdfDoc(
   y = getLastY(doc, y + 120) + 5.5;
 
   let nextSec = 3;
+  const uploadedFieldPhotos = (state.checklistPhotos ?? []).map(checklistUploadedToFieldPhoto);
+
+  // 3. EVIDENCIA FOTOGRÁFICA DE REVISIÓN DE CAMPO (5 GRUPOS SOLICITADOS)
+  y = ensureSpace(doc, y, 28, ensureHeaderOnCurrentPage);
+  y = drawControlledSectionHeading(
+    doc,
+    y,
+    `${nextSec}. EVIDENCIA FOTOGRÁFICA DE REVISIÓN DE CAMPO (T-23-07)`,
+    MARGIN_X,
+    USABLE_W
+  );
+
+  CHECKLIST_PHOTO_GROUPS.forEach((group) => {
+    const groupPhotos: ChecklistFieldPhoto[] = [
+      ...CHECKLIST_VERIFIED_PHOTOS.filter((p) => p.group === group.key),
+      ...uploadedFieldPhotos.filter((p) => p.group === group.key),
+    ];
+
+    const neededH = groupPhotos.length > 0 ? 7.6 + 58.2 + 4 : 7.6 + 21;
+    y = ensureSpace(doc, y, neededH, ensureHeaderOnCurrentPage);
+    y = drawChecklistSubheading(
+      doc,
+      y,
+      `${group.number} ${group.title}`,
+      `${group.checklistRef} · ${groupPhotos.length > 0 ? `${groupPhotos.length} foto(s)` : 'Pendiente'}`
+    );
+
+    if (groupPhotos.length > 0) {
+      y = drawChecklistFieldPhotoCards(doc, y, groupPhotos, photoMap, ensureHeaderOnCurrentPage, 44);
+      if (group.extraPendingNote) {
+        y = drawPendingEvidenceBox(
+          doc,
+          y,
+          'Registro complementario pendiente',
+          group.extraPendingNote,
+          ensureHeaderOnCurrentPage,
+          13
+        );
+      }
+    } else {
+      y = drawPendingEvidenceBox(
+        doc,
+        y,
+        'Evidencia fotográfica pendiente de carga (T-23-07)',
+        group.pendingNote,
+        ensureHeaderOnCurrentPage,
+        18
+      );
+    }
+    y += 1.5;
+  });
+  nextSec += 1;
+
   const hasInterior = CIERRE_INTERIOR_CLOSURE_PHOTOS.some((p) => Boolean(photoMap[p.id]));
   if (hasInterior) {
     y = drawFieldPhotoGridSection(
@@ -863,14 +1075,24 @@ export function buildChecklistCierreT2307PdfDoc(
 
 export async function exportChecklistCierreT2307Pdf(state: CierreT2307State): Promise<void> {
   const photoMap: Record<string, LoadedPdfPhoto> = {};
-  await Promise.all(
-    CIERRE_INTERIOR_CLOSURE_PHOTOS.map(async (ph) => {
-      const loaded = await loadResizedJpegDataUrl(ph.imageUrl, 720, 0.85);
+  const bundledAssets = [...CHECKLIST_VERIFIED_PHOTOS, ...CIERRE_INTERIOR_CLOSURE_PHOTOS];
+  const uploadedAssets = state.checklistPhotos ?? [];
+  await Promise.all([
+    ...bundledAssets.map(async (ph) => {
+      const loaded = await loadResizedJpegDataUrl(ph.imageUrl, 720, 0.84);
       if (loaded) {
         photoMap[ph.id] = loaded;
       }
-    })
-  );
+    }),
+    ...uploadedAssets.map(async (ph) => {
+      const loaded = await loadResizedJpegDataUrl(ph.dataUrl, 720, 0.82);
+      if (loaded) {
+        photoMap[ph.id] = loaded;
+      } else {
+        photoMap[ph.id] = { dataUrl: ph.dataUrl, width: ph.width, height: ph.height };
+      }
+    }),
+  ]);
   const doc = buildChecklistCierreT2307PdfDoc(state, photoMap);
   doc.save(`CHECKLIST_ENTREGA_T23-07_${state.minuta.dateYmd}.pdf`);
 }

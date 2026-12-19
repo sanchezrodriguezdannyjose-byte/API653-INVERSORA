@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   Check,
   CheckCircle2,
   ClipboardCheck,
@@ -14,17 +15,22 @@ import {
   RotateCcw,
   Ruler,
   Trash2,
+  Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { INSTITUTIONAL_META, withBaseUrl } from '../../data/activitiesData';
 import {
+  CHECKLIST_PHOTO_GROUPS,
+  CHECKLIST_VERIFIED_PHOTOS,
   CIERRE_INTERIOR_CLOSURE_PHOTOS,
   CIERRE_PHOTO_GALLERY,
   CIERRE_STUD_SPEC_DRAWINGS,
   ChecklistCategory,
+  ChecklistPhotoGroup,
   ChecklistStatus,
+  ChecklistUploadedPhoto,
   CierreT2307State,
   CommitmentStatus,
   DrainPhotoEvidence,
@@ -34,6 +40,7 @@ import {
   REPORTAJE_VIDEO_META,
   T2307_ASSET_SUMMARY,
   VIDEO_CHAPTERS,
+  checklistUploadedToFieldPhoto,
   computeHydraulicMetrics,
   createInitialCierreT2307State,
   formatDateLongEsWithWeekday,
@@ -114,6 +121,50 @@ function commitmentStatusClass(status: CommitmentStatus): string {
   return 'bg-amber-50 text-amber-800 border-amber-200';
 }
 
+function resolvePhotoSrc(imageUrl: string): string {
+  return imageUrl.startsWith('data:') ? imageUrl : withBaseUrl(imageUrl);
+}
+
+function compressImageFileToJpeg(
+  file: File,
+  maxDim = 900,
+  quality = 0.78
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('El archivo no es una imagen válida.'));
+      img.onload = () => {
+        const naturalW = img.naturalWidth || img.width || 1;
+        const naturalH = img.naturalHeight || img.height || 1;
+        const scale = Math.min(1, maxDim / Math.max(naturalW, naturalH));
+        const targetW = Math.max(1, Math.round(naturalW * scale));
+        const targetH = Math.max(1, Math.round(naturalH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('No se pudo procesar la imagen.'));
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve({
+          dataUrl: canvas.toDataURL('image/jpeg', quality),
+          width: targetW,
+          height: targetH,
+        });
+      };
+      img.src = String(reader.result ?? '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewProps) {
   const [state, setState] = useState<CierreT2307State>(() => loadCierreT2307State());
   const [activeTab, setActiveTab] = useState<ActiveTab>('minuta');
@@ -126,6 +177,9 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   const [photoStageFilter, setPhotoStageFilter] = useState<'Todas' | DrainFieldPhotoStage>('Todas');
   const [lightboxPhoto, setLightboxPhoto] = useState<DrainPhotoEvidence | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [uploadingGroup, setUploadingGroup] = useState<ChecklistPhotoGroup | null>(null);
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
+  const [storageFullWarning, setStorageFullWarning] = useState(false);
 
   // Video reportage state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -143,7 +197,8 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
 
   // Persist edits offline-first to localStorage
   useEffect(() => {
-    saveCierreT2307State(state);
+    const saved = saveCierreT2307State(state);
+    setStorageFullWarning(!saved);
   }, [state]);
 
   const stopSpeech = useCallback(() => {
@@ -353,6 +408,66 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   const markImageFailed = useCallback((id: string) => {
     setFailedImages((prev) => ({ ...prev, [id]: true }));
   }, []);
+
+  const handleChecklistPhotoUpload = useCallback(
+    async (group: ChecklistPhotoGroup, files: FileList | null) => {
+      if (!files || files.length === 0) return;
+      setPhotoUploadError(null);
+      setUploadingGroup(group);
+      try {
+        const meta = CHECKLIST_PHOTO_GROUPS.find((g) => g.key === group);
+        const prefix = meta?.codePrefix ?? 'FLD';
+        const hasBundled = CHECKLIST_VERIFIED_PHOTOS.some((p) => p.group === group);
+        const existingCount = (state.checklistPhotos ?? []).filter((p) => p.group === group).length;
+        const added: ChecklistUploadedPhoto[] = [];
+        const capturedAt = formatDateSlash(new Date().toISOString().slice(0, 10));
+
+        for (let idx = 0; idx < files.length; idx += 1) {
+          const file = files[idx];
+          if (!file.type.startsWith('image/')) continue;
+          const compressed = await compressImageFileToJpeg(file, 900, 0.78);
+          const seq = String(existingCount + added.length + 1).padStart(2, '0');
+          const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+          const code = hasBundled ? `${prefix}-U${seq}` : `${prefix}-${seq}`;
+          added.push({
+            id: `chk-up-${group}-${Date.now()}-${idx}`,
+            group,
+            code,
+            title: cleanName || `${meta?.title ?? 'Evidencia'} ${seq}`,
+            caption: `Evidencia fotográfica de campo cargada para ${meta?.title ?? 'Checklist'} — Tanque ${T2307_ASSET_SUMMARY.tankCode} (${capturedAt}).`,
+            dataUrl: compressed.dataUrl,
+            width: compressed.width,
+            height: compressed.height,
+            capturedAt,
+          });
+        }
+
+        if (added.length > 0) {
+          updateState((prev) => ({
+            ...prev,
+            checklistPhotos: [...(prev.checklistPhotos ?? []), ...added],
+          }));
+        } else {
+          setPhotoUploadError('Seleccione uno o más archivos de imagen válidos (JPG, PNG o WebP).');
+        }
+      } catch {
+        setPhotoUploadError('No se pudo procesar la fotografía seleccionada. Intente con otra imagen.');
+      } finally {
+        setUploadingGroup(null);
+      }
+    },
+    [state.checklistPhotos, updateState]
+  );
+
+  const handleDeleteChecklistPhoto = useCallback(
+    (photoId: string) => {
+      updateState((prev) => ({
+        ...prev,
+        checklistPhotos: (prev.checklistPhotos ?? []).filter((p) => p.id !== photoId),
+      }));
+    },
+    [updateState]
+  );
 
   const reportageUrl = withBaseUrl(REPORTAJE_VIDEO_META.fileUrl);
   const reportagePosterUrl = withBaseUrl(REPORTAJE_VIDEO_META.posterUrl);
@@ -857,7 +972,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                     },
                   }))
                 }
-                className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50"
+                className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 print:hidden"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Agregar participante
@@ -870,10 +985,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                     <th className="border-r border-neutral-700 px-3 py-2.5">Nombre</th>
                     <th className="border-r border-neutral-700 px-3 py-2.5">Cargo / Rol</th>
                     <th className="border-r border-neutral-700 px-3 py-2.5">Organización</th>
-                    <th className="w-44 border-r border-neutral-700 px-3 py-2.5 text-center">
-                      Modalidad
+                    <th className="w-52 border-r border-neutral-700 px-3 py-2.5 text-center print:border-r-0">
+                      Firma
                     </th>
-                    <th className="w-10 px-2 py-2.5" aria-label="Quitar" />
+                    <th className="w-10 px-2 py-2.5 print:hidden" aria-label="Quitar" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 bg-white">
@@ -936,32 +1051,13 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                           className="w-full rounded border border-transparent px-2 py-1 text-slate-800 hover:border-slate-200 focus:border-slate-400 focus:outline-none"
                         />
                       </td>
-                      <td className="border-r border-slate-200 p-1.5">
-                        <select
-                          value={att.attendance}
-                          onChange={(e) =>
-                            updateState((s) => ({
-                              ...s,
-                              minuta: {
-                                ...s.minuta,
-                                attendees: s.minuta.attendees.map((a) =>
-                                  a.id === att.id
-                                    ? {
-                                        ...a,
-                                        attendance: e.target.value as 'Presencial' | 'Remoto / Coordinación',
-                                      }
-                                    : a
-                                ),
-                              },
-                            }))
-                          }
-                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-slate-400 focus:outline-none"
-                        >
-                          <option value="Presencial">Presencial</option>
-                          <option value="Remoto / Coordinación">Remoto / Coordinación</option>
-                        </select>
+                      <td
+                        className="border-r border-slate-200 px-4 pb-2.5 pt-1 align-bottom print:border-r-0"
+                        aria-label={`Espacio para firma de ${att.name || 'participante'}`}
+                      >
+                        <div className="min-h-[42px] w-full border-b border-slate-400" />
                       </td>
-                      <td className="p-1.5 text-center">
+                      <td className="p-1.5 text-center print:hidden">
                         <button
                           type="button"
                           aria-label={`Eliminar ${att.name || 'participante'}`}
@@ -1582,11 +1678,225 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 3. EVIDENCIA FOTOGRÁFICA — INSPECCIÓN INTERNA PREVIA AL CIERRE (CHK-03 / CHK-04) */}
+          {/* 3. EVIDENCIA FOTOGRÁFICA DE REVISIÓN DE CAMPO (5 GRUPOS SOLICITADOS) */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                3. EVIDENCIA FOTOGRÁFICA DE REVISIÓN DE CAMPO (T-23-07)
+              </h4>
+              <span className="text-[11px] text-slate-500">
+                Válvulas · Sellos · Igualación de potencial · Puesta a tierra · Manholes · Incluidas en PDF y Word
+              </span>
+            </div>
+
+            {photoUploadError && (
+              <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 print:hidden">
+                {photoUploadError}
+              </div>
+            )}
+
+            {storageFullWarning && (
+              <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 print:hidden">
+                El almacenamiento local del navegador está lleno. Exporte el PDF/Word o elimine alguna fotografía adjunta para seguir guardando cambios.
+              </div>
+            )}
+
+            <div className="space-y-4">
+              {CHECKLIST_PHOTO_GROUPS.map((group) => {
+                const bundled = CHECKLIST_VERIFIED_PHOTOS.filter((p) => p.group === group.key);
+                const uploaded = (state.checklistPhotos ?? [])
+                  .filter((p) => p.group === group.key)
+                  .map((p) => ({ raw: p, photo: checklistUploadedToFieldPhoto(p) }));
+                const totalCount = bundled.length + uploaded.length;
+                const isUploading = uploadingGroup === group.key;
+
+                return (
+                  <div
+                    key={group.key}
+                    className="rounded border border-slate-300 bg-white overflow-hidden"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-100 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h5 className="text-xs font-bold text-slate-900">
+                            {group.number} {group.title}
+                          </h5>
+                          <span className="text-[11px] text-slate-500">{group.checklistRef}</span>
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              totalCount > 0 ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {totalCount > 0 ? `· ${totalCount} foto(s)` : '· Pendiente de foto'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-600">{group.description}</p>
+                      </div>
+
+                      <label
+                        className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 print:hidden ${
+                          isUploading ? 'pointer-events-none opacity-60' : ''
+                        }`}
+                      >
+                        {isUploading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        Adjuntar foto
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleChecklistPhotoUpload(group.key, e.target.files);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="p-3 space-y-2.5">
+                      {totalCount > 0 ? (
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                          {bundled.map((photo) => {
+                            const url = resolvePhotoSrc(photo.imageUrl);
+                            const failed = Boolean(failedImages[photo.id]);
+                            return (
+                              <button
+                                key={photo.id}
+                                type="button"
+                                onClick={() =>
+                                  setLightboxPhoto({
+                                    id: photo.id,
+                                    code: photo.code,
+                                    stage:
+                                      photo.group === 'manholes'
+                                        ? 'Manholes'
+                                        : 'Bridas y Válvulas',
+                                    title: photo.title,
+                                    caption: photo.caption,
+                                    imageUrl: photo.imageUrl,
+                                    width: photo.width,
+                                    height: photo.height,
+                                  })
+                                }
+                                className="group flex cursor-pointer flex-col overflow-hidden rounded border border-slate-300 bg-white text-left transition-colors hover:border-slate-500"
+                              >
+                                <div className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden border-b border-slate-200 bg-slate-900">
+                                  {failed ? (
+                                    <div className="px-2 text-center text-[11px] text-slate-300">
+                                      {photo.code}
+                                    </div>
+                                  ) : (
+                                    <img
+                                      src={url}
+                                      alt={photo.title}
+                                      loading="lazy"
+                                      referrerPolicy="no-referrer"
+                                      onError={() => markImageFailed(photo.id)}
+                                      className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                                    />
+                                  )}
+                                </div>
+                                <div className="flex-1 space-y-0.5 bg-slate-50/70 p-2">
+                                  <p className="font-mono text-[10px] font-semibold text-slate-500">
+                                    {photo.code} · {photo.dateLabel}
+                                  </p>
+                                  <p className="line-clamp-2 text-[11px] font-bold leading-snug text-slate-900">
+                                    {photo.title}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+
+                          {uploaded.map(({ raw, photo }) => (
+                            <div
+                              key={photo.id}
+                              className="group relative flex flex-col overflow-hidden rounded border border-sky-300 bg-white text-left"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLightboxPhoto({
+                                    id: photo.id,
+                                    code: photo.code,
+                                    stage:
+                                      photo.group === 'manholes'
+                                        ? 'Manholes'
+                                        : 'Bridas y Válvulas',
+                                    title: photo.title,
+                                    caption: photo.caption,
+                                    imageUrl: photo.imageUrl,
+                                    width: photo.width,
+                                    height: photo.height,
+                                  })
+                                }
+                                className="flex h-full cursor-pointer flex-col text-left"
+                              >
+                                <div className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden border-b border-slate-200 bg-slate-900">
+                                  <img
+                                    src={photo.imageUrl}
+                                    alt={photo.title}
+                                    className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                                  />
+                                </div>
+                                <div className="flex-1 space-y-0.5 bg-sky-50/40 p-2">
+                                  <p className="font-mono text-[10px] font-semibold text-sky-700">
+                                    {photo.code} · {photo.dateLabel}
+                                  </p>
+                                  <p className="line-clamp-2 text-[11px] font-bold leading-snug text-slate-900">
+                                    {photo.title}
+                                  </p>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Eliminar fotografía ${raw.code}`}
+                                onClick={() => handleDeleteChecklistPhoto(raw.id)}
+                                className="absolute right-1.5 top-1.5 cursor-pointer rounded bg-slate-900/75 p-1 text-white hover:bg-red-600 print:hidden"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-start gap-2 rounded border border-dashed border-slate-300 bg-slate-50 px-3.5 py-4 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex items-start gap-2.5">
+                            <Camera className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                            <div className="space-y-0.5">
+                              <p className="font-semibold text-slate-700">
+                                Evidencia fotográfica pendiente de carga (T-23-07)
+                              </p>
+                              <p className="text-[11px] leading-relaxed text-slate-500">
+                                {group.pendingNote}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {totalCount > 0 && group.extraPendingNote && (
+                        <div className="flex items-start gap-2 rounded border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                          <Camera className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <span>{group.extraPendingNote}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4. EVIDENCIA FOTOGRÁFICA — INSPECCIÓN INTERNA PREVIA AL CIERRE (CHK-03 / CHK-04) */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
-                3. EVIDENCIA FOTOGRÁFICA — INSPECCIÓN INTERNA PREVIA AL CIERRE (CHK-03 / CHK-04)
+                4. EVIDENCIA FOTOGRÁFICA — INSPECCIÓN INTERNA PREVIA AL CIERRE (CHK-03 / CHK-04)
               </h4>
               <span className="text-[11px] text-slate-500">
                 Inspección conjunta con Ing. Gustavo Fajardo · Incluidas en PDF y Word
@@ -1627,10 +1937,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 4. CONTROL DE APROBACIÓN Y FIRMAS */}
+          {/* 5. CONTROL DE APROBACIÓN Y FIRMAS */}
           <div className="space-y-3">
             <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              4. CONTROL DE APROBACIÓN Y FIRMAS
+              5. CONTROL DE APROBACIÓN Y FIRMAS
             </h4>
             <ControlledSignatureStrip signatures={state.minuta.signatures} />
           </div>
@@ -2461,9 +2771,69 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 </table>
               </div>
 
+              <div className="space-y-3">
+                <h5 className="border-b border-slate-300 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-900">
+                  3. Evidencia Fotográfica de Revisión de Campo (T-23-07)
+                </h5>
+                {CHECKLIST_PHOTO_GROUPS.map((group) => {
+                  const groupPhotos = [
+                    ...CHECKLIST_VERIFIED_PHOTOS.filter((p) => p.group === group.key),
+                    ...(state.checklistPhotos ?? [])
+                      .filter((p) => p.group === group.key)
+                      .map(checklistUploadedToFieldPhoto),
+                  ];
+                  return (
+                    <div key={group.key} className="space-y-1.5">
+                      <div className="flex items-center justify-between border border-slate-300 bg-slate-100 px-2 py-1 text-[10px]">
+                        <span className="font-bold text-slate-900">
+                          {group.number} {group.title}
+                        </span>
+                        <span className="text-slate-600">
+                          {groupPhotos.length > 0 ? `${groupPhotos.length} foto(s)` : 'Pendiente'}
+                        </span>
+                      </div>
+                      {groupPhotos.length > 0 ? (
+                        <div className="grid grid-cols-3 gap-2">
+                          {groupPhotos.map((photo) => (
+                            <div
+                              key={photo.id}
+                              className="overflow-hidden rounded border border-slate-300 bg-white"
+                            >
+                              <div className="flex aspect-[4/3] w-full items-center justify-center bg-slate-900">
+                                <img
+                                  src={resolvePhotoSrc(photo.imageUrl)}
+                                  alt={photo.title}
+                                  referrerPolicy="no-referrer"
+                                  className="h-full w-full object-contain"
+                                />
+                              </div>
+                              <p className="p-1 text-[8.5px] leading-tight text-slate-700">
+                                <span className="font-mono font-bold">{photo.code}</span> · {photo.title}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded border border-dashed border-slate-300 bg-slate-50 px-2.5 py-2 text-[9px] text-slate-500">
+                          <span className="font-semibold text-slate-700">
+                            Pendiente de carga:
+                          </span>{' '}
+                          {group.pendingNote}
+                        </div>
+                      )}
+                      {groupPhotos.length > 0 && group.extraPendingNote && (
+                        <div className="rounded border border-dashed border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[8.5px] text-slate-500">
+                          {group.extraPendingNote}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
               <div className="space-y-2">
                 <h5 className="border-b border-slate-300 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-900">
-                  Evidencia Fotográfica — Inspección Interna Previa al Cierre (FIG-16 a FIG-20)
+                  4. Evidencia Fotográfica — Inspección Interna Previa al Cierre (FIG-16 a FIG-20)
                 </h5>
                 <div className="grid grid-cols-5 gap-2">
                   {CIERRE_INTERIOR_CLOSURE_PHOTOS.map((photo) => (
@@ -2532,7 +2902,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               }`}
             >
               <img
-                src={withBaseUrl(lightboxPhoto.imageUrl)}
+                src={resolvePhotoSrc(lightboxPhoto.imageUrl)}
                 alt={lightboxPhoto.title}
                 referrerPolicy="no-referrer"
                 className="max-h-[68vh] w-auto object-contain"
