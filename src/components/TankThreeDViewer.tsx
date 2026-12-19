@@ -1,5 +1,14 @@
-import { useEffect, useRef } from 'react';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Layers,
+  Maximize2,
+  Minimize2,
+  RotateCw,
+  Ruler,
+  Scissors,
+} from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -8,6 +17,8 @@ import { useFullscreenState } from '../hooks/useFullscreenState';
 
 interface TankThreeDViewerProps {
   tank: TankTechMetadata;
+  fillPct?: number;
+  onChangeFillPct?: (pct: number) => void;
   className?: string;
 }
 
@@ -225,10 +236,32 @@ function disposeObject3DTree(root: THREE.Object3D): void {
   });
 }
 
-export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps) {
+export function TankThreeDViewer({
+  tank,
+  fillPct: externalFillPct,
+  onChangeFillPct,
+  className = '',
+}: TankThreeDViewerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const { isFullscreen, toggleFullscreen } = useFullscreenState(rootRef);
+
+  const [internalFillPct, setInternalFillPct] = useState<number>(68);
+  const [cutawayMode, setCutawayMode] = useState<boolean>(false);
+  const [explodedView, setExplodedView] = useState<boolean>(false);
+  const [showDimensions, setShowDimensions] = useState<boolean>(true);
+  const [autoRotate, setAutoRotate] = useState<boolean>(false);
+  const [activePreset, setActivePreset] = useState<CameraPresetId>('iso');
+  const [hudExpanded, setHudExpanded] = useState<boolean>(true);
+  const [webglLost, setWebglLost] = useState<boolean>(false);
+  const [isSoftGl, setIsSoftGl] = useState<boolean>(false);
+
+  const fillPct = externalFillPct ?? internalFillPct;
+  const setFillPct = (val: number) => {
+    const clamped = Math.max(5, Math.min(100, Math.round(val)));
+    if (onChangeFillPct) onChangeFillPct(clamped);
+    else setInternalFillPct(clamped);
+  };
 
   const uiStateRef = useRef({
     cutawayMode: false,
@@ -244,12 +277,23 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
     syncVisibility: () => void;
   } | null>(null);
 
+  useEffect(() => {
+    uiStateRef.current.cutawayMode = cutawayMode;
+    uiStateRef.current.explodedView = explodedView;
+    uiStateRef.current.showDimensions = showDimensions;
+    uiStateRef.current.autoRotate = autoRotate;
+    uiStateRef.current.fillPct = fillPct;
+    sceneControllerRef.current?.syncVisibility();
+  }, [cutawayMode, explodedView, showDimensions, autoRotate, fillPct]);
+
   // Build Three.js scene whenever the selected tank changes
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
     const isSoftwareGl = probeSoftwareWebGL();
+    setIsSoftGl(isSoftwareGl);
+    setWebglLost(false);
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 320);
 
@@ -282,6 +326,17 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglLost(true);
+    };
+    const onContextRestored = () => {
+      setWebglLost(false);
+      requestRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
@@ -353,6 +408,24 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
     contactShadow.rotation.x = -Math.PI / 2;
     contactShadow.position.y = 0.005;
     scene.add(contactShadow);
+
+    // Subtle CAD radial calibration ring around foundation perimeter
+    const calibRingMat = new THREE.MeshBasicMaterial({
+      color: tank.fuelType === 'Diésel' ? '#f59e0b' : tank.fuelType === 'Gasolina' ? '#10b981' : '#38bdf8',
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const calibRing = new THREE.Mesh(
+      new THREE.RingGeometry(R + Math.max(0.85, R * 0.08), R + Math.max(1.02, R * 0.095), 72),
+      calibRingMat
+    );
+    calibRing.rotation.x = -Math.PI / 2;
+    calibRing.position.y = 0.012;
+    scene.add(calibRing);
 
     // Master Tank Assembly (Composite Multi-Part THREE.Group)
     const tankGroup = new THREE.Group();
@@ -595,13 +668,46 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
     shellGroup.add(nozzleGroup);
     tankGroup.add(shellGroup);
 
-    // 5. Internal Fluid Volume Column (scales dynamically with fillPct)
+    // 5. Internal Fluid Volume Column + Meniscus Surface Rim (scales dynamically with fillPct)
     const fluidMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(R - 0.14, R - 0.14, 1, 56),
       fluidMat
     );
     fluidMesh.position.y = shellBaseY + 0.5;
     tankGroup.add(fluidMesh);
+
+    const meniscusMat = new THREE.MeshBasicMaterial({
+      color: tank.fuelType === 'Diésel' ? '#fcd34d' : tank.fuelType === 'Gasolina' ? '#6ee7b7' : '#cbd5e1',
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const meniscusRing = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(0.2, R - 0.32), R - 0.13, 56),
+      meniscusMat
+    );
+    meniscusRing.rotation.x = -Math.PI / 2;
+    tankGroup.add(meniscusRing);
+
+    // Subtle interior structural details revealed in cutaway / exploded views
+    const interiorGroup = new THREE.Group();
+    if (!isFloating) {
+      const centerCol = new THREE.Mesh(
+        new THREE.CylinderGeometry(Math.max(0.22, R * 0.025), Math.max(0.24, R * 0.027), H - 0.25, 16),
+        darkSteelMat
+      );
+      centerCol.position.y = shellBaseY + (H - 0.25) * 0.5;
+      interiorGroup.add(centerCol);
+    } else {
+      const sumpRing = new THREE.Mesh(
+        new THREE.TorusGeometry(R * 0.35, Math.max(0.05, R * 0.008), 8, 36),
+        darkSteelMat
+      );
+      sumpRing.rotation.x = Math.PI / 2;
+      sumpRing.position.y = shellBaseY + 0.08;
+      interiorGroup.add(sumpRing);
+    }
+    tankGroup.add(interiorGroup);
 
     // 6. Roof Assembly (Conical Fixed Roof vs Internal/External Floating Roof Deck)
     const roofGroup = new THREE.Group();
@@ -859,9 +965,12 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
 
     const syncStaticToggles = () => {
       const st = uiStateRef.current;
+      const showFluid = st.cutawayMode || isFloating || st.explodedView;
       fullShellMesh.visible = !st.cutawayMode;
       cutShellMesh.visible = st.cutawayMode;
-      fluidMesh.visible = st.cutawayMode || isFloating || st.explodedView;
+      fluidMesh.visible = showFluid;
+      meniscusRing.visible = showFluid;
+      interiorGroup.visible = st.cutawayMode || st.explodedView;
       dimGroup.visible = st.showDimensions;
       controls.autoRotate = st.autoRotate && !isSoftwareGl;
       controls.autoRotateSpeed = 1.1;
@@ -913,18 +1022,19 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
         const targetExplode = st.explodedView ? 1 : 0;
         currentExplode = THREE.MathUtils.damp(currentExplode, targetExplode, 7, dt);
 
-        const targetFluid = Math.max(0.08, Math.min(0.95, st.fillPct / 100));
+        const targetFluid = Math.max(0.05, Math.min(0.97, st.fillPct / 100));
         currentFluidRatio = THREE.MathUtils.damp(currentFluidRatio, targetFluid, 8, dt);
 
         // Apply exploded-view separation across sub-assemblies
         const sep = currentExplode * Math.max(2.2, H * 0.24);
         shellGroup.position.y = shellBaseY + sep * 0.55;
-        const fluidHeight = Math.max(0.4, H * currentFluidRatio);
+        const fluidHeight = Math.max(0.28, H * currentFluidRatio);
         fluidMesh.scale.set(1, fluidHeight, 1);
         fluidMesh.position.y = shellBaseY + sep * 0.22 + fluidHeight * 0.5;
+        meniscusRing.position.y = shellBaseY + sep * 0.22 + fluidHeight + 0.015;
 
         const baseRoofY = isFloating
-          ? shellBaseY + Math.max(0.9, H * currentFluidRatio - 0.3)
+          ? shellBaseY + Math.max(0.65, H * currentFluidRatio - 0.22)
           : shellBaseY + H;
         roofGroup.position.y = baseRoofY + sep * (isFloating ? 0.9 : 1.35);
 
@@ -1013,6 +1123,8 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
       window.clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
       resizeObserver?.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.removeEventListener('start', handleControlsStart);
       controls.removeEventListener('change', handleControlsChange);
       controls.dispose();
@@ -1073,6 +1185,151 @@ export function TankThreeDViewer({ tank, className = '' }: TankThreeDViewerProps
           </>
         )}
       </button>
+
+      {/* Graceful WebGL Context Loss Fallback */}
+      {webglLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/95 p-6 text-center text-slate-200">
+          <div className="max-w-xs space-y-1.5 rounded-xl border border-slate-800 bg-slate-900 p-4">
+            <div className="text-sm font-bold text-white">Vista 3D en recuperación</div>
+            <p className="text-xs text-slate-400">
+              El contexto gráfico se interrumpió temporalmente. Cambie a Plano 2D o seleccione otro tanque.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Unified Bottom Control Dock (Zero Center Occlusion, No backdrop-blur) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-10 flex flex-col items-center px-2.5">
+        <button
+          type="button"
+          onClick={() => setHudExpanded((v) => !v)}
+          className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-slate-300 transition-colors hover:border-sky-500 hover:text-white"
+        >
+          {hudExpanded ? (
+            <>
+              <ChevronDown className="h-3 w-3" />
+              <span>Ocultar controles</span>
+            </>
+          ) : (
+            <>
+              <ChevronUp className="h-3 w-3" />
+              <span>Mostrar controles 3D</span>
+            </>
+          )}
+        </button>
+
+        {hudExpanded && (
+          <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-700/90 bg-slate-950/92 px-2.5 py-2 text-[11px] text-slate-100 shadow-xl">
+            {/* Camera Presets */}
+            <div className="flex items-center gap-1 border-r border-slate-800 pr-2">
+              {(
+                [
+                  { id: 'iso', label: 'Iso' },
+                  { id: 'front', label: 'Frontal' },
+                  { id: 'top', label: 'Planta' },
+                  { id: 'detail', label: 'Detalle' },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setActivePreset(preset.id);
+                    sceneControllerRef.current?.applyPreset(preset.id);
+                  }}
+                  className={`whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    activePreset === preset.id
+                      ? 'bg-sky-600 text-white'
+                      : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Interactive Engineering Toggles */}
+            <div className="flex items-center gap-1 border-r border-slate-800 pr-2">
+              <button
+                type="button"
+                onClick={() => setCutawayMode((v) => !v)}
+                aria-pressed={cutawayMode}
+                title="Mostrar sección interior y nivel de líquido"
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  cutawayMode
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <Scissors className="h-3 w-3" />
+                <span>Corte</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExplodedView((v) => !v)}
+                aria-pressed={explodedView}
+                title="Separar subconjuntos (Base, Cuerpo, Líquido, Techo)"
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  explodedView
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <Layers className="h-3 w-3" />
+                <span>Explosión</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowDimensions((v) => !v)}
+                aria-pressed={showDimensions}
+                title="Mostrar u ocultar cotas 3D"
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  showDimensions
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <Ruler className="h-3 w-3" />
+                <span>Cotas</span>
+              </button>
+
+              {!isSoftGl && (
+                <button
+                  type="button"
+                  onClick={() => setAutoRotate((v) => !v)}
+                  aria-pressed={autoRotate}
+                  title="Rotación continua de la cámara"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    autoRotate
+                      ? 'bg-sky-700 text-white'
+                      : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  }`}
+                >
+                  <RotateCw className="h-3 w-3" />
+                  <span>Girar</span>
+                </button>
+              )}
+            </div>
+
+            {/* Synchronized Fill Level Slider */}
+            <label className="flex items-center gap-2 whitespace-nowrap px-1 font-mono text-[11px] text-slate-200 tabular-nums">
+              <span className="text-slate-400">Nivel</span>
+              <input
+                type="range"
+                min={5}
+                max={100}
+                value={fillPct}
+                onChange={(e) => setFillPct(Number(e.target.value))}
+                aria-label="Nivel de llenado del tanque en 3D"
+                className="h-1.5 w-16 cursor-pointer accent-sky-500 sm:w-20"
+              />
+              <span className="min-w-[3.1rem] text-right font-bold text-sky-300">{fillPct}%</span>
+            </label>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

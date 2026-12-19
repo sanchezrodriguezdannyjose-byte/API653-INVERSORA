@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Box,
   Camera,
   ChevronDown,
@@ -18,6 +19,7 @@ import {
 import { INSTITUTIONAL_META, TANK_INFO } from '../data/activitiesData';
 import { FRAC_TANK_T2303, StudioAssetId } from '../data/fracTankData';
 import { useFullscreenState } from '../hooks/useFullscreenState';
+import { AssetScaleComparisonPanel } from './AssetScaleComparisonPanel';
 import { DesignerCredit } from './DesignerCredit';
 import { FracTankThreeDViewer } from './FracTankThreeDViewer';
 import { FracTankTwoDBlueprint } from './FracTankTwoDBlueprint';
@@ -32,7 +34,7 @@ interface TankDimensionsStudioModalProps {
   onClose: () => void;
 }
 
-type StudioViewMode = 'split' | '3d' | '2d' | 'table';
+type StudioViewMode = 'split' | '3d' | '2d' | 'compare' | 'table';
 
 export function TankDimensionsStudioModal({
   isOpen,
@@ -66,11 +68,11 @@ export function TankDimensionsStudioModal({
   useEffect(() => {
     if (isOpen && initialTank) {
       setSelectedAssetId(initialTank);
-      if (initialTank === 'FRAC-T23-03' && viewMode === 'table') {
-        setViewMode('split');
+      if (initialTank === 'FRAC-T23-03') {
+        setViewMode((prev) => (prev === 'table' ? 'split' : prev));
       }
     }
-  }, [isOpen, initialTank, viewMode]);
+  }, [isOpen, initialTank]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -123,6 +125,33 @@ export function TankDimensionsStudioModal({
     selectedAssetId === FRAC_TANK_T2303.id
       ? TANK_INFO[INSTITUTIONAL_META.tanques[0]]
       : (TANK_INFO[selectedAssetId] ?? TANK_INFO[INSTITUTIONAL_META.tanques[0]]);
+
+  // Live volumetric readout synchronized across 3D, 2D and scale comparison
+  const liveRatio = Math.max(0, Math.min(1, sharedFillPct / 100));
+  const activeHeightM = isFracSelected ? FRAC_TANK_T2303.heightM : activeTank.heightM;
+  const activeNomM3 = isFracSelected ? FRAC_TANK_T2303.volumeM3 : activeTank.volumeM3;
+  const activeNomLiters = isFracSelected ? FRAC_TANK_T2303.volumeLiters : activeTank.volumeLiters;
+  const activeNomBbl = isFracSelected ? FRAC_TANK_T2303.volumeBarrels : activeTank.volumeBarrels;
+  const liveHeightM = activeHeightM * liveRatio;
+  const liveFreeboardM = Math.max(0, activeHeightM - liveHeightM);
+  const liveM3 = activeNomM3 * liveRatio;
+  const liveLiters = activeNomLiters * liveRatio;
+  const liveBbl = activeNomBbl * liveRatio;
+  const remainBbl = Math.max(0, activeNomBbl - liveBbl);
+  const fillAccentClass = isFracSelected
+    ? 'bg-amber-600'
+    : activeTank.fuelType === 'Diésel'
+      ? 'bg-amber-500'
+      : activeTank.fuelType === 'Gasolina'
+        ? 'bg-emerald-500'
+        : 'bg-slate-500';
+  const fillRangeAccent = isFracSelected
+    ? 'accent-amber-600'
+    : activeTank.fuelType === 'Diésel'
+      ? 'accent-amber-500'
+      : activeTank.fuelType === 'Gasolina'
+        ? 'accent-emerald-600'
+        : 'accent-slate-600';
 
   return (
     <div
@@ -295,6 +324,7 @@ export function TankDimensionsStudioModal({
                 { id: 'split', label: '3D + 2D Completo', icon: Columns2 },
                 { id: '3d', label: 'Modelo 3D', icon: Box },
                 { id: '2d', label: 'Plano 2D', icon: Ruler },
+                { id: 'compare', label: 'Escala Visual', icon: BarChart3 },
                 { id: 'table', label: 'Tabla PDF (8 Tanques)', icon: Table2 },
               ] as const
             ).map((tab) => {
@@ -434,6 +464,86 @@ export function TankDimensionsStudioModal({
               </section>
             )}
 
+            {/* Synchronized Live Volumetric Level Strip (3D ↔ 2D ↔ Escala Visual) */}
+            <section className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+              <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+                {/* Visual Level Bar + Slider + Quick Presets */}
+                <div className="flex flex-1 flex-wrap items-center gap-3">
+                  <div className="min-w-[150px] flex-1">
+                    <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-700">
+                      <span>Nivel Operativo Sincronizado</span>
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {sharedFillPct}% · {liveHeightM.toFixed(2)} m
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className={`h-full rounded-full transition-all duration-150 ${fillAccentClass}`}
+                        style={{ width: `${sharedFillPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <input
+                    type="range"
+                    min={5}
+                    max={100}
+                    value={sharedFillPct}
+                    onChange={(e) => setSharedFillPct(Number(e.target.value))}
+                    aria-label="Nivel de llenado sincronizado para 3D, 2D y comparativa"
+                    className={`h-2 w-28 cursor-pointer sm:w-36 ${fillRangeAccent}`}
+                  />
+
+                  <div className="flex items-center gap-1">
+                    {[25, 50, 68, 85, 100].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setSharedFillPct(pct)}
+                        className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums transition-colors ${
+                          sharedFillPct === pct
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live Volumetric Metrics */}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 pt-2 font-mono text-[11px] tabular-nums lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+                  <div>
+                    <span className="text-[10px] font-sans text-slate-500">Vol. Actual: </span>
+                    <span className="font-bold text-slate-900">
+                      {liveM3.toLocaleString('es-VE', { maximumFractionDigits: 1 })} m³
+                    </span>
+                    <span className="text-slate-400"> · </span>
+                    <span className="font-bold text-emerald-700">
+                      {liveBbl.toLocaleString('es-VE', { maximumFractionDigits: 1 })} Bbl
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-sans text-slate-500">Litros: </span>
+                    <span className="font-semibold text-slate-800">
+                      {Math.round(liveLiters).toLocaleString('es-VE')} L
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-sans text-slate-500">Libre: </span>
+                    <span className="font-semibold text-sky-700">
+                      {liveFreeboardM.toFixed(2)} m
+                    </span>
+                    <span className="text-slate-400"> · </span>
+                    <span className="font-semibold text-slate-600">
+                      {remainBbl.toLocaleString('es-VE', { maximumFractionDigits: 1 })} Bbl
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
             {/* Fullscreen-Capable Primary Visualizers & Table Stage */}
             <div
               ref={viewStageRef}
@@ -480,6 +590,7 @@ export function TankDimensionsStudioModal({
                         { id: 'split', label: '3D + 2D', icon: Columns2 },
                         { id: '3d', label: '3D', icon: Box },
                         { id: '2d', label: '2D', icon: Ruler },
+                        { id: 'compare', label: 'Escala', icon: BarChart3 },
                         { id: 'table', label: 'Tabla', icon: Table2 },
                       ] as const
                     ).map((tab) => {
@@ -532,6 +643,8 @@ export function TankDimensionsStudioModal({
                       <>
                         <FracTankThreeDViewer
                           fracTank={FRAC_TANK_T2303}
+                          fillPct={sharedFillPct}
+                          onChangeFillPct={setSharedFillPct}
                           className={
                             isViewFullscreen
                               ? 'h-[48dvh] min-h-[300px] xl:h-full'
@@ -549,6 +662,8 @@ export function TankDimensionsStudioModal({
                       <>
                         <TankThreeDViewer
                           tank={activeTank}
+                          fillPct={sharedFillPct}
+                          onChangeFillPct={setSharedFillPct}
                           className={
                             isViewFullscreen
                               ? 'h-[48dvh] min-h-[300px] xl:h-full'
@@ -570,6 +685,8 @@ export function TankDimensionsStudioModal({
                   (isFracSelected ? (
                     <FracTankThreeDViewer
                       fracTank={FRAC_TANK_T2303}
+                      fillPct={sharedFillPct}
+                      onChangeFillPct={setSharedFillPct}
                       className={
                         isViewFullscreen
                           ? 'h-full min-h-[360px]'
@@ -579,6 +696,8 @@ export function TankDimensionsStudioModal({
                   ) : (
                     <TankThreeDViewer
                       tank={activeTank}
+                      fillPct={sharedFillPct}
+                      onChangeFillPct={setSharedFillPct}
                       className={
                         isViewFullscreen
                           ? 'h-full min-h-[360px]'
@@ -603,6 +722,17 @@ export function TankDimensionsStudioModal({
                       className={isViewFullscreen ? 'h-full' : ''}
                     />
                   ))}
+
+                {viewMode === 'compare' && (
+                  <AssetScaleComparisonPanel
+                    tanks={allTanks}
+                    fracTank={FRAC_TANK_T2303}
+                    selectedAssetId={selectedAssetId}
+                    fillPct={sharedFillPct}
+                    onSelectAsset={(id) => setSelectedAssetId(id)}
+                    onOpenFullscreen={!isViewFullscreen ? enterViewFullscreen : undefined}
+                  />
+                )}
 
                 {/* Reference Photos Strip (Collapsible, only for Frac Tank T 23-03) */}
                 {!isViewFullscreen && isFracSelected && viewMode !== 'table' && (
@@ -668,6 +798,21 @@ export function TankDimensionsStudioModal({
                       </div>
                     )}
                   </section>
+                )}
+
+                {/* Proportional Scale Comparison Lineup (Always accessible below Split view) */}
+                {viewMode === 'split' && !isViewFullscreen && (
+                  <AssetScaleComparisonPanel
+                    tanks={allTanks}
+                    fracTank={FRAC_TANK_T2303}
+                    selectedAssetId={selectedAssetId}
+                    fillPct={sharedFillPct}
+                    onSelectAsset={(id) => setSelectedAssetId(id)}
+                    onOpenFullscreen={() => {
+                      setViewMode('compare');
+                      enterViewFullscreen();
+                    }}
+                  />
                 )}
 
                 {/* Complete Official PDF Table (Always visible in 'table' and below 'split' for full verification) */}

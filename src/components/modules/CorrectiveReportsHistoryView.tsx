@@ -22,6 +22,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  TrendingUp,
   Upload,
   X,
   ZoomIn,
@@ -72,6 +73,7 @@ import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
 import { OfficialLogo } from '../OfficialLogo';
 import { ControlledDocHeader } from '../ControlledDocHeader';
 import { HydrostaticPtsReportsPanel } from './HydrostaticPtsReportsPanel';
+import { ConsolidatedTraceabilityReportPanel } from './ConsolidatedTraceabilityReportPanel';
 import { DailyReportsAccessGate } from './DailyReportsAccessGate';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 
@@ -129,7 +131,7 @@ export function CorrectiveReportsHistoryView({
     [externalAccessToken, onAccessTokenChange]
   );
 
-  const [activeSection, setActiveSection] = useState<'correctivo' | 'hidrostatica'>(initialSection);
+  const [activeSection, setActiveSection] = useState<'correctivo' | 'consolidado' | 'hidrostatica'>(initialSection);
   const [hydrostaticCount, setHydrostaticCount] = useState<number>(5);
   const [reports, setReports] = useState<CorrectiveMaintenanceReportRecord[]>(
     loadCorrectiveReportsHistory
@@ -1067,6 +1069,18 @@ export function CorrectiveReportsHistoryView({
           </button>
           <button
             type="button"
+            onClick={() => setActiveSection('consolidado')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold transition-colors ${
+              activeSection === 'consolidado'
+                ? 'bg-[#0F375F] text-white'
+                : 'bg-amber-50 text-amber-950 hover:bg-amber-100 border border-amber-200'
+            }`}
+          >
+            <TrendingUp className="h-3.5 w-3.5" />
+            <span>Reporte Consolidado de Trazabilidad</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveSection('hidrostatica')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-bold transition-colors ${
               activeSection === 'hidrostatica'
@@ -1089,6 +1103,20 @@ export function CorrectiveReportsHistoryView({
           onPopupOpenChange={onPopupOpenChange}
           onCountChange={setHydrostaticCount}
         />
+      ) : activeSection === 'consolidado' ? (
+        <DailyReportsAccessGate
+          accessToken={accessToken}
+          onAccessTokenChange={setAccessToken}
+        >
+          <ConsolidatedTraceabilityReportPanel
+            reports={reports}
+            onSelectReport={(reportId) => {
+              setSelectedId(reportId);
+              setActiveSection('correctivo');
+              setDetailTab('resumen');
+            }}
+          />
+        </DailyReportsAccessGate>
       ) : (
         <DailyReportsAccessGate
           accessToken={accessToken}

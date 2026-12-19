@@ -88,9 +88,11 @@ import { QaQualityReportRecord } from './qaReportPdf';
 import { PersonnelAttendanceRecord } from './qrAttendance';
 import { ScadaAlarmHistoryRecord } from './scadaAlarmHeatmap';
 import { TpmAuditState } from './tpmAuditStorage';
-import { ProgramStartState } from '../components/ProgramStartModal';
-import { DailyHhOverrideMap } from '../components/modules/KpiTrackingFormatsViews';
-import { BudgetRates } from '../components/modules/ProcurementBudgetPersonalViews';
+import type { ProgramStartState } from '../components/ProgramStartModal';
+import type {
+  BudgetRates,
+  DailyHhOverrideMap,
+} from './workspaceLocalStorageHelpers';
 
 // -----------------------------------------------------------------------------
 // Canonical JSON, Deep-Undefined Stripping & Media Compression Utilities

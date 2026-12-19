@@ -101,9 +101,17 @@ export function FracTankTwoDBlueprint({
     const sideTopY = sideBottomY - sideH;
     const skidRailH = 8;
 
-    const fluidRatio = Math.max(0.08, Math.min(0.95, fillPct / 100));
+    const fluidRatio = Math.max(0.05, Math.min(0.98, fillPct / 100));
     const fluidH = (sideH - skidRailH) * fluidRatio;
     const fluidTopY = sideBottomY - skidRailH - fluidH;
+
+    // Live volumetric figures at selected fillPct
+    const liveFraction = Math.max(0, Math.min(1, fillPct / 100));
+    const liquidHeightM = fracTank.heightM * liveFraction;
+    const freeboardM = Math.max(0, fracTank.heightM - liquidHeightM);
+    const liveM3 = fracTank.volumeM3 * liveFraction;
+    const liveLiters = fracTank.volumeLiters * liveFraction;
+    const liveBarrels = fracTank.volumeBarrels * liveFraction;
 
     // Plan View aligned directly below Side Elevation!
     const planTopY = 316;
@@ -137,6 +145,11 @@ export function FracTankTwoDBlueprint({
       skidRailH,
       fluidH,
       fluidTopY,
+      liquidHeightM,
+      freeboardM,
+      liveM3,
+      liveLiters,
+      liveBarrels,
       planTopY,
       planH,
       planBottomY,
@@ -207,8 +220,8 @@ export function FracTankTwoDBlueprint({
             <span>Nivel Llenado: {fillPct}%</span>
             <input
               type="range"
-              min={10}
-              max={95}
+              min={5}
+              max={100}
               value={fillPct}
               onChange={(e) => setFillPct(Number(e.target.value))}
               className="h-1.5 w-20 cursor-pointer accent-amber-500"
@@ -352,6 +365,29 @@ export function FracTankTwoDBlueprint({
                 values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -0.5 -1.35 -1.35 3.05 0"
               />
             </filter>
+
+            {/* Industrial Oxide Primer & Fluid Gradients */}
+            <linearGradient id={`oxideWallGrad-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor={isBlueprint ? '#743b31' : '#efdfdb'} />
+              <stop offset="48%" stopColor={isBlueprint ? '#582c25' : '#e4cbc5'} />
+              <stop offset="100%" stopColor={isBlueprint ? '#3a1c17' : '#d6b4ac'} />
+            </linearGradient>
+
+            <linearGradient id={`oxideRoofGrad-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor={isBlueprint ? '#854438' : '#f2e4e0'} />
+              <stop offset="50%" stopColor={isBlueprint ? '#63322a' : '#e1c7c1'} />
+              <stop offset="100%" stopColor={isBlueprint ? '#4a241e' : '#d7b5ad'} />
+            </linearGradient>
+
+            <linearGradient id={`oxideEndGrad-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={isBlueprint ? '#6e372e' : '#eeddd9'} />
+              <stop offset="100%" stopColor={isBlueprint ? '#3e1e19' : '#d7b5ad'} />
+            </linearGradient>
+
+            <linearGradient id={`fracFluidGrad-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#fbbf24" stopOpacity={isBlueprint ? 0.52 : 0.34} />
+              <stop offset="100%" stopColor="#92400e" stopOpacity={isBlueprint ? 0.65 : 0.44} />
+            </linearGradient>
           </defs>
 
           {/* Outer Sheet Frame */}
@@ -448,16 +484,33 @@ export function FracTankTwoDBlueprint({
             />
           </g>
 
-          {/* Main Rectangular Shell Body */}
+          {/* Main Rectangular Shell Body with Oxide Gradient */}
           <rect
             x={geom.sideLeft}
             y={geom.sideTopY}
             width={geom.sideW}
             height={geom.sideH - geom.skidRailH}
-            fill={palette.oxideFill}
+            fill={`url(#oxideWallGrad-${uid})`}
             stroke={palette.strokeMain}
             strokeWidth="2.1"
           />
+
+          {/* Subtle Alternating Welded Bay Relief */}
+          {Array.from({ length: bayCount }, (_, i) => {
+            const bw = geom.sideW / bayCount;
+            const bx = geom.sideLeft + i * bw;
+            if (i % 2 === 0) return null;
+            return (
+              <rect
+                key={`side-shade-${i}`}
+                x={bx}
+                y={geom.sideTopY + 1}
+                width={bw}
+                height={geom.sideH - geom.skidRailH - 2}
+                fill={isBlueprint ? 'rgba(255, 220, 210, 0.05)' : 'rgba(120, 50, 40, 0.05)'}
+              />
+            );
+          })}
 
           {/* Bottom Skid Runner Rail */}
           <rect
@@ -470,35 +523,56 @@ export function FracTankTwoDBlueprint({
             strokeWidth="1.5"
           />
 
-          {/* Internal Liquid Level Column */}
+          {/* Internal Liquid Level Column with Depth Gradient */}
           <rect
             x={geom.sideLeft + 2}
             y={geom.fluidTopY}
             width={geom.sideW - 4}
-            height={geom.fluidH}
-            fill={palette.fluidFill}
+            height={Math.max(1, geom.fluidH)}
+            fill={`url(#fracFluidGrad-${uid})`}
           />
-          <line
-            x1={geom.sideLeft + 2}
-            y1={geom.fluidTopY}
-            x2={geom.sideRight - 2}
-            y2={geom.fluidTopY}
+          <path
+            d={`M ${geom.sideLeft + 2} ${geom.fluidTopY} Q ${geom.sideLeft + geom.sideW * 0.25} ${geom.fluidTopY - 2.4} ${geom.sideLeft + geom.sideW * 0.5} ${geom.fluidTopY} T ${geom.sideRight - 2} ${geom.fluidTopY}`}
+            fill="none"
             stroke={palette.fluidStroke}
-            strokeWidth="1.8"
-            strokeDasharray="6 3"
+            strokeWidth="2"
+          />
+          <rect
+            x={geom.sideLeft + 10}
+            y={geom.fluidTopY - 16}
+            width={205}
+            height={13}
+            rx="2.5"
+            fill={palette.cardBg}
+            fillOpacity="0.92"
+            stroke={palette.fluidStroke}
+            strokeWidth="0.7"
           />
           <text
-            x={geom.sideLeft + 14}
-            y={geom.fluidTopY - 5}
+            x={geom.sideLeft + 15}
+            y={geom.fluidTopY - 6.5}
             fill={palette.fluidStroke}
-            fontSize="9.5"
+            fontSize="8.9"
             fontWeight="700"
             fontFamily="ui-monospace, monospace"
           >
-            NIVEL {fillPct}% ({((fracTank.heightM * fillPct) / 100).toFixed(2)} m)
+            {fillPct}% · {geom.liquidHeightM.toFixed(2)}m · {geom.liveM3.toFixed(1)}m³ ({Math.round(geom.liveBarrels)} Bbl)
           </text>
+          {fillPct < 94 && geom.fluidTopY - geom.sideTopY > 18 && (
+            <text
+              x={geom.sideRight - 10}
+              y={geom.sideTopY + 11}
+              textAnchor="end"
+              fill={palette.centerLine}
+              fontSize="8.5"
+              fontWeight="700"
+              fontFamily="ui-monospace, monospace"
+            >
+              Libre: {geom.freeboardM.toFixed(2)} m
+            </text>
+          )}
 
-          {/* 5 Welded Vertical Steel Plate Bays */}
+          {/* 9 Welded Vertical Steel Plate Bays */}
           {Array.from({ length: bayCount - 1 }, (_, i) => {
             const bx = geom.sideLeft + ((i + 1) * geom.sideW) / bayCount;
             return (
@@ -741,13 +815,13 @@ export function FracTankTwoDBlueprint({
             strokeWidth="2"
           />
 
-          {/* Roof Plan Rectangle */}
+          {/* Roof Plan Rectangle with Subtle Gradient */}
           <rect
             x={geom.sideLeft}
             y={geom.planTopY}
             width={geom.sideW}
             height={geom.planH}
-            fill={palette.oxideRoof}
+            fill={`url(#oxideRoofGrad-${uid})`}
             stroke={palette.strokeMain}
             strokeWidth="2.1"
           />
@@ -918,7 +992,7 @@ export function FracTankTwoDBlueprint({
             y={geom.endATopY}
             width={geom.endBoxW}
             height={geom.endBoxH - 8}
-            fill={palette.oxideFill}
+            fill={`url(#oxideEndGrad-${uid})`}
             stroke={palette.strokeMain}
             strokeWidth="2"
           />
@@ -1025,7 +1099,7 @@ export function FracTankTwoDBlueprint({
             y={geom.endBTopY}
             width={geom.endBoxW}
             height={geom.endBoxH - 8}
-            fill={palette.oxideFill}
+            fill={`url(#oxideEndGrad-${uid})`}
             stroke={palette.strokeMain}
             strokeWidth="2"
           />
@@ -1242,26 +1316,26 @@ export function FracTankTwoDBlueprint({
             {(fracTank.heightM * 3.28084).toFixed(2)} ft
           </text>
 
-          {/* Cell 5: Volumen */}
+          {/* Cell 5: Volumen Nominal y Act. */}
           <text x="759" y="538" fill={palette.textMuted} fontSize="10" fontWeight="700">
-            VOLUMEN (m³ / LITROS)
+            VOL. NOMINAL / AL {fillPct}%
           </text>
-          <text x="759" y="559" fill={palette.textPrimary} fontSize="14" fontWeight="700" fontFamily="ui-monospace, monospace">
+          <text x="759" y="559" fill={palette.textPrimary} fontSize="13.5" fontWeight="700" fontFamily="ui-monospace, monospace">
             {fracTank.volumeM3.toLocaleString('es-VE', { maximumFractionDigits: 3 })} m³
           </text>
-          <text x="759" y="579" fill={palette.textMuted} fontSize="11" fontFamily="ui-monospace, monospace">
-            {fracTank.volumeLiters.toLocaleString('es-VE')} L
+          <text x="759" y="579" fill={palette.fluidStroke} fontSize="10.5" fontWeight="700" fontFamily="ui-monospace, monospace">
+            Act: {geom.liveM3.toLocaleString('es-VE', { maximumFractionDigits: 2 })} m³ · {Math.round(geom.liveLiters).toLocaleString('es-VE')} L
           </text>
 
           {/* Cell 6: Barriles */}
           <text x="939" y="538" fill={palette.textMuted} fontSize="10" fontWeight="700">
             CAPACIDAD (BARRILES)
           </text>
-          <text x="939" y="563" fill={palette.dimHeight} fontSize="15.5" fontWeight="700" fontFamily="ui-monospace, monospace">
+          <text x="939" y="560" fill={palette.dimHeight} fontSize="15" fontWeight="700" fontFamily="ui-monospace, monospace">
             {fracTank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
           </text>
-          <text x="939" y="580" fill={palette.textMuted} fontSize="10">
-            Planta Guatire · Auxiliar T 23-03
+          <text x="939" y="579" fill={palette.fluidStroke} fontSize="10.5" fontWeight="700" fontFamily="ui-monospace, monospace">
+            Al {fillPct}%: {geom.liveBarrels.toLocaleString('es-VE', { maximumFractionDigits: 1 })} Bbl
           </text>
         </svg>
       </div>

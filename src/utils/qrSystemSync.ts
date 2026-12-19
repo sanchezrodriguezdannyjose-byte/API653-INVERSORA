@@ -10,8 +10,8 @@ import {
 import { PersonnelAttendanceRecord } from './qrAttendance';
 import { QaQualityReportRecord } from './qaReportPdf';
 import { ScadaAlarmHistoryRecord } from './scadaAlarmHeatmap';
-import { ProgramStartState } from '../components/ProgramStartModal';
-import { BudgetRates } from '../components/modules/ProcurementBudgetPersonalViews';
+import type { ProgramStartState } from '../components/ProgramStartModal';
+import type { BudgetRates } from './workspaceLocalStorageHelpers';
 import {
   EvidenceRecord,
   clearAllEvidences,

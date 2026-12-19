@@ -66,33 +66,45 @@ export function initServiceWorker(): void {
   }
 
   if (import.meta.env.DEV) {
-    try {
-      const swUrl = withBaseUrl('sw.js');
-      const swScope = withBaseUrl('');
-      navigator.serviceWorker
-        .register(swUrl, { scope: swScope, updateViaCache: 'none' })
-        .then((registration) => {
-          swRegistrationRef = registration;
-          if (registration.active || navigator.serviceWorker.controller) {
-            swOfflineReadyFlag = true;
-          }
-          registration.addEventListener('updatefound', () => {
-            const installing = registration.installing;
-            if (!installing) return;
-            installing.addEventListener('statechange', () => {
-              if (installing.state === 'activated') {
-                swOfflineReadyFlag = true;
-                notifyListeners();
-              }
+    const registerDevSw = () => {
+      try {
+        const swUrl = withBaseUrl('sw.js');
+        const swScope = withBaseUrl('');
+        navigator.serviceWorker
+          .register(swUrl, { scope: swScope, updateViaCache: 'none' })
+          .then((registration) => {
+            swRegistrationRef = registration;
+            if (registration.active || navigator.serviceWorker.controller) {
+              swOfflineReadyFlag = true;
+            }
+            registration.addEventListener('updatefound', () => {
+              const installing = registration.installing;
+              if (!installing) return;
+              installing.addEventListener('statechange', () => {
+                if (installing.state === 'activated') {
+                  swOfflineReadyFlag = true;
+                  notifyListeners();
+                }
+              });
             });
+            notifyListeners();
+          })
+          .catch(() => {
+            notifyListeners();
           });
-          notifyListeners();
-        })
-        .catch(() => {
-          notifyListeners();
-        });
-    } catch {
-      // Graceful fallback if SW registration is unavailable in restricted contexts
+      } catch {
+        // Graceful fallback if SW registration is unavailable in restricted contexts
+      }
+    };
+
+    const scheduleDevSw = () => {
+      window.setTimeout(registerDevSw, 3500);
+    };
+
+    if (document.readyState === 'complete') {
+      scheduleDevSw();
+    } else {
+      window.addEventListener('load', scheduleDevSw, { once: true });
     }
     return;
   }
@@ -239,9 +251,17 @@ export async function inspectOfflineCacheStatus(): Promise<
   };
 }
 
+let inFlightWarmPromise: Promise<{ cachedPdfCount: number; totalPdfCount: number }> | null = null;
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
 /**
  * Proactively downloads and stores both official normative PDFs and key static icons
- * into CacheStorage so the entire app works offline immediately after first visit.
+ * into CacheStorage so the entire app works offline without bursting HTTP requests.
  */
 export async function warmOfflineAssetsAndPdfs(
   force = false
@@ -254,58 +274,69 @@ export async function warmOfflineAssetsAndPdfs(
     };
   }
 
-  if (typeof caches !== 'undefined') {
-    try {
-      const staticCache = await caches.open(OFFLINE_ASSETS_CACHE_NAME);
-      await Promise.all(
-        PRECACHE_STATIC_PATHS.map(async (assetPath) => {
+  if (inFlightWarmPromise) {
+    return inFlightWarmPromise;
+  }
+
+  const run = async (): Promise<{ cachedPdfCount: number; totalPdfCount: number }> => {
+    if (typeof caches !== 'undefined') {
+      try {
+        const staticCache = await caches.open(OFFLINE_ASSETS_CACHE_NAME);
+        for (const assetPath of PRECACHE_STATIC_PATHS) {
           try {
             if (!force) {
               const existing = await staticCache.match(assetPath);
-              if (existing) return;
+              if (existing) continue;
             }
             const res = await fetch(assetPath, { credentials: 'include' });
             if (res.ok) {
               await staticCache.put(assetPath, res);
             }
+            await delayMs(120);
           } catch {
             // Ignore individual static icon failure
           }
-        })
-      );
-    } catch {
-      // Ignore static pre-warm error
-    }
-  }
-
-  let cachedCount = 0;
-  for (const pdfPath of OFFICIAL_PDF_PATHS) {
-    try {
-      if (!force) {
-        const existing = await readPdfFromAnyCache(pdfPath);
-        if (existing) {
-          cachedCount += 1;
-          continue;
         }
+      } catch {
+        // Ignore static pre-warm error
       }
-      const res = await fetch(pdfPath, { credentials: 'include' });
-      if (res.ok) {
-        const buf = await res.arrayBuffer();
-        if (isPdfBuffer(buf)) {
-          await writePdfToCache(pdfPath, buf);
-          cachedCount += 1;
-        }
-      }
-    } catch {
-      // Keep continuing through remaining PDFs
     }
-  }
 
-  notifyListeners();
-  return {
-    cachedPdfCount: cachedCount,
-    totalPdfCount: OFFICIAL_PDF_PATHS.length,
+    let cachedCount = 0;
+    for (const pdfPath of OFFICIAL_PDF_PATHS) {
+      try {
+        if (!force) {
+          const existing = await readPdfFromAnyCache(pdfPath);
+          if (existing) {
+            cachedCount += 1;
+            continue;
+          }
+        }
+        const res = await fetch(pdfPath, { credentials: 'include' });
+        if (res.ok) {
+          const buf = await res.arrayBuffer();
+          if (isPdfBuffer(buf)) {
+            await writePdfToCache(pdfPath, buf);
+            cachedCount += 1;
+          }
+        }
+        await delayMs(180);
+      } catch {
+        // Keep continuing through remaining PDFs
+      }
+    }
+
+    notifyListeners();
+    return {
+      cachedPdfCount: cachedCount,
+      totalPdfCount: OFFICIAL_PDF_PATHS.length,
+    };
   };
+
+  inFlightWarmPromise = run().finally(() => {
+    inFlightWarmPromise = null;
+  });
+  return inFlightWarmPromise;
 }
 
 export async function forceClearPwaCacheAndReload(): Promise<void> {

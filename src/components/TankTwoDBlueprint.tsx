@@ -125,9 +125,17 @@ export function TankTwoDBlueprint({
     const shellTopY = baseBottomY - drawH;
     const ringWallH = Math.max(10, Math.min(18, drawH * 0.065));
 
-    const fluidRatio = Math.max(0.08, Math.min(0.95, fillPct / 100));
+    const fluidRatio = Math.max(0.05, Math.min(0.98, fillPct / 100));
     const fluidH = drawH * fluidRatio;
     const fluidTopY = baseBottomY - fluidH;
+
+    // Live volumetric figures at selected fillPct
+    const liveFraction = Math.max(0, Math.min(1, fillPct / 100));
+    const liquidHeightM = tank.heightM * liveFraction;
+    const freeboardM = Math.max(0, tank.heightM - liquidHeightM);
+    const liveM3 = tank.volumeM3 * liveFraction;
+    const liveLiters = tank.volumeLiters * liveFraction;
+    const liveBarrels = tank.volumeBarrels * liveFraction;
 
     // Course divisions (Virolas)
     const courseCount = tank.heightM > 10 ? 6 : 4;
@@ -155,6 +163,11 @@ export function TankTwoDBlueprint({
       ringWallH,
       fluidH,
       fluidTopY,
+      liquidHeightM,
+      freeboardM,
+      liveM3,
+      liveLiters,
+      liveBarrels,
       courseCount,
       courseLines,
       planCx,
@@ -216,8 +229,8 @@ export function TankTwoDBlueprint({
             <span>Nivel Llenado: {fillPct}%</span>
             <input
               type="range"
-              min={10}
-              max={95}
+              min={5}
+              max={100}
               value={fillPct}
               onChange={(e) => setFillPct(Number(e.target.value))}
               className="h-1.5 w-20 cursor-pointer accent-sky-500"
@@ -357,6 +370,52 @@ export function TankTwoDBlueprint({
             >
               <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill={palette.dimRad} />
             </marker>
+
+            {/* Metallic Cylindrical Shading Gradients */}
+            <linearGradient id={`shellGrad-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={isBlueprint ? '#0d1d34' : '#cbd5e1'} />
+              <stop offset="22%" stopColor={isBlueprint ? '#1d385b' : '#f1f5f9'} />
+              <stop offset="48%" stopColor={isBlueprint ? '#294c7a' : '#ffffff'} />
+              <stop offset="78%" stopColor={isBlueprint ? '#162c4a' : '#e2e8f0'} />
+              <stop offset="100%" stopColor={isBlueprint ? '#0b182c' : '#cbd5e1'} />
+            </linearGradient>
+
+            <linearGradient id={`roofGrad-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={isBlueprint ? '#132845' : '#cbd5e1'} />
+              <stop offset="50%" stopColor={isBlueprint ? '#2c507f' : '#f8fafc'} />
+              <stop offset="100%" stopColor={isBlueprint ? '#10213a' : '#cbd5e1'} />
+            </linearGradient>
+
+            <radialGradient id={`planGrad-${uid}`} cx="38%" cy="35%" r="65%">
+              <stop offset="0%" stopColor={isBlueprint ? '#2d5383' : '#ffffff'} />
+              <stop offset="65%" stopColor={isBlueprint ? '#1a3356' : '#e2e8f0'} />
+              <stop offset="100%" stopColor={isBlueprint ? '#0d1c33' : '#cbd5e1'} />
+            </radialGradient>
+
+            <linearGradient id={`fluidGrad-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop
+                offset="0%"
+                stopColor={
+                  tank.fuelType === 'Diésel'
+                    ? '#fbbf24'
+                    : tank.fuelType === 'Gasolina'
+                      ? '#34d399'
+                      : '#94a3b8'
+                }
+                stopOpacity={isBlueprint ? 0.5 : 0.34}
+              />
+              <stop
+                offset="100%"
+                stopColor={
+                  tank.fuelType === 'Diésel'
+                    ? '#b45309'
+                    : tank.fuelType === 'Gasolina'
+                      ? '#047857'
+                      : '#475569'
+                }
+                stopOpacity={isBlueprint ? 0.62 : 0.42}
+              />
+            </linearGradient>
           </defs>
 
           {/* Sheet Background & Outer CAD Border */}
@@ -431,49 +490,85 @@ export function TankTwoDBlueprint({
             strokeWidth="1.5"
           />
 
-          {/* Tank Shell Body */}
+          {/* Tank Shell Body with Cylindrical Shading */}
           <rect
             x={geom.shellLeft}
             y={geom.shellTopY}
             width={geom.drawW}
             height={geom.drawH}
-            fill={palette.shellFill}
+            fill={`url(#shellGrad-${uid})`}
             stroke={palette.strokeMain}
             strokeWidth="2.2"
           />
 
-          {/* Internal Liquid Level Column */}
+          {/* Internal Liquid Level Column with Depth Gradient */}
           <rect
             x={geom.shellLeft + 2}
             y={geom.fluidTopY}
             width={geom.drawW - 4}
-            height={geom.fluidH - 1}
-            fill={palette.fluidFill}
+            height={Math.max(1, geom.fluidH - 1)}
+            fill={`url(#fluidGrad-${uid})`}
           />
-          <line
-            x1={geom.shellLeft + 2}
-            y1={geom.fluidTopY}
-            x2={geom.shellRight - 2}
-            y2={geom.fluidTopY}
+          {/* Subtle Wave Meniscus Surface */}
+          <path
+            d={`M ${geom.shellLeft + 2} ${geom.fluidTopY} Q ${geom.shellLeft + geom.drawW * 0.25} ${geom.fluidTopY - 2.6} ${geom.elevCx} ${geom.fluidTopY} T ${geom.shellRight - 2} ${geom.fluidTopY}`}
+            fill="none"
             stroke={palette.fluidStroke}
-            strokeWidth="2"
-            strokeDasharray="7 3"
+            strokeWidth="2.2"
           />
           {/* Liquid Meniscus Triangle Marker */}
           <polygon
             points={`${geom.elevCx},${geom.fluidTopY} ${geom.elevCx - 6},${geom.fluidTopY - 9} ${geom.elevCx + 6},${geom.fluidTopY - 9}`}
             fill={palette.fluidStroke}
           />
+          <rect
+            x={geom.elevCx + 8}
+            y={geom.fluidTopY - 17}
+            width={Math.min(182, Math.max(132, geom.drawW * 0.56))}
+            height={14}
+            rx="2.5"
+            fill={palette.cardBg}
+            fillOpacity="0.92"
+            stroke={palette.fluidStroke}
+            strokeWidth="0.7"
+          />
           <text
-            x={geom.elevCx + 10}
-            y={geom.fluidTopY - 4}
+            x={geom.elevCx + 13}
+            y={geom.fluidTopY - 7}
             fill={palette.fluidStroke}
-            fontSize="10"
+            fontSize="9.2"
             fontWeight="700"
             fontFamily="ui-monospace, monospace"
           >
-            NIVEL {fillPct}% ({((tank.heightM * fillPct) / 100).toFixed(2)} m)
+            {fillPct}% · {geom.liquidHeightM.toFixed(2)}m · {Math.round(geom.liveBarrels).toLocaleString('es-VE')} Bbl
           </text>
+
+          {/* Vertical Freeboard Indicator (Espacio Libre) when below 96% */}
+          {fillPct < 96 && geom.fluidTopY - geom.shellTopY > 22 && (
+            <g>
+              <line
+                x1={geom.shellLeft + 14}
+                y1={geom.shellTopY + 3}
+                x2={geom.shellLeft + 14}
+                y2={geom.fluidTopY - 3}
+                stroke={palette.centerLine}
+                strokeWidth="1.1"
+                strokeDasharray="3 2"
+                markerStart={`url(#arrow-diam-${uid})`}
+                markerEnd={`url(#arrow-diam-${uid})`}
+              />
+              <text
+                x={geom.shellLeft + 20}
+                y={(geom.shellTopY + geom.fluidTopY) / 2 + 3}
+                fill={palette.centerLine}
+                fontSize="8.8"
+                fontWeight="700"
+                fontFamily="ui-monospace, monospace"
+              >
+                Libre: {geom.freeboardM.toFixed(2)}m
+              </text>
+            </g>
+          )}
 
           {/* Horizontal Shell Courses (Virolas) */}
           {geom.courseLines.map((cy, idx) => (
@@ -581,7 +676,7 @@ export function TankTwoDBlueprint({
               {/* Cone Roof Polygon */}
               <polygon
                 points={`${geom.shellLeft - 4},${geom.shellTopY} ${geom.elevCx},${geom.shellTopY - geom.coneH} ${geom.shellRight + 4},${geom.shellTopY}`}
-                fill={palette.roofFill}
+                fill={`url(#roofGrad-${uid})`}
                 stroke={palette.strokeMain}
                 strokeWidth="2"
               />
@@ -880,12 +975,12 @@ export function TankTwoDBlueprint({
             strokeDasharray="5 3"
           />
 
-          {/* Tank Shell Circle */}
+          {/* Tank Shell Circle with Radial Shading */}
           <circle
             cx={geom.planCx}
             cy={geom.planCy}
             r={geom.planR}
-            fill={palette.roofFill}
+            fill={`url(#planGrad-${uid})`}
             stroke={palette.strokeMain}
             strokeWidth="2.4"
           />
@@ -1234,26 +1329,26 @@ export function TankTwoDBlueprint({
             {(tank.heightM * 3.28084).toFixed(2)} ft
           </text>
 
-          {/* Cell 5: Volumen m³ & Litros */}
+          {/* Cell 5: Volumen Nominal & Act. */}
           <text x="754" y="538" fill={palette.textMuted} fontSize="10" fontWeight="700">
-            VOLUMEN (m³ / LITROS)
+            VOL. NOMINAL / AL {fillPct}%
           </text>
-          <text x="754" y="559" fill={palette.textPrimary} fontSize="14" fontWeight="700" fontFamily="ui-monospace, monospace">
-            {tank.volumeM3.toLocaleString('es-VE', { maximumFractionDigits: 5 })} m³
+          <text x="754" y="559" fill={palette.textPrimary} fontSize="13.5" fontWeight="700" fontFamily="ui-monospace, monospace">
+            {tank.volumeM3.toLocaleString('es-VE', { maximumFractionDigits: 3 })} m³
           </text>
-          <text x="754" y="579" fill={palette.textMuted} fontSize="11" fontFamily="ui-monospace, monospace">
-            {tank.volumeLiters.toLocaleString('es-VE', { maximumFractionDigits: 4 })} L
+          <text x="754" y="579" fill={palette.fluidStroke} fontSize="10.5" fontWeight="700" fontFamily="ui-monospace, monospace">
+            Act: {geom.liveM3.toLocaleString('es-VE', { maximumFractionDigits: 2 })} m³ · {Math.round(geom.liveLiters).toLocaleString('es-VE')} L
           </text>
 
           {/* Cell 6: Capacidad en Barriles */}
           <text x="934" y="538" fill={palette.textMuted} fontSize="10" fontWeight="700">
             CAPACIDAD (BARRILES)
           </text>
-          <text x="934" y="563" fill={palette.dimHeight} fontSize="15.5" fontWeight="700" fontFamily="ui-monospace, monospace">
-            {tank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 5 })} Bbl
+          <text x="934" y="560" fill={palette.dimHeight} fontSize="15" fontWeight="700" fontFamily="ui-monospace, monospace">
+            {tank.volumeBarrels.toLocaleString('es-VE', { maximumFractionDigits: 2 })} Bbl
           </text>
-          <text x="934" y="580" fill={palette.textMuted} fontSize="10">
-            Fuente: Tabla Oficial PDF Guatire
+          <text x="934" y="579" fill={palette.fluidStroke} fontSize="10.5" fontWeight="700" fontFamily="ui-monospace, monospace">
+            Al {fillPct}%: {geom.liveBarrels.toLocaleString('es-VE', { maximumFractionDigits: 1 })} Bbl
           </text>
         </svg>
       </div>

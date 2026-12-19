@@ -79,17 +79,9 @@ import {
   savePersonnelRoster,
   saveRealHhOverrides,
 } from './types/personnel';
-import { OrderDetailModal } from './components/OrderDetailModal';
-import { ScheduleView } from './components/ScheduleView';
-import { PdfDocTab, PdfDocsModal } from './components/PdfDocsModal';
-import {
-  ExportReportContent,
-  PrintableStatusReportModal,
-} from './components/PrintableStatusReport';
+import type { PdfDocTab } from './components/PdfDocsModal';
 import { TankCircularProgress } from './components/TankCircularProgress';
 import { ModuleWindow } from './components/ModuleWindow';
-import { AddActivityModal } from './components/AddActivityModal';
-import { GuidedActivityRunnerModal } from './components/GuidedActivityRunnerModal';
 import { HorizonProgressTelemetryPanel } from './components/HorizonProgressTelemetryPanel';
 import { ExpiringOrdersAlertsPanel } from './components/ExpiringOrdersAlertsPanel';
 import { OfficialLogo } from './components/OfficialLogo';
@@ -97,43 +89,22 @@ import {
   ExecutiveSystemHealthDashboard,
   QuickNavModuleItem,
 } from './components/ExecutiveSystemHealthDashboard';
-import { QrSystemSyncModal } from './components/QrSystemSyncModal';
-import { Api653CalculatorModal } from './components/Api653CalculatorModal';
-import { TankDimensionsStudioModal } from './components/TankDimensionsStudioModal';
-import { PublishOptimizerModal } from './components/PublishOptimizerModal';
 import {
-  MaintenanceProgramModuleView,
-  TanksModuleView,
+  getTodayLocalYmd,
   loadBudgetRates,
+  loadDailyHhOverrides,
   loadProcurementState,
+  resetDailyHhOverridesToZero,
   resetProcurementAndBudgetStorageToZero,
   saveBudgetRates,
-  saveProcurementState,
-} from './components/modules/ProcurementBudgetPersonalViews';
-import {
-  FormatsNormsModuleView,
-  KpiModuleView,
-  PlanningModuleView,
-  ProgressTrackingModuleView,
-  loadDailyHhOverrides,
-  resetDailyHhOverridesToZero,
   saveDailyHhOverrides,
-} from './components/modules/KpiTrackingFormatsViews';
-import { PersonnelHubModuleView } from './components/modules/FullPersonnelModuleView';
-import { DigitalTechnicalManualView } from './components/modules/DigitalTechnicalManualView';
-import { ScadaAutomationModuleView } from './components/modules/ScadaAutomationModuleView';
-import { HighPriorityKanbanBoard } from './components/modules/HighPriorityKanbanBoard';
+  saveProcurementState,
+} from './utils/workspaceLocalStorageHelpers';
 import { MenuSettingsModal } from './components/MenuSettingsModal';
 import { GlobalOrderSearchBar } from './components/GlobalOrderSearchBar';
-import { DevicePrintModal } from './components/DevicePrintModal';
 import { DesignerCredit } from './components/DesignerCredit';
 import { ModuleDynamicStatusBar, PushToastStack } from './components/PushNotificationOverlay';
-import {
-  ProgramStartModal,
-  ProgramStartState,
-  getTodayLocalYmd,
-} from './components/ProgramStartModal';
-import { ParetoAnalysisContent } from './components/ParetoAnalysisModal';
+import type { ProgramStartState } from './components/ProgramStartModal';
 import {
   generateIso9001MasterPdfBlob,
   generateIso9001MasterPrintHtml,
@@ -202,13 +173,6 @@ import {
   saveGeneralInventory,
 } from './utils/generalInventoryStorage';
 import { ModuleTile3D } from './components/ModuleTile3D';
-import { InteractiveTutorialModal } from './components/InteractiveTutorialModal';
-import { SiahoSafetyModuleView } from './components/modules/SiahoSafetyModuleView';
-import { SiahoDailyTalksModuleView } from './components/modules/SiahoDailyTalksModuleView';
-import { GlobalArchiverModuleView } from './components/modules/GlobalArchiverModuleView';
-import { ProcurementManagementModuleView } from './components/modules/ProcurementManagementModuleView';
-import { ProcuraAccessGate } from './components/modules/ProcuraAccessGate';
-import { ProcuraAuthorizedUsersModal } from './components/modules/ProcuraAuthorizedUsersModal';
 import { ProcuraErrorBoundary } from './components/modules/ProcuraErrorBoundary';
 import { ProcuraCloudProvider, useProcuraCloud } from './context/ProcuraCloudContext';
 import {
@@ -224,17 +188,7 @@ import {
   syncConsumablesMapToFirestore,
   syncGeneralInventoryToFirestore,
 } from './utils/firebaseProcuraSync';
-import { CorrectiveReportsHistoryView } from './components/modules/CorrectiveReportsHistoryView';
-import { CorrectiveSpecViewerModuleView } from './components/modules/CorrectiveSpecViewerModuleView';
-import { TestigosValuacionModuleView } from './components/modules/TestigosValuacionModuleView';
-import { TankCleaningCalculatorModuleView } from './components/modules/TankCleaningCalculatorModuleView';
-import { T2301FiberRemovalProgressView } from './components/modules/T2301FiberRemovalProgressView';
-import { BoltingTorqueModuleView } from './components/modules/BoltingTorqueModuleView';
-import { CierreT2307ModuleView } from './components/modules/CierreT2307ModuleView';
-import { InicioApi653ModuleView } from './components/modules/InicioApi653ModuleView';
-import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
-import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
-import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
+import type { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import {
   EppInspectionRecord,
   SiahoIncidentRecord,
@@ -300,6 +254,200 @@ const CUSTOM_ACTIVITIES_STORAGE_KEY = 'sgm_api653_custom_activities_v1';
 const HIDDEN_MODULES_STORAGE_KEY = 'sgm_api653_hidden_modules_v1';
 const HIDDEN_EXTRA_TILES_STORAGE_KEY = 'sgm_api653_hidden_extra_tiles_v1';
 const PROGRAM_START_STORAGE_KEY = 'sgm_api653_program_start_v1';
+
+// Lazy-loaded heavy modules & modals to prevent initial HTTP request burst
+const OrderDetailModal = lazy(() =>
+  import('./components/OrderDetailModal').then((m) => ({ default: m.OrderDetailModal }))
+);
+const ScheduleView = lazy(() =>
+  import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView }))
+);
+const PdfDocsModal = lazy(() =>
+  import('./components/PdfDocsModal').then((m) => ({ default: m.PdfDocsModal }))
+);
+const ExportReportContent = lazy(() =>
+  import('./components/PrintableStatusReport').then((m) => ({ default: m.ExportReportContent }))
+);
+const PrintableStatusReportModal = lazy(() =>
+  import('./components/PrintableStatusReport').then((m) => ({
+    default: m.PrintableStatusReportModal,
+  }))
+);
+const AddActivityModal = lazy(() =>
+  import('./components/AddActivityModal').then((m) => ({ default: m.AddActivityModal }))
+);
+const GuidedActivityRunnerModal = lazy(() =>
+  import('./components/GuidedActivityRunnerModal').then((m) => ({
+    default: m.GuidedActivityRunnerModal,
+  }))
+);
+const QrSystemSyncModal = lazy(() =>
+  import('./components/QrSystemSyncModal').then((m) => ({ default: m.QrSystemSyncModal }))
+);
+const Api653CalculatorModal = lazy(() =>
+  import('./components/Api653CalculatorModal').then((m) => ({ default: m.Api653CalculatorModal }))
+);
+const TankDimensionsStudioModal = lazy(() =>
+  import('./components/TankDimensionsStudioModal').then((m) => ({
+    default: m.TankDimensionsStudioModal,
+  }))
+);
+const PublishOptimizerModal = lazy(() =>
+  import('./components/PublishOptimizerModal').then((m) => ({ default: m.PublishOptimizerModal }))
+);
+const MaintenanceProgramModuleView = lazy(() =>
+  import('./components/modules/ProcurementBudgetPersonalViews').then((m) => ({
+    default: m.MaintenanceProgramModuleView,
+  }))
+);
+const TanksModuleView = lazy(() =>
+  import('./components/modules/ProcurementBudgetPersonalViews').then((m) => ({
+    default: m.TanksModuleView,
+  }))
+);
+const FormatsNormsModuleView = lazy(() =>
+  import('./components/modules/KpiTrackingFormatsViews').then((m) => ({
+    default: m.FormatsNormsModuleView,
+  }))
+);
+const KpiModuleView = lazy(() =>
+  import('./components/modules/KpiTrackingFormatsViews').then((m) => ({
+    default: m.KpiModuleView,
+  }))
+);
+const PlanningModuleView = lazy(() =>
+  import('./components/modules/KpiTrackingFormatsViews').then((m) => ({
+    default: m.PlanningModuleView,
+  }))
+);
+const ProgressTrackingModuleView = lazy(() =>
+  import('./components/modules/KpiTrackingFormatsViews').then((m) => ({
+    default: m.ProgressTrackingModuleView,
+  }))
+);
+const PersonnelHubModuleView = lazy(() =>
+  import('./components/modules/FullPersonnelModuleView').then((m) => ({
+    default: m.PersonnelHubModuleView,
+  }))
+);
+const DigitalTechnicalManualView = lazy(() =>
+  import('./components/modules/DigitalTechnicalManualView').then((m) => ({
+    default: m.DigitalTechnicalManualView,
+  }))
+);
+const ScadaAutomationModuleView = lazy(() =>
+  import('./components/modules/ScadaAutomationModuleView').then((m) => ({
+    default: m.ScadaAutomationModuleView,
+  }))
+);
+const HighPriorityKanbanBoard = lazy(() =>
+  import('./components/modules/HighPriorityKanbanBoard').then((m) => ({
+    default: m.HighPriorityKanbanBoard,
+  }))
+);
+const DevicePrintModal = lazy(() =>
+  import('./components/DevicePrintModal').then((m) => ({ default: m.DevicePrintModal }))
+);
+const ProgramStartModal = lazy(() =>
+  import('./components/ProgramStartModal').then((m) => ({ default: m.ProgramStartModal }))
+);
+const ParetoAnalysisContent = lazy(() =>
+  import('./components/ParetoAnalysisModal').then((m) => ({ default: m.ParetoAnalysisContent }))
+);
+const InteractiveTutorialModal = lazy(() =>
+  import('./components/InteractiveTutorialModal').then((m) => ({
+    default: m.InteractiveTutorialModal,
+  }))
+);
+const SiahoSafetyModuleView = lazy(() =>
+  import('./components/modules/SiahoSafetyModuleView').then((m) => ({
+    default: m.SiahoSafetyModuleView,
+  }))
+);
+const SiahoDailyTalksModuleView = lazy(() =>
+  import('./components/modules/SiahoDailyTalksModuleView').then((m) => ({
+    default: m.SiahoDailyTalksModuleView,
+  }))
+);
+const GlobalArchiverModuleView = lazy(() =>
+  import('./components/modules/GlobalArchiverModuleView').then((m) => ({
+    default: m.GlobalArchiverModuleView,
+  }))
+);
+const ProcurementManagementModuleView = lazy(() =>
+  import('./components/modules/ProcurementManagementModuleView').then((m) => ({
+    default: m.ProcurementManagementModuleView,
+  }))
+);
+const ProcuraAccessGate = lazy(() =>
+  import('./components/modules/ProcuraAccessGate').then((m) => ({
+    default: m.ProcuraAccessGate,
+  }))
+);
+const ProcuraAuthorizedUsersModal = lazy(() =>
+  import('./components/modules/ProcuraAuthorizedUsersModal').then((m) => ({
+    default: m.ProcuraAuthorizedUsersModal,
+  }))
+);
+const CorrectiveReportsHistoryView = lazy(() =>
+  import('./components/modules/CorrectiveReportsHistoryView').then((m) => ({
+    default: m.CorrectiveReportsHistoryView,
+  }))
+);
+const CorrectiveSpecViewerModuleView = lazy(() =>
+  import('./components/modules/CorrectiveSpecViewerModuleView').then((m) => ({
+    default: m.CorrectiveSpecViewerModuleView,
+  }))
+);
+const TestigosValuacionModuleView = lazy(() =>
+  import('./components/modules/TestigosValuacionModuleView').then((m) => ({
+    default: m.TestigosValuacionModuleView,
+  }))
+);
+const TankCleaningCalculatorModuleView = lazy(() =>
+  import('./components/modules/TankCleaningCalculatorModuleView').then((m) => ({
+    default: m.TankCleaningCalculatorModuleView,
+  }))
+);
+const T2301FiberRemovalProgressView = lazy(() =>
+  import('./components/modules/T2301FiberRemovalProgressView').then((m) => ({
+    default: m.T2301FiberRemovalProgressView,
+  }))
+);
+const BoltingTorqueModuleView = lazy(() =>
+  import('./components/modules/BoltingTorqueModuleView').then((m) => ({
+    default: m.BoltingTorqueModuleView,
+  }))
+);
+const CierreT2307ModuleView = lazy(() =>
+  import('./components/modules/CierreT2307ModuleView').then((m) => ({
+    default: m.CierreT2307ModuleView,
+  }))
+);
+const InicioApi653ModuleView = lazy(() =>
+  import('./components/modules/InicioApi653ModuleView').then((m) => ({
+    default: m.InicioApi653ModuleView,
+  }))
+);
+const TpmAuditModuleView = lazy(() =>
+  import('./components/modules/TpmAuditModuleView').then((m) => ({
+    default: m.TpmAuditModuleView,
+  }))
+);
+const CompanyBrochureModuleView = lazy(() =>
+  import('./components/modules/CompanyBrochureModuleView').then((m) => ({
+    default: m.CompanyBrochureModuleView,
+  }))
+);
+
+function ModuleLoadingFallback() {
+  return (
+    <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-8 text-center">
+      <div className="h-8 w-8 animate-spin rounded-full border-3 border-slate-300 border-t-sky-700" />
+      <p className="text-xs font-semibold text-slate-600">Cargando módulo...</p>
+    </div>
+  );
+}
 
 type ExtraActionTileId =
   | 'iniciar_programa'
@@ -743,14 +891,27 @@ function AppWorkspace() {
   }, []);
 
   useEffect(() => {
-    const warmTimer = window.setTimeout(() => {
-      if (navigator.onLine) {
-        void warmOfflineAssetsAndPdfs(false);
-      }
-    }, 800);
+    if (import.meta.env.DEV) return;
+    let warmTimer: number | undefined;
+    const scheduleWarm = () => {
+      warmTimer = window.setTimeout(() => {
+        if (navigator.onLine) {
+          void warmOfflineAssetsAndPdfs(false);
+        }
+      }, 4500);
+    };
+
+    if (document.readyState === 'complete') {
+      scheduleWarm();
+    } else {
+      window.addEventListener('load', scheduleWarm, { once: true });
+    }
 
     return () => {
-      window.clearTimeout(warmTimer);
+      window.removeEventListener('load', scheduleWarm);
+      if (warmTimer !== undefined) {
+        window.clearTimeout(warmTimer);
+      }
     };
   }, []);
 
@@ -3495,19 +3656,21 @@ function AppWorkspace() {
 
         {/* Direct Ctrl+P simplified print view when on Home Screen */}
         <div className="print-only">
-          <ExportReportContent
-            filters={{
-              granularity: '28',
-              tankFilter: 'Todos',
-              phaseFilter: 'Todas',
-              modalityFilter: 'Todas',
-              searchQuery: '',
-            }}
-            fieldStateMap={fieldStateMap}
-            includeNotes={true}
-            archetypes={allArchetypes}
-            workOrders={allWorkOrders}
-          />
+          <Suspense fallback={null}>
+            <ExportReportContent
+              filters={{
+                granularity: '28',
+                tankFilter: 'Todos',
+                phaseFilter: 'Todas',
+                modalityFilter: 'Todas',
+                searchQuery: '',
+              }}
+              fieldStateMap={fieldStateMap}
+              includeNotes={true}
+              archetypes={allArchetypes}
+              workOrders={allWorkOrders}
+            />
+          </Suspense>
         </div>
       </main>
 
@@ -3529,6 +3692,8 @@ function AppWorkspace() {
             onMarkModuleSeen={() => handleMarkModuleSeen(activeModule)}
           />
         )}
+
+        <Suspense fallback={<ModuleLoadingFallback />}>
 
         {activeModule === 'tablero_ejecutivo' && (
           <ExecutiveSystemHealthDashboard
@@ -4076,125 +4241,150 @@ function AppWorkspace() {
             onPopupOpenChange={setInnerPopupOpen}
           />
         )}
+        </Suspense>
       </ModuleWindow>
 
       {/* Work Order Technical Detail Modal (layered above ModuleWindow) */}
-      <OrderDetailModal
-        archetype={modal.kind === 'order_detail' ? modal.archetype : null}
-        activeTank={modal.kind === 'order_detail' ? modal.tank : INSTITUTIONAL_META.tanques[0]}
-        workOrders={allWorkOrders}
-        onChangeTank={setOrderDetailTank}
-        fieldStateMap={fieldStateMap}
-        onToggleStep={handleToggleStep}
-        onCheckAllSteps={handleCheckAllSteps}
-        onToggleSignature={handleToggleSignature}
-        onToggleNeedsReview={handleToggleNeedsReview}
-        onUpdateNotes={handleUpdateNotes}
-        onUpdateExecutedHh={handleUpdateExecutedHh}
-        userProfiles={userDirectory}
-        onAssignUser={handleAssignUserToOrder}
-        onLogConsumable={handleLogConsumableConsumption}
-        isProgramStarted={programStartState.isStarted}
-        qaReports={qaReports}
-        tankApi653Evaluations={tankApi653Evaluations}
-        onOpenApi653Calculator={openApi653Calculator}
-        onSaveApi653ClosureOverride={handleSaveApi653ClosureOverride}
-        onScheduleRepairOrder={handleAssignToDailyPlan}
-        onOpenGuidedRunner={(otCode) => openGuidedExecution(otCode)}
-        onPhotoWitnessChanged={handlePhotoWitnessChanged}
-        onLaunchGtecFormats={(target) => launchGtecToFormats(target)}
-        onClose={closeModal}
-      />
+      {modal.kind === 'order_detail' && (
+        <Suspense fallback={null}>
+          <OrderDetailModal
+            archetype={modal.archetype}
+            activeTank={modal.tank}
+            workOrders={allWorkOrders}
+            onChangeTank={setOrderDetailTank}
+            fieldStateMap={fieldStateMap}
+            onToggleStep={handleToggleStep}
+            onCheckAllSteps={handleCheckAllSteps}
+            onToggleSignature={handleToggleSignature}
+            onToggleNeedsReview={handleToggleNeedsReview}
+            onUpdateNotes={handleUpdateNotes}
+            onUpdateExecutedHh={handleUpdateExecutedHh}
+            userProfiles={userDirectory}
+            onAssignUser={handleAssignUserToOrder}
+            onLogConsumable={handleLogConsumableConsumption}
+            isProgramStarted={programStartState.isStarted}
+            qaReports={qaReports}
+            tankApi653Evaluations={tankApi653Evaluations}
+            onOpenApi653Calculator={openApi653Calculator}
+            onSaveApi653ClosureOverride={handleSaveApi653ClosureOverride}
+            onScheduleRepairOrder={handleAssignToDailyPlan}
+            onOpenGuidedRunner={(otCode) => openGuidedExecution(otCode)}
+            onPhotoWitnessChanged={handlePhotoWitnessChanged}
+            onLaunchGtecFormats={(target) => launchGtecToFormats(target)}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Interactive Hierarchical Activity Execution Runner (Paso a Paso + Registro Automático) */}
-      <GuidedActivityRunnerModal
-        key={`guided-${programEpoch}-${programStartState.startDate}`}
-        isOpen={modal.kind === 'guided_execution'}
-        initialOtCode={modal.kind === 'guided_execution' ? modal.initialOtCode : undefined}
-        workOrders={allWorkOrders}
-        archetypes={allArchetypes}
-        fieldStateMap={fieldStateMap}
-        qaReports={qaReports}
-        activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
-        isProgramStarted={programStartState.isStarted}
-        tankApi653Evaluations={tankApi653Evaluations}
-        onOpenApi653Calculator={openApi653Calculator}
-        onSaveApi653ClosureOverride={handleSaveApi653ClosureOverride}
-        onScheduleRepairOrder={handleAssignToDailyPlan}
-        onToggleStep={handleToggleStep}
-        onToggleSignature={handleToggleSignature}
-        onCompleteActivityAutomatically={handleCompleteActivityAutomatically}
-        onAppendStepNote={handleAppendStepNote}
-        onOpenFullOrderDetail={(wo) => handleOpenWorkOrder(wo)}
-        onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
-        onPhotoWitnessChanged={handlePhotoWitnessChanged}
-        onClose={closeModal}
-      />
+      {modal.kind === 'guided_execution' && (
+        <Suspense fallback={null}>
+          <GuidedActivityRunnerModal
+            key={`guided-${programEpoch}-${programStartState.startDate}`}
+            isOpen={true}
+            initialOtCode={modal.initialOtCode}
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            qaReports={qaReports}
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            isProgramStarted={programStartState.isStarted}
+            tankApi653Evaluations={tankApi653Evaluations}
+            onOpenApi653Calculator={openApi653Calculator}
+            onSaveApi653ClosureOverride={handleSaveApi653ClosureOverride}
+            onScheduleRepairOrder={handleAssignToDailyPlan}
+            onToggleStep={handleToggleStep}
+            onToggleSignature={handleToggleSignature}
+            onCompleteActivityAutomatically={handleCompleteActivityAutomatically}
+            onAppendStepNote={handleAppendStepNote}
+            onOpenFullOrderDetail={(wo) => handleOpenWorkOrder(wo)}
+            onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
+            onPhotoWitnessChanged={handlePhotoWitnessChanged}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Add Complementary Maintenance Activity Modal (layered above ModuleWindow) */}
-      <AddActivityModal
-        key={
-          modal.kind === 'add_activity'
-            ? `add-${modal.defaultModality}-${programStartState.startDate}`
-            : 'add-closed'
-        }
-        isOpen={modal.kind === 'add_activity'}
-        defaultModality={modal.kind === 'add_activity' ? modal.defaultModality : 'Preventivo'}
-        defaultStartDate={programStartState.startDate}
-        existingCodes={allArchetypes.map((a) => a.code)}
-        onSave={handleAddCustomActivity}
-        onClose={closeModal}
-      />
+      {modal.kind === 'add_activity' && (
+        <Suspense fallback={null}>
+          <AddActivityModal
+            key={`add-${modal.defaultModality}-${programStartState.startDate}`}
+            isOpen={true}
+            defaultModality={modal.defaultModality}
+            defaultStartDate={programStartState.startDate}
+            existingCodes={allArchetypes.map((a) => a.code)}
+            onSave={handleAddCustomActivity}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Program Start & System-Wide Planning Launcher Modal */}
-      <ProgramStartModal
-        isOpen={modal.kind === 'program_start'}
-        programState={programStartState}
-        totalOrdersCount={allWorkOrders.length}
-        totalHhCount={campaignProgress.totalHh}
-        onConfirmStart={handleConfirmProgramStart}
-        onResetToBaseline={handleResetProgramStart}
-        onClose={closeModal}
-      />
+      {modal.kind === 'program_start' && (
+        <Suspense fallback={null}>
+          <ProgramStartModal
+            isOpen={true}
+            programState={programStartState}
+            totalOrdersCount={allWorkOrders.length}
+            totalHhCount={campaignProgress.totalHh}
+            onConfirmStart={handleConfirmProgramStart}
+            onResetToBaseline={handleResetProgramStart}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Source PDFs Viewer Modal */}
-      <PdfDocsModal
-        isOpen={modal.kind === 'pdf_docs'}
-        initialDoc={pdfDocsInitialTab}
-        onClose={() => {
-          setPdfDocsInitialTab('ordenes');
-          closeModal();
-        }}
-      />
+      {modal.kind === 'pdf_docs' && (
+        <Suspense fallback={null}>
+          <PdfDocsModal
+            isOpen={true}
+            initialDoc={pdfDocsInitialTab}
+            onClose={() => {
+              setPdfDocsInitialTab('ordenes');
+              closeModal();
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Simplified Print / PDF Export Modal */}
-      <PrintableStatusReportModal
-        key={modal.kind === 'printable_status' ? 'export-open' : 'export-closed'}
-        isOpen={modal.kind === 'printable_status'}
-        initialFilters={{
-          granularity: '28',
-          tankFilter: 'Todos',
-          phaseFilter: 'Todas',
-          modalityFilter: 'Todas',
-          searchQuery: '',
-        }}
-        fieldStateMap={fieldStateMap}
-        archetypes={allArchetypes}
-        workOrders={allWorkOrders}
-        onClose={closeModal}
-      />
+      {modal.kind === 'printable_status' && (
+        <Suspense fallback={null}>
+          <PrintableStatusReportModal
+            key="export-open"
+            isOpen={true}
+            initialFilters={{
+              granularity: '28',
+              tankFilter: 'Todos',
+              phaseFilter: 'Todas',
+              modalityFilter: 'Todas',
+              searchQuery: '',
+            }}
+            fieldStateMap={fieldStateMap}
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Unified Parameterized PDF / Print / Excel Exporter Modal */}
-      <DevicePrintModal
-        isOpen={devicePrintConfig !== null}
-        title={devicePrintConfig?.title ?? ''}
-        subtitle={devicePrintConfig?.subtitle ?? ''}
-        documentName={devicePrintConfig?.documentName ?? `SGM-API653-${getTodayLocalYmd()}`}
-        buildPdfBlob={devicePrintConfig?.buildPdfBlob ?? (() => new Blob())}
-        buildPrintHtml={devicePrintConfig?.buildPrintHtml ?? (() => '')}
-        buildCsv={devicePrintConfig?.buildCsv}
-        onClose={closeModal}
-      />
+      {devicePrintConfig !== null && (
+        <Suspense fallback={null}>
+          <DevicePrintModal
+            isOpen={true}
+            title={devicePrintConfig.title}
+            subtitle={devicePrintConfig.subtitle}
+            documentName={devicePrintConfig.documentName}
+            buildPdfBlob={devicePrintConfig.buildPdfBlob}
+            buildPrintHtml={devicePrintConfig.buildPrintHtml}
+            buildCsv={devicePrintConfig.buildCsv}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Main Menu Module Visibility Configuration Panel */}
       <MenuSettingsModal<LaunchTileId>
@@ -4222,74 +4412,94 @@ function AppWorkspace() {
       />
 
       {/* Interactive Staff Tutorial & Workflow Walkthrough Modal */}
-      <InteractiveTutorialModal
-        isOpen={modal.kind === 'tutorial'}
-        onClose={closeModal}
-        onOpenModule={(modId) => setActiveModule(modId)}
-      />
+      {modal.kind === 'tutorial' && (
+        <Suspense fallback={null}>
+          <InteractiveTutorialModal
+            isOpen={true}
+            onClose={closeModal}
+            onOpenModule={(modId) => setActiveModule(modId)}
+          />
+        </Suspense>
+      )}
 
       {/* Interactive External-Reader OT/Docs QR Dispatch & System Sync Modal */}
-      <QrSystemSyncModal
-        isOpen={modal.kind === 'qr_sync'}
-        initialTab={
-          modal.kind === 'qr_sync'
-            ? (modal.initialTab ??
-              (pendingQrSyncSnapshot || pendingQrImportError ? 'escanear' : 'generar'))
-            : 'generar'
-        }
-        snapshot={currentSystemSyncSnapshot}
-        workOrders={allWorkOrders}
-        archetypes={allArchetypes}
-        fieldStateMap={fieldStateMap}
-        programStartState={programStartState}
-        tankApi653Evaluations={tankApi653Evaluations}
-        activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
-        pendingIncomingSnapshot={pendingQrSyncSnapshot}
-        pendingIncomingError={pendingQrImportError}
-        onApplySnapshot={handleApplyQrSystemSnapshot}
-        onClearPendingIncoming={clearPendingQrImport}
-        onClose={closeModal}
-      />
+      {modal.kind === 'qr_sync' && (
+        <Suspense fallback={null}>
+          <QrSystemSyncModal
+            isOpen={true}
+            initialTab={
+              modal.initialTab ??
+              (pendingQrSyncSnapshot || pendingQrImportError ? 'escanear' : 'generar')
+            }
+            snapshot={currentSystemSyncSnapshot}
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            programStartState={programStartState}
+            tankApi653Evaluations={tankApi653Evaluations}
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            pendingIncomingSnapshot={pendingQrSyncSnapshot}
+            pendingIncomingError={pendingQrImportError}
+            onApplySnapshot={handleApplyQrSystemSnapshot}
+            onClearPendingIncoming={clearPendingQrImport}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Calculadora Integral API 653 - Evaluacion de Integridad de Tanques Atmosfericos */}
-      <Api653CalculatorModal
-        isOpen={modal.kind === 'api653_calculator'}
-        initialTarget={modal.kind === 'api653_calculator' ? modal.target : undefined}
-        evaluationsMap={tankApi653Evaluations}
-        activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
-        workOrders={allWorkOrders}
-        onUpdateTankEvaluation={handleUpdateTankApi653Evaluation}
-        onSyncToWorkOrderNotes={handleSyncApi653ToOrderNotes}
-        onOpenWorkOrderByCode={(otCode) => {
-          const found = allWorkOrders.find((w) => w.otCode === otCode);
-          if (found) handleOpenWorkOrder(found);
-        }}
-        onClose={closeModal}
-      />
+      {modal.kind === 'api653_calculator' && (
+        <Suspense fallback={null}>
+          <Api653CalculatorModal
+            isOpen={true}
+            initialTarget={modal.target}
+            evaluationsMap={tankApi653Evaluations}
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            workOrders={allWorkOrders}
+            onUpdateTankEvaluation={handleUpdateTankApi653Evaluation}
+            onSyncToWorkOrderNotes={handleSyncApi653ToOrderNotes}
+            onOpenWorkOrderByCode={(otCode) => {
+              const found = allWorkOrders.find((w) => w.otCode === otCode);
+              if (found) handleOpenWorkOrder(found);
+            }}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Visor Interactivo de Dimensiones, Capacidades y Planos 3D / 2D de Tanques (Guatire) */}
-      <TankDimensionsStudioModal
-        isOpen={modal.kind === 'tank_dimensions_studio'}
-        initialTank={modal.kind === 'tank_dimensions_studio' ? modal.initialTank : undefined}
-        onOpenPdfDoc={() => {
-          setPdfDocsInitialTab('medidas_tanques');
-          openSimpleModal('pdf_docs');
-        }}
-        onClose={closeModal}
-      />
+      {modal.kind === 'tank_dimensions_studio' && (
+        <Suspense fallback={null}>
+          <TankDimensionsStudioModal
+            isOpen={true}
+            initialTank={modal.initialTank}
+            onOpenPdfDoc={() => {
+              setPdfDocsInitialTab('medidas_tanques');
+              openSimpleModal('pdf_docs');
+            }}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
       {/* Optimizador de Publicación Cloud Run y Limpieza Selectiva (Protegido por Clave) */}
-      <PublishOptimizerModal
-        isOpen={modal.kind === 'publish_optimizer'}
-        onClose={closeModal}
-      />
+      {modal.kind === 'publish_optimizer' && (
+        <Suspense fallback={null}>
+          <PublishOptimizerModal
+            isOpen={true}
+            onClose={closeModal}
+          />
+        </Suspense>
+      )}
 
-      {isProcuraAdminOnline && procuraCloudUser && (
-        <ProcuraAuthorizedUsersModal
-          open={cloudUsersModalOpen}
-          onClose={() => setCloudUsersModalOpen(false)}
-          currentUserUid={procuraCloudUser.uid}
-        />
+      {isProcuraAdminOnline && procuraCloudUser && cloudUsersModalOpen && (
+        <Suspense fallback={null}>
+          <ProcuraAuthorizedUsersModal
+            open={cloudUsersModalOpen}
+            onClose={() => setCloudUsersModalOpen(false)}
+            currentUserUid={procuraCloudUser.uid}
+          />
+        </Suspense>
       )}
 
       {/* Push Toast Stack for Assigned User OT Status Changes */}

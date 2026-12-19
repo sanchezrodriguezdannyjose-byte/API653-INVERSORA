@@ -1,5 +1,14 @@
-import { useEffect, useRef } from 'react';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Layers,
+  Maximize2,
+  Minimize2,
+  RotateCw,
+  Ruler,
+  Scissors,
+} from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -12,6 +21,8 @@ import {
 
 interface FracTankThreeDViewerProps {
   fracTank: FracTankTechMetadata;
+  fillPct?: number;
+  onChangeFillPct?: (pct: number) => void;
   className?: string;
 }
 
@@ -486,10 +497,32 @@ function disposeObject3DTree(root: THREE.Object3D) {
   });
 }
 
-export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThreeDViewerProps) {
+export function FracTankThreeDViewer({
+  fracTank,
+  fillPct: externalFillPct,
+  onChangeFillPct,
+  className = '',
+}: FracTankThreeDViewerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const { isFullscreen, toggleFullscreen } = useFullscreenState(rootRef);
+
+  const [internalFillPct, setInternalFillPct] = useState<number>(68);
+  const [cutawayMode, setCutawayMode] = useState<boolean>(false);
+  const [explodedView, setExplodedView] = useState<boolean>(false);
+  const [showDimensions, setShowDimensions] = useState<boolean>(true);
+  const [autoRotate, setAutoRotate] = useState<boolean>(false);
+  const [activePreset, setActivePreset] = useState<FracCameraPresetId>('iso');
+  const [hudExpanded, setHudExpanded] = useState<boolean>(true);
+  const [webglLost, setWebglLost] = useState<boolean>(false);
+  const [isSoftGl, setIsSoftGl] = useState<boolean>(false);
+
+  const fillPct = externalFillPct ?? internalFillPct;
+  const setFillPct = (val: number) => {
+    const clamped = Math.max(5, Math.min(100, Math.round(val)));
+    if (onChangeFillPct) onChangeFillPct(clamped);
+    else setInternalFillPct(clamped);
+  };
 
   const uiStateRef = useRef({
     cutawayMode: false,
@@ -506,15 +539,27 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
   } | null>(null);
 
   useEffect(() => {
+    uiStateRef.current.cutawayMode = cutawayMode;
+    uiStateRef.current.explodedView = explodedView;
+    uiStateRef.current.showDimensions = showDimensions;
+    uiStateRef.current.autoRotate = autoRotate;
+    uiStateRef.current.fillPct = fillPct;
+    sceneControllerRef.current?.syncVisibility();
+  }, [cutawayMode, explodedView, showDimensions, autoRotate, fillPct]);
+
+  useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
     const isSoftwareGl = probeSoftwareWebGL();
+    setIsSoftGl(isSoftwareGl);
+    setWebglLost(false);
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 300);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0b1322');
+    scene.fog = new THREE.FogExp2('#0b1322', 0.004);
 
     const L = fracTank.lengthM; // 11.50 m (X-axis)
     const W = fracTank.widthM; // 2.40 m (Z-axis)
@@ -537,7 +582,22 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    container.innerHTML = '';
     container.appendChild(renderer.domElement);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglLost(true);
+    };
+    const onContextRestored = () => {
+      setWebglLost(false);
+      requestRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
@@ -652,8 +712,8 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
       roughness: 0.16,
       metalness: 0.04,
       transparent: true,
-      opacity: 0.74,
-      transmission: 0.16,
+      opacity: isSoftwareGl ? 0.72 : 0.76,
+      transmission: isSoftwareGl ? 0 : 0.16,
     });
 
     // Root Model Group
@@ -1066,13 +1126,26 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
     hullGroup.add(endBGroup);
     fracGroup.add(hullGroup);
 
-    // 6. Internal Fluid Volume Box (scales along Y with fillPct)
+    // 6. Internal Fluid Volume Box + Meniscus Surface Line (scales along Y with fillPct)
     const fluidMesh = new THREE.Mesh(
       new THREE.BoxGeometry(L - 0.14, 1, W - 0.16),
       fluidMat
     );
     fluidMesh.position.y = skidH + 0.5;
     fracGroup.add(fluidMesh);
+
+    const meniscusMat = new THREE.MeshBasicMaterial({
+      color: '#fcd34d',
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const meniscusPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(L - 0.14, W - 0.16),
+      meniscusMat
+    );
+    meniscusPlane.rotation.x = -Math.PI / 2;
+    fracGroup.add(meniscusPlane);
 
     // 7. Roof Assembly (Top Deck + 2 Hinged Inspection Hatches + Circular Weld Patch)
     const roofGroup = new THREE.Group();
@@ -1264,9 +1337,11 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
 
     const syncStaticToggles = () => {
       const st = uiStateRef.current;
+      const showFluid = st.cutawayMode || st.explodedView;
       fullHull.visible = !st.cutawayMode;
       cutHull.visible = st.cutawayMode;
-      fluidMesh.visible = st.cutawayMode || st.explodedView;
+      fluidMesh.visible = showFluid;
+      meniscusPlane.visible = showFluid;
       dimGroup.visible = st.showDimensions;
       controls.autoRotate = st.autoRotate && !isSoftwareGl;
       controls.autoRotateSpeed = 1.05;
@@ -1318,7 +1393,7 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
         const targetExplode = st.explodedView ? 1 : 0;
         currentExplode = THREE.MathUtils.damp(currentExplode, targetExplode, 7, dt);
 
-        const targetFluid = Math.max(0.08, Math.min(0.95, st.fillPct / 100));
+        const targetFluid = Math.max(0.05, Math.min(0.97, st.fillPct / 100));
         currentFluidRatio = THREE.MathUtils.damp(currentFluidRatio, targetFluid, 8, dt);
 
         // Exploded assembly separation across skid, hull, piping, ladder, and roof
@@ -1328,9 +1403,10 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
         endBGroup.position.x = sep * 0.65;
         roofGroup.position.y = H + sep * 1.25;
 
-        const usableFluidH = Math.max(0.18, (bodyH - 0.14) * currentFluidRatio);
+        const usableFluidH = Math.max(0.14, (bodyH - 0.12) * currentFluidRatio);
         fluidMesh.scale.set(1, usableFluidH, 1);
         fluidMesh.position.y = skidH + 0.05 + sep * 0.45 + usableFluidH * 0.5;
+        meniscusPlane.position.y = skidH + 0.05 + sep * 0.45 + usableFluidH + 0.008;
 
         let keepAnimating =
           Math.abs(currentExplode - targetExplode) > 0.003 ||
@@ -1417,6 +1493,8 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
       window.clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
       resizeObserver?.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.removeEventListener('start', handleControlsStart);
       controls.removeEventListener('change', handleControlsChange);
       controls.dispose();
@@ -1477,6 +1555,152 @@ export function FracTankThreeDViewer({ fracTank, className = '' }: FracTankThree
           </>
         )}
       </button>
+
+      {/* Graceful WebGL Context Loss Fallback */}
+      {webglLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/95 p-6 text-center text-slate-200">
+          <div className="max-w-xs space-y-1.5 rounded-xl border border-slate-800 bg-slate-900 p-4">
+            <div className="text-sm font-bold text-white">Vista 3D en recuperación</div>
+            <p className="text-xs text-slate-400">
+              El contexto gráfico se interrumpió temporalmente. Cambie a Plano 2D o vuelva a abrir el modelo.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Unified Bottom Control Dock (Zero Center Occlusion, No backdrop-blur) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-10 flex flex-col items-center px-2.5">
+        <button
+          type="button"
+          onClick={() => setHudExpanded((v) => !v)}
+          className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-slate-300 transition-colors hover:border-amber-500 hover:text-white"
+        >
+          {hudExpanded ? (
+            <>
+              <ChevronDown className="h-3 w-3" />
+              <span>Ocultar controles</span>
+            </>
+          ) : (
+            <>
+              <ChevronUp className="h-3 w-3" />
+              <span>Mostrar controles 3D</span>
+            </>
+          )}
+        </button>
+
+        {hudExpanded && (
+          <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-700/90 bg-slate-950/92 px-2.5 py-2 text-[11px] text-slate-100 shadow-xl">
+            {/* Camera Presets */}
+            <div className="flex items-center gap-1 border-r border-slate-800 pr-2">
+              {(
+                [
+                  { id: 'iso', label: 'Iso' },
+                  { id: 'side', label: 'Lateral' },
+                  { id: 'endA', label: 'Cabezal A' },
+                  { id: 'endB', label: 'Cabezal B' },
+                  { id: 'top', label: 'Planta' },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setActivePreset(preset.id);
+                    sceneControllerRef.current?.applyPreset(preset.id);
+                  }}
+                  className={`whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    activePreset === preset.id
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Interactive Engineering Toggles */}
+            <div className="flex items-center gap-1 border-r border-slate-800 pr-2">
+              <button
+                type="button"
+                onClick={() => setCutawayMode((v) => !v)}
+                aria-pressed={cutawayMode}
+                title="Mostrar mamparas internas y nivel de lodo/fluido"
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  cutawayMode
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <Scissors className="h-3 w-3" />
+                <span>Corte</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExplodedView((v) => !v)}
+                aria-pressed={explodedView}
+                title="Separar subconjuntos (Patín, Cabezales, Techo)"
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  explodedView
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <Layers className="h-3 w-3" />
+                <span>Explosión</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowDimensions((v) => !v)}
+                aria-pressed={showDimensions}
+                title="Mostrar u ocultar cotas 3D"
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  showDimensions
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <Ruler className="h-3 w-3" />
+                <span>Cotas</span>
+              </button>
+
+              {!isSoftGl && (
+                <button
+                  type="button"
+                  onClick={() => setAutoRotate((v) => !v)}
+                  aria-pressed={autoRotate}
+                  title="Rotación continua de la cámara"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    autoRotate
+                      ? 'bg-amber-700 text-white'
+                      : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  }`}
+                >
+                  <RotateCw className="h-3 w-3" />
+                  <span>Girar</span>
+                </button>
+              )}
+            </div>
+
+            {/* Synchronized Fill Level Slider */}
+            <label className="flex items-center gap-2 whitespace-nowrap px-1 font-mono text-[11px] text-slate-200 tabular-nums">
+              <span className="text-slate-400">Nivel</span>
+              <input
+                type="range"
+                min={5}
+                max={100}
+                value={fillPct}
+                onChange={(e) => setFillPct(Number(e.target.value))}
+                aria-label="Nivel de llenado del Frac Tank en 3D"
+                className="h-1.5 w-16 cursor-pointer accent-amber-500 sm:w-20"
+              />
+              <span className="min-w-[3.1rem] text-right font-bold text-amber-300">{fillPct}%</span>
+            </label>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
