@@ -2,6 +2,8 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import {
+  API653_CONCLUSION_SUMMARY,
+  CHECKLIST_API653_FOUNDATION,
   CHECKLIST_PHOTO_GROUPS,
   CHECKLIST_VERIFIED_PHOTOS,
   CIERRE_INTERIOR_CLOSURE_PHOTOS,
@@ -1057,6 +1059,81 @@ export function buildChecklistCierreT2307PdfDoc(
     );
     nextSec += 1;
   }
+
+  // FUNDAMENTACIÓN TÉCNICA SEGÚN API Std 653
+  y = ensureSpace(doc, y, 40, ensureHeaderOnCurrentPage);
+  y = drawControlledSectionHeading(
+    doc,
+    y,
+    `${nextSec}. FUNDAMENTACIÓN TÉCNICA SEGÚN API Std 653`,
+    MARGIN_X,
+    USABLE_W
+  );
+  autoTable(doc, {
+    startY: y,
+    margin: { left: MARGIN_X, right: MARGIN_X, top: geom.contentTopY, bottom: 16 },
+    theme: 'grid',
+    headStyles: {
+      fillColor: HEAD_SECONDARY,
+      textColor: [255, 255, 255],
+      fontSize: 6.9,
+      fontStyle: 'bold',
+      cellPadding: 1.8,
+      valign: 'middle',
+    },
+    styles: {
+      fontSize: 6.5,
+      cellPadding: 1.7,
+      textColor: SLATE_800,
+      lineColor: BORDER,
+      lineWidth: 0.22,
+      valign: 'top',
+    },
+    alternateRowStyles: { fillColor: BG_SOFT },
+    head: [
+      [
+        'Actividad / Sistema',
+        'Base Normativa API 653 / Ref.',
+        'Fundamentación Técnica y Alcance',
+        'Seguimiento / Observación',
+      ],
+    ],
+    body: CHECKLIST_API653_FOUNDATION.map((row) => [
+      {
+        content: cleanControlledMultiline(`${row.activity}\n[${row.evidenceCodes}]`),
+        styles: { cellWidth: 33, fontStyle: 'bold', textColor: SLATE_900 },
+      },
+      {
+        content: cleanControlledMultiline(`${row.api653Clause}\nRef.: ${row.complementaryRef}`),
+        styles: { cellWidth: 31, textColor: [15, 55, 95], fontStyle: 'bold' },
+      },
+      {
+        content: cleanControlledText(row.justification),
+        styles: { cellWidth: 'auto', textColor: SLATE_800 },
+      },
+      {
+        content: cleanControlledText(row.operationalNote),
+        styles: { cellWidth: 42, textColor: SLATE_700 },
+      },
+    ]),
+    didDrawPage: () => {
+      ensureHeaderOnCurrentPage();
+    },
+  });
+  y = getLastY(doc, y + 60) + 3.5;
+
+  y = ensureSpace(doc, y, 24, ensureHeaderOnCurrentPage);
+  y = drawControlledCalloutBox(
+    doc,
+    y,
+    MARGIN_X,
+    USABLE_W,
+    'CONCLUSIÓN TÉCNICA DE CONFORMIDAD (API Std 653):',
+    cleanControlledText(API653_CONCLUSION_SUMMARY),
+    'slate'
+  );
+  y += 5;
+  nextSec += 1;
 
   // CONTROL DE APROBACIÓN Y FIRMAS
   y = ensureSpace(doc, y, 42, ensureHeaderOnCurrentPage);

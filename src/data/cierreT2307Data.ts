@@ -218,6 +218,16 @@ export interface ChecklistPhotoGroupMeta {
   extraPendingNote?: string;
 }
 
+export interface ChecklistApi653Item {
+  id: string;
+  activity: string;
+  api653Clause: string;
+  complementaryRef: string;
+  evidenceCodes: string;
+  justification: string;
+  operationalNote: string;
+}
+
 export interface CierreT2307State {
   version: number;
   updatedAt: string;
@@ -550,13 +560,11 @@ export const CHECKLIST_PHOTO_GROUPS: ChecklistPhotoGroupMeta[] = [
     codePrefix: 'SEL',
     title: 'Sellos y Empacaduras',
     shortTitle: 'Sellos / Empacaduras',
-    checklistRef: 'CHK-08 / CHK-09 / CHK-12',
+    checklistRef: 'CHK-08 / CHK-09 / CHK-12 / API 653 §4.2',
     description:
-      'Verificación de empacaduras nuevas CNA en manholes y anillo centrador espirometálico (SWG) en bridas Ø 6".',
+      'Verificación de empacaduras nuevas CNA en manholes, anillo centrador espirometálico (SWG) en bridas Ø 6" y conjunto de sello perimetral del techo flotante (zapata metálica primaria, brazos pantográficos y sello secundario elastomérico con pletinas).',
     pendingNote:
       'Pendiente de adjuntar registro fotográfico de sellos del Tanque T-23-07.',
-    extraPendingNote:
-      'Sello perimetral de techo flotante (primario / secundario): pendiente de adjuntar fotografía de campo verificada del Tanque T-23-07.',
   },
   {
     key: 'igualacion_potencial',
@@ -564,11 +572,13 @@ export const CHECKLIST_PHOTO_GROUPS: ChecklistPhotoGroupMeta[] = [
     codePrefix: 'POT',
     title: 'Sistema de Igualación de Potencial',
     shortTitle: 'Igualación de potencial',
-    checklistRef: 'Revisión de campo / API 545 / NFPA 780',
+    checklistRef: 'API 653 Anexo C / API RP 545 / NFPA 780',
     description:
-      'Verificación visual de puentes equipotenciales (shunts / bonding), cables flexibles y continuidad eléctrica entre envolvente y techo flotante.',
+      'Verificación visual del cable flexible equipotencial (bonding) a lo largo de la escalera móvil y continuidad eléctrica entre la plataforma superior de la envolvente y el techo flotante.',
     pendingNote:
-      'Pendiente de adjuntar evidencia fotográfica de campo del Tanque T-23-07 (puentes equipotenciales, shunts y continuidad eléctrica). No se utilizan imágenes de otros tanques.',
+      'Pendiente de adjuntar evidencia fotográfica de campo del Tanque T-23-07.',
+    extraPendingNote:
+      'Registro complementario sugerido: fotografía de detalle de shunts perimetrales en el sello y lectura de continuidad eléctrica (ohmios) antes del llenado.',
   },
   {
     key: 'puesta_a_tierra',
@@ -576,11 +586,13 @@ export const CHECKLIST_PHOTO_GROUPS: ChecklistPhotoGroupMeta[] = [
     codePrefix: 'TIE',
     title: 'Sistema de Puesta a Tierra',
     shortTitle: 'Puesta a tierra',
-    checklistRef: 'Revisión de campo / API RP 2003 / COVENIN 200',
+    checklistRef: 'API 653 Anexo C / API RP 2003 / COVENIN 200',
     description:
-      'Revisión de jabalinas, conductores de descarga a tierra, conectores en envolvente y registro de medición de resistencia.',
+      'Revisión y ajuste de terminales/orejetas apernadas de descarga a tierra en la estructura de la escalera móvil y techo flotante.',
     pendingNote:
-      'Pendiente de adjuntar evidencia fotográfica de campo del Tanque T-23-07 (jabalinas, cables, conectores y lectura de resistencia). No se utilizan imágenes de otros tanques.',
+      'Pendiente de adjuntar evidencia fotográfica de campo del Tanque T-23-07.',
+    extraPendingNote:
+      'Registro complementario pendiente: fotografía de jabalinas/malla externa en base de envolvente y protocolo de medición de resistencia de puesta a tierra.',
   },
   {
     key: 'manholes',
@@ -717,6 +729,75 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     height: 960,
     dateLabel: '17/12/2026',
   },
+  {
+    id: 'chk-sel-04',
+    group: 'sellos',
+    code: 'SEL-04',
+    stage: 'Sellos y Empacaduras',
+    title: 'Sello primario techo flotante — zapata y soportes pantográficos',
+    caption:
+      'Inspección interna del espacio anular (rim space) del techo flotante mostrando la zapata metálica del sello primario, brazos/soportes pantográficos, membrana perimetral y fijaciones apernadas al borde del techo.',
+    imageUrl: '/assets/aistudio/IMG-20261218-WA0115_26a8d5ca.jpg',
+    width: 899,
+    height: 1599,
+    dateLabel: '18/12/2026',
+  },
+  {
+    id: 'chk-sel-05',
+    group: 'sellos',
+    code: 'SEL-05',
+    stage: 'Sellos y Empacaduras',
+    title: 'Sello primario — zapata metálica y clips empernados',
+    caption:
+      'Vista cercana del espacio anular con la lámina zapata del sello primario apoyada contra la envolvente pintada, láminas de empuje y canales/clips de sujeción con tuercas en la pestaña del techo flotante.',
+    imageUrl: '/assets/aistudio/IMG-20261218-WA0114_daa9dd9b.jpg',
+    width: 899,
+    height: 1599,
+    dateLabel: '18/12/2026',
+  },
+  {
+    id: 'chk-sel-06',
+    group: 'sellos',
+    code: 'SEL-06',
+    stage: 'Sellos y Empacaduras',
+    title: 'Sello secundario elastomérico y pletinas perimetrales',
+    caption:
+      'Inspección exterior del sello secundario tipo limpiador (wiper) en elastómero negro sujeto con pletinas galvanizadas apernadas sobre láminas protectoras metálicas perimetrales.',
+    imageUrl: '/assets/aistudio/WA_1797603486531_68c9c33e.jpeg',
+    width: 1280,
+    height: 526,
+    dateLabel: '18/12/2026',
+  },
+
+  // 3.3 SISTEMA DE IGUALACIÓN DE POTENCIAL (1 foto real verificada de T-23-07)
+  {
+    id: 'chk-pot-01',
+    group: 'igualacion_potencial',
+    code: 'POT-01',
+    stage: 'Sistema de Igualación de Potencial',
+    title: 'Cable equipotencial en escalera móvil y techo flotante',
+    caption:
+      'Vista general de la escalera móvil de acceso al techo flotante con personal en inspección y cable flexible continuo de igualación de potencial (bonding) tendido desde la plataforma superior hacia el techo flotante; se observa además el sello secundario perimetral.',
+    imageUrl: '/assets/aistudio/IMG-20261218-WA0116_92309f2c.jpg',
+    width: 1200,
+    height: 1600,
+    dateLabel: '18/12/2026',
+  },
+
+  // 3.4 SISTEMA DE PUESTA A TIERRA (1 foto real verificada de T-23-07)
+  {
+    id: 'chk-tie-01',
+    group: 'puesta_a_tierra',
+    code: 'TIE-01',
+    stage: 'Sistema de Puesta a Tierra',
+    title: 'Ajuste de terminal de puesta a tierra en soporte soldado',
+    caption:
+      'Técnico verificando y apretando la conexión apernada del terminal/orejeta del conductor flexible de descarga a tierra (perno y arandela) sobre la pestaña metálica soldada en la estructura de la escalera móvil / techo flotante.',
+    imageUrl: '/assets/aistudio/IMG-20261218-WA0117_9a116f6f.jpg',
+    width: 899,
+    height: 1599,
+    dateLabel: '18/12/2026',
+  },
 
   // 3.5 MANHOLES (6 fotos reales verificadas de T-23-07)
   {
@@ -816,6 +897,67 @@ export function checklistUploadedToFieldPhoto(
     dateLabel: ph.capturedAt,
   };
 }
+
+export const CHECKLIST_API653_FOUNDATION: ChecklistApi653Item[] = [
+  {
+    id: 'api653-valvulas',
+    activity: 'Válvulas y boquillas bridadas',
+    api653Clause: 'API 653 §4.3, §6.3, §9.11 y Anexo C',
+    complementaryRef: 'ASME B16.5 / ASME PCC-1-2022',
+    evidenceCodes: 'VAL-01 a VAL-06',
+    justification:
+      'API Std 653 exige evaluar visualmente la condición externa, estanqueidad, alineación y operatividad de las boquillas, bridas y válvulas asociadas antes del retorno a servicio, verificando que no existan fugas, desalineaciones ni deterioro que comprometan la frontera de presión del tanque.',
+    operationalNote:
+      'Las observaciones menores identificadas (palanca faltante en válvula de bola Ø 6" y volante en válvula compuerta CNV Ø 14") quedan registradas para seguimiento operativo y no comprometen la integridad estructural de la envolvente.',
+  },
+  {
+    id: 'api653-sellos',
+    activity: 'Empacaduras de cierre y sellos perimetrales del techo flotante',
+    api653Clause: 'API 653 §4.2, §6.3, §9.13 y Anexo C (C.1.1 / C.2)',
+    complementaryRef: 'API Std 650 Apéndice C / ASME PCC-1',
+    evidenceCodes: 'SEL-01 a SEL-06',
+    justification:
+      'Para tanques de techo flotante externo en servicio de gasolina, API Std 653 establece la inspección del sistema de sellado perimetral (espacio anular / rim space): zapata metálica del sello primario, brazos/soportes pantográficos, fijaciones apernadas al borde del techo y sello secundario elastomérico con láminas protectoras (weather shields). Su integridad es clave para controlar emisiones de vapores inflamables, evitar ingreso de agua de lluvia y mantener el libre desplazamiento del techo.',
+    operationalNote:
+      'Adicionalmente, en bridas y manholes se instalaron empacaduras nuevas CNA y se verificó el centrado de anillo espirometálico SWG antes del apriete escalonado.',
+  },
+  {
+    id: 'api653-potencial',
+    activity: 'Sistema de igualación de potencial (bonding / escalera móvil)',
+    api653Clause: 'API 653 §4.2.3 y Anexo C (Inspección de accesorios de techo flotante)',
+    complementaryRef: 'API RP 545 / NFPA 780',
+    evidenceCodes: 'POT-01',
+    justification:
+      'Las listas de verificación de API Std 653 (Anexo C) requieren comprobar el estado físico y la continuidad de los puentes equipotenciales y cables flexibles (bonding) entre la envolvente, la escalera móvil (rolling ladder) y el techo flotante. Esto evita diferencias de potencial eléctrico durante descargas atmosféricas y maniobras de llenado, reduciendo el riesgo de chispas en el espacio anular donde pueden coexistir vapores de hidrocarburos.',
+    operationalNote:
+      'Se recomienda complementar el registro fotográfico con el detalle de los shunts perimetrales del sello y la verificación de continuidad eléctrica previa al llenado.',
+  },
+  {
+    id: 'api653-tierra',
+    activity: 'Sistema de puesta a tierra (terminales y descarga a masa)',
+    api653Clause: 'API 653 Anexo C (Evaluación fuera de servicio)',
+    complementaryRef: 'API RP 2003 / NFPA 70 / COVENIN 200',
+    evidenceCodes: 'TIE-01',
+    justification:
+      'API Std 653 integra dentro de la evaluación previa al retorno a servicio la revisión de los dispositivos de puesta a tierra del tanque y sus accesorios móviles (orejetas soldadas, pernos, arandelas y conductores flexibles). Mantener las conexiones firmes y libres de aflojamiento asegura una trayectoria de baja impedancia para disipar cargas electrostáticas acumuladas durante el trasiego de gasolina.',
+    operationalNote:
+      'Dado que en TIE-01 se evidencia oxidación superficial leve en la pestaña soldada, se recomienda limpieza/protección localizada y adjuntar la fotografía de la jabalina externa junto con la medición de resistencia en ohmios.',
+  },
+  {
+    id: 'api653-manholes',
+    activity: 'Cierre mecánico de manholes e inspección interna final',
+    api653Clause: 'API 653 §4.3, §9.1, §12.3 y §13',
+    complementaryRef: 'ASME PCC-1-2022 / API 2015',
+    evidenceCodes: 'MH-01 a MH-06 · FIG-16 a FIG-20',
+    justification:
+      'API Std 653 exige documentar la condición interna final (fondo limpio, parches protegidos, apoyos de techo y sumidero libre de objetos extraños) antes de clausurar las bocas de visita, así como controlar el reensamblaje mecánico de los manholes. La numeración cruzada (MH-2: 1 al 22), espárragos ASTM A193 B7 / A194 2H con proyección simétrica y el apriete en cuatro fases garantizan un sellado uniforme previo a la prueba de hermeticidad al llenado inicial (§12.3).',
+    operationalNote:
+      'Todo el registro fotográfico y documental pasa a conformar el expediente histórico de integridad del activo exigido por API Std 653 §13.',
+  },
+];
+
+export const API653_CONCLUSION_SUMMARY =
+  'Con base en los criterios aplicables de API Std 653 (§4.2, §4.3, §6.3, §9.1, §9.11, §9.13, §12.3, §13 y Anexo C), en concordancia con API Std 650, ASME PCC-1-2022, API RP 545 y API RP 2003, la verificación documentada en válvulas, empacaduras/sellos perimetrales del techo flotante, igualación de potencial en escalera móvil, conexión de puesta a tierra y cierre de manholes respalda técnicamente la condición segura de entrega mecánica del Tanque T-23-07. El retorno definitivo a servicio queda sujeto a la suscripción de firmas autógrafas, al seguimiento de observaciones menores en válvulas, a la verificación de continuidad/resistencia eléctrica (protocolo de ohmios y jabalina externa) y a la prueba de hermeticidad durante el llenado inicial (§12.3).';
 
 export const VIDEO_CHAPTERS: VideoChapter[] = [
   {

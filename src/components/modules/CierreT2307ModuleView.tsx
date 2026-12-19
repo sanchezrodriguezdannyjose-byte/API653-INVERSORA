@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { INSTITUTIONAL_META, withBaseUrl } from '../../data/activitiesData';
 import {
+  API653_CONCLUSION_SUMMARY,
+  CHECKLIST_API653_FOUNDATION,
   CHECKLIST_PHOTO_GROUPS,
   CHECKLIST_VERIFIED_PHOTOS,
   CIERRE_INTERIOR_CLOSURE_PHOTOS,
@@ -1937,10 +1939,68 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 5. CONTROL DE APROBACIÓN Y FIRMAS */}
+          {/* 5. FUNDAMENTACIÓN TÉCNICA SEGÚN API Std 653 */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                5. FUNDAMENTACIÓN TÉCNICA SEGÚN API Std 653
+              </h4>
+              <span className="text-[11px] text-slate-500">
+                Sustento normativo de válvulas, sellos, igualación de potencial, tierra y manholes
+              </span>
+            </div>
+            <div className="overflow-x-auto rounded border border-slate-300">
+              <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="bg-[#0F375F] text-[11px] font-bold text-white">
+                    <th className="w-48 border-r border-slate-600 px-3 py-2.5">Actividad / Sistema</th>
+                    <th className="w-44 border-r border-slate-600 px-3 py-2.5">
+                      Base Normativa API 653 / Ref.
+                    </th>
+                    <th className="border-r border-slate-600 px-3 py-2.5">
+                      Fundamentación Técnica y Alcance
+                    </th>
+                    <th className="w-56 px-3 py-2.5">Seguimiento / Observación</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 bg-white">
+                  {CHECKLIST_API653_FOUNDATION.map((row, idx) => (
+                    <tr key={row.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
+                      <td className="border-r border-slate-200 p-2.5 align-top">
+                        <p className="font-bold text-slate-900">{row.activity}</p>
+                        <p className="mt-1 font-mono text-[10px] text-slate-500">
+                          {row.evidenceCodes}
+                        </p>
+                      </td>
+                      <td className="border-r border-slate-200 p-2.5 align-top">
+                        <p className="font-bold text-[#0F375F]">{row.api653Clause}</p>
+                        <p className="mt-1 text-[10.5px] text-slate-500">
+                          Ref.: {row.complementaryRef}
+                        </p>
+                      </td>
+                      <td className="border-r border-slate-200 p-2.5 align-top leading-relaxed text-slate-800">
+                        {row.justification}
+                      </td>
+                      <td className="p-2.5 align-top leading-relaxed text-slate-600">
+                        {row.operationalNote}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="rounded border border-slate-300 border-l-4 border-l-[#0F375F] bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-800">
+              <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-slate-900">
+                Conclusión técnica de conformidad (API Std 653)
+              </p>
+              <p>{API653_CONCLUSION_SUMMARY}</p>
+            </div>
+          </div>
+
+          {/* 6. CONTROL DE APROBACIÓN Y FIRMAS */}
           <div className="space-y-3">
             <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              5. CONTROL DE APROBACIÓN Y FIRMAS
+              6. CONTROL DE APROBACIÓN Y FIRMAS
             </h4>
             <ControlledSignatureStrip signatures={state.minuta.signatures} />
           </div>
@@ -2854,6 +2914,46 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                       </p>
                     </div>
                   ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h5 className="border-b border-slate-300 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-900">
+                  5. Fundamentación Técnica según API Std 653
+                </h5>
+                <table className="w-full border-collapse border border-slate-300 text-[8.5px]">
+                  <thead>
+                    <tr className="bg-[#0F375F] text-white">
+                      <th className="border border-slate-600 p-1 text-left">Actividad / Evidencia</th>
+                      <th className="border border-slate-600 p-1 text-left">API 653 / Ref.</th>
+                      <th className="border border-slate-600 p-1 text-left">Fundamentación</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {CHECKLIST_API653_FOUNDATION.map((row) => (
+                      <tr key={row.id} className="border-b border-slate-200">
+                        <td className="border-r border-slate-200 p-1 align-top font-bold text-slate-900">
+                          {row.activity}
+                          <div className="font-mono text-[8px] font-normal text-slate-500">
+                            {row.evidenceCodes}
+                          </div>
+                        </td>
+                        <td className="border-r border-slate-200 p-1 align-top font-semibold text-[#0F375F]">
+                          {row.api653Clause}
+                          <div className="text-[7.5px] font-normal text-slate-500">
+                            {row.complementaryRef}
+                          </div>
+                        </td>
+                        <td className="p-1 align-top text-slate-700 leading-snug">
+                          {row.justification}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="rounded border border-slate-300 border-l-2 border-l-[#0F375F] bg-slate-50 p-2 text-[8.5px] leading-snug text-slate-800">
+                  <span className="font-bold text-slate-900">Conclusión (API Std 653): </span>
+                  {API653_CONCLUSION_SUMMARY}
                 </div>
               </div>
 

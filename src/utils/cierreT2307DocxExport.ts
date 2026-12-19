@@ -22,6 +22,8 @@ import {
 } from 'docx';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import {
+  API653_CONCLUSION_SUMMARY,
+  CHECKLIST_API653_FOUNDATION,
   CHECKLIST_PHOTO_GROUPS,
   CHECKLIST_VERIFIED_PHOTOS,
   CIERRE_INTERIOR_CLOSURE_PHOTOS,
@@ -1886,6 +1888,144 @@ export async function buildChecklistCierreT2307DocxBlob(
     );
     nextSec += 1;
   }
+
+  const api653Widths = [1920, 1780, 4660, USABLE_W_TWIPS - 1920 - 1780 - 4660];
+  const api653Table = new Table({
+    width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: api653Widths,
+    rows: [
+      new TableRow({
+        tableHeader: true,
+        cantSplit: true,
+        children: [
+          makeCell({ text: 'Actividad / Sistema', bold: true, fillHex: COLOR_HEAD_SECONDARY, textColor: 'FFFFFF', widthDxa: api653Widths[0], fontSizeHalfPt: 14 }),
+          makeCell({ text: 'Base Normativa API 653 / Ref.', bold: true, fillHex: COLOR_HEAD_SECONDARY, textColor: 'FFFFFF', widthDxa: api653Widths[1], fontSizeHalfPt: 14 }),
+          makeCell({ text: 'Fundamentación Técnica y Alcance', bold: true, fillHex: COLOR_HEAD_SECONDARY, textColor: 'FFFFFF', widthDxa: api653Widths[2], fontSizeHalfPt: 14 }),
+          makeCell({ text: 'Seguimiento / Observación', bold: true, fillHex: COLOR_HEAD_SECONDARY, textColor: 'FFFFFF', widthDxa: api653Widths[3], fontSizeHalfPt: 14 }),
+        ],
+      }),
+      ...CHECKLIST_API653_FOUNDATION.map((row, idx) => {
+        const fill = idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF';
+        return new TableRow({
+          cantSplit: true,
+          children: [
+            makeCell({
+              widthDxa: api653Widths[0],
+              fillHex: fill,
+              vAlign: VerticalAlign.TOP,
+              children: [
+                new Paragraph({
+                  spacing: { before: 0, after: 18, line: 195 },
+                  children: [
+                    new TextRun({ text: row.activity, font: FONT_FAMILY, size: 13, bold: true, color: COLOR_SLATE_900 }),
+                  ],
+                }),
+                new Paragraph({
+                  spacing: { before: 0, after: 0, line: 185 },
+                  children: [
+                    new TextRun({ text: `[${row.evidenceCodes}]`, font: FONT_FAMILY, size: 12, color: COLOR_SLATE_500 }),
+                  ],
+                }),
+              ],
+            }),
+            makeCell({
+              widthDxa: api653Widths[1],
+              fillHex: fill,
+              vAlign: VerticalAlign.TOP,
+              children: [
+                new Paragraph({
+                  spacing: { before: 0, after: 18, line: 195 },
+                  children: [
+                    new TextRun({ text: row.api653Clause, font: FONT_FAMILY, size: 13, bold: true, color: COLOR_HEAD_SECONDARY }),
+                  ],
+                }),
+                new Paragraph({
+                  spacing: { before: 0, after: 0, line: 185 },
+                  children: [
+                    new TextRun({ text: `Ref.: ${row.complementaryRef}`, font: FONT_FAMILY, size: 12, color: COLOR_SLATE_500 }),
+                  ],
+                }),
+              ],
+            }),
+            makeCell({
+              text: row.justification,
+              fillHex: fill,
+              textColor: COLOR_SLATE_800,
+              vAlign: VerticalAlign.TOP,
+              widthDxa: api653Widths[2],
+              fontSizeHalfPt: 13,
+            }),
+            makeCell({
+              text: row.operationalNote,
+              fillHex: fill,
+              textColor: COLOR_SLATE_700,
+              vAlign: VerticalAlign.TOP,
+              widthDxa: api653Widths[3],
+              fontSizeHalfPt: 12,
+            }),
+          ],
+        });
+      }),
+    ],
+  });
+
+  const conclusionTable = new Table({
+    width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [USABLE_W_TWIPS],
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          makeCell({
+            widthDxa: USABLE_W_TWIPS,
+            fillHex: COLOR_BG_MUTED,
+            borders: {
+              top: { style: BorderStyle.SINGLE, size: 6, color: '94A3B8' },
+              bottom: { style: BorderStyle.SINGLE, size: 6, color: '94A3B8' },
+              left: { style: BorderStyle.SINGLE, size: 18, color: COLOR_HEAD_SECONDARY },
+              right: { style: BorderStyle.SINGLE, size: 6, color: '94A3B8' },
+            },
+            margins: { top: 90, bottom: 90, left: 120, right: 120 },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 30, line: 210 },
+                children: [
+                  new TextRun({
+                    text: 'CONCLUSIÓN TÉCNICA DE CONFORMIDAD (API Std 653):',
+                    font: FONT_FAMILY,
+                    size: 14,
+                    bold: true,
+                    color: COLOR_SLATE_900,
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 0, line: 220 },
+                children: [
+                  new TextRun({
+                    text: API653_CONCLUSION_SUMMARY,
+                    font: FONT_FAMILY,
+                    size: 14,
+                    color: COLOR_SLATE_800,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  children.push(
+    makeSectionHeading(`${nextSec}. Fundamentación Técnica según API Std 653`),
+    api653Table,
+    new Paragraph({ spacing: { before: 70, after: 0 }, children: [] }),
+    conclusionTable
+  );
+  nextSec += 1;
 
   children.push(
     makeSectionHeading(`${nextSec}. Control de Aprobación y Firmas`),
