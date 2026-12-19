@@ -231,6 +231,7 @@ import { TankCleaningCalculatorModuleView } from './components/modules/TankClean
 import { T2301FiberRemovalProgressView } from './components/modules/T2301FiberRemovalProgressView';
 import { BoltingTorqueModuleView } from './components/modules/BoltingTorqueModuleView';
 import { CierreT2307ModuleView } from './components/modules/CierreT2307ModuleView';
+import { InicioApi653ModuleView } from './components/modules/InicioApi653ModuleView';
 import { TpmAuditModuleView } from './components/modules/TpmAuditModuleView';
 import { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import { CompanyBrochureModuleView } from './components/modules/CompanyBrochureModuleView';
@@ -353,6 +354,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'avance_fibra',
   'tornilleria_torque',
   'cierre_t2307',
+  'inicio_api653',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);
@@ -2601,6 +2603,17 @@ function AppWorkspace() {
         'Cierre y entrega del Tanque T23-07 (17/12/2026): Minuta conjunta, Checklist de 15 puntos, Informe Técnico de drenaje Ø 6" y Video Reportaje HD',
     },
     {
+      id: 'inicio_api653',
+      group: 'ingenieria',
+      title: 'Inicio Mantto. API 653 (8 Tanques)',
+      subtitle: 'Acta · Minuta · Checklist · Informe',
+      meta: 'Contrato 4600141942 · PDF/Word',
+      icon: <ShieldCheck className="h-7 w-7" />,
+      windowIcon: <ShieldCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Actividades iniciales de mantenimiento preventivo API Std 653 (ceñidas estrictamente al Contrato 4600141942 · GTEC-IM-ET-2023-009 Rev. 4) para los 8 tanques disponibles',
+    },
+    {
       id: 'auditoria_tpm',
       group: 'ingenieria',
       title: 'Auditoría TPM · 7 Pruebas',
@@ -3942,6 +3955,13 @@ function AppWorkspace() {
         {activeModule === 'cierre_t2307' && (
           <CierreT2307ModuleView
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+          />
+        )}
+
+        {activeModule === 'inicio_api653' && (
+          <InicioApi653ModuleView
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            onOpenCierreT2307={() => setActiveModule('cierre_t2307')}
           />
         )}
 

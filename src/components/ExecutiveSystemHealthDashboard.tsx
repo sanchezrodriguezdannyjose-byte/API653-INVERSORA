@@ -55,6 +55,7 @@ export type ExecutiveModuleId =
   | 'avance_fibra'
   | 'tornilleria_torque'
   | 'cierre_t2307'
+  | 'inicio_api653'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 

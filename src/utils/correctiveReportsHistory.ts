@@ -202,6 +202,7 @@ export interface CorrectiveMaintenanceReportRecord {
   fieldEvidence: CorrectiveFieldEvidence;
   linkedOtCodes?: string[];
   photoWitnesses?: CorrectivePhotoWitness[];
+  videoWitnesses?: CorrectiveVideoWitness[];
   pdfPath?: string;
   pdfFilename?: string;
   pdfDataUrl?: string;
@@ -209,6 +210,15 @@ export interface CorrectiveMaintenanceReportRecord {
   seedVersion?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CorrectiveVideoWitness {
+  id: string;
+  title: string;
+  description: string;
+  location: string;
+  capturedAt: string;
+  fileUrl: string;
 }
 
 const REPORT_2026_12_10_PHOTOS: CorrectivePhotoWitness[] = [
@@ -744,7 +754,386 @@ const REPORT_2026_12_17_PHOTOS: CorrectivePhotoWitness[] = [
   },
 ];
 
+const REPORT_2026_12_18_PHOTOS: CorrectivePhotoWitness[] = [
+  {
+    id: 'rep-20261218-f01',
+    title: 'Preparación de Big-Bags de Fibra (T23-01 · 07:55 a. m.)',
+    location: 'Tanque T23-01 · Exterior',
+    description:
+      'Tres operarios con bragas grises reflectivas, cascos azules y respiradores preparando Big-Bags llenos de fibra de vidrio removida junto a la envolvente del Tanque T23-01 con apoyo de montacargas.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0024_6e7d09c5.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261218-f02',
+    title: 'Carga sobre Camión Plataforma A33AJOF (07:56 a. m.)',
+    location: 'Tanque T23-01 · Logística de Retiro',
+    description:
+      'Dos operarios acomodando y verificando Big-Bags de fibra sobre el camión plataforma placa A33AJOF con el Tanque T23-01 al fondo.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0033_a870972d.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261218-f03',
+    title: 'Aseguramiento de Big-Bags para Traslado (08:01 a. m.)',
+    location: 'Tanque T23-01 · Plataforma A33AJOF',
+    description:
+      'Operario equipado con casco, mascarilla y guantes asegurando los Big-Bags (blanco y marrón) sobre la plataforma previo a su retiro del área.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0041_1b9380b2.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261218-f04',
+    title: 'Maniobra Coordinada con Montacargas (08:06 a. m.)',
+    location: 'Tanque T23-01 · Acopio Exterior',
+    description:
+      'Cuadrilla de cuatro operarios dirigiendo la aproximación del montacargas para el levante seguro de Big-Bag de fibra junto al dique y envolvente del T23-01.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0047_3f416586.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261218-f05',
+    title: 'Izaje y Estiba de Big-Bag en Plataforma (08:07 a. m.)',
+    location: 'Tanque T23-01 · Zona de Carga',
+    description:
+      'Izaje controlado con montacargas amarillo para estibar los Big-Bags de fibra sobre el camión plataforma bajo señalización de operario en sitio.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0050_1f6a6716.jpg'),
+    width: 607,
+    height: 1080,
+  },
+  {
+    id: 'rep-20261218-f06',
+    title: 'Diagrama de Avance de Remoción de Fibra — T23-01 (08:27 a. m.)',
+    location: 'Control Gráfico de Obra · T23-01 (Corte 17/12/2026)',
+    description:
+      'Plano circular de avance aproximado (Ø = 33,528 m · 882,89 m²): ~83,5% removido (737,51 m²), 145,38 m² (16,5%) pendientes y 9 Big-Bags llenos retirados el 18/12/2026. Franja central 7,00 m (5 × 1,40 m): P1 0%, P2 0%, P3 95% (44,6 m²), P4 92% (43,0 m²), P5 0% (87,6 / 233,0 m² = 37,6%).',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0094_78535e01.jpg'),
+    width: 964,
+    height: 1197,
+  },
+  {
+    id: 'rep-20261218-f07',
+    title: 'Trincado de Planta Eléctrica Miller CAT #09 (08:46 a. m.)',
+    location: 'Patio de Tanques · Salida a Galpón Guatire',
+    description:
+      'Dos operarios asegurando con cuerdas la planta eléctrica / soldadora Miller CAT #09 sobre camión plataforma para su traslado y resguardo en el Galpón Guatire.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0096_9ef030a1.jpg'),
+    width: 1600,
+    height: 1200,
+  },
+  {
+    id: 'rep-20261218-f08',
+    title: 'Vista Posterior de Amarre — Miller CAT #09 (08:46 a. m.)',
+    location: 'Patio de Tanques · Camión Plataforma',
+    description:
+      'Verificación simétrica de amarres bilaterales de la planta eléctrica / soldadora Miller CAT #09 previo a su salida hacia el Galpón Guatire.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0097_ce3de4b7.jpg'),
+    width: 1600,
+    height: 1200,
+  },
+  {
+    id: 'rep-20261218-f09',
+    title: 'Hallazgo Menor: Palanca Faltante en Válvula Ø 6" (T23-07)',
+    location: 'Tanque T23-07 · Drenaje de Fondo (12:32 p. m.)',
+    description:
+      'Inspección reportada por el Ing. Samuel Gill evidenciando ausencia de palanca de accionamiento en el vástago cuadrado de la válvula de bola bridada Ø 6" del Tanque T23-07. Pendiente reposición.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0167_65544f55.jpg'),
+    width: 1200,
+    height: 1600,
+  },
+  {
+    id: 'rep-20261218-f10',
+    title: 'Generador CAT 12,5 kVA en Taller Técnico (02:38 p. m.)',
+    location: 'Taller de Servicio Técnico Externo',
+    description:
+      'Generador diésel Caterpillar Pro CAT 12,5 kVA ingresado en taller de servicio técnico especializado para mantenimiento programado de resguardo.',
+    capturedAt: '18/12/2026',
+    dataUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0218_bba43688.jpg'),
+    width: 607,
+    height: 1080,
+  },
+];
+
 export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
+  {
+    id: 'rep-diario-2026-12-18',
+    code: 'REP-DIARIO-20261218',
+    revision: '01',
+    dateYmd: '2026-12-18',
+    dateLabel: '18/12/2026',
+    executionDateLong: '18 de diciembre de 2026',
+    asset: 'Tanque T23-01 (Retiro Big-Bags), Galpón Guatire, Taller CAT y Tanque T23-07',
+    contractor: 'Inversora La Experta B.G., C.A.',
+    activityMain:
+      'Retiro de 9 Big-Bags de Fibra (T23-01) · Resguardo Miller CAT #09 · Mantenimiento CAT 12,5 kVA · Seguimiento T23-07',
+    technicalResidency: 'Ing. Danny Sánchez',
+    managementCoord: 'Ing. Samuel Gill',
+    plannerCoord: 'Ing. Yrania Blanco / Juan Álvarez',
+    objective:
+      'Ejecutar el retiro y carga de los nueve (9) Big-Bags llenos de fibra de vidrio removida del perímetro del Tanque T23-01, asegurar y trasladar la planta eléctrica / soldadora Miller CAT #09 hacia el Galpón Guatire para resguardo, ingresar el generador diésel Caterpillar 12,5 kVA a taller de servicio técnico para mantenimiento programado, registrar el seguimiento de unidad recuperada (sistema de enfriamiento), documentar el hallazgo menor de la palanca de válvula Ø 6" en el Tanque T23-07 y coordinar el rutograma Planta Guatire – Centro de Acondicionamiento Palmoriche para valuaciones.',
+    useOfficialDailyFormat: true,
+    reportTitle: 'REPORTE DIARIO DE ACTIVIDADES DE MANTENIMIENTO',
+    activeFrontsLabel:
+      'Tanque T23-01 (Retiro Big-Bags), Galpón Guatire (Miller CAT #09), Taller Técnico (CAT 12,5 kVA) y Tanque T23-07',
+    installationArea: 'Planta de Distribución y Llenado Guatire, Galpón Guatire y Taller de Servicio Técnico',
+    planningSihoLabel: 'Ing. Yrania Blanco / Juan Álvarez',
+    weatherCondition: 'Despejado / Soleado; condiciones óptimas para izaje y traslado',
+    keyProgressLabel: 'Avance Fibra T23-01:',
+    keyProgressValue: '~83,5% (9 Big-Bags Retirados)',
+    operationalSynthesis:
+      'La jornada del viernes 18 de diciembre de 2026 inició con el mensaje preventivo de cierre de año emitido por la Coordinación SIHO (Juan Álvarez, 06:09 a. m.), reforzando el pacto por cero accidentes, orden y uso correcto del EPP, seguido del posicionamiento del personal en planta a las 07:49 a. m. En el frente exterior del Tanque T23-01 se ejecutó la preparación, izaje con montacargas y carga sobre camión plataforma (placa A33AJOF) de los nueve (9) Big-Bags llenos de fibra de vidrio removida (07:55 a 08:27 a. m.), quedando completamente despejada el área perimetral. Se adjunta el diagrama gráfico de control remitido a las 08:27 a. m. (corte de referencia 17/12/2026, aprox.), que ubica la remoción acumulada en ~83,5% (737,51 / 882,89 m² removidos; 145,38 m² pendientes; Franja Central P3 al 95% y P4 al 92%). Nota de control: dicha lámina refleja ~83,5% frente al estimado textual previo de ~86,9% reportado el 17/12/2026, por lo que queda sujeto a conciliación métrica final en el frente antes del próximo avance. Posteriormente (08:46 a. m.), se trincó con cuerdas y despachó hacia el Galpón Guatire la planta eléctrica / máquina de soldar Miller CAT #09 para su resguardo. A las 09:11 a. m. la Gerencia informó la conclusión de la revisión, desarme, reinstalación y purga del sistema de enfriamiento y calefacción de la unidad de transporte en seguimiento (sin fugas y con pruebas de ruta), instruyendo el registro fotográfico diario del nivel de refrigerante en frío (punto medio entre mínimo y máximo) antes del encendido. A las 09:30 a. m. se solicitó la elaboración urgente del rutograma Planta Guatire – Centro de Acondicionamiento Palmoriche (kilometraje entre ambos puntos) en coordinación con el Ing. Gustavo Fajardo para soportar valuaciones del T23-01. Al mediodía (12:32 p. m.), el Ing. Samuel Gill documentó un hallazgo menor en el Tanque T23-07: falta de la palanca de accionamiento en el vástago cuadrado de la válvula de bola bridada Ø 6" de drenaje de fondo (pendiente reposición). En la tarde (02:38 p. m.) se dejó el generador diésel Caterpillar Pro CAT 12,5 kVA en el taller de servicio técnico externo para mantenimiento programado. La jornada cerró con la convocatoria corporativa de fin de año y 0 incidentes reportados.',
+    kpiHighlights: [
+      {
+        value: '9 / 9',
+        title: 'Big-Bags Fibra Retirados (T23-01)',
+        subtitle: 'Cargados con montacargas en plataforma A33AJOF',
+        tone: 'ok',
+      },
+      {
+        value: '~83,5%',
+        title: 'Diagrama Remoción T23-01',
+        subtitle: '737,51 / 882,89 m² · Corte ref. 17/12 (conciliar vs. 86,9%)',
+        tone: 'neutral',
+      },
+      {
+        value: '1 Obs.',
+        title: 'Hallazgo Menor Tanque T23-07',
+        subtitle: 'Falta palanca en válvula bola Ø 6" · Reposición pend.',
+        tone: 'alert',
+      },
+    ],
+    chronologicalActivities: [
+      {
+        id: 'chr-20261218-1',
+        timeRange: '06:09 –\n07:49',
+        frontEquipment: 'General / SIHO\nApertura y Seguridad',
+        description:
+          'Mensaje de prevención y cierre de año de la Coordinación SIHO (Juan Álvarez): renovación del pacto por cero accidentes, orden, EPP y autocuidado. Llegada y posicionamiento del equipo de trabajo en Planta Guatire (07:49 a. m.).',
+        statusAdvance: 'Completado',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261218-2',
+        timeRange: '07:55 –\n08:27',
+        frontEquipment: 'Tanque T23-01\nRetiro de 9 Big-Bags',
+        description:
+          'Preparación por cuadrilla con protección respiratoria, izaje coordinado con montacargas amarillo y estiba sobre camión plataforma (placa A33AJOF) de los 9 Big-Bags llenos de fibra de vidrio removida del Tanque T23-01. Respaldado con registro fotográfico y video de maniobra.',
+        statusAdvance: '9 Big-Bags\nRetirados',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261218-3',
+        timeRange: '08:27',
+        frontEquipment: 'Tanque T23-01\nControl Gráfico',
+        description:
+          'Publicación del diagrama circular de avance (Ø = 33,528 m · corte ref. 17/12/2026): ~83,5% acumulado (737,51 / 882,89 m²; 145,38 m² pendientes; P3 95%, P4 92%). Se deja nota para conciliar contra el estimado previo de ~86,9% reportado el 17/12/2026.',
+        statusAdvance: '~83,5% Aprox.\n(Conciliar)',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261218-4',
+        timeRange: '08:46',
+        frontEquipment: 'Patio → Galpón\nMiller CAT #09',
+        description:
+          'Carga, trincado bilateral con cuerdas y salida hacia el Galpón Guatire de la planta eléctrica / soldadora Miller CAT #09 para su resguardo operativo.',
+        statusAdvance: 'En Resguardo\nGalpón',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261218-5',
+        timeRange: '09:11',
+        frontEquipment: 'Flota / Logística\nSistema Enfriamiento',
+        description:
+          'Notificación técnica de entrega de unidad tras desarme, reinstalación y purga del sistema de enfriamiento/calefacción, sin fugas y con pruebas de ruta sin carga. Instrucción de control: tomar foto diaria del nivel de refrigerante en frío antes de encender.',
+        statusAdvance: 'Entregada\n(Monitoreo)',
+        statusTone: 'ok',
+      },
+      {
+        id: 'chr-20261218-6',
+        timeRange: '09:30',
+        frontEquipment: 'Ingeniería / Valuaciones\nRutograma T23-01',
+        description:
+          'Instrucción de Gerencia a Ing. Yrania Blanco e Ing. Danny Sánchez para elaborar el rutograma Planta Guatire – Centro de Acondicionamiento Palmoriche (kilometraje total) en conjunto con el Ing. Gustavo Fajardo, como soporte de valuaciones del T23-01.',
+        statusAdvance: 'En Gestión\n(Urgente)',
+        statusTone: 'progress',
+      },
+      {
+        id: 'chr-20261218-7',
+        timeRange: '12:32',
+        frontEquipment: 'Tanque T23-07\nVálvula Drenaje Ø 6"',
+        description:
+          'Hallazgo menor reportado por el Ing. Samuel Gill: ausencia de la palanca de accionamiento en el vástago cuadrado de la válvula de bola bridada Ø 6" de drenaje de fondo del Tanque T23-07. Se incluye en pendientes menores de reposición.',
+        statusAdvance: 'Pendiente\nReposición',
+        statusTone: 'alert',
+      },
+      {
+        id: 'chr-20261218-8',
+        timeRange: '14:38',
+        frontEquipment: 'Taller CAT 12,5 kVA /\nCierre de Jornada',
+        description:
+          'Entrega del generador diésel Caterpillar Pro CAT 12,5 kVA en el taller de servicio técnico externo para mantenimiento programado. Convocatoria corporativa de fin de año y cierre con 0 accidentes.',
+        statusAdvance: 'En Taller /\n0 Incidentes',
+        statusTone: 'ok',
+      },
+    ],
+    environmentalContinuityNote:
+      'El retiro de los 9 Big-Bags de fibra de vidrio del área exterior del Tanque T23-01 mejora el orden, limpieza y mitigación de riesgo ambiental/incendio alrededor de la boca de visita, manteniéndose los protocolos SIHO (protección respiratoria, señalización de izaje con montacargas y EPP completo) con 0 incidentes. La línea base de lodos permanece sin nuevos traslados (295 m³ dispuestos en Palmoriche de 300 m³ extraídos; 5 m³ pendientes). Quedan pendientes: conciliación métrica del saldo de fibra T23-01 (~83,5% en plano vs. ~86,9% en estimado previo), elaboración del rutograma Guatire–Palmoriche para valuaciones, reposición de la palanca de la válvula Ø 6" en T23-07, seguimiento fotográfico diario de refrigerante en frío y retorno del generador CAT 12,5 kVA desde taller.',
+    technicalInventory: {
+      title: 'RESUMEN OPERATIVO, EQUIPOS Y PENDIENTES — 18/12/2026',
+      headers: ['Ítem', 'Frente / Equipo', 'Especificación / Referencia', 'Estado / Acción'],
+      rows: [
+        {
+          item: 'D01',
+          component: 'Retiro Big-Bags Fibra (T23-01)',
+          specification: '9 unidades · Plataforma placa A33AJOF + montacargas',
+          conditionAction: 'Cargados y retirados del área del T23-01 (07:55–08:27 a. m.).',
+        },
+        {
+          item: 'D02',
+          component: 'Avance Remoción Fibra (T23-01)',
+          specification: 'Plano Ø 33,528 m · 737,51 / 882,89 m² (~83,5%)',
+          conditionAction: 'P3 95% (44,6 m²), P4 92% (43,0 m²), P1/P2/P5 0%. Conciliar vs. ~86,9% previo.',
+        },
+        {
+          item: 'D03',
+          component: 'Planta Eléctrica / Soldadora Miller CAT #09',
+          specification: 'Unidad azul identificada #09 CAT',
+          conditionAction: 'Asegurada en plataforma y trasladada al Galpón Guatire para resguardo.',
+        },
+        {
+          item: 'D04',
+          component: 'Generador Diésel Caterpillar',
+          specification: 'Caterpillar Pro CAT 12,5 kVA (cobre · AVR)',
+          conditionAction: 'Dejado en taller de servicio técnico externo para mantenimiento programado.',
+        },
+        {
+          item: 'D05',
+          component: 'Válvula Bola Drenaje Fondo (T23-07)',
+          specification: 'Ø 6" Cl. 150 · Vástago cuadrado',
+          conditionAction: 'Hallazgo menor: falta palanca de accionamiento. Pendiente reposición.',
+        },
+        {
+          item: 'D06',
+          component: 'Unidad de Transporte (Enfriamiento)',
+          specification: 'Sistema enfriamiento/calefacción purgado',
+          conditionAction: 'Sin fugas; tomar foto diaria de refrigerante en frío (mitad máx./mín.).',
+        },
+        {
+          item: 'D07',
+          component: 'Rutograma Guatire – Palmoriche',
+          specification: 'Kilometraje Planta ↔ Centro Acondicionamiento',
+          conditionAction: 'Urgente para valuaciones T23-01 (Ing. Yrania / Danny / Gustavo Fajardo).',
+        },
+      ],
+    },
+    includeApprovalSignatures: true,
+    activities: [
+      {
+        item: '01',
+        activity: 'Mensaje Preventivo SIHO y Posicionamiento',
+        description:
+          'Reforzamiento de prevención de accidentes, orden, limpieza y uso de EPP en el cierre laboral del año; llegada a planta (07:49 a. m.).',
+        statusLabel: 'Completado',
+        progressPct: 100,
+      },
+      {
+        item: '02',
+        activity: 'Retiro y Carga de 9 Big-Bags de Fibra (T23-01)',
+        description:
+          'Preparación con protección respiratoria, izaje con montacargas amarillo y estiba en camión plataforma placa A33AJOF.',
+        statusLabel: '9 Big-Bags Retirados',
+        progressPct: 100,
+      },
+      {
+        item: '03',
+        activity: 'Control Gráfico de Avance Fibra (T23-01)',
+        description:
+          'Plano circular (corte 17/12/2026): ~83,5% acumulado (737,51 / 882,89 m²; 145,38 m² pendientes). Conciliar con ~86,9% reportado el 17/12.',
+        statusLabel: '~83,5% (A Conciliar)',
+        progressPct: 84,
+      },
+      {
+        item: '04',
+        activity: 'Resguardo Planta Eléctrica / Soldadora Miller CAT #09',
+        description:
+          'Aseguramiento con cuerdas en plataforma y salida hacia el Galpón Guatire para resguardo.',
+        statusLabel: 'Trasladado a Galpón',
+        progressPct: 100,
+      },
+      {
+        item: '05',
+        activity: 'Seguimiento Unidad de Transporte (Enfriamiento)',
+        description:
+          'Unidad revisada y purgada sin fugas; se activa protocolo de foto diaria del nivel de refrigerante en frío.',
+        statusLabel: 'En Monitoreo',
+        progressPct: 100,
+      },
+      {
+        item: '06',
+        activity: 'Rutograma Planta Guatire – Palmoriche (Valuaciones)',
+        description:
+          'Elaboración solicitada para documentar kilómetros entre Planta Guatire y Centro de Acondicionamiento Palmoriche (soporte T23-01).',
+        statusLabel: 'En Gestión (Urgente)',
+        progressPct: 50,
+      },
+      {
+        item: '07',
+        activity: 'Inspección Menor Tanque T23-07 (Palanca Válvula Ø 6")',
+        description:
+          'Registro fotográfico evidenciando falta de palanca en válvula de bola bridada Ø 6" de drenaje de fondo.',
+        statusLabel: 'Pendiente Reposición',
+        progressPct: 0,
+      },
+      {
+        item: '08',
+        activity: 'Generador CAT 12,5 kVA en Taller Técnico',
+        description:
+          'Entrega del equipo en taller de servicio técnico externo para mantenimiento programado.',
+        statusLabel: 'En Taller',
+        progressPct: 60,
+      },
+    ],
+    sludgeMovements: [],
+    fieldEvidence: {
+      front: 'Planta Guatire (T23-01 / T23-07), Galpón Guatire y Taller de Servicio Técnico',
+      observedActivity:
+        'Retiro y carga de 9 Big-Bags de fibra de vidrio del Tanque T23-01 con montacargas en plataforma A33AJOF (respaldado con video), diagrama gráfico de avance ~83,5% (corte 17/12/2026), traslado y resguardo de la planta eléctrica / soldadora Miller CAT #09 hacia Galpón Guatire, reporte de hallazgo menor (palanca faltante en válvula bola Ø 6" del T23-07) e ingreso del generador CAT 12,5 kVA en taller externo.',
+      sihoConditions:
+        'Uso obligatorio de respiradores, mascarillas, cascos, guantes y bragas reflectivas durante manipulación de fibra de vidrio e izaje con montacargas; 0 accidentes o incidentes.',
+      recordDateLabel: '18/12/2026',
+      caption: 'Reporte Diario Oficial — Retiro 9 Big-Bags T23-01, Miller CAT #09 y Seguimiento T23-07 (18/12/2026)',
+    },
+    photoWitnesses: REPORT_2026_12_18_PHOTOS,
+    videoWitnesses: [
+      {
+        id: 'vid-20261218-01',
+        title: 'Maniobra de Carga de Big-Bags con Montacargas — Tanque T23-01',
+        location: 'Exterior Tanque T23-01 · Plataforma A33AJOF',
+        capturedAt: '18/12/2026 · 08:02 a. m.',
+        description:
+          'Registro en video de la cuadrilla con protección respiratoria coordinando el montacargas para la carga de los Big-Bags llenos de fibra de vidrio hacia el camión plataforma.',
+        fileUrl: withBaseUrl('assets/aistudio/VID-20261218-WA0044_b47a9ffa.mp4'),
+      },
+    ],
+    pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_18_12_2026_SGM.pdf',
+    isOfficialSeed: true,
+    seedVersion: 2,
+    createdAt: '2026-12-18T18:30:00.000Z',
+    updatedAt: '2026-12-18T18:30:00.000Z',
+  },
   {
     id: 'rep-diario-2026-12-17',
     code: 'REP-DIARIO-20261217',

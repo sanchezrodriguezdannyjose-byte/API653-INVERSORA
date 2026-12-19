@@ -1902,6 +1902,38 @@ export function CorrectiveReportsHistoryView({
                         </div>
                       );
                     })()}
+
+                    {(selectedReport.videoWitnesses?.length ?? 0) > 0 && (
+                      <div className="space-y-2.5 pt-2 print:hidden">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                          Registro Audiovisual de Campo ({selectedReport.videoWitnesses!.length})
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                          {selectedReport.videoWitnesses!.map((vid) => (
+                            <div
+                              key={vid.id}
+                              className="overflow-hidden rounded border border-slate-300 bg-white"
+                            >
+                              <video
+                                src={vid.fileUrl}
+                                controls
+                                preload="metadata"
+                                className="max-h-72 w-full bg-slate-950 object-contain"
+                              />
+                              <div className="space-y-1 p-3">
+                                <div className="text-xs font-bold text-slate-950">{vid.title}</div>
+                                <div className="text-[11px] font-medium text-slate-500">
+                                  {vid.location} · {vid.capturedAt}
+                                </div>
+                                <p className="text-xs leading-relaxed text-slate-700">
+                                  {vid.description}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Optional Section 4: Balance Volumétrico de Lodos (only when report contains sludge records) */}
