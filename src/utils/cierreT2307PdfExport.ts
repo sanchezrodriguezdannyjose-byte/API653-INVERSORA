@@ -22,8 +22,10 @@ import {
   formatDateLongEs,
   formatDateLongEsWithWeekday,
   formatNumVe,
+  formatSignatureTimestamp,
 } from '../data/cierreT2307Data';
 import {
+  ControlledSignatureSlot,
   cleanControlledMultiline,
   cleanControlledText,
   computeControlledHeaderGeometry,
@@ -483,6 +485,21 @@ function drawChecklistFieldPhotoCards(
   return y + 3.5;
 }
 
+function mapSignatureSlotsForPdf(
+  slots: CierreT2307State['minuta']['signatures']
+): ControlledSignatureSlot[] {
+  return slots.map((s) => ({
+    label: s.label,
+    name: s.name,
+    role: s.role,
+    organization: s.organization,
+    signatureDataUrl: s.signature?.dataUrl,
+    signatureWidth: s.signature?.width,
+    signatureHeight: s.signature?.height,
+    signatureSignedAt: s.signature?.signedAt ? formatSignatureTimestamp(s.signature.signedAt) : undefined,
+  }));
+}
+
 // ============================================================================
 // 1. MINUTA DE CIERRE CONJUNTA (Formato estructurado oficial)
 // ============================================================================
@@ -623,7 +640,26 @@ export function buildMinutaCierreT2307PdfDoc(
     didDrawCell: (data) => {
       if (data.section === 'body' && data.column.index === 3) {
         const padX = 4;
-        const lineY = data.cell.y + data.cell.height - 3.2;
+        const lineY = data.cell.y + data.cell.height - 2.6;
+        const att = minuta.attendees[data.row.index];
+        if (att?.signature?.dataUrl && att.signature.width && att.signature.height) {
+          try {
+            const availW = data.cell.width - padX * 2;
+            const availH = Math.max(6, lineY - data.cell.y - 1.8);
+            const ratio = att.signature.width / Math.max(1, att.signature.height);
+            let drawW = availW;
+            let drawH = availW / ratio;
+            if (drawH > availH) {
+              drawH = availH;
+              drawW = availH * ratio;
+            }
+            const ix = data.cell.x + (data.cell.width - drawW) / 2;
+            const iy = lineY - drawH - 0.6;
+            doc.addImage(att.signature.dataUrl, 'PNG', ix, iy, drawW, drawH);
+          } catch {
+            // Keep blank signature line cleanly on decode error
+          }
+        }
         doc.setDrawColor(148, 163, 184);
         doc.setLineWidth(0.25);
         doc.line(data.cell.x + padX, lineY, data.cell.x + data.cell.width - padX, lineY);
@@ -810,7 +846,7 @@ export function buildMinutaCierreT2307PdfDoc(
   // CONTROL DE APROBACIÓN Y FIRMAS
   y = ensureSpace(doc, y, 43, ensureHeaderOnCurrentPage);
   y = drawControlledSectionHeading(doc, y, `${nextSectionNum}. CONTROL DE APROBACIÓN Y FIRMAS`, MARGIN_X, USABLE_W);
-  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, minuta.signatures);
+  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignatureSlotsForPdf(minuta.signatures));
 
   stampControlledDocPaginationAndFooter(doc, {
     geom,
@@ -1138,7 +1174,7 @@ export function buildChecklistCierreT2307PdfDoc(
   // CONTROL DE APROBACIÓN Y FIRMAS
   y = ensureSpace(doc, y, 42, ensureHeaderOnCurrentPage);
   y = drawControlledSectionHeading(doc, y, `${nextSec}. CONTROL DE APROBACIÓN Y FIRMAS`, MARGIN_X, USABLE_W);
-  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, minuta.signatures);
+  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignatureSlotsForPdf(minuta.signatures));
 
   stampControlledDocPaginationAndFooter(doc, {
     geom,
@@ -1752,7 +1788,7 @@ export function buildInformeDrenajeT2307PdfDoc(
     MARGIN_X,
     USABLE_W
   );
-  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, minuta.signatures);
+  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignatureSlotsForPdf(minuta.signatures));
 
   stampControlledDocPaginationAndFooter(doc, {
     geom,

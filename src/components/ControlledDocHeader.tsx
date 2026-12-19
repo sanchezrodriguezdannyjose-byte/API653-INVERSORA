@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { PenTool, Trash2 } from 'lucide-react';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import { OfficialLogo } from './OfficialLogo';
 
@@ -118,29 +119,107 @@ export interface ControlledSignatureItem {
   name: string;
   role: string;
   organization: string;
+  signature?: {
+    dataUrl: string;
+    signedAt: string;
+  };
+}
+
+function formatShortSigDate(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
 export function ControlledSignatureStrip({
   signatures,
   compact = false,
+  onSignClick,
+  onClearClick,
 }: {
   signatures: ControlledSignatureItem[];
   compact?: boolean;
+  onSignClick?: (slot: ControlledSignatureItem, index: number) => void;
+  onClearClick?: (slot: ControlledSignatureItem, index: number) => void;
 }) {
   return (
     <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50/70 text-center text-xs sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0 print:grid-cols-4 print:divide-x print:divide-y-0 print:rounded-none">
-      {signatures.map((sig, idx) => (
-        <div key={sig.id ?? `${sig.label}-${idx}`} className={compact ? 'px-3 py-3' : 'px-4 py-4'}>
-          <div className="text-[11px] font-semibold text-slate-600">{sig.label}</div>
+      {signatures.map((sig, idx) => {
+        const hasSig = Boolean(sig.signature?.dataUrl);
+        const slotHeight = compact ? 'h-12' : 'h-16';
+        return (
           <div
-            className={`${compact ? 'mt-6' : 'mt-8'} border-t border-slate-400 pt-1.5 font-bold text-slate-900`}
+            key={sig.id ?? `${sig.label}-${idx}`}
+            className={`group relative flex flex-col justify-between ${compact ? 'px-3 py-2.5' : 'px-4 py-3.5'}`}
           >
-            {sig.name}
+            <div className="flex items-center justify-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-600">{sig.label}</span>
+              {hasSig && onClearClick && (
+                <button
+                  type="button"
+                  title="Borrar firma"
+                  aria-label={`Borrar firma de ${sig.name || sig.label}`}
+                  onClick={() => onClearClick(sig, idx)}
+                  className="cursor-pointer rounded p-0.5 text-slate-400 opacity-70 transition-colors hover:bg-red-50 hover:text-red-600 hover:opacity-100 print:hidden"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            <div className={`relative my-1 flex w-full items-center justify-center ${slotHeight}`}>
+              {hasSig && sig.signature ? (
+                onSignClick ? (
+                  <button
+                    type="button"
+                    title="Ver o actualizar firma"
+                    onClick={() => onSignClick(sig, idx)}
+                    className="flex h-full w-full cursor-pointer items-center justify-center rounded transition-colors hover:bg-sky-50/70 print:pointer-events-none"
+                  >
+                    <img
+                      src={sig.signature.dataUrl}
+                      alt={`Firma de ${sig.name || sig.label}`}
+                      className="max-h-full max-w-[92%] object-contain mix-blend-multiply"
+                    />
+                  </button>
+                ) : (
+                  <img
+                    src={sig.signature.dataUrl}
+                    alt={`Firma de ${sig.name || sig.label}`}
+                    className="max-h-full max-w-[92%] object-contain mix-blend-multiply"
+                  />
+                )
+              ) : onSignClick ? (
+                <button
+                  type="button"
+                  onClick={() => onSignClick(sig, idx)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-[#0F375F] hover:bg-sky-50 hover:text-[#0F375F] print:hidden"
+                >
+                  <PenTool className="h-3 w-3" />
+                  Firmar
+                </button>
+              ) : null}
+            </div>
+
+            <div className="border-t border-slate-400 pt-1.5">
+              <div className="font-bold text-slate-900">{sig.name}</div>
+              <div className="text-[11px] text-slate-600">{sig.role}</div>
+              <div className="text-[10px] text-slate-500">{sig.organization}</div>
+              {hasSig && sig.signature?.signedAt && (
+                <div className="mt-0.5 font-mono text-[9px] text-emerald-700 print:text-slate-500">
+                  Firmado: {formatShortSigDate(sig.signature.signedAt)}
+                </div>
+              )}
+            </div>
           </div>
-          <div className="text-[11px] text-slate-600">{sig.role}</div>
-          <div className="text-[10px] text-slate-500">{sig.organization}</div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

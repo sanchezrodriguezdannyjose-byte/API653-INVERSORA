@@ -33,6 +33,7 @@ import {
   ChecklistStatus,
   CierreT2307State,
   CommitmentStatus,
+  DigitalSignatureRecord,
   DrainPhotoEvidence,
   HydraulicComparisonMetrics,
   MinutaSignatureSlot,
@@ -43,6 +44,7 @@ import {
   formatDateLongEs,
   formatDateLongEsWithWeekday,
   formatNumVe,
+  formatSignatureTimestamp,
 } from '../data/cierreT2307Data';
 import { CHECKLIST_T2307_DOC_CODE } from './cierreT2307PdfExport';
 import { formatControlledDateSlash } from './controlledDocPdfHeader';
@@ -689,6 +691,22 @@ function buildControlledDocxFooter(opts: {
   });
 }
 
+function decodeSignaturePngBinary(
+  sig?: DigitalSignatureRecord
+): DocxImageBinary | null {
+  if (!sig?.dataUrl || !sig.width || !sig.height) return null;
+  try {
+    return {
+      bytes: dataUrlToUint8Array(sig.dataUrl),
+      width: sig.width,
+      height: sig.height,
+      type: sig.dataUrl.startsWith('data:image/jpeg') ? 'jpg' : 'png',
+    };
+  } catch {
+    return null;
+  }
+}
+
 function buildSignatureStrip(signatures: MinutaSignatureSlot[]): Table {
   const cols = Math.max(1, signatures.length);
   const baseW = Math.floor(USABLE_W_TWIPS / cols);
@@ -703,69 +721,111 @@ function buildSignatureStrip(signatures: MinutaSignatureSlot[]): Table {
     rows: [
       new TableRow({
         cantSplit: true,
-        children: signatures.map((sig, i) =>
-          makeCell({
-            widthDxa: widths[i],
-            fillHex: COLOR_BG_SOFT,
-            vAlign: VerticalAlign.BOTTOM,
-            margins: { top: 90, bottom: 90, left: 70, right: 70 },
-            children: [
+        children: signatures.map((sig, i) => {
+          const bin = decodeSignaturePngBinary(sig.signature);
+          const fit = bin ? fitDimensions(bin.width, bin.height, Math.round(widths[i] / 15) - 24, 52) : null;
+          const sigDate = sig.signature?.signedAt ? formatSignatureTimestamp(sig.signature.signedAt) : '';
+
+          const cellChildren: Paragraph[] = [
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 0, after: bin && fit ? 50 : 420 },
+              children: [
+                new TextRun({
+                  text: sig.label,
+                  font: FONT_FAMILY,
+                  size: 15,
+                  bold: true,
+                  color: COLOR_SLATE_500,
+                }),
+              ],
+            }),
+          ];
+
+          if (bin && fit) {
+            cellChildren.push(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
-                spacing: { before: 0, after: 420 },
+                spacing: { before: 0, after: 35 },
                 children: [
-                  new TextRun({
-                    text: sig.label,
-                    font: FONT_FAMILY,
-                    size: 15,
-                    bold: true,
-                    color: COLOR_SLATE_500,
+                  new ImageRun({
+                    type: bin.type,
+                    data: bin.bytes,
+                    transformation: fit,
                   }),
                 ],
-              }),
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                spacing: { before: 0, after: 25 },
-                border: {
-                  top: { style: BorderStyle.SINGLE, size: 6, color: '64748B' },
-                },
-                children: [
-                  new TextRun({
-                    text: sig.name,
-                    font: FONT_FAMILY,
-                    size: 16,
-                    bold: true,
-                    color: COLOR_SLATE_900,
-                  }),
-                ],
-              }),
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                spacing: { before: 0, after: 15 },
-                children: [
-                  new TextRun({
-                    text: sig.role,
-                    font: FONT_FAMILY,
-                    size: 14,
-                    color: COLOR_SLATE_700,
-                  }),
-                ],
-              }),
+              })
+            );
+          }
+
+          cellChildren.push(
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 0, after: 25 },
+              border: {
+                top: { style: BorderStyle.SINGLE, size: 6, color: '64748B' },
+              },
+              children: [
+                new TextRun({
+                  text: sig.name,
+                  font: FONT_FAMILY,
+                  size: 16,
+                  bold: true,
+                  color: COLOR_SLATE_900,
+                }),
+              ],
+            }),
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 0, after: 15 },
+              children: [
+                new TextRun({
+                  text: sig.role,
+                  font: FONT_FAMILY,
+                  size: 14,
+                  color: COLOR_SLATE_700,
+                }),
+              ],
+            }),
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 0, after: sigDate ? 15 : 0 },
+              children: [
+                new TextRun({
+                  text: sig.organization,
+                  font: FONT_FAMILY,
+                  size: 13,
+                  color: COLOR_SLATE_500,
+                }),
+              ],
+            })
+          );
+
+          if (sigDate) {
+            cellChildren.push(
               new Paragraph({
                 alignment: AlignmentType.CENTER,
                 spacing: { before: 0, after: 0 },
                 children: [
                   new TextRun({
-                    text: sig.organization,
+                    text: `Firmado: ${sigDate}`,
                     font: FONT_FAMILY,
-                    size: 13,
-                    color: COLOR_SLATE_500,
+                    size: 11,
+                    color: '047857',
                   }),
                 ],
-              }),
-            ],
-          })
-        ),
+              })
+            );
+          }
+
+          return makeCell({
+            widthDxa: widths[i],
+            fillHex: COLOR_BG_SOFT,
+            vAlign: VerticalAlign.BOTTOM,
+            margins: { top: 85, bottom: 85, left: 70, right: 70 },
+            children: cellChildren,
+          });
+        }),
       }),
     ],
   });
@@ -1455,33 +1515,44 @@ export async function buildMinutaCierreT2307DocxBlob(
           makeCell({ text: 'Firma', bold: true, fillHex: COLOR_HEAD_PRIMARY, textColor: 'FFFFFF', align: AlignmentType.CENTER, widthDxa: attWidths[3], fontSizeHalfPt: 16 }),
         ],
       }),
-      ...minuta.attendees.map(
-        (att, idx) =>
-          new TableRow({
-            cantSplit: true,
-            height: { value: 760, rule: HeightRule.ATLEAST },
-            children: [
-              makeCell({ text: att.name, bold: true, textColor: COLOR_SLATE_900, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[0], fontSizeHalfPt: 15 }),
-              makeCell({ text: att.role, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[1], fontSizeHalfPt: 15 }),
-              makeCell({ text: att.organization, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[2], fontSizeHalfPt: 15 }),
-              makeCell({
-                fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF',
-                widthDxa: attWidths[3],
-                vAlign: VerticalAlign.BOTTOM,
-                margins: { top: 60, bottom: 110, left: 130, right: 130 },
-                children: [
-                  new Paragraph({
-                    spacing: { before: 320, after: 0 },
-                    border: {
-                      bottom: { style: BorderStyle.SINGLE, size: 4, color: '94A3B8' },
-                    },
-                    children: [new TextRun({ text: ' ', font: FONT_FAMILY, size: 12 })],
-                  }),
-                ],
-              }),
-            ],
-          })
-      ),
+      ...minuta.attendees.map((att, idx) => {
+        const bin = decodeSignaturePngBinary(att.signature);
+        const fit = bin ? fitDimensions(bin.width, bin.height, Math.round(attWidths[3] / 15) - 24, 38) : null;
+        return new TableRow({
+          cantSplit: true,
+          height: { value: 760, rule: HeightRule.ATLEAST },
+          children: [
+            makeCell({ text: att.name, bold: true, textColor: COLOR_SLATE_900, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[0], fontSizeHalfPt: 15 }),
+            makeCell({ text: att.role, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[1], fontSizeHalfPt: 15 }),
+            makeCell({ text: att.organization, fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF', widthDxa: attWidths[2], fontSizeHalfPt: 15 }),
+            makeCell({
+              fillHex: idx % 2 === 1 ? COLOR_BG_SOFT : 'FFFFFF',
+              widthDxa: attWidths[3],
+              vAlign: VerticalAlign.BOTTOM,
+              margins: { top: 45, bottom: 95, left: 110, right: 110 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { before: bin && fit ? 20 : 320, after: 0 },
+                  border: {
+                    bottom: { style: BorderStyle.SINGLE, size: 4, color: '94A3B8' },
+                  },
+                  children:
+                    bin && fit
+                      ? [
+                          new ImageRun({
+                            type: bin.type,
+                            data: bin.bytes,
+                            transformation: fit,
+                          }),
+                        ]
+                      : [new TextRun({ text: ' ', font: FONT_FAMILY, size: 12 })],
+                }),
+              ],
+            }),
+          ],
+        });
+      }),
     ],
   });
 

@@ -1,12 +1,21 @@
 export type ChecklistStatus = 'Conforme' | 'Pendiente' | 'No conforme' | 'No aplica';
 export type CommitmentStatus = 'Cumplido' | 'En seguimiento' | 'Pendiente';
 
+export interface DigitalSignatureRecord {
+  dataUrl: string;
+  width: number;
+  height: number;
+  signedAt: string;
+  inkColor: string;
+}
+
 export interface MinutaAttendee {
   id: string;
   name: string;
   role: string;
   organization: string;
   attendance: 'Presencial' | 'Remoto / Coordinación';
+  signature?: DigitalSignatureRecord;
 }
 
 export interface MinutaCommitment {
@@ -30,6 +39,7 @@ export interface MinutaSignatureSlot {
   name: string;
   role: string;
   organization: string;
+  signature?: DigitalSignatureRecord;
 }
 
 export interface MinutaData {
@@ -238,7 +248,28 @@ export interface CierreT2307State {
 }
 
 export const CIERRE_T2307_STORAGE_KEY = 'sgm_api653_cierre_t2307_v1';
-export const CIERRE_T2307_SCHEMA_VERSION = 4;
+export const CIERRE_T2307_SCHEMA_VERSION = 5;
+
+export function formatSignatureTimestamp(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+}
+
+export function normalizeSignerName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export const REPORTAJE_VIDEO_META = {
   fileUrl: '/assets/aistudio/cierre-t2307/reportaje_cierre_t2307_2026-12-17.mp4',
@@ -1725,7 +1756,7 @@ export function loadCierreT2307State(): CierreT2307State {
         )
       : [];
 
-    if (parsed.version === 1 || parsed.version === 2 || parsed.version === 3) {
+    if (parsed.version === 1 || parsed.version === 2 || parsed.version === 3 || parsed.version === 4) {
       let workingMinuta: MinutaData = parsed.minuta ? { ...base.minuta, ...parsed.minuta } : base.minuta;
       let workingChecklist: DeliveryChecklistItem[] =
         Array.isArray(parsed.checklist) && parsed.checklist.length === base.checklist.length

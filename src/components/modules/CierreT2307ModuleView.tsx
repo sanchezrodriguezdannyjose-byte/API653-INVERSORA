@@ -9,6 +9,7 @@ import {
   FileText,
   Film,
   Loader2,
+  PenTool,
   Play,
   Plus,
   Printer,
@@ -49,7 +50,9 @@ import {
   formatDateSlash,
   formatNumVe,
   formatSecondsMmSs,
+  formatSignatureTimestamp,
   loadCierreT2307State,
+  normalizeSignerName,
   saveCierreT2307State,
 } from '../../data/cierreT2307Data';
 import {
@@ -63,8 +66,14 @@ import {
   exportInformeDrenajeT2307Docx,
   exportMinutaCierreT2307Docx,
 } from '../../utils/cierreT2307DocxExport';
-import { ControlledDocHeader, ControlledSignatureStrip } from '../ControlledDocHeader';
+import {
+  ControlledDocHeader,
+  ControlledSignatureItem,
+  ControlledSignatureStrip,
+} from '../ControlledDocHeader';
 import { DrainHeightSchematicSvg } from '../DrainHeightSchematicSvg';
+import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
+import type { DigitalSignatureRecord, MinutaAttendee } from '../../data/cierreT2307Data';
 
 type ActiveTab = 'minuta' | 'checklist' | 'drenaje' | 'reportaje';
 
@@ -182,6 +191,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   const [uploadingGroup, setUploadingGroup] = useState<ChecklistPhotoGroup | null>(null);
   const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
   const [storageFullWarning, setStorageFullWarning] = useState(false);
+  const [signatureTarget, setSignatureTarget] = useState<SignatureModalTarget | null>(null);
 
   // Video reportage state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -220,19 +230,24 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
     };
   }, [activeTab, stopSpeech]);
 
-  // Close modals on Escape key
+  // Close modals on Escape key (only top-most modal closes)
   useEffect(() => {
     if (!lightboxPhoto && !activeClipModal && !showChecklistPreview) return;
+    if (signatureTarget) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
-        setLightboxPhoto(null);
-        setActiveClipModal(null);
-        setShowChecklistPreview(false);
+        if (lightboxPhoto) {
+          setLightboxPhoto(null);
+        } else if (activeClipModal) {
+          setActiveClipModal(null);
+        } else if (showChecklistPreview) {
+          setShowChecklistPreview(false);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lightboxPhoto, activeClipModal, showChecklistPreview]);
+  }, [lightboxPhoto, activeClipModal, showChecklistPreview, signatureTarget]);
 
   const updateState = useCallback((updater: (prev: CierreT2307State) => CierreT2307State) => {
     setState((prev) => ({
@@ -469,6 +484,141 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       }));
     },
     [updateState]
+  );
+
+  const countMatchingSignerSlots = useCallback(
+    (kind: 'attendee' | 'approval', id: string, name: string): number => {
+      const targetNorm = normalizeSignerName(name);
+      if (!targetNorm) return 0;
+      let count = 0;
+      for (const att of state.minuta.attendees) {
+        if (kind === 'attendee' && att.id === id) continue;
+        if (normalizeSignerName(att.name) === targetNorm) count += 1;
+      }
+      for (const sig of state.minuta.signatures) {
+        if (kind === 'approval' && sig.id === id) continue;
+        if (normalizeSignerName(sig.name) === targetNorm) count += 1;
+      }
+      return count;
+    },
+    [state.minuta.attendees, state.minuta.signatures]
+  );
+
+  const openAttendeeSignature = useCallback(
+    (att: MinutaAttendee) => {
+      setSignatureTarget({
+        kind: 'attendee',
+        id: att.id,
+        label: 'Asistencia — Minuta de Cierre',
+        name: att.name,
+        role: att.role,
+        organization: att.organization,
+        contextTitle: 'Firma de Participante (Minuta T-23-07)',
+        existing: att.signature,
+        matchingCount: countMatchingSignerSlots('attendee', att.id, att.name),
+      });
+    },
+    [countMatchingSignerSlots]
+  );
+
+  const openApprovalSignature = useCallback(
+    (slot: ControlledSignatureItem, _index: number, contextTitle: string) => {
+      const fullSlot =
+        state.minuta.signatures.find((s) => s.id === slot.id) ?? state.minuta.signatures[_index];
+      if (!fullSlot) return;
+      setSignatureTarget({
+        kind: 'approval',
+        id: fullSlot.id,
+        label: fullSlot.label,
+        name: fullSlot.name,
+        role: fullSlot.role,
+        organization: fullSlot.organization,
+        contextTitle,
+        existing: fullSlot.signature,
+        matchingCount: countMatchingSignerSlots('approval', fullSlot.id, fullSlot.name),
+      });
+    },
+    [countMatchingSignerSlots, state.minuta.signatures]
+  );
+
+  const handleSaveSignature = useCallback(
+    (record: DigitalSignatureRecord, syncMatchingName: boolean) => {
+      if (!signatureTarget) return;
+      const targetNorm = normalizeSignerName(signatureTarget.name);
+      const shouldSync = syncMatchingName && Boolean(targetNorm);
+      updateState((prev) => ({
+        ...prev,
+        minuta: {
+          ...prev.minuta,
+          attendees: prev.minuta.attendees.map((att) => {
+            const direct = signatureTarget.kind === 'attendee' && att.id === signatureTarget.id;
+            const synced = shouldSync && normalizeSignerName(att.name) === targetNorm;
+            return direct || synced ? { ...att, signature: record } : att;
+          }),
+          signatures: prev.minuta.signatures.map((sig) => {
+            const direct = signatureTarget.kind === 'approval' && sig.id === signatureTarget.id;
+            const synced = shouldSync && normalizeSignerName(sig.name) === targetNorm;
+            return direct || synced ? { ...sig, signature: record } : sig;
+          }),
+        },
+      }));
+      setSignatureTarget(null);
+    },
+    [signatureTarget, updateState]
+  );
+
+  const handleClearSignatureTarget = useCallback(
+    (syncMatchingName: boolean) => {
+      if (!signatureTarget) return;
+      const targetNorm = normalizeSignerName(signatureTarget.name);
+      const shouldSync = syncMatchingName && Boolean(targetNorm);
+      updateState((prev) => ({
+        ...prev,
+        minuta: {
+          ...prev.minuta,
+          attendees: prev.minuta.attendees.map((att) => {
+            const direct = signatureTarget.kind === 'attendee' && att.id === signatureTarget.id;
+            const synced = shouldSync && normalizeSignerName(att.name) === targetNorm;
+            return direct || synced ? { ...att, signature: undefined } : att;
+          }),
+          signatures: prev.minuta.signatures.map((sig) => {
+            const direct = signatureTarget.kind === 'approval' && sig.id === signatureTarget.id;
+            const synced = shouldSync && normalizeSignerName(sig.name) === targetNorm;
+            return direct || synced ? { ...sig, signature: undefined } : sig;
+          }),
+        },
+      }));
+      setSignatureTarget(null);
+    },
+    [signatureTarget, updateState]
+  );
+
+  const handleQuickClearApproval = useCallback(
+    (slot: ControlledSignatureItem, index: number) => {
+      const fullSlot =
+        state.minuta.signatures.find((s) => s.id === slot.id) ?? state.minuta.signatures[index];
+      if (!fullSlot) return;
+      updateState((prev) => ({
+        ...prev,
+        minuta: {
+          ...prev.minuta,
+          signatures: prev.minuta.signatures.map((s) =>
+            s.id === fullSlot.id ? { ...s, signature: undefined } : s
+          ),
+        },
+      }));
+    },
+    [state.minuta.signatures, updateState]
+  );
+
+  const attendeeSignedCount = useMemo(
+    () => state.minuta.attendees.filter((a) => Boolean(a.signature?.dataUrl)).length,
+    [state.minuta.attendees]
+  );
+
+  const approvalSignedCount = useMemo(
+    () => state.minuta.signatures.filter((s) => Boolean(s.signature?.dataUrl)).length,
+    [state.minuta.signatures]
   );
 
   const reportageUrl = withBaseUrl(REPORTAJE_VIDEO_META.fileUrl);
@@ -951,34 +1101,54 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
           {/* 2. PARTICIPANTES Y REPRESENTACIÓN */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
-                2. PARTICIPANTES Y REPRESENTACIÓN
-              </h4>
-              <button
-                type="button"
-                onClick={() =>
-                  updateState((s) => ({
-                    ...s,
-                    minuta: {
-                      ...s.minuta,
-                      attendees: [
-                        ...s.minuta.attendees,
-                        {
-                          id: `att-${Date.now()}`,
-                          name: '',
-                          role: '',
-                          organization: '',
-                          attendance: 'Presencial',
-                        },
-                      ],
-                    },
-                  }))
-                }
-                className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 print:hidden"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Agregar participante
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                  2. PARTICIPANTES Y REPRESENTACIÓN
+                </h4>
+                <span className="text-[11px] font-semibold text-slate-500 print:hidden">
+                  · {attendeeSignedCount}/{state.minuta.attendees.length} firmas registradas
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextPending =
+                      state.minuta.attendees.find((a) => !a.signature?.dataUrl) ??
+                      state.minuta.attendees[0];
+                    if (nextPending) openAttendeeSignature(nextPending);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-[#0F375F]/40 bg-sky-50/70 px-2.5 py-1 text-[11px] font-semibold text-[#0F375F] hover:bg-sky-100"
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  Firmar en pantalla
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateState((s) => ({
+                      ...s,
+                      minuta: {
+                        ...s.minuta,
+                        attendees: [
+                          ...s.minuta.attendees,
+                          {
+                            id: `att-${Date.now()}`,
+                            name: '',
+                            role: '',
+                            organization: '',
+                            attendance: 'Presencial',
+                          },
+                        ],
+                      },
+                    }))
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Agregar participante
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto rounded border border-slate-300">
               <table className="w-full min-w-[640px] border-collapse text-left text-xs">
@@ -1054,10 +1224,57 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                         />
                       </td>
                       <td
-                        className="border-r border-slate-200 px-4 pb-2.5 pt-1 align-bottom print:border-r-0"
+                        className="relative border-r border-slate-200 px-2.5 pb-1.5 pt-1 align-bottom print:border-r-0"
                         aria-label={`Espacio para firma de ${att.name || 'participante'}`}
                       >
-                        <div className="min-h-[42px] w-full border-b border-slate-400" />
+                        {att.signature?.dataUrl ? (
+                          <div className="relative flex min-h-[46px] flex-col justify-end border-b border-slate-400 pb-0.5">
+                            <button
+                              type="button"
+                              title="Ver o actualizar firma"
+                              onClick={() => openAttendeeSignature(att)}
+                              className="flex h-10 w-full cursor-pointer items-center justify-center rounded transition-colors hover:bg-sky-50/70 print:pointer-events-none"
+                            >
+                              <img
+                                src={att.signature.dataUrl}
+                                alt={`Firma de ${att.name || 'participante'}`}
+                                className="max-h-9 max-w-[92%] object-contain mix-blend-multiply"
+                              />
+                            </button>
+                            <span className="text-center font-mono text-[8.5px] leading-none text-emerald-700 print:text-slate-500">
+                              {formatSignatureTimestamp(att.signature.signedAt)}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Borrar firma de ${att.name || 'participante'}`}
+                              onClick={() =>
+                                updateState((s) => ({
+                                  ...s,
+                                  minuta: {
+                                    ...s.minuta,
+                                    attendees: s.minuta.attendees.map((a) =>
+                                      a.id === att.id ? { ...a, signature: undefined } : a
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="absolute right-0 top-0 cursor-pointer rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 print:hidden"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openAttendeeSignature(att)}
+                            className="group flex min-h-[44px] w-full cursor-pointer items-end justify-center border-b border-slate-400 pb-1.5 transition-colors hover:border-[#0F375F] hover:bg-sky-50/50 print:pointer-events-none print:hover:bg-transparent"
+                          >
+                            <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-semibold text-slate-500 group-hover:text-[#0F375F] print:hidden">
+                              <PenTool className="h-3 w-3" />
+                              Firmar aquí
+                            </span>
+                          </button>
+                        )}
                       </td>
                       <td className="p-1.5 text-center print:hidden">
                         <button
@@ -1437,10 +1654,21 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
 
           {/* 8. CONTROL DE APROBACIÓN Y FIRMAS */}
           <div className="space-y-3">
-            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              8. CONTROL DE APROBACIÓN Y FIRMAS
-            </h4>
-            <ControlledSignatureStrip signatures={state.minuta.signatures} />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                8. CONTROL DE APROBACIÓN Y FIRMAS
+              </h4>
+              <span className="text-[11px] font-semibold text-slate-500 print:hidden">
+                {approvalSignedCount}/{state.minuta.signatures.length} firmas registradas · Toque cada recuadro para firmar
+              </span>
+            </div>
+            <ControlledSignatureStrip
+              signatures={state.minuta.signatures}
+              onSignClick={(slot, idx) =>
+                openApprovalSignature(slot, idx, 'Aprobación — Minuta de Cierre T-23-07')
+              }
+              onClearClick={handleQuickClearApproval}
+            />
           </div>
         </section>
       )}
@@ -1999,10 +2227,21 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
 
           {/* 6. CONTROL DE APROBACIÓN Y FIRMAS */}
           <div className="space-y-3">
-            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              6. CONTROL DE APROBACIÓN Y FIRMAS
-            </h4>
-            <ControlledSignatureStrip signatures={state.minuta.signatures} />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                6. CONTROL DE APROBACIÓN Y FIRMAS
+              </h4>
+              <span className="text-[11px] font-semibold text-slate-500 print:hidden">
+                {approvalSignedCount}/{state.minuta.signatures.length} firmas registradas · Toque cada recuadro para firmar
+              </span>
+            </div>
+            <ControlledSignatureStrip
+              signatures={state.minuta.signatures}
+              onSignClick={(slot, idx) =>
+                openApprovalSignature(slot, idx, 'Aprobación — Checklist de Entrega T-23-07')
+              }
+              onClearClick={handleQuickClearApproval}
+            />
           </div>
         </section>
       )}
@@ -2433,10 +2672,21 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
 
           {/* 9. CONTROL DE APROBACIÓN Y FIRMAS */}
           <div className="space-y-3">
-            <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              9. CONTROL DE APROBACIÓN Y FIRMAS
-            </h4>
-            <ControlledSignatureStrip signatures={state.minuta.signatures} />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                9. CONTROL DE APROBACIÓN Y FIRMAS
+              </h4>
+              <span className="text-[11px] font-semibold text-slate-500 print:hidden">
+                {approvalSignedCount}/{state.minuta.signatures.length} firmas registradas
+              </span>
+            </div>
+            <ControlledSignatureStrip
+              signatures={state.minuta.signatures}
+              onSignClick={(slot, idx) =>
+                openApprovalSignature(slot, idx, 'Aprobación — Informe Técnico T-23-07')
+              }
+              onClearClick={handleQuickClearApproval}
+            />
           </div>
         </section>
       )}
@@ -2723,6 +2973,25 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => {
+                    const pending =
+                      state.minuta.signatures.find((s) => !s.signature?.dataUrl) ??
+                      state.minuta.signatures[0];
+                    if (pending) {
+                      openApprovalSignature(
+                        pending,
+                        state.minuta.signatures.indexOf(pending),
+                        'Aprobación — Checklist de Entrega T-23-07'
+                      );
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-[#0F375F]/40 bg-sky-50 text-[#0F375F] hover:bg-sky-100 cursor-pointer whitespace-nowrap"
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  Firmar ({approvalSignedCount}/{state.minuta.signatures.length})
+                </button>
+                <button
+                  type="button"
                   disabled={exportingDocx}
                   onClick={() => void handleExportChecklistDocx()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-[#0F3D56]/30 bg-white text-[#0F3D56] hover:bg-sky-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
@@ -2958,7 +3227,14 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               </div>
 
               <div className="pt-2">
-                <ControlledSignatureStrip signatures={state.minuta.signatures} compact />
+                <ControlledSignatureStrip
+                  signatures={state.minuta.signatures}
+                  compact
+                  onSignClick={(slot, idx) =>
+                    openApprovalSignature(slot, idx, 'Aprobación — Checklist de Entrega T-23-07')
+                  }
+                  onClearClick={handleQuickClearApproval}
+                />
               </div>
             </div>
           </div>
@@ -3070,6 +3346,16 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
           </div>
         </div>
       )}
+
+      {/* ================================================================= */}
+      {/* MODAL: INTERACTIVE DIGITAL SIGNATURE PAD                          */}
+      {/* ================================================================= */}
+      <SignaturePadModal
+        target={signatureTarget}
+        onClose={() => setSignatureTarget(null)}
+        onSave={handleSaveSignature}
+        onClear={handleClearSignatureTarget}
+      />
     </div>
   );
 }

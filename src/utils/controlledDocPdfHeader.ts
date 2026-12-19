@@ -45,6 +45,10 @@ export interface ControlledSignatureSlot {
   name: string;
   role: string;
   organization: string;
+  signatureDataUrl?: string;
+  signatureWidth?: number;
+  signatureHeight?: number;
+  signatureSignedAt?: string;
 }
 
 const SLATE_900: [number, number, number] = [15, 23, 42];
@@ -439,7 +443,7 @@ export function drawControlledSignatureStrip(
   const visible = slots.slice(0, 4);
   const cols = Math.max(1, visible.length);
   const colW = usableW / cols;
-  const boxH = opts?.boxH ?? 31;
+  const boxH = opts?.boxH ?? 34;
 
   doc.setFillColor(...BG_SOFT);
   doc.setDrawColor(...BORDER);
@@ -458,29 +462,59 @@ export function drawControlledSignatureStrip(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.6);
     doc.setTextColor(...SLATE_600);
-    doc.text(cleanControlledText(slot.label), cx, y + 5.2, { align: 'center', maxWidth: colW - 4 });
+    doc.text(cleanControlledText(slot.label), cx, y + 4.9, { align: 'center', maxWidth: colW - 4 });
 
     doc.setDrawColor(...SLATE_400);
     doc.setLineWidth(0.3);
-    const lineY = y + Math.max(14, boxH - 13.5);
+    const hasSig = Boolean(slot.signatureDataUrl);
+    const lineY = y + Math.max(16, boxH - (hasSig ? 14.5 : 13.5));
+
+    if (slot.signatureDataUrl && slot.signatureWidth && slot.signatureHeight) {
+      try {
+        const availW = colW - 10;
+        const availH = Math.max(8, lineY - (y + 6.4));
+        const ratio = slot.signatureWidth / Math.max(1, slot.signatureHeight);
+        let drawW = availW;
+        let drawH = availW / ratio;
+        if (drawH > availH) {
+          drawH = availH;
+          drawW = availH * ratio;
+        }
+        const ix = cx - drawW / 2;
+        const iy = lineY - drawH - 0.8;
+        doc.addImage(slot.signatureDataUrl, 'PNG', ix, iy, drawW, drawH);
+      } catch {
+        // Ignore malformed signature image cleanly
+      }
+    }
+
     doc.line(sx + 6, lineY, sx + colW - 6, lineY);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.4);
     doc.setTextColor(...SLATE_900);
-    doc.text(cleanControlledText(slot.name), cx, lineY + 3.8, { align: 'center', maxWidth: colW - 4 });
+    doc.text(cleanControlledText(slot.name), cx, lineY + 3.6, { align: 'center', maxWidth: colW - 4 });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.3);
+    doc.setFontSize(6.2);
     doc.setTextColor(...SLATE_600);
-    doc.text(cleanControlledText(slot.role), cx, lineY + 7.2, { align: 'center', maxWidth: colW - 4 });
+    doc.text(cleanControlledText(slot.role), cx, lineY + 6.9, { align: 'center', maxWidth: colW - 4 });
 
-    doc.setFontSize(5.9);
+    doc.setFontSize(5.8);
     doc.setTextColor(...SLATE_500);
-    doc.text(cleanControlledText(slot.organization), cx, lineY + 10.3, {
+    doc.text(cleanControlledText(slot.organization), cx, lineY + 9.9, {
       align: 'center',
       maxWidth: colW - 4,
     });
+
+    if (slot.signatureSignedAt) {
+      doc.setFontSize(5.2);
+      doc.setTextColor(71, 85, 105);
+      doc.text(cleanControlledText(`Firmado: ${slot.signatureSignedAt}`), cx, lineY + 12.6, {
+        align: 'center',
+        maxWidth: colW - 4,
+      });
+    }
   });
 
   return y + boxH;
