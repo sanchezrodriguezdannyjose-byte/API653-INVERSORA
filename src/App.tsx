@@ -82,13 +82,8 @@ import {
 import type { PdfDocTab } from './components/PdfDocsModal';
 import { TankCircularProgress } from './components/TankCircularProgress';
 import { ModuleWindow } from './components/ModuleWindow';
-import { HorizonProgressTelemetryPanel } from './components/HorizonProgressTelemetryPanel';
-import { ExpiringOrdersAlertsPanel } from './components/ExpiringOrdersAlertsPanel';
 import { OfficialLogo } from './components/OfficialLogo';
-import {
-  ExecutiveSystemHealthDashboard,
-  QuickNavModuleItem,
-} from './components/ExecutiveSystemHealthDashboard';
+import type { QuickNavModuleItem } from './components/ExecutiveSystemHealthDashboard';
 import {
   getTodayLocalYmd,
   loadBudgetRates,
@@ -256,6 +251,21 @@ const HIDDEN_EXTRA_TILES_STORAGE_KEY = 'sgm_api653_hidden_extra_tiles_v1';
 const PROGRAM_START_STORAGE_KEY = 'sgm_api653_program_start_v1';
 
 // Lazy-loaded heavy modules & modals to prevent initial HTTP request burst
+const ExecutiveSystemHealthDashboard = lazy(() =>
+  import('./components/ExecutiveSystemHealthDashboard').then((m) => ({
+    default: m.ExecutiveSystemHealthDashboard,
+  }))
+);
+const ExpiringOrdersAlertsPanel = lazy(() =>
+  import('./components/ExpiringOrdersAlertsPanel').then((m) => ({
+    default: m.ExpiringOrdersAlertsPanel,
+  }))
+);
+const HorizonProgressTelemetryPanel = lazy(() =>
+  import('./components/HorizonProgressTelemetryPanel').then((m) => ({
+    default: m.HorizonProgressTelemetryPanel,
+  }))
+);
 const OrderDetailModal = lazy(() =>
   import('./components/OrderDetailModal').then((m) => ({ default: m.OrderDetailModal }))
 );

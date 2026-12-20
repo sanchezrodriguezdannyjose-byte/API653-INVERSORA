@@ -59,7 +59,7 @@ import {
   BrochureProfileConfig,
   BrochureTextOverrideMap,
   DEFAULT_BROCHURE_PROFILE,
-} from './brochureDataAndStorage';
+} from './brochureDefaults';
 import {
   DailyConsumptionLogEntry,
   MaterialReceiptScanRecord,

@@ -52,7 +52,7 @@ import {
   loadBrochureTextOverrides,
   saveBrochureProfile,
   saveBrochureTextOverrides,
-} from '../utils/brochureDataAndStorage';
+} from '../utils/brochureDefaults';
 import {
   SgmStoreKey,
   emitCloudStoreUpdated,
