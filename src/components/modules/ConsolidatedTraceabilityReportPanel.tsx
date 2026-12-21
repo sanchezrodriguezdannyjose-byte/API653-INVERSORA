@@ -32,6 +32,19 @@ import {
 import { DigitalSignatureRecord, normalizeSignerName } from '../../data/cierreT2307Data';
 import { ControlledDocHeader, ControlledSignatureStrip } from '../ControlledDocHeader';
 import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
+import {
+  RemoteSignShareModal,
+  RemoteSignShareTarget,
+  RemoteSignaturesBar,
+} from '../RemoteSignShareModal';
+import {
+  RemoteSignatureDocRecord,
+  clearRemoteSignSlotFromUrl,
+  readRemoteSignDeepLink,
+  remoteDocToDigitalSignature,
+  sanitizeRemoteKey,
+  useRemoteDocumentSignatures,
+} from '../../utils/remoteSignatureSync';
 
 interface ConsolidatedTraceabilityReportPanelProps {
   reports: CorrectiveMaintenanceReportRecord[];
@@ -66,6 +79,10 @@ export function ConsolidatedTraceabilityReportPanel({
   const [busyDocx, setBusyDocx] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [signatureTarget, setSignatureTarget] = useState<SignatureModalTarget | null>(null);
+  const [shareTarget, setShareTarget] = useState<RemoteSignShareTarget | null>(null);
+
+  const TRACE_DOC_KEY = 'consolidated_traceability';
+  const TRACE_DOC_TITLE = 'Reporte Consolidado de Trazabilidad';
 
   const data = useMemo(
     () => buildConsolidatedTraceabilityData(reports, assetFilter, dateFrom || undefined, dateTo || undefined),
@@ -86,6 +103,60 @@ export function ConsolidatedTraceabilityReportPanel({
     setMeta(next);
     saveTraceabilityMeta(next);
   }, []);
+
+  const applyIncomingRemoteSigs = useCallback(
+    (bySlot: Record<string, RemoteSignatureDocRecord>) => {
+      if (Object.keys(bySlot).length === 0) return;
+      setMeta((prev) => {
+        let changed = false;
+        const nextSignatures = prev.signatures.map((sig) => {
+          const remote = bySlot[sanitizeRemoteKey(sig.id, 80)];
+          if (!remote) return sig;
+          const localTime = sig.signature?.signedAt ? Date.parse(sig.signature.signedAt) : 0;
+          const remoteTime = Date.parse(remote.signedAtIso || '') || 0;
+          if (!sig.signature || remoteTime >= localTime) {
+            if (sig.signature?.dataUrl !== remote.dataUrl || sig.signature?.signedAt !== remote.signedAtIso) {
+              changed = true;
+              return { ...sig, signature: remoteDocToDigitalSignature(remote) };
+            }
+          }
+          return sig;
+        });
+        if (!changed) return prev;
+        const next = { ...prev, signatures: nextSignatures };
+        saveTraceabilityMeta(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const remoteSigs = useRemoteDocumentSignatures(TRACE_DOC_KEY, applyIncomingRemoteSigs);
+
+  const remoteSyncedIds = useMemo<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    Object.keys(remoteSigs.remoteBySlot).forEach((k) => {
+      map[k] = true;
+    });
+    return map;
+  }, [remoteSigs.remoteBySlot]);
+
+  const localPendingSignatures = useMemo(
+    () =>
+      meta.signatures
+        .filter((s) => s.signature?.dataUrl && !remoteSigs.remoteBySlot[sanitizeRemoteKey(s.id, 80)])
+        .map((s) => ({
+          docTitle: TRACE_DOC_TITLE,
+          slotKey: sanitizeRemoteKey(s.id, 80),
+          slotKind: 'approval' as const,
+          slotLabel: s.label,
+          signerName: s.name,
+          signerRole: s.role,
+          signerOrg: s.organization,
+          record: s.signature!,
+        })),
+    [meta.signatures, remoteSigs.remoteBySlot]
+  );
 
   useEffect(() => {
     if (!feedbackMsg) return;
@@ -118,6 +189,23 @@ export function ConsolidatedTraceabilityReportPanel({
     (sigRecord: DigitalSignatureRecord, syncMatchingName: boolean) => {
       if (!signatureTarget) return;
       const targetNorm = normalizeSignerName(signatureTarget.name);
+      const toUpload = meta.signatures
+        .filter((s) => {
+          const exact = s.id === signatureTarget.id;
+          const match = syncMatchingName && targetNorm && normalizeSignerName(s.name) === targetNorm;
+          return exact || match;
+        })
+        .map((s) => ({
+          docTitle: TRACE_DOC_TITLE,
+          slotKey: sanitizeRemoteKey(s.id, 80),
+          slotKind: 'approval' as const,
+          slotLabel: s.label,
+          signerName: s.name,
+          signerRole: s.role,
+          signerOrg: s.organization,
+          record: sigRecord,
+        }));
+
       persistMeta({
         ...meta,
         signatures: meta.signatures.map((s) => {
@@ -126,16 +214,31 @@ export function ConsolidatedTraceabilityReportPanel({
           return exact || match ? { ...s, signature: sigRecord } : s;
         }),
       });
+      if (remoteSigs.canWriteCloud && toUpload.length > 0) {
+        void remoteSigs.syncBatchToCloud(toUpload);
+      }
       setSignatureTarget(null);
-      setFeedbackMsg(`Firma digital registrada para ${signatureTarget.name}.`);
+      setFeedbackMsg(
+        remoteSigs.canWriteCloud
+          ? `Firma digital registrada y sincronizada para ${signatureTarget.name}.`
+          : `Firma digital registrada para ${signatureTarget.name}.`
+      );
     },
-    [meta, persistMeta, signatureTarget]
+    [meta, persistMeta, remoteSigs, signatureTarget]
   );
 
   const handleClearSignature = useCallback(
     (syncMatchingName: boolean) => {
       if (!signatureTarget) return;
       const targetNorm = normalizeSignerName(signatureTarget.name);
+      const toDelete = meta.signatures
+        .filter((s) => {
+          const exact = s.id === signatureTarget.id;
+          const match = syncMatchingName && targetNorm && normalizeSignerName(s.name) === targetNorm;
+          return exact || match;
+        })
+        .map((s) => sanitizeRemoteKey(s.id, 80));
+
       persistMeta({
         ...meta,
         signatures: meta.signatures.map((s) => {
@@ -144,11 +247,22 @@ export function ConsolidatedTraceabilityReportPanel({
           return exact || match ? { ...s, signature: undefined } : s;
         }),
       });
+      if (remoteSigs.canWriteCloud) {
+        toDelete.forEach((slotKey) => void remoteSigs.removeSignatureFromCloud(slotKey));
+      }
       setSignatureTarget(null);
       setFeedbackMsg('Firma eliminada.');
     },
-    [meta, persistMeta, signatureTarget]
+    [meta, persistMeta, remoteSigs, signatureTarget]
   );
+
+  useEffect(() => {
+    const link = readRemoteSignDeepLink();
+    if (!link || link.docKey !== TRACE_DOC_KEY || !link.slotKey) return;
+    clearRemoteSignSlotFromUrl();
+    const slot = meta.signatures.find((s) => sanitizeRemoteKey(s.id, 80) === link.slotKey);
+    if (slot) openSignSlot(slot.id);
+  }, [meta.signatures, openSignSlot]);
 
   const handleExportPdf = () => {
     try {
@@ -655,13 +769,36 @@ export function ConsolidatedTraceabilityReportPanel({
         </div>
 
         {/* Section 5: Approval Signatures Strip */}
-        <div>
-          <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+        <div className="space-y-2.5">
+          <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
             5. Control de Aprobación y Firmas
           </h3>
+          <RemoteSignaturesBar
+            cloudActive={remoteSigs.cloudActive}
+            canWriteCloud={remoteSigs.canWriteCloud}
+            isLoading={remoteSigs.isLoading}
+            isSyncing={remoteSigs.isSyncing}
+            lastError={remoteSigs.lastError}
+            remoteCount={Object.keys(remoteSigs.remoteBySlot).length}
+            localPendingCount={localPendingSignatures.length}
+            onShareDocument={() =>
+              setShareTarget({ docKey: TRACE_DOC_KEY, docTitle: TRACE_DOC_TITLE })
+            }
+            onUploadLocalPending={() => void remoteSigs.syncBatchToCloud(localPendingSignatures)}
+          />
           <ControlledSignatureStrip
             signatures={meta.signatures}
+            remoteSyncedIds={remoteSyncedIds}
             onSignClick={(slot) => slot.id && openSignSlot(slot.id)}
+            onShareClick={(slot) =>
+              setShareTarget({
+                docKey: TRACE_DOC_KEY,
+                docTitle: TRACE_DOC_TITLE,
+                slotKey: slot.id,
+                slotLabel: slot.label,
+                signerName: slot.name,
+              })
+            }
             onClearClick={(slot) => {
               if (!slot.id) return;
               persistMeta({
@@ -670,6 +807,9 @@ export function ConsolidatedTraceabilityReportPanel({
                   s.id === slot.id ? { ...s, signature: undefined } : s
                 ),
               });
+              if (remoteSigs.canWriteCloud) {
+                void remoteSigs.removeSignatureFromCloud(sanitizeRemoteKey(slot.id, 80));
+              }
             }}
           />
         </div>
@@ -681,6 +821,8 @@ export function ConsolidatedTraceabilityReportPanel({
         onSave={handleSaveSignature}
         onClear={handleClearSignature}
       />
+
+      <RemoteSignShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
     </div>
   );
 }

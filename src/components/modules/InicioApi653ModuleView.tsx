@@ -15,6 +15,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -48,6 +49,19 @@ import { exportInicioDocx, exportInicioPdf } from '../../utils/inicioApi653Expor
 import { formatControlledDateSlash } from '../../utils/controlledDocPdfHeader';
 import { ControlledDocHeader, ControlledSignatureStrip } from '../ControlledDocHeader';
 import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
+import {
+  RemoteSignShareModal,
+  RemoteSignShareTarget,
+  RemoteSignaturesBar,
+} from '../RemoteSignShareModal';
+import {
+  RemoteSignatureDocRecord,
+  clearRemoteSignSlotFromUrl,
+  readRemoteSignDeepLink,
+  remoteDocToDigitalSignature,
+  sanitizeRemoteKey,
+  useRemoteDocumentSignatures,
+} from '../../utils/remoteSignatureSync';
 
 type InicioTabId = 'resumen' | 'order' | 'minuta' | 'checklist' | 'report';
 
@@ -137,13 +151,17 @@ export function InicioApi653ModuleView({
   const [checklistPreviewOpen, setChecklistPreviewOpen] = useState(false);
   const [busyExport, setBusyExport] = useState<string | null>(null);
   const [signatureTarget, setSignatureTarget] = useState<SignatureModalTarget | null>(null);
+  const [shareTarget, setShareTarget] = useState<RemoteSignShareTarget | null>(null);
   const [pendingPhotoGroup, setPendingPhotoGroup] = useState<InicioChecklistGroupId | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const deepLinkHandledRef = useRef(false);
 
   const rec: InicioTankRecord = store.tanks[selectedTankId];
   const tankMeta = TANK_INFO[selectedTankId];
   const readiness = useMemo(() => computeInicioReadiness(rec), [rec]);
   const issueDateSlash = formatControlledDateSlash(rec.issueDateYmd);
+  const inicioDocKey = `inicio_api653_${sanitizeRemoteKey(selectedTankId, 24)}`;
+  const inicioDocTitle = `Inicio API 653 — ${tankMeta.displayCode}`;
 
   const persistStore = useCallback((next: InicioApi653Store) => {
     setStore(next);
@@ -173,6 +191,115 @@ export function InicioApi653ModuleView({
     },
     [selectedTankId]
   );
+
+  const applyIncomingRemoteSigs = useCallback(
+    (bySlot: Record<string, RemoteSignatureDocRecord>) => {
+      if (Object.keys(bySlot).length === 0) return;
+      setStore((prevStore) => {
+        const current = prevStore.tanks[selectedTankId];
+        if (!current) return prevStore;
+        let changed = false;
+
+        const nextAttendees = current.minuta.attendees.map((att) => {
+          const remote = bySlot[sanitizeRemoteKey(att.id, 80)];
+          if (!remote) return att;
+          const localTime = att.signature?.signedAt ? Date.parse(att.signature.signedAt) : 0;
+          const remoteTime = Date.parse(remote.signedAtIso || '') || 0;
+          if (!att.signature || remoteTime >= localTime) {
+            if (att.signature?.dataUrl !== remote.dataUrl || att.signature?.signedAt !== remote.signedAtIso) {
+              changed = true;
+              return { ...att, signature: remoteDocToDigitalSignature(remote) };
+            }
+          }
+          return att;
+        });
+
+        const nextSignatures = current.signatures.map((sig) => {
+          const remote = bySlot[sanitizeRemoteKey(sig.id, 80)];
+          if (!remote) return sig;
+          const localTime = sig.signature?.signedAt ? Date.parse(sig.signature.signedAt) : 0;
+          const remoteTime = Date.parse(remote.signedAtIso || '') || 0;
+          if (!sig.signature || remoteTime >= localTime) {
+            if (sig.signature?.dataUrl !== remote.dataUrl || sig.signature?.signedAt !== remote.signedAtIso) {
+              changed = true;
+              return { ...sig, signature: remoteDocToDigitalSignature(remote) };
+            }
+          }
+          return sig;
+        });
+
+        if (!changed) return prevStore;
+        const nextStore: InicioApi653Store = {
+          ...prevStore,
+          tanks: {
+            ...prevStore.tanks,
+            [selectedTankId]: {
+              ...current,
+              minuta: { ...current.minuta, attendees: nextAttendees },
+              signatures: nextSignatures,
+            },
+          },
+        };
+        saveInicioApi653Store(nextStore);
+        return nextStore;
+      });
+    },
+    [selectedTankId]
+  );
+
+  const remoteSigs = useRemoteDocumentSignatures(inicioDocKey, applyIncomingRemoteSigs);
+
+  const remoteSyncedIds = useMemo<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    Object.keys(remoteSigs.remoteBySlot).forEach((k) => {
+      map[k] = true;
+    });
+    return map;
+  }, [remoteSigs.remoteBySlot]);
+
+  const localPendingSignatures = useMemo(() => {
+    const items: Array<{
+      docTitle: string;
+      slotKey: string;
+      slotKind: 'attendee' | 'approval';
+      slotLabel: string;
+      signerName: string;
+      signerRole: string;
+      signerOrg: string;
+      record: DigitalSignatureRecord;
+    }> = [];
+    for (const att of rec.minuta.attendees) {
+      const k = sanitizeRemoteKey(att.id, 80);
+      if (att.signature?.dataUrl && !remoteSigs.remoteBySlot[k]) {
+        items.push({
+          docTitle: inicioDocTitle,
+          slotKey: k,
+          slotKind: 'attendee',
+          slotLabel: 'Asistente',
+          signerName: att.name,
+          signerRole: att.role,
+          signerOrg: att.organization,
+          record: att.signature,
+        });
+      }
+    }
+    for (const sig of rec.signatures) {
+      const k = sanitizeRemoteKey(sig.id, 80);
+      if (sig.signature?.dataUrl && !remoteSigs.remoteBySlot[k]) {
+        items.push({
+          docTitle: inicioDocTitle,
+          slotKey: k,
+          slotKind: 'approval',
+          slotLabel: sig.label,
+          signerName: sig.name,
+          signerRole: sig.role,
+          signerOrg: sig.organization,
+          record: sig.signature,
+        });
+      }
+    }
+    return items;
+  }, [inicioDocTitle, rec.minuta.attendees, rec.signatures, remoteSigs.remoteBySlot]);
 
   const showNotice = useCallback((msg: string) => {
     setFeedbackMsg(msg);
@@ -261,6 +388,50 @@ export function InicioApi653ModuleView({
     (sigRecord: DigitalSignatureRecord, syncMatchingName: boolean) => {
       if (!signatureTarget) return;
       const targetNorm = normalizeSignerName(signatureTarget.name);
+      const toUpload: Array<{
+        docTitle: string;
+        slotKey: string;
+        slotKind: 'attendee' | 'approval';
+        slotLabel: string;
+        signerName: string;
+        signerRole: string;
+        signerOrg: string;
+        record: DigitalSignatureRecord;
+      }> = [];
+
+      rec.minuta.attendees.forEach((a) => {
+        const isExact = signatureTarget.kind === 'attendee' && a.id === signatureTarget.id;
+        const isMatch = syncMatchingName && targetNorm && normalizeSignerName(a.name) === targetNorm;
+        if (isExact || isMatch) {
+          toUpload.push({
+            docTitle: inicioDocTitle,
+            slotKey: sanitizeRemoteKey(a.id, 80),
+            slotKind: 'attendee',
+            slotLabel: 'Asistente',
+            signerName: a.name,
+            signerRole: a.role,
+            signerOrg: a.organization,
+            record: sigRecord,
+          });
+        }
+      });
+      rec.signatures.forEach((s) => {
+        const isExact = signatureTarget.kind === 'approval' && s.id === signatureTarget.id;
+        const isMatch = syncMatchingName && targetNorm && normalizeSignerName(s.name) === targetNorm;
+        if (isExact || isMatch) {
+          toUpload.push({
+            docTitle: inicioDocTitle,
+            slotKey: sanitizeRemoteKey(s.id, 80),
+            slotKind: 'approval',
+            slotLabel: s.label,
+            signerName: s.name,
+            signerRole: s.role,
+            signerOrg: s.organization,
+            record: sigRecord,
+          });
+        }
+      });
+
       updateCurrentTank((prev) => {
         const attendees = prev.minuta.attendees.map((a) => {
           const isExact = signatureTarget.kind === 'attendee' && a.id === signatureTarget.id;
@@ -278,16 +449,36 @@ export function InicioApi653ModuleView({
           signatures,
         };
       });
+      if (remoteSigs.canWriteCloud && toUpload.length > 0) {
+        void remoteSigs.syncBatchToCloud(toUpload);
+      }
       setSignatureTarget(null);
-      showNotice(`Firma digital registrada para ${signatureTarget.name}.`);
+      showNotice(
+        remoteSigs.canWriteCloud
+          ? `Firma digital registrada y sincronizada para ${signatureTarget.name}.`
+          : `Firma digital registrada para ${signatureTarget.name}.`
+      );
     },
-    [showNotice, signatureTarget, updateCurrentTank]
+    [inicioDocTitle, rec.minuta.attendees, rec.signatures, remoteSigs, showNotice, signatureTarget, updateCurrentTank]
   );
 
   const handleClearSignature = useCallback(
     (syncMatchingName: boolean) => {
       if (!signatureTarget) return;
       const targetNorm = normalizeSignerName(signatureTarget.name);
+      const toDelete: string[] = [];
+
+      rec.minuta.attendees.forEach((a) => {
+        const isExact = signatureTarget.kind === 'attendee' && a.id === signatureTarget.id;
+        const isMatch = syncMatchingName && targetNorm && normalizeSignerName(a.name) === targetNorm;
+        if (isExact || isMatch) toDelete.push(sanitizeRemoteKey(a.id, 80));
+      });
+      rec.signatures.forEach((s) => {
+        const isExact = signatureTarget.kind === 'approval' && s.id === signatureTarget.id;
+        const isMatch = syncMatchingName && targetNorm && normalizeSignerName(s.name) === targetNorm;
+        if (isExact || isMatch) toDelete.push(sanitizeRemoteKey(s.id, 80));
+      });
+
       updateCurrentTank((prev) => {
         const attendees = prev.minuta.attendees.map((a) => {
           const isExact = signatureTarget.kind === 'attendee' && a.id === signatureTarget.id;
@@ -305,10 +496,13 @@ export function InicioApi653ModuleView({
           signatures,
         };
       });
+      if (remoteSigs.canWriteCloud) {
+        toDelete.forEach((slotKey) => void remoteSigs.removeSignatureFromCloud(slotKey));
+      }
       setSignatureTarget(null);
       showNotice('Firma removida correctamente.');
     },
-    [showNotice, signatureTarget, updateCurrentTank]
+    [rec.minuta.attendees, rec.signatures, remoteSigs, showNotice, signatureTarget, updateCurrentTank]
   );
 
   const handleQuickClearApproval = useCallback(
@@ -317,10 +511,35 @@ export function InicioApi653ModuleView({
         ...prev,
         signatures: prev.signatures.map((s) => (s.id === slotId ? { ...s, signature: undefined } : s)),
       }));
+      if (remoteSigs.canWriteCloud) {
+        void remoteSigs.removeSignatureFromCloud(sanitizeRemoteKey(slotId, 80));
+      }
       showNotice('Firma de aprobación eliminada.');
     },
-    [showNotice, updateCurrentTank]
+    [remoteSigs, showNotice, updateCurrentTank]
   );
+
+  useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+    const link = readRemoteSignDeepLink();
+    if (!link || !link.docKey.startsWith('inicio_api653')) return;
+    deepLinkHandledRef.current = true;
+    if (link.tank && link.tank in store.tanks) {
+      setSelectedTankId(link.tank as TankId);
+    }
+    setActiveTab('minuta');
+    if (link.slotKey) {
+      clearRemoteSignSlotFromUrl();
+      const targetRec = link.tank && link.tank in store.tanks ? store.tanks[link.tank as TankId] : rec;
+      const att = targetRec.minuta.attendees.find((a) => sanitizeRemoteKey(a.id, 80) === link.slotKey);
+      if (att) {
+        openAttendeeSignatureModal(att.id);
+      } else {
+        const sig = targetRec.signatures.find((s) => sanitizeRemoteKey(s.id, 80) === link.slotKey);
+        if (sig) openApprovalSignatureModal(sig.id);
+      }
+    }
+  }, [openApprovalSignatureModal, openAttendeeSignatureModal, rec, store.tanks]);
 
   const activeDocType: 'order' | 'minuta' | 'checklist' | 'report' =
     activeTab === 'resumen' ? 'order' : activeTab;
@@ -1078,14 +1297,38 @@ export function InicioApi653ModuleView({
                 </table>
               </div>
 
-              <div>
-                <h4 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                   Control de Aprobación y Firmas
                 </h4>
+                <RemoteSignaturesBar
+                  cloudActive={remoteSigs.cloudActive}
+                  canWriteCloud={remoteSigs.canWriteCloud}
+                  isLoading={remoteSigs.isLoading}
+                  isSyncing={remoteSigs.isSyncing}
+                  lastError={remoteSigs.lastError}
+                  remoteCount={Object.keys(remoteSigs.remoteBySlot).length}
+                  localPendingCount={localPendingSignatures.length}
+                  onShareDocument={() =>
+                    setShareTarget({ docKey: inicioDocKey, docTitle: inicioDocTitle, tank: selectedTankId })
+                  }
+                  onUploadLocalPending={() => void remoteSigs.syncBatchToCloud(localPendingSignatures)}
+                />
                 <ControlledSignatureStrip
                   signatures={rec.signatures}
+                  remoteSyncedIds={remoteSyncedIds}
                   onSignClick={(slot) => slot.id && openApprovalSignatureModal(slot.id)}
                   onClearClick={(slot) => slot.id && handleQuickClearApproval(slot.id)}
+                  onShareClick={(slot) =>
+                    setShareTarget({
+                      docKey: inicioDocKey,
+                      docTitle: inicioDocTitle,
+                      slotKey: slot.id,
+                      slotLabel: slot.label,
+                      signerName: slot.name,
+                      tank: selectedTankId,
+                    })
+                  }
                 />
               </div>
             </div>
@@ -1311,22 +1554,42 @@ export function InicioApi653ModuleView({
                             )}
                           </td>
                           <td className="px-1 text-center print:hidden">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateCurrentTank((prev) => ({
-                                  ...prev,
-                                  minuta: {
-                                    ...prev.minuta,
-                                    attendees: prev.minuta.attendees.filter((x) => x.id !== att.id),
-                                  },
-                                }))
-                              }
-                              className="cursor-pointer rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            <div className="flex items-center justify-center gap-0.5">
+                              <button
+                                type="button"
+                                title="Enviar enlace / QR para firma remota"
+                                aria-label={`Compartir enlace de firma para ${att.name}`}
+                                onClick={() =>
+                                  setShareTarget({
+                                    docKey: inicioDocKey,
+                                    docTitle: inicioDocTitle,
+                                    slotKey: att.id,
+                                    slotLabel: 'Asistente',
+                                    signerName: att.name,
+                                    tank: selectedTankId,
+                                  })
+                                }
+                                className="cursor-pointer rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-[#0F375F]"
+                              >
+                                <Share2 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateCurrentTank((prev) => ({
+                                    ...prev,
+                                    minuta: {
+                                      ...prev.minuta,
+                                      attendees: prev.minuta.attendees.filter((x) => x.id !== att.id),
+                                    },
+                                  }))
+                                }
+                                className="cursor-pointer rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                               title="Eliminar participante"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1610,14 +1873,38 @@ export function InicioApi653ModuleView({
                 />
               </label>
 
-              <div>
-                <h4 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                   Control de Aprobación y Firmas
                 </h4>
+                <RemoteSignaturesBar
+                  cloudActive={remoteSigs.cloudActive}
+                  canWriteCloud={remoteSigs.canWriteCloud}
+                  isLoading={remoteSigs.isLoading}
+                  isSyncing={remoteSigs.isSyncing}
+                  lastError={remoteSigs.lastError}
+                  remoteCount={Object.keys(remoteSigs.remoteBySlot).length}
+                  localPendingCount={localPendingSignatures.length}
+                  onShareDocument={() =>
+                    setShareTarget({ docKey: inicioDocKey, docTitle: inicioDocTitle, tank: selectedTankId })
+                  }
+                  onUploadLocalPending={() => void remoteSigs.syncBatchToCloud(localPendingSignatures)}
+                />
                 <ControlledSignatureStrip
                   signatures={rec.signatures}
+                  remoteSyncedIds={remoteSyncedIds}
                   onSignClick={(slot) => slot.id && openApprovalSignatureModal(slot.id)}
                   onClearClick={(slot) => slot.id && handleQuickClearApproval(slot.id)}
+                  onShareClick={(slot) =>
+                    setShareTarget({
+                      docKey: inicioDocKey,
+                      docTitle: inicioDocTitle,
+                      slotKey: slot.id,
+                      slotLabel: slot.label,
+                      signerName: slot.name,
+                      tank: selectedTankId,
+                    })
+                  }
                 />
               </div>
             </div>
@@ -1876,14 +2163,38 @@ export function InicioApi653ModuleView({
                 />
               </label>
 
-              <div>
-                <h4 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                   Control de Aprobación y Firmas
                 </h4>
+                <RemoteSignaturesBar
+                  cloudActive={remoteSigs.cloudActive}
+                  canWriteCloud={remoteSigs.canWriteCloud}
+                  isLoading={remoteSigs.isLoading}
+                  isSyncing={remoteSigs.isSyncing}
+                  lastError={remoteSigs.lastError}
+                  remoteCount={Object.keys(remoteSigs.remoteBySlot).length}
+                  localPendingCount={localPendingSignatures.length}
+                  onShareDocument={() =>
+                    setShareTarget({ docKey: inicioDocKey, docTitle: inicioDocTitle, tank: selectedTankId })
+                  }
+                  onUploadLocalPending={() => void remoteSigs.syncBatchToCloud(localPendingSignatures)}
+                />
                 <ControlledSignatureStrip
                   signatures={rec.signatures}
+                  remoteSyncedIds={remoteSyncedIds}
                   onSignClick={(slot) => slot.id && openApprovalSignatureModal(slot.id)}
                   onClearClick={(slot) => slot.id && handleQuickClearApproval(slot.id)}
+                  onShareClick={(slot) =>
+                    setShareTarget({
+                      docKey: inicioDocKey,
+                      docTitle: inicioDocTitle,
+                      slotKey: slot.id,
+                      slotLabel: slot.label,
+                      signerName: slot.name,
+                      tank: selectedTankId,
+                    })
+                  }
                 />
               </div>
             </div>
@@ -2241,14 +2552,38 @@ export function InicioApi653ModuleView({
                 />
               </label>
 
-              <div>
-                <h4 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                   Control de Aprobación y Firmas
                 </h4>
+                <RemoteSignaturesBar
+                  cloudActive={remoteSigs.cloudActive}
+                  canWriteCloud={remoteSigs.canWriteCloud}
+                  isLoading={remoteSigs.isLoading}
+                  isSyncing={remoteSigs.isSyncing}
+                  lastError={remoteSigs.lastError}
+                  remoteCount={Object.keys(remoteSigs.remoteBySlot).length}
+                  localPendingCount={localPendingSignatures.length}
+                  onShareDocument={() =>
+                    setShareTarget({ docKey: inicioDocKey, docTitle: inicioDocTitle, tank: selectedTankId })
+                  }
+                  onUploadLocalPending={() => void remoteSigs.syncBatchToCloud(localPendingSignatures)}
+                />
                 <ControlledSignatureStrip
                   signatures={rec.signatures}
+                  remoteSyncedIds={remoteSyncedIds}
                   onSignClick={(slot) => slot.id && openApprovalSignatureModal(slot.id)}
                   onClearClick={(slot) => slot.id && handleQuickClearApproval(slot.id)}
+                  onShareClick={(slot) =>
+                    setShareTarget({
+                      docKey: inicioDocKey,
+                      docTitle: inicioDocTitle,
+                      slotKey: slot.id,
+                      slotLabel: slot.label,
+                      signerName: slot.name,
+                      tank: selectedTankId,
+                    })
+                  }
                 />
               </div>
             </div>
@@ -2418,6 +2753,8 @@ export function InicioApi653ModuleView({
         onSave={handleSaveSignature}
         onClear={handleClearSignature}
       />
+
+      <RemoteSignShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
     </div>
   );
 }

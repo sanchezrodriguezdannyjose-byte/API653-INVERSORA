@@ -1701,6 +1701,53 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SgmRemoteSignatureDoc": {
+      "title": "SgmRemoteSignatureDoc",
+      "description": "Firma digital manuscrita sincronizada en tiempo real entre dispositivos para minutas, actas, listas de verificación y reportes controlados.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docKey": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docTitle": { "type": "string", "maxLength": 180 },
+        "slotKey": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotKind": { "type": "string", "enum": ["attendee", "approval", "conformity"], "maxLength": 24 },
+        "slotLabel": { "type": "string", "maxLength": 120 },
+        "signerName": { "type": "string", "maxLength": 120 },
+        "signerRole": { "type": "string", "maxLength": 120 },
+        "signerOrg": { "type": "string", "maxLength": 160 },
+        "dataUrl": { "type": "string", "maxLength": 260000 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "inkColor": { "type": "string", "maxLength": 24 },
+        "signedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "docKey",
+        "docTitle",
+        "slotKey",
+        "slotKind",
+        "slotLabel",
+        "signerName",
+        "signerRole",
+        "signerOrg",
+        "dataUrl",
+        "width",
+        "height",
+        "inkColor",
+        "signedAtIso",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1851,6 +1898,10 @@
     "/sgm_archive_movements/{movementId}": {
       "schema": { "$ref": "#/entities/SgmArchiveMovementDoc" },
       "description": "Historial de movimientos de archivos y carpetas del Archivador Global."
+    },
+    "/sgm_remote_signatures/{sigId}": {
+      "schema": { "$ref": "#/entities/SgmRemoteSignatureDoc" },
+      "description": "Firmas digitales manuscritas sincronizadas en tiempo real entre dispositivos para cualquier firmante autorizado."
     }
   }
 }

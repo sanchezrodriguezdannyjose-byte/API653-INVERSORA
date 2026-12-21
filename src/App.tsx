@@ -187,6 +187,7 @@ import {
   syncConsumablesMapToFirestore,
   syncGeneralInventoryToFirestore,
 } from './utils/firebaseProcuraSync';
+import { readRemoteSignDeepLink } from './utils/remoteSignatureSync';
 import type { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import {
   EppInspectionRecord,
@@ -708,6 +709,24 @@ function AppWorkspace() {
   const [personnelRoster, setPersonnelRoster] =
     useState<PersonnelMember[]>(loadPersonnelRoster);
   const [hiddenModules, setHiddenModules] = useState<ModuleId[]>(loadHiddenModules);
+
+  // Open target document automatically when entering from a remote digital signature link (?signDoc=...)
+  const remoteSignRoutedRef = useRef(false);
+  useEffect(() => {
+    if (remoteSignRoutedRef.current) return;
+    const link = readRemoteSignDeepLink();
+    if (!link) return;
+    remoteSignRoutedRef.current = true;
+    if (link.docKey === 'cierre_t2307') {
+      setActiveModule('cierre_t2307');
+    } else if (link.docKey === 'minuta_t2301') {
+      setActiveModule('minuta_t2301');
+    } else if (link.docKey.startsWith('inicio_api653')) {
+      setActiveModule('inicio_api653');
+    } else if (link.docKey === 'consolidated_traceability') {
+      setActiveModule('historial_correctivo');
+    }
+  }, [setActiveModule]);
   const [hiddenExtraTiles, setHiddenExtraTiles] =
     useState<ExtraActionTileId[]>(loadHiddenExtraTiles);
   const [programStartState, setProgramStartState] =

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { PenTool, Trash2 } from 'lucide-react';
+import { Cloud, PenTool, Share2, Trash2 } from 'lucide-react';
 import { INSTITUTIONAL_META } from '../data/activitiesData';
 import { OfficialLogo } from './OfficialLogo';
 
@@ -142,24 +142,48 @@ export function ControlledSignatureStrip({
   compact = false,
   onSignClick,
   onClearClick,
+  onShareClick,
+  remoteSyncedIds,
 }: {
   signatures: ControlledSignatureItem[];
   compact?: boolean;
   onSignClick?: (slot: ControlledSignatureItem, index: number) => void;
   onClearClick?: (slot: ControlledSignatureItem, index: number) => void;
+  onShareClick?: (slot: ControlledSignatureItem, index: number) => void;
+  remoteSyncedIds?: Record<string, boolean>;
 }) {
   return (
     <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50/70 text-center text-xs sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0 print:grid-cols-4 print:divide-x print:divide-y-0 print:rounded-none">
       {signatures.map((sig, idx) => {
         const hasSig = Boolean(sig.signature?.dataUrl);
+        const isCloudSynced = Boolean(sig.id && remoteSyncedIds?.[sig.id]);
         const slotHeight = compact ? 'h-12' : 'h-16';
         return (
           <div
             key={sig.id ?? `${sig.label}-${idx}`}
             className={`group relative flex flex-col justify-between ${compact ? 'px-3 py-2.5' : 'px-4 py-3.5'}`}
           >
-            <div className="flex items-center justify-center gap-1.5">
+            <div className="flex items-center justify-center gap-1">
               <span className="text-[11px] font-semibold text-slate-600">{sig.label}</span>
+              {isCloudSynced && (
+                <span
+                  title="Firma sincronizada en la nube (visible para todos)"
+                  className="inline-flex text-emerald-600 print:hidden"
+                >
+                  <Cloud className="h-3 w-3" />
+                </span>
+              )}
+              {onShareClick && (
+                <button
+                  type="button"
+                  title="Enviar enlace / QR para firma remota"
+                  aria-label={`Compartir enlace de firma para ${sig.name || sig.label}`}
+                  onClick={() => onShareClick(sig, idx)}
+                  className="cursor-pointer rounded p-0.5 text-slate-400 opacity-75 transition-colors hover:bg-sky-50 hover:text-[#0F375F] hover:opacity-100 print:hidden"
+                >
+                  <Share2 className="h-3 w-3" />
+                </button>
+              )}
               {hasSig && onClearClick && (
                 <button
                   type="button"

@@ -556,7 +556,7 @@ export function SignaturePadModal({
                   />
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  La firma se almacena localmente como imagen PNG transparente y se integra automáticamente en pantalla, impresión, PDF y Word.
+                  La firma se guarda como imagen PNG transparente y se integra automáticamente en pantalla, impresión, PDF y Word. Cuando estás conectado con Google, también se sincroniza en tiempo real con todos los firmantes en cualquier dispositivo.
                 </p>
               </div>
             </>

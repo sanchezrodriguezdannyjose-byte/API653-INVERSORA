@@ -15,6 +15,7 @@ import {
   Printer,
   RotateCcw,
   Ruler,
+  Share2,
   Trash2,
   Upload,
   Volume2,
@@ -76,6 +77,19 @@ import {
 } from '../ControlledDocHeader';
 import { DrainHeightSchematicSvg } from '../DrainHeightSchematicSvg';
 import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
+import {
+  RemoteSignShareModal,
+  RemoteSignShareTarget,
+  RemoteSignaturesBar,
+} from '../RemoteSignShareModal';
+import {
+  RemoteSignatureDocRecord,
+  clearRemoteSignSlotFromUrl,
+  readRemoteSignDeepLink,
+  remoteDocToDigitalSignature,
+  sanitizeRemoteKey,
+  useRemoteDocumentSignatures,
+} from '../../utils/remoteSignatureSync';
 import type { DigitalSignatureRecord, MinutaAttendee } from '../../data/cierreT2307Data';
 
 type ActiveTab = 'minuta' | 'checklist' | 'drenaje' | 'reportaje';
@@ -195,6 +209,11 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
   const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
   const [storageFullWarning, setStorageFullWarning] = useState(false);
   const [signatureTarget, setSignatureTarget] = useState<SignatureModalTarget | null>(null);
+  const [shareTarget, setShareTarget] = useState<RemoteSignShareTarget | null>(null);
+  const deepLinkHandledRef = useRef(false);
+
+  const CIERRE_DOC_KEY = 'cierre_t2307';
+  const CIERRE_DOC_TITLE = 'Minuta y Checklist de Cierre T-23-07';
 
   // Video reportage state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -215,6 +234,149 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
     const saved = saveCierreT2307State(state);
     setStorageFullWarning(!saved);
   }, [state]);
+
+  // Apply incoming Firestore signatures from any device worldwide (never writes back inside onSnapshot)
+  const applyIncomingRemoteSignatures = useCallback(
+    (bySlot: Record<string, RemoteSignatureDocRecord>) => {
+      if (Object.keys(bySlot).length === 0) return;
+      setState((prev) => {
+        let changed = false;
+
+        const nextAttendees = prev.minuta.attendees.map((att) => {
+          const remote = bySlot[sanitizeRemoteKey(att.id, 80)];
+          if (!remote) return att;
+          const localTime = att.signature?.signedAt ? Date.parse(att.signature.signedAt) : 0;
+          const remoteTime = Date.parse(remote.signedAtIso || '') || 0;
+          if (!att.signature || remoteTime >= localTime) {
+            if (att.signature?.dataUrl !== remote.dataUrl || att.signature?.signedAt !== remote.signedAtIso) {
+              changed = true;
+              return { ...att, signature: remoteDocToDigitalSignature(remote) };
+            }
+          }
+          return att;
+        });
+
+        const nextSignatures = prev.minuta.signatures.map((sig) => {
+          const remote = bySlot[sanitizeRemoteKey(sig.id, 80)];
+          if (!remote) return sig;
+          const localTime = sig.signature?.signedAt ? Date.parse(sig.signature.signedAt) : 0;
+          const remoteTime = Date.parse(remote.signedAtIso || '') || 0;
+          if (!sig.signature || remoteTime >= localTime) {
+            if (sig.signature?.dataUrl !== remote.dataUrl || sig.signature?.signedAt !== remote.signedAtIso) {
+              changed = true;
+              return { ...sig, signature: remoteDocToDigitalSignature(remote) };
+            }
+          }
+          return sig;
+        });
+
+        const prevConf = prev.minuta.conformitySignature ?? createDefaultConformitySignature();
+        let nextConf = prevConf;
+        const remoteConf = bySlot[sanitizeRemoteKey(CONFORMITY_SIGNATURE_ID, 80)];
+        if (remoteConf) {
+          const localTime = prevConf.signature?.signedAt ? Date.parse(prevConf.signature.signedAt) : 0;
+          const remoteTime = Date.parse(remoteConf.signedAtIso || '') || 0;
+          if (!prevConf.signature || remoteTime >= localTime) {
+            if (
+              prevConf.signature?.dataUrl !== remoteConf.dataUrl ||
+              prevConf.signature?.signedAt !== remoteConf.signedAtIso
+            ) {
+              changed = true;
+              nextConf = {
+                ...prevConf,
+                signature: remoteDocToDigitalSignature(remoteConf),
+              };
+            }
+          }
+        }
+
+        if (!changed) return prev;
+        return {
+          ...prev,
+          minuta: {
+            ...prev.minuta,
+            attendees: nextAttendees,
+            signatures: nextSignatures,
+            conformitySignature: nextConf,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const remoteSigs = useRemoteDocumentSignatures(CIERRE_DOC_KEY, applyIncomingRemoteSignatures);
+
+  const remoteSyncedIds = useMemo<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    Object.keys(remoteSigs.remoteBySlot).forEach((k) => {
+      map[k] = true;
+    });
+    return map;
+  }, [remoteSigs.remoteBySlot]);
+
+  const localPendingSignatures = useMemo(() => {
+    const items: Array<{
+      slotKey: string;
+      slotKind: 'attendee' | 'approval' | 'conformity';
+      slotLabel: string;
+      signerName: string;
+      signerRole: string;
+      signerOrg: string;
+      record: DigitalSignatureRecord;
+    }> = [];
+    for (const att of state.minuta.attendees) {
+      const k = sanitizeRemoteKey(att.id, 80);
+      if (att.signature?.dataUrl && !remoteSigs.remoteBySlot[k]) {
+        items.push({
+          slotKey: k,
+          slotKind: 'attendee',
+          slotLabel: 'Participante',
+          signerName: att.name,
+          signerRole: att.role,
+          signerOrg: att.organization,
+          record: att.signature,
+        });
+      }
+    }
+    for (const sig of state.minuta.signatures) {
+      const k = sanitizeRemoteKey(sig.id, 80);
+      if (sig.signature?.dataUrl && !remoteSigs.remoteBySlot[k]) {
+        items.push({
+          slotKey: k,
+          slotKind: 'approval',
+          slotLabel: sig.label,
+          signerName: sig.name,
+          signerRole: sig.role,
+          signerOrg: sig.organization,
+          record: sig.signature,
+        });
+      }
+    }
+    const conf = state.minuta.conformitySignature;
+    const confKey = sanitizeRemoteKey(CONFORMITY_SIGNATURE_ID, 80);
+    if (conf?.signature?.dataUrl && !remoteSigs.remoteBySlot[confKey]) {
+      items.push({
+        slotKey: confKey,
+        slotKind: 'conformity',
+        slotLabel: conf.label || 'Firma de Conformidad',
+        signerName: conf.name,
+        signerRole: conf.role,
+        signerOrg: conf.organization,
+        record: conf.signature,
+      });
+    }
+    return items;
+  }, [remoteSigs.remoteBySlot, state.minuta.attendees, state.minuta.conformitySignature, state.minuta.signatures]);
+
+  const handleUploadLocalPending = useCallback(async () => {
+    await remoteSigs.syncBatchToCloud(
+      localPendingSignatures.map((it) => ({
+        docTitle: CIERRE_DOC_TITLE,
+        ...it,
+      }))
+    );
+  }, [localPendingSignatures, remoteSigs]);
 
   const stopSpeech = useCallback(() => {
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -581,12 +743,60 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       if (!signatureTarget) return;
       const targetNorm = normalizeSignerName(signatureTarget.name);
       const shouldSync = syncMatchingName && Boolean(targetNorm);
+      const toUpload: Array<{
+        slotKey: string;
+        slotKind: 'attendee' | 'approval' | 'conformity';
+        slotLabel: string;
+        signerName: string;
+        signerRole: string;
+        signerOrg: string;
+      }> = [];
+
+      const prevConformity = state.minuta.conformitySignature ?? createDefaultConformitySignature();
+      for (const att of state.minuta.attendees) {
+        const direct = signatureTarget.kind === 'attendee' && att.id === signatureTarget.id;
+        const synced = shouldSync && normalizeSignerName(att.name) === targetNorm;
+        if (direct || synced) {
+          toUpload.push({
+            slotKey: sanitizeRemoteKey(att.id, 80),
+            slotKind: 'attendee',
+            slotLabel: 'Participante',
+            signerName: att.name,
+            signerRole: att.role,
+            signerOrg: att.organization,
+          });
+        }
+      }
+      for (const sig of state.minuta.signatures) {
+        const direct = signatureTarget.kind === 'approval' && sig.id === signatureTarget.id;
+        const synced = shouldSync && normalizeSignerName(sig.name) === targetNorm;
+        if (direct || synced) {
+          toUpload.push({
+            slotKey: sanitizeRemoteKey(sig.id, 80),
+            slotKind: 'approval',
+            slotLabel: sig.label,
+            signerName: sig.name,
+            signerRole: sig.role,
+            signerOrg: sig.organization,
+          });
+        }
+      }
+      const directConf =
+        signatureTarget.kind === 'approval' && signatureTarget.id === CONFORMITY_SIGNATURE_ID;
+      const syncedConf = shouldSync && normalizeSignerName(prevConformity.name) === targetNorm;
+      if (directConf || syncedConf) {
+        toUpload.push({
+          slotKey: sanitizeRemoteKey(CONFORMITY_SIGNATURE_ID, 80),
+          slotKind: 'conformity',
+          slotLabel: prevConformity.label || 'Firma de Conformidad',
+          signerName: prevConformity.name,
+          signerRole: prevConformity.role,
+          signerOrg: prevConformity.organization,
+        });
+      }
+
       updateState((prev) => {
-        const prevConformity = prev.minuta.conformitySignature ?? createDefaultConformitySignature();
-        const directConformity =
-          signatureTarget.kind === 'approval' && signatureTarget.id === CONFORMITY_SIGNATURE_ID;
-        const syncedConformity =
-          shouldSync && normalizeSignerName(prevConformity.name) === targetNorm;
+        const curConformity = prev.minuta.conformitySignature ?? createDefaultConformitySignature();
         return {
           ...prev,
           minuta: {
@@ -602,15 +812,19 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               return direct || synced ? { ...sig, signature: record } : sig;
             }),
             conformitySignature:
-              directConformity || syncedConformity
-                ? { ...prevConformity, signature: record }
-                : prevConformity,
+              directConf || syncedConf ? { ...curConformity, signature: record } : curConformity,
           },
         };
       });
+
+      if (remoteSigs.canWriteCloud && toUpload.length > 0) {
+        void remoteSigs.syncBatchToCloud(
+          toUpload.map((u) => ({ docTitle: CIERRE_DOC_TITLE, ...u, record }))
+        );
+      }
       setSignatureTarget(null);
     },
-    [signatureTarget, updateState]
+    [remoteSigs, signatureTarget, state.minuta.attendees, state.minuta.conformitySignature, state.minuta.signatures, updateState]
   );
 
   const handleClearSignatureTarget = useCallback(
@@ -618,12 +832,26 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       if (!signatureTarget) return;
       const targetNorm = normalizeSignerName(signatureTarget.name);
       const shouldSync = syncMatchingName && Boolean(targetNorm);
+      const toDelete: string[] = [];
+      const curConf = state.minuta.conformitySignature ?? createDefaultConformitySignature();
+
+      for (const att of state.minuta.attendees) {
+        const direct = signatureTarget.kind === 'attendee' && att.id === signatureTarget.id;
+        const synced = shouldSync && normalizeSignerName(att.name) === targetNorm;
+        if (direct || synced) toDelete.push(sanitizeRemoteKey(att.id, 80));
+      }
+      for (const sig of state.minuta.signatures) {
+        const direct = signatureTarget.kind === 'approval' && sig.id === signatureTarget.id;
+        const synced = shouldSync && normalizeSignerName(sig.name) === targetNorm;
+        if (direct || synced) toDelete.push(sanitizeRemoteKey(sig.id, 80));
+      }
+      const directConf =
+        signatureTarget.kind === 'approval' && signatureTarget.id === CONFORMITY_SIGNATURE_ID;
+      const syncedConf = shouldSync && normalizeSignerName(curConf.name) === targetNorm;
+      if (directConf || syncedConf) toDelete.push(sanitizeRemoteKey(CONFORMITY_SIGNATURE_ID, 80));
+
       updateState((prev) => {
         const prevConformity = prev.minuta.conformitySignature ?? createDefaultConformitySignature();
-        const directConformity =
-          signatureTarget.kind === 'approval' && signatureTarget.id === CONFORMITY_SIGNATURE_ID;
-        const syncedConformity =
-          shouldSync && normalizeSignerName(prevConformity.name) === targetNorm;
         return {
           ...prev,
           minuta: {
@@ -639,15 +867,20 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               return direct || synced ? { ...sig, signature: undefined } : sig;
             }),
             conformitySignature:
-              directConformity || syncedConformity
+              directConf || syncedConf
                 ? { ...prevConformity, signature: undefined }
                 : prevConformity,
           },
         };
       });
+      if (remoteSigs.canWriteCloud) {
+        toDelete.forEach((slotKey) => {
+          void remoteSigs.removeSignatureFromCloud(slotKey);
+        });
+      }
       setSignatureTarget(null);
     },
-    [signatureTarget, updateState]
+    [remoteSigs, signatureTarget, state.minuta.attendees, state.minuta.conformitySignature, state.minuta.signatures, updateState]
   );
 
   const handleQuickClearApproval = useCallback(
@@ -664,8 +897,11 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
           ),
         },
       }));
+      if (remoteSigs.canWriteCloud) {
+        void remoteSigs.removeSignatureFromCloud(sanitizeRemoteKey(fullSlot.id, 80));
+      }
     },
-    [state.minuta.signatures, updateState]
+    [remoteSigs, state.minuta.signatures, updateState]
   );
 
   const handleClearConformitySignature = useCallback(() => {
@@ -679,7 +915,40 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
         },
       },
     }));
-  }, [updateState]);
+    if (remoteSigs.canWriteCloud) {
+      void remoteSigs.removeSignatureFromCloud(sanitizeRemoteKey(CONFORMITY_SIGNATURE_ID, 80));
+    }
+  }, [remoteSigs, updateState]);
+
+  // Auto-open signature pad when arriving from a shared remote signing link (?signDoc=cierre_t2307&signSlot=...)
+  useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+    const link = readRemoteSignDeepLink();
+    if (!link || link.docKey !== CIERRE_DOC_KEY) return;
+    deepLinkHandledRef.current = true;
+    if (!link.slotKey) return;
+    const targetSlot = link.slotKey;
+    clearRemoteSignSlotFromUrl();
+    if (targetSlot === sanitizeRemoteKey(CONFORMITY_SIGNATURE_ID, 80)) {
+      openConformitySignature('Firma de Conformidad — Minuta de Cierre T-23-07');
+      return;
+    }
+    const att = state.minuta.attendees.find((a) => sanitizeRemoteKey(a.id, 80) === targetSlot);
+    if (att) {
+      openAttendeeSignature(att);
+      return;
+    }
+    const sigIdx = state.minuta.signatures.findIndex(
+      (s) => sanitizeRemoteKey(s.id, 80) === targetSlot
+    );
+    if (sigIdx >= 0) {
+      openApprovalSignature(
+        state.minuta.signatures[sigIdx],
+        sigIdx,
+        'Aprobación — Minuta de Cierre T-23-07'
+      );
+    }
+  }, [openApprovalSignature, openAttendeeSignature, openConformitySignature, state.minuta.attendees, state.minuta.signatures]);
 
   const handleUpdateConformityField = useCallback(
     (field: 'name' | 'role' | 'organization', value: string) => {
@@ -842,10 +1111,26 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                   </button>
                 )}
               </div>
-              <div className="mt-1 w-full border-t border-slate-400 pt-1">
+              <div className="mt-1 flex w-full items-center justify-center gap-1.5 border-t border-slate-400 pt-1">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-slate-700">
                   Recibido / Aprobado Conforme
                 </p>
+                <button
+                  type="button"
+                  title="Enviar enlace / QR para firma de conformidad remota"
+                  onClick={() =>
+                    setShareTarget({
+                      docKey: CIERRE_DOC_KEY,
+                      docTitle: CIERRE_DOC_TITLE,
+                      slotKey: CONFORMITY_SIGNATURE_ID,
+                      slotLabel: conformitySignature.label || 'Firma de Conformidad',
+                      signerName: conformitySignature.name,
+                    })
+                  }
+                  className="cursor-pointer rounded p-0.5 text-slate-400 transition-colors hover:bg-sky-50 hover:text-[#0F375F] print:hidden"
+                >
+                  <Share2 className="h-3 w-3" />
+                </button>
               </div>
             </div>
           </div>
@@ -1480,7 +1765,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                             <button
                               type="button"
                               aria-label={`Borrar firma de ${att.name || 'participante'}`}
-                              onClick={() =>
+                              onClick={() => {
                                 updateState((s) => ({
                                   ...s,
                                   minuta: {
@@ -1489,8 +1774,13 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                                       a.id === att.id ? { ...a, signature: undefined } : a
                                     ),
                                   },
-                                }))
-                              }
+                                }));
+                                if (remoteSigs.canWriteCloud) {
+                                  void remoteSigs.removeSignatureFromCloud(
+                                    sanitizeRemoteKey(att.id, 80)
+                                  );
+                                }
+                              }}
                               className="absolute right-0 top-0 cursor-pointer rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 print:hidden"
                             >
                               <X className="h-3 w-3" />
@@ -1510,22 +1800,41 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                         )}
                       </td>
                       <td className="p-1.5 text-center print:hidden">
-                        <button
-                          type="button"
-                          aria-label={`Eliminar ${att.name || 'participante'}`}
-                          onClick={() =>
-                            updateState((s) => ({
-                              ...s,
-                              minuta: {
-                                ...s.minuta,
-                                attendees: s.minuta.attendees.filter((a) => a.id !== att.id),
-                              },
-                            }))
-                          }
-                          className="cursor-pointer rounded p-1 text-slate-400 hover:text-red-600"
+                        <div className="flex items-center justify-center gap-0.5">
+                          <button
+                            type="button"
+                            title="Enviar enlace / QR para firma remota"
+                            aria-label={`Compartir enlace de firma para ${att.name || 'participante'}`}
+                            onClick={() =>
+                              setShareTarget({
+                                docKey: CIERRE_DOC_KEY,
+                                docTitle: CIERRE_DOC_TITLE,
+                                slotKey: att.id,
+                                slotLabel: 'Participante',
+                                signerName: att.name,
+                              })
+                            }
+                            className="cursor-pointer rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-[#0F375F]"
+                          >
+                            <Share2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Eliminar ${att.name || 'participante'}`}
+                            onClick={() =>
+                              updateState((s) => ({
+                                ...s,
+                                minuta: {
+                                  ...s.minuta,
+                                  attendees: s.minuta.attendees.filter((a) => a.id !== att.id),
+                                },
+                              }))
+                            }
+                            className="cursor-pointer rounded p-1 text-slate-400 hover:text-red-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -2013,12 +2322,35 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 {approvalSignedCount}/{state.minuta.signatures.length} firmas registradas · Toque cada recuadro para firmar
               </span>
             </div>
+            <RemoteSignaturesBar
+              cloudActive={remoteSigs.cloudActive}
+              canWriteCloud={remoteSigs.canWriteCloud}
+              isLoading={remoteSigs.isLoading}
+              isSyncing={remoteSigs.isSyncing}
+              lastError={remoteSigs.lastError}
+              remoteCount={Object.keys(remoteSigs.remoteBySlot).length}
+              localPendingCount={localPendingSignatures.length}
+              onShareDocument={() =>
+                setShareTarget({ docKey: CIERRE_DOC_KEY, docTitle: CIERRE_DOC_TITLE })
+              }
+              onUploadLocalPending={() => void handleUploadLocalPending()}
+            />
             <ControlledSignatureStrip
               signatures={state.minuta.signatures}
+              remoteSyncedIds={remoteSyncedIds}
               onSignClick={(slot, idx) =>
                 openApprovalSignature(slot, idx, 'Aprobación — Minuta de Cierre T-23-07')
               }
               onClearClick={handleQuickClearApproval}
+              onShareClick={(slot) =>
+                setShareTarget({
+                  docKey: CIERRE_DOC_KEY,
+                  docTitle: CIERRE_DOC_TITLE,
+                  slotKey: slot.id,
+                  slotLabel: slot.label,
+                  signerName: slot.name,
+                })
+              }
             />
             {renderConformitySignatureBlock('Firma de Conformidad — Minuta de Cierre T-23-07')}
           </div>
@@ -2587,12 +2919,35 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 {approvalSignedCount}/{state.minuta.signatures.length} firmas registradas · Toque cada recuadro para firmar
               </span>
             </div>
+            <RemoteSignaturesBar
+              cloudActive={remoteSigs.cloudActive}
+              canWriteCloud={remoteSigs.canWriteCloud}
+              isLoading={remoteSigs.isLoading}
+              isSyncing={remoteSigs.isSyncing}
+              lastError={remoteSigs.lastError}
+              remoteCount={Object.keys(remoteSigs.remoteBySlot).length}
+              localPendingCount={localPendingSignatures.length}
+              onShareDocument={() =>
+                setShareTarget({ docKey: CIERRE_DOC_KEY, docTitle: CIERRE_DOC_TITLE })
+              }
+              onUploadLocalPending={() => void handleUploadLocalPending()}
+            />
             <ControlledSignatureStrip
               signatures={state.minuta.signatures}
+              remoteSyncedIds={remoteSyncedIds}
               onSignClick={(slot, idx) =>
                 openApprovalSignature(slot, idx, 'Aprobación — Checklist de Entrega T-23-07')
               }
               onClearClick={handleQuickClearApproval}
+              onShareClick={(slot) =>
+                setShareTarget({
+                  docKey: CIERRE_DOC_KEY,
+                  docTitle: CIERRE_DOC_TITLE,
+                  slotKey: slot.id,
+                  slotLabel: slot.label,
+                  signerName: slot.name,
+                })
+              }
             />
             {renderConformitySignatureBlock('Firma de Conformidad — Checklist de Entrega T-23-07')}
           </div>
@@ -3035,10 +3390,20 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
             <ControlledSignatureStrip
               signatures={state.minuta.signatures}
+              remoteSyncedIds={remoteSyncedIds}
               onSignClick={(slot, idx) =>
                 openApprovalSignature(slot, idx, 'Aprobación — Informe Técnico T-23-07')
               }
               onClearClick={handleQuickClearApproval}
+              onShareClick={(slot) =>
+                setShareTarget({
+                  docKey: CIERRE_DOC_KEY,
+                  docTitle: CIERRE_DOC_TITLE,
+                  slotKey: slot.id,
+                  slotLabel: slot.label,
+                  signerName: slot.name,
+                })
+              }
             />
           </div>
         </section>
@@ -3713,6 +4078,8 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
         onSave={handleSaveSignature}
         onClear={handleClearSignatureTarget}
       />
+
+      <RemoteSignShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
     </div>
   );
 }

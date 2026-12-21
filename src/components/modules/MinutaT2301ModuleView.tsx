@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Check,
@@ -13,6 +13,7 @@ import {
   Printer,
   RotateCcw,
   Save,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { INSTITUTIONAL_META } from '../../data/activitiesData';
@@ -54,6 +55,19 @@ import {
 } from '../ControlledDocHeader';
 import { FoamTestSchematicSvg } from '../FoamTestSchematicSvg';
 import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
+import {
+  RemoteSignShareModal,
+  RemoteSignShareTarget,
+  RemoteSignaturesBar,
+} from '../RemoteSignShareModal';
+import {
+  RemoteSignatureDocRecord,
+  clearRemoteSignSlotFromUrl,
+  readRemoteSignDeepLink,
+  remoteDocToDigitalSignature,
+  sanitizeRemoteKey,
+  useRemoteDocumentSignatures,
+} from '../../utils/remoteSignatureSync';
 
 interface MinutaT2301ModuleViewProps {
   activeUserName?: string;
@@ -104,6 +118,11 @@ export function MinutaT2301ModuleView({
   const [busyAction, setBusyAction] = useState<'pdf' | 'docx' | 'archive' | null>(null);
   const [toast, setToast] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [sigTarget, setSigTarget] = useState<SignatureModalTarget | null>(null);
+  const [shareTarget, setShareTarget] = useState<RemoteSignShareTarget | null>(null);
+  const deepLinkHandledRef = useRef(false);
+
+  const MINUTA_DOC_KEY = 'minuta_t2301';
+  const MINUTA_DOC_TITLE = 'Minuta Técnica de Alcance y Revisión T-23-01';
 
   const notify = useCallback((tone: 'ok' | 'err', text: string) => {
     setToast({ tone, text });
@@ -115,6 +134,134 @@ export function MinutaT2301ModuleView({
   useEffect(() => {
     saveMinutaT2301State(state);
   }, [state]);
+
+  const applyIncomingRemoteSigs = useCallback(
+    (bySlot: Record<string, RemoteSignatureDocRecord>) => {
+      if (Object.keys(bySlot).length === 0) return;
+      setState((prev) => {
+        let changed = false;
+        const nextAttendees = prev.attendees.map((att) => {
+          const remote = bySlot[sanitizeRemoteKey(att.id, 80)];
+          if (!remote) return att;
+          const localTime = att.signature?.signedAt ? Date.parse(att.signature.signedAt) : 0;
+          const remoteTime = Date.parse(remote.signedAtIso || '') || 0;
+          if (!att.signature || remoteTime >= localTime) {
+            if (att.signature?.dataUrl !== remote.dataUrl || att.signature?.signedAt !== remote.signedAtIso) {
+              changed = true;
+              return { ...att, signature: remoteDocToDigitalSignature(remote) };
+            }
+          }
+          return att;
+        });
+
+        const nextSigs = { ...prev.signatures };
+        (['elaborado', 'revisado', 'pdvsa'] as const).forEach((key) => {
+          const remote = bySlot[key];
+          if (!remote) return;
+          const localSig = prev.signatures[key];
+          const localTime = localSig?.signedAt ? Date.parse(localSig.signedAt) : 0;
+          const remoteTime = Date.parse(remote.signedAtIso || '') || 0;
+          if (!localSig || remoteTime >= localTime) {
+            if (localSig?.dataUrl !== remote.dataUrl || localSig?.signedAt !== remote.signedAtIso) {
+              changed = true;
+              nextSigs[key] = remoteDocToDigitalSignature(remote);
+            }
+          }
+        });
+
+        if (!changed) return prev;
+        return { ...prev, attendees: nextAttendees, signatures: nextSigs };
+      });
+    },
+    []
+  );
+
+  const remoteSigs = useRemoteDocumentSignatures(MINUTA_DOC_KEY, applyIncomingRemoteSigs);
+
+  const remoteSyncedIds = useMemo<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    Object.keys(remoteSigs.remoteBySlot).forEach((k) => {
+      map[k] = true;
+    });
+    return map;
+  }, [remoteSigs.remoteBySlot]);
+
+  const localPendingSignatures = useMemo(() => {
+    const items: Array<{
+      slotKey: string;
+      slotKind: 'attendee' | 'approval';
+      slotLabel: string;
+      signerName: string;
+      signerRole: string;
+      signerOrg: string;
+      record: DigitalSignatureRecord;
+    }> = [];
+    for (const att of state.attendees) {
+      const k = sanitizeRemoteKey(att.id, 80);
+      if (att.signature?.dataUrl && !remoteSigs.remoteBySlot[k]) {
+        items.push({
+          slotKey: k,
+          slotKind: 'attendee',
+          slotLabel: 'Participante',
+          signerName: att.name,
+          signerRole: att.role,
+          signerOrg: att.organization,
+          record: att.signature,
+        });
+      }
+    }
+    const approvalMeta: Array<{
+      key: 'elaborado' | 'revisado' | 'pdvsa';
+      label: string;
+      name: string;
+      role: string;
+      org: string;
+    }> = [
+      {
+        key: 'elaborado',
+        label: 'ELABORADO POR',
+        name: state.residentEngineer,
+        role: 'Ingeniero Residente',
+        org: INSTITUTIONAL_META.empresa,
+      },
+      {
+        key: 'revisado',
+        label: 'REVISADO POR',
+        name: state.operationsManager,
+        role: 'Gerencia de Operaciones',
+        org: INSTITUTIONAL_META.empresa,
+      },
+      {
+        key: 'pdvsa',
+        label: 'POR PDVSA (CLIENTE)',
+        name: state.pdvsaRepresentative,
+        role: 'Inspector / Representante PDVSA',
+        org: 'PDVSA — Planta Guatire',
+      },
+    ];
+    for (const m of approvalMeta) {
+      const sig = state.signatures[m.key];
+      if (sig?.dataUrl && !remoteSigs.remoteBySlot[m.key]) {
+        items.push({
+          slotKey: m.key,
+          slotKind: 'approval',
+          slotLabel: m.label,
+          signerName: m.name,
+          signerRole: m.role,
+          signerOrg: m.org,
+          record: sig,
+        });
+      }
+    }
+    return items;
+  }, [remoteSigs.remoteBySlot, state.attendees, state.operationsManager, state.pdvsaRepresentative, state.residentEngineer, state.signatures]);
+
+  const handleUploadLocalPending = useCallback(async () => {
+    const count = await remoteSigs.syncBatchToCloud(
+      localPendingSignatures.map((it) => ({ docTitle: MINUTA_DOC_TITLE, ...it }))
+    );
+    if (count > 0) notify('ok', `${count} firma(s) sincronizada(s) en la nube.`);
+  }, [localPendingSignatures, notify, remoteSigs]);
 
   useEffect(() => {
     onPopupOpenChange?.(fullscreen || Boolean(sigTarget));
@@ -239,6 +386,82 @@ export function MinutaT2301ModuleView({
     (record: DigitalSignatureRecord | undefined, syncMatchingName: boolean) => {
       if (!sigTarget) return;
       const targetNorm = normSignerName(sigTarget.name);
+      const toUpload: Array<{
+        slotKey: string;
+        slotKind: 'attendee' | 'approval';
+        slotLabel: string;
+        signerName: string;
+        signerRole: string;
+        signerOrg: string;
+      }> = [];
+      const toDelete: string[] = [];
+
+      state.attendees.forEach((a) => {
+        const isDirect = sigTarget.kind === 'attendee' && a.id === sigTarget.id;
+        const isMatch = syncMatchingName && targetNorm && normSignerName(a.name) === targetNorm;
+        if (!isDirect && !isMatch) return;
+        const slotKey = sanitizeRemoteKey(a.id, 80);
+        if (record) {
+          toUpload.push({
+            slotKey,
+            slotKind: 'attendee',
+            slotLabel: 'Participante',
+            signerName: a.name,
+            signerRole: a.role,
+            signerOrg: a.organization,
+          });
+        } else {
+          toDelete.push(slotKey);
+        }
+      });
+
+      const approvalList: Array<{
+        key: 'elaborado' | 'revisado' | 'pdvsa';
+        label: string;
+        name: string;
+        role: string;
+        org: string;
+      }> = [
+        {
+          key: 'elaborado',
+          label: 'ELABORADO POR',
+          name: state.residentEngineer,
+          role: 'Ingeniero Residente',
+          org: INSTITUTIONAL_META.empresa,
+        },
+        {
+          key: 'revisado',
+          label: 'REVISADO POR',
+          name: state.operationsManager,
+          role: 'Gerencia de Operaciones',
+          org: INSTITUTIONAL_META.empresa,
+        },
+        {
+          key: 'pdvsa',
+          label: 'POR PDVSA (CLIENTE)',
+          name: state.pdvsaRepresentative,
+          role: 'Inspector / Representante PDVSA',
+          org: 'PDVSA — Planta Guatire',
+        },
+      ];
+      approvalList.forEach((item) => {
+        const isDirect = sigTarget.kind === 'approval' && item.key === sigTarget.id;
+        const isMatch = syncMatchingName && targetNorm && normSignerName(item.name) === targetNorm;
+        if (!isDirect && !isMatch) return;
+        if (record) {
+          toUpload.push({
+            slotKey: item.key,
+            slotKind: 'approval',
+            slotLabel: item.label,
+            signerName: item.name,
+            signerRole: item.role,
+            signerOrg: item.org,
+          });
+        } else {
+          toDelete.push(item.key);
+        }
+      });
+
       setState((prev) => {
         const nextAttendees = prev.attendees.map((a) => {
           const isDirect = sigTarget.kind === 'attendee' && a.id === sigTarget.id;
@@ -271,11 +494,51 @@ export function MinutaT2301ModuleView({
           updatedAtIso: new Date().toISOString(),
         };
       });
+
+      if (remoteSigs.canWriteCloud) {
+        if (record && toUpload.length > 0) {
+          void remoteSigs.syncBatchToCloud(
+            toUpload.map((u) => ({ docTitle: MINUTA_DOC_TITLE, ...u, record }))
+          );
+        } else if (!record && toDelete.length > 0) {
+          toDelete.forEach((slotKey) => {
+            void remoteSigs.removeSignatureFromCloud(slotKey);
+          });
+        }
+      }
+
       setSigTarget(null);
-      notify('ok', record ? 'Firma digital registrada en la minuta.' : 'Firma eliminada.');
+      notify(
+        'ok',
+        record
+          ? remoteSigs.canWriteCloud
+            ? 'Firma registrada y sincronizada en la nube.'
+            : 'Firma digital registrada en la minuta.'
+          : 'Firma eliminada.'
+      );
     },
-    [sigTarget, notify]
+    [remoteSigs, sigTarget, state.attendees, state.operationsManager, state.pdvsaRepresentative, state.residentEngineer, notify]
   );
+
+  // Auto-open signature pad from shared link (?signDoc=minuta_t2301&signSlot=...)
+  useEffect(() => {
+    if (deepLinkHandledRef.current) return;
+    const link = readRemoteSignDeepLink();
+    if (!link || link.docKey !== MINUTA_DOC_KEY) return;
+    deepLinkHandledRef.current = true;
+    if (!link.slotKey) return;
+    const targetSlot = link.slotKey;
+    clearRemoteSignSlotFromUrl();
+    const att = state.attendees.find((a) => sanitizeRemoteKey(a.id, 80) === targetSlot);
+    if (att) {
+      handleOpenAttendeeSig(att.id);
+      return;
+    }
+    const approval = approvalSlots.find((s) => s.id === targetSlot);
+    if (approval) {
+      handleOpenApprovalSig(approval);
+    }
+  });
 
   const handleSaveManual = () => {
     const next = { ...state, updatedAtIso: new Date().toISOString() };
@@ -729,30 +992,49 @@ export function MinutaT2301ModuleView({
                     )}
                   </td>
                   <td className="px-2.5 py-1.5 text-center">
-                    {att.signature ? (
+                    <div className="flex items-center justify-center gap-1.5">
+                      {att.signature ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAttendeeSig(att.id)}
+                          className="mx-auto flex flex-col items-center cursor-pointer print:pointer-events-none"
+                        >
+                          <img
+                            src={att.signature.dataUrl}
+                            alt={`Firma de ${att.name}`}
+                            className="h-9 max-w-[130px] object-contain mix-blend-multiply"
+                          />
+                          <span className="border-t border-slate-400 px-2 pt-0.5 font-mono text-[9px] text-emerald-700 print:text-slate-500">
+                            {formatSignatureTimestamp(att.signature.signedAt)}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAttendeeSig(att.id)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded border border-dashed border-slate-300 px-2 py-1 text-[10.5px] font-semibold text-slate-600 hover:border-[#0F375F] hover:bg-sky-50 hover:text-[#0F375F] print:hidden"
+                        >
+                          <PenTool className="h-3 w-3" /> Firmar
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => handleOpenAttendeeSig(att.id)}
-                        className="mx-auto flex flex-col items-center cursor-pointer print:pointer-events-none"
+                        title="Enviar enlace / QR para firma remota"
+                        aria-label={`Compartir enlace de firma para ${att.name}`}
+                        onClick={() =>
+                          setShareTarget({
+                            docKey: MINUTA_DOC_KEY,
+                            docTitle: MINUTA_DOC_TITLE,
+                            slotKey: att.id,
+                            slotLabel: 'Participante',
+                            signerName: att.name,
+                          })
+                        }
+                        className="cursor-pointer rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-[#0F375F] print:hidden"
                       >
-                        <img
-                          src={att.signature.dataUrl}
-                          alt={`Firma de ${att.name}`}
-                          className="h-9 max-w-[130px] object-contain mix-blend-multiply"
-                        />
-                        <span className="border-t border-slate-400 px-2 pt-0.5 font-mono text-[9px] text-emerald-700 print:text-slate-500">
-                          {formatSignatureTimestamp(att.signature.signedAt)}
-                        </span>
+                        <Share2 className="h-3.5 w-3.5" />
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenAttendeeSig(att.id)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded border border-dashed border-slate-300 px-2 py-1 text-[10.5px] font-semibold text-slate-600 hover:border-[#0F375F] hover:bg-sky-50 hover:text-[#0F375F] print:hidden"
-                      >
-                        <PenTool className="h-3 w-3" /> Firmar
-                      </button>
-                    )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1143,9 +1425,32 @@ export function MinutaT2301ModuleView({
         <h2 className="border-b border-slate-400 pb-1 text-xs font-extrabold uppercase tracking-wide text-slate-900 sm:text-sm">
           10. Control de Aprobación y Firmas
         </h2>
+        <RemoteSignaturesBar
+          cloudActive={remoteSigs.cloudActive}
+          canWriteCloud={remoteSigs.canWriteCloud}
+          isLoading={remoteSigs.isLoading}
+          isSyncing={remoteSigs.isSyncing}
+          lastError={remoteSigs.lastError}
+          remoteCount={Object.keys(remoteSigs.remoteBySlot).length}
+          localPendingCount={localPendingSignatures.length}
+          onShareDocument={() =>
+            setShareTarget({ docKey: MINUTA_DOC_KEY, docTitle: MINUTA_DOC_TITLE })
+          }
+          onUploadLocalPending={() => void handleUploadLocalPending()}
+        />
         <ControlledSignatureStrip
           signatures={approvalSlots}
+          remoteSyncedIds={remoteSyncedIds}
           onSignClick={(slot) => handleOpenApprovalSig(slot)}
+          onShareClick={(slot) =>
+            setShareTarget({
+              docKey: MINUTA_DOC_KEY,
+              docTitle: MINUTA_DOC_TITLE,
+              slotKey: slot.id,
+              slotLabel: slot.label,
+              signerName: slot.name,
+            })
+          }
           onClearClick={(slot) => {
             const key = (slot.id || 'elaborado') as 'elaborado' | 'revisado' | 'pdvsa';
             setState((prev) => {
@@ -1153,6 +1458,9 @@ export function MinutaT2301ModuleView({
               delete nextSigs[key];
               return { ...prev, signatures: nextSigs, updatedAtIso: new Date().toISOString() };
             });
+            if (remoteSigs.canWriteCloud) {
+              void remoteSigs.removeSignatureFromCloud(key);
+            }
           }}
         />
       </section>
@@ -1278,6 +1586,8 @@ export function MinutaT2301ModuleView({
         onSave={(rec, sync) => applySignatureUpdate(rec, sync)}
         onClear={(sync) => applySignatureUpdate(undefined, sync)}
       />
+
+      <RemoteSignShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
     </>
   );
 }

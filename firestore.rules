@@ -1342,6 +1342,43 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSgmRemoteSignature(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'docKey', 'docTitle', 'slotKey', 'slotKind',
+          'slotLabel', 'signerName', 'signerRole', 'signerOrg', 'dataUrl',
+          'width', 'height', 'inkColor', 'signedAtIso', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'docKey', 'docTitle', 'slotKey', 'slotKind',
+          'slotLabel', 'signerName', 'signerRole', 'signerOrg', 'dataUrl',
+          'width', 'height', 'inkColor', 'signedAtIso', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.docKey, 1, 80) &&
+        data.docKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidStr(data.docTitle, 0, 180) &&
+        isValidStr(data.slotKey, 1, 80) &&
+        data.slotKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.slotKind in ['attendee', 'approval', 'conformity'] &&
+        isValidStr(data.slotLabel, 0, 120) &&
+        isValidStr(data.signerName, 0, 120) &&
+        isValidStr(data.signerRole, 0, 120) &&
+        isValidStr(data.signerOrg, 0, 160) &&
+        isValidStr(data.dataUrl, 24, 260000) &&
+        data.dataUrl.matches('^data:image/(png|jpeg);base64,.*') &&
+        isValidNonNegNum(data.width) && data.width <= 2000 &&
+        isValidNonNegNum(data.height) && data.height <= 2000 &&
+        isValidStr(data.inkColor, 0, 24) &&
+        isValidStr(data.signedAtIso, 1, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -2298,6 +2335,32 @@ service cloud.firestore {
           'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
       allow delete: if isValidId(evidenceId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_remote_signatures/{sigId} {
+      allow get: if isValidId(sigId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(sigId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmRemoteSignature(incoming()) &&
+        incoming().id == sigId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(sigId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmRemoteSignature(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().docKey == existing().docKey &&
+        incoming().slotKey == existing().slotKey &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'docTitle', 'slotKind', 'slotLabel', 'signerName', 'signerRole',
+          'signerOrg', 'dataUrl', 'width', 'height', 'inkColor',
+          'signedAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(sigId) && isAuthorizedProcuraWriter();
     }
   }
 }
