@@ -15,10 +15,13 @@ import {
   CommitmentStatus,
   DrainPhotoEvidence,
   HydraulicComparisonMetrics,
+  MinutaSignatureSlot,
   NORMATIVE_CALLOUTS,
   T2307_ASSET_SUMMARY,
+  T2307_CONFORMITY_DECLARATION,
   checklistUploadedToFieldPhoto,
   computeHydraulicMetrics,
+  createDefaultConformitySignature,
   formatDateLongEs,
   formatDateLongEsWithWeekday,
   formatNumVe,
@@ -500,6 +503,136 @@ function mapSignatureSlotsForPdf(
   }));
 }
 
+function drawConformitySignatureBlockPdf(
+  doc: jsPDF,
+  startY: number,
+  slot: MinutaSignatureSlot,
+  onNewPage: () => number
+): number {
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.9);
+  const declLines = doc.splitTextToSize(
+    cleanControlledText(`Declaración de Conformidad: ${T2307_CONFORMITY_DECLARATION}`),
+    USABLE_W - 8
+  ) as string[];
+  const boxH = Math.max(32, 9 + declLines.length * 3.3 + 18.5);
+  const y = ensureSpace(doc, startY, boxH + 2, onNewPage);
+
+  // Outer box with navy left accent matching UI
+  doc.setFillColor(...BG_SOFT);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.28);
+  doc.rect(MARGIN_X, y, USABLE_W, boxH, 'FD');
+
+  doc.setFillColor(...HEAD_SECONDARY);
+  doc.rect(MARGIN_X, y, 1.4, boxH, 'F');
+
+  // Header row
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.1);
+  doc.setTextColor(...HEAD_SECONDARY);
+  doc.text('FIRMA DE CONFORMIDAD', MARGIN_X + 4, y + 4.8);
+
+  const hasSig = Boolean(slot.signature?.dataUrl);
+  if (hasSig) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.2);
+    doc.setTextColor(4, 120, 87);
+    doc.text('FIRMADO CONFORME', MARGIN_X + USABLE_W - 4, y + 4.8, { align: 'right' });
+  }
+
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.2);
+  doc.line(MARGIN_X + 3.5, y + 6.4, MARGIN_X + USABLE_W - 3.5, y + 6.4);
+
+  // Conformity declaration paragraph
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.9);
+  doc.setTextColor(...SLATE_800);
+  doc.text(declLines, MARGIN_X + 4, y + 10.1);
+
+  const lowerTopY = y + 10.1 + declLines.length * 3.3 + 1.5;
+  const splitX = MARGIN_X + USABLE_W * 0.6;
+
+  // Left: signer details
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.0);
+  doc.setTextColor(...SLATE_500);
+  doc.text('REPRESENTANTE QUE RECIBE / APRUEBA CONFORME', MARGIN_X + 4, lowerTopY + 2.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.0);
+  doc.setTextColor(...SLATE_900);
+  doc.text(cleanControlledText(slot.name), MARGIN_X + 4, lowerTopY + 6.6, {
+    maxWidth: splitX - MARGIN_X - 8,
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(...SLATE_700);
+  doc.text(cleanControlledText(`${slot.role} · ${slot.organization}`), MARGIN_X + 4, lowerTopY + 10.2, {
+    maxWidth: splitX - MARGIN_X - 8,
+  });
+
+  if (hasSig && slot.signature?.signedAt) {
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(6.0);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      cleanControlledText(`Fecha y hora: ${formatSignatureTimestamp(slot.signature.signedAt)}`),
+      MARGIN_X + 4,
+      lowerTopY + 13.8
+    );
+  }
+
+  // Right: white signature pad frame
+  const padX = splitX + 2;
+  const padW = MARGIN_X + USABLE_W - 4 - padX;
+  const padH = 16.0;
+  const padY = y + boxH - padH - 2.6;
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(...BORDER);
+  doc.setLineWidth(0.22);
+  doc.rect(padX, padY, padW, padH, 'FD');
+
+  const sigLineY = padY + 11.4;
+  if (hasSig && slot.signature?.dataUrl && slot.signature.width && slot.signature.height) {
+    try {
+      const availW = padW - 6;
+      const availH = 9.4;
+      const ratio = slot.signature.width / Math.max(1, slot.signature.height);
+      let drawW = availW;
+      let drawH = availW / ratio;
+      if (drawH > availH) {
+        drawH = availH;
+        drawW = availH * ratio;
+      }
+      const imgType = slot.signature.dataUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(
+        slot.signature.dataUrl,
+        imgType,
+        padX + (padW - drawW) / 2,
+        sigLineY - drawH - 0.6,
+        drawW,
+        drawH
+      );
+    } catch {
+      // Skip malformed signature cleanly
+    }
+  }
+
+  doc.setDrawColor(100, 116, 139);
+  doc.setLineWidth(0.28);
+  doc.line(padX + 5, sigLineY, padX + padW - 5, sigLineY);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.9);
+  doc.setTextColor(...SLATE_700);
+  doc.text('RECIBIDO / APROBADO CONFORME', padX + padW / 2, sigLineY + 3.1, { align: 'center' });
+
+  return y + boxH;
+}
+
 // ============================================================================
 // 1. MINUTA DE CIERRE CONJUNTA (Formato estructurado oficial)
 // ============================================================================
@@ -843,10 +976,68 @@ export function buildMinutaCierreT2307PdfDoc(
     nextSectionNum += 1;
   }
 
-  // CONTROL DE APROBACIÓN Y FIRMAS
+  // ANEXO: TESTIGOS FOTOGRÁFICOS DEL CHECKLIST DE ENTREGA (T-23-07)
+  const uploadedChecklistPhotos = (state.checklistPhotos ?? []).map(checklistUploadedToFieldPhoto);
+  y = ensureSpace(doc, y, 28, ensureHeaderOnCurrentPage);
+  y = drawControlledSectionHeading(
+    doc,
+    y,
+    `${nextSectionNum}. ANEXO: TESTIGOS FOTOGRÁFICOS DEL CHECKLIST DE ENTREGA (T-23-07)`,
+    MARGIN_X,
+    USABLE_W
+  );
+
+  CHECKLIST_PHOTO_GROUPS.forEach((group) => {
+    const groupPhotos: ChecklistFieldPhoto[] = [
+      ...CHECKLIST_VERIFIED_PHOTOS.filter((p) => p.group === group.key),
+      ...uploadedChecklistPhotos.filter((p) => p.group === group.key),
+    ];
+
+    const neededH = groupPhotos.length > 0 ? 7.6 + 58.2 + 4 : 7.6 + 21;
+    y = ensureSpace(doc, y, neededH, ensureHeaderOnCurrentPage);
+    y = drawChecklistSubheading(
+      doc,
+      y,
+      `${group.number} ${group.title}`,
+      `${group.checklistRef} · ${groupPhotos.length > 0 ? `${groupPhotos.length} foto(s)` : 'Pendiente'}`
+    );
+
+    if (groupPhotos.length > 0) {
+      y = drawChecklistFieldPhotoCards(doc, y, groupPhotos, photoMap, ensureHeaderOnCurrentPage, 44);
+      if (group.extraPendingNote) {
+        y = drawPendingEvidenceBox(
+          doc,
+          y,
+          'Registro complementario pendiente',
+          group.extraPendingNote,
+          ensureHeaderOnCurrentPage,
+          13
+        );
+      }
+    } else {
+      y = drawPendingEvidenceBox(
+        doc,
+        y,
+        'Evidencia fotográfica pendiente de carga (T-23-07)',
+        group.pendingNote,
+        ensureHeaderOnCurrentPage,
+        18
+      );
+    }
+    y += 1.5;
+  });
+  nextSectionNum += 1;
+
+  // CONTROL DE APROBACIÓN Y FIRMAS + FIRMA DE CONFORMIDAD
   y = ensureSpace(doc, y, 43, ensureHeaderOnCurrentPage);
   y = drawControlledSectionHeading(doc, y, `${nextSectionNum}. CONTROL DE APROBACIÓN Y FIRMAS`, MARGIN_X, USABLE_W);
-  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignatureSlotsForPdf(minuta.signatures));
+  y = drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignatureSlotsForPdf(minuta.signatures));
+  drawConformitySignatureBlockPdf(
+    doc,
+    y + 3.5,
+    minuta.conformitySignature ?? createDefaultConformitySignature(),
+    ensureHeaderOnCurrentPage
+  );
 
   stampControlledDocPaginationAndFooter(doc, {
     geom,
@@ -858,18 +1049,43 @@ export function buildMinutaCierreT2307PdfDoc(
   return doc;
 }
 
-export async function exportMinutaCierreT2307Pdf(state: CierreT2307State): Promise<void> {
+async function preloadMinutaPhotoMap(state: CierreT2307State): Promise<Record<string, LoadedPdfPhoto>> {
   const photoMap: Record<string, LoadedPdfPhoto> = {};
   const assets = [...CIERRE_INTERIOR_CLOSURE_PHOTOS, ...CIERRE_STUD_SPEC_DRAWINGS];
-  await Promise.all(
-    assets.map(async (item) => {
+  const uploadedAssets = state.checklistPhotos ?? [];
+  await Promise.all([
+    ...assets.map(async (item) => {
       const maxDim = item.stage === 'Planos Técnicos' ? 960 : 720;
       const loaded = await loadResizedJpegDataUrl(item.imageUrl, maxDim, 0.85);
       if (loaded) {
         photoMap[item.id] = loaded;
       }
-    })
-  );
+    }),
+    ...CHECKLIST_VERIFIED_PHOTOS.map(async (ph) => {
+      const loaded = await loadResizedJpegDataUrl(ph.imageUrl, 720, 0.84);
+      if (loaded) {
+        photoMap[ph.id] = loaded;
+      }
+    }),
+    ...uploadedAssets.map(async (ph) => {
+      const loaded = await loadResizedJpegDataUrl(ph.dataUrl, 720, 0.82);
+      if (loaded) {
+        photoMap[ph.id] = loaded;
+      } else {
+        photoMap[ph.id] = { dataUrl: ph.dataUrl, width: ph.width, height: ph.height };
+      }
+    }),
+  ]);
+  return photoMap;
+}
+
+export async function buildMinutaCierreT2307PdfBlob(state: CierreT2307State): Promise<Blob> {
+  const photoMap = await preloadMinutaPhotoMap(state);
+  return buildMinutaCierreT2307PdfDoc(state, photoMap).output('blob');
+}
+
+export async function exportMinutaCierreT2307Pdf(state: CierreT2307State): Promise<void> {
+  const photoMap = await preloadMinutaPhotoMap(state);
   const doc = buildMinutaCierreT2307PdfDoc(state, photoMap);
   doc.save(`MINUTA_CIERRE_T23-07_${state.minuta.dateYmd}.pdf`);
 }
@@ -1171,10 +1387,16 @@ export function buildChecklistCierreT2307PdfDoc(
   y += 5;
   nextSec += 1;
 
-  // CONTROL DE APROBACIÓN Y FIRMAS
+  // CONTROL DE APROBACIÓN Y FIRMAS + FIRMA DE CONFORMIDAD
   y = ensureSpace(doc, y, 42, ensureHeaderOnCurrentPage);
   y = drawControlledSectionHeading(doc, y, `${nextSec}. CONTROL DE APROBACIÓN Y FIRMAS`, MARGIN_X, USABLE_W);
-  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignatureSlotsForPdf(minuta.signatures));
+  y = drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignatureSlotsForPdf(minuta.signatures));
+  drawConformitySignatureBlockPdf(
+    doc,
+    y + 3.5,
+    minuta.conformitySignature ?? createDefaultConformitySignature(),
+    ensureHeaderOnCurrentPage
+  );
 
   stampControlledDocPaginationAndFooter(doc, {
     geom,
@@ -1186,7 +1408,7 @@ export function buildChecklistCierreT2307PdfDoc(
   return doc;
 }
 
-export async function exportChecklistCierreT2307Pdf(state: CierreT2307State): Promise<void> {
+async function preloadChecklistPhotoMap(state: CierreT2307State): Promise<Record<string, LoadedPdfPhoto>> {
   const photoMap: Record<string, LoadedPdfPhoto> = {};
   const bundledAssets = [...CHECKLIST_VERIFIED_PHOTOS, ...CIERRE_INTERIOR_CLOSURE_PHOTOS];
   const uploadedAssets = state.checklistPhotos ?? [];
@@ -1206,6 +1428,16 @@ export async function exportChecklistCierreT2307Pdf(state: CierreT2307State): Pr
       }
     }),
   ]);
+  return photoMap;
+}
+
+export async function buildChecklistCierreT2307PdfBlob(state: CierreT2307State): Promise<Blob> {
+  const photoMap = await preloadChecklistPhotoMap(state);
+  return buildChecklistCierreT2307PdfDoc(state, photoMap).output('blob');
+}
+
+export async function exportChecklistCierreT2307Pdf(state: CierreT2307State): Promise<void> {
+  const photoMap = await preloadChecklistPhotoMap(state);
   const doc = buildChecklistCierreT2307PdfDoc(state, photoMap);
   doc.save(`CHECKLIST_ENTREGA_T23-07_${state.minuta.dateYmd}.pdf`);
 }

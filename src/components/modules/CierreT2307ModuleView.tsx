@@ -35,6 +35,7 @@ import {
   ChecklistStatus,
   ChecklistUploadedPhoto,
   CierreT2307State,
+  CONFORMITY_SIGNATURE_ID,
   CommitmentStatus,
   DrainPhotoEvidence,
   NORMATIVE_CALLOUTS,
@@ -42,9 +43,11 @@ import {
   OriginalFieldClip,
   REPORTAJE_VIDEO_META,
   T2307_ASSET_SUMMARY,
+  T2307_CONFORMITY_DECLARATION,
   VIDEO_CHAPTERS,
   checklistUploadedToFieldPhoto,
   computeHydraulicMetrics,
+  createDefaultConformitySignature,
   createInitialCierreT2307State,
   formatDateLongEsWithWeekday,
   formatDateSlash,
@@ -486,6 +489,11 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
     [updateState]
   );
 
+  const conformitySignature = useMemo(
+    () => state.minuta.conformitySignature ?? createDefaultConformitySignature(),
+    [state.minuta.conformitySignature]
+  );
+
   const countMatchingSignerSlots = useCallback(
     (kind: 'attendee' | 'approval', id: string, name: string): number => {
       const targetNorm = normalizeSignerName(name);
@@ -499,9 +507,15 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
         if (kind === 'approval' && sig.id === id) continue;
         if (normalizeSignerName(sig.name) === targetNorm) count += 1;
       }
+      if (
+        !(kind === 'approval' && conformitySignature.id === id) &&
+        normalizeSignerName(conformitySignature.name) === targetNorm
+      ) {
+        count += 1;
+      }
       return count;
     },
-    [state.minuta.attendees, state.minuta.signatures]
+    [conformitySignature.id, conformitySignature.name, state.minuta.attendees, state.minuta.signatures]
   );
 
   const openAttendeeSignature = useCallback(
@@ -541,27 +555,59 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
     [countMatchingSignerSlots, state.minuta.signatures]
   );
 
+  const openConformitySignature = useCallback(
+    (contextTitle: string) => {
+      setSignatureTarget({
+        kind: 'approval',
+        id: CONFORMITY_SIGNATURE_ID,
+        label: conformitySignature.label || 'Firma de Conformidad:',
+        name: conformitySignature.name,
+        role: conformitySignature.role,
+        organization: conformitySignature.organization,
+        contextTitle,
+        existing: conformitySignature.signature,
+        matchingCount: countMatchingSignerSlots(
+          'approval',
+          CONFORMITY_SIGNATURE_ID,
+          conformitySignature.name
+        ),
+      });
+    },
+    [conformitySignature, countMatchingSignerSlots]
+  );
+
   const handleSaveSignature = useCallback(
     (record: DigitalSignatureRecord, syncMatchingName: boolean) => {
       if (!signatureTarget) return;
       const targetNorm = normalizeSignerName(signatureTarget.name);
       const shouldSync = syncMatchingName && Boolean(targetNorm);
-      updateState((prev) => ({
-        ...prev,
-        minuta: {
-          ...prev.minuta,
-          attendees: prev.minuta.attendees.map((att) => {
-            const direct = signatureTarget.kind === 'attendee' && att.id === signatureTarget.id;
-            const synced = shouldSync && normalizeSignerName(att.name) === targetNorm;
-            return direct || synced ? { ...att, signature: record } : att;
-          }),
-          signatures: prev.minuta.signatures.map((sig) => {
-            const direct = signatureTarget.kind === 'approval' && sig.id === signatureTarget.id;
-            const synced = shouldSync && normalizeSignerName(sig.name) === targetNorm;
-            return direct || synced ? { ...sig, signature: record } : sig;
-          }),
-        },
-      }));
+      updateState((prev) => {
+        const prevConformity = prev.minuta.conformitySignature ?? createDefaultConformitySignature();
+        const directConformity =
+          signatureTarget.kind === 'approval' && signatureTarget.id === CONFORMITY_SIGNATURE_ID;
+        const syncedConformity =
+          shouldSync && normalizeSignerName(prevConformity.name) === targetNorm;
+        return {
+          ...prev,
+          minuta: {
+            ...prev.minuta,
+            attendees: prev.minuta.attendees.map((att) => {
+              const direct = signatureTarget.kind === 'attendee' && att.id === signatureTarget.id;
+              const synced = shouldSync && normalizeSignerName(att.name) === targetNorm;
+              return direct || synced ? { ...att, signature: record } : att;
+            }),
+            signatures: prev.minuta.signatures.map((sig) => {
+              const direct = signatureTarget.kind === 'approval' && sig.id === signatureTarget.id;
+              const synced = shouldSync && normalizeSignerName(sig.name) === targetNorm;
+              return direct || synced ? { ...sig, signature: record } : sig;
+            }),
+            conformitySignature:
+              directConformity || syncedConformity
+                ? { ...prevConformity, signature: record }
+                : prevConformity,
+          },
+        };
+      });
       setSignatureTarget(null);
     },
     [signatureTarget, updateState]
@@ -572,22 +618,33 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       if (!signatureTarget) return;
       const targetNorm = normalizeSignerName(signatureTarget.name);
       const shouldSync = syncMatchingName && Boolean(targetNorm);
-      updateState((prev) => ({
-        ...prev,
-        minuta: {
-          ...prev.minuta,
-          attendees: prev.minuta.attendees.map((att) => {
-            const direct = signatureTarget.kind === 'attendee' && att.id === signatureTarget.id;
-            const synced = shouldSync && normalizeSignerName(att.name) === targetNorm;
-            return direct || synced ? { ...att, signature: undefined } : att;
-          }),
-          signatures: prev.minuta.signatures.map((sig) => {
-            const direct = signatureTarget.kind === 'approval' && sig.id === signatureTarget.id;
-            const synced = shouldSync && normalizeSignerName(sig.name) === targetNorm;
-            return direct || synced ? { ...sig, signature: undefined } : sig;
-          }),
-        },
-      }));
+      updateState((prev) => {
+        const prevConformity = prev.minuta.conformitySignature ?? createDefaultConformitySignature();
+        const directConformity =
+          signatureTarget.kind === 'approval' && signatureTarget.id === CONFORMITY_SIGNATURE_ID;
+        const syncedConformity =
+          shouldSync && normalizeSignerName(prevConformity.name) === targetNorm;
+        return {
+          ...prev,
+          minuta: {
+            ...prev.minuta,
+            attendees: prev.minuta.attendees.map((att) => {
+              const direct = signatureTarget.kind === 'attendee' && att.id === signatureTarget.id;
+              const synced = shouldSync && normalizeSignerName(att.name) === targetNorm;
+              return direct || synced ? { ...att, signature: undefined } : att;
+            }),
+            signatures: prev.minuta.signatures.map((sig) => {
+              const direct = signatureTarget.kind === 'approval' && sig.id === signatureTarget.id;
+              const synced = shouldSync && normalizeSignerName(sig.name) === targetNorm;
+              return direct || synced ? { ...sig, signature: undefined } : sig;
+            }),
+            conformitySignature:
+              directConformity || syncedConformity
+                ? { ...prevConformity, signature: undefined }
+                : prevConformity,
+          },
+        };
+      });
       setSignatureTarget(null);
     },
     [signatureTarget, updateState]
@@ -611,6 +668,35 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
     [state.minuta.signatures, updateState]
   );
 
+  const handleClearConformitySignature = useCallback(() => {
+    updateState((prev) => ({
+      ...prev,
+      minuta: {
+        ...prev.minuta,
+        conformitySignature: {
+          ...(prev.minuta.conformitySignature ?? createDefaultConformitySignature()),
+          signature: undefined,
+        },
+      },
+    }));
+  }, [updateState]);
+
+  const handleUpdateConformityField = useCallback(
+    (field: 'name' | 'role' | 'organization', value: string) => {
+      updateState((prev) => ({
+        ...prev,
+        minuta: {
+          ...prev.minuta,
+          conformitySignature: {
+            ...(prev.minuta.conformitySignature ?? createDefaultConformitySignature()),
+            [field]: value,
+          },
+        },
+      }));
+    },
+    [updateState]
+  );
+
   const attendeeSignedCount = useMemo(
     () => state.minuta.attendees.filter((a) => Boolean(a.signature?.dataUrl)).length,
     [state.minuta.attendees]
@@ -620,6 +706,153 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
     () => state.minuta.signatures.filter((s) => Boolean(s.signature?.dataUrl)).length,
     [state.minuta.signatures]
   );
+
+  const renderConformitySignatureBlock = (contextTitle: string, compact = false) => {
+    const hasSig = Boolean(conformitySignature.signature?.dataUrl);
+    return (
+      <div
+        className={`rounded border border-slate-300 border-l-4 border-l-[#0F375F] bg-slate-50/80 ${
+          compact ? 'p-2.5 text-[10px]' : 'p-3.5 text-xs'
+        } print:rounded-none`}
+      >
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
+          <div className="flex items-center gap-2">
+            <span
+              className={`font-extrabold uppercase tracking-wider text-[#0F375F] ${
+                compact ? 'text-[9.5px]' : 'text-[11px]'
+              }`}
+            >
+              Firma de Conformidad
+            </span>
+            {hasSig ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 text-[10px]">
+                <Check className="h-3 w-3" /> Firmado conforme
+              </span>
+            ) : (
+              <span className="text-[10px] font-medium text-amber-700 print:hidden">
+                Pendiente de firma
+              </span>
+            )}
+          </div>
+          {hasSig && (
+            <button
+              type="button"
+              onClick={handleClearConformitySignature}
+              className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 hover:bg-red-50 hover:text-red-600 print:hidden"
+            >
+              <Trash2 className="h-3 w-3" /> Limpiar
+            </button>
+          )}
+        </div>
+
+        <p
+          className={`leading-relaxed text-slate-700 ${
+            compact ? 'mb-2 text-[9px]' : 'mb-3 text-[11px]'
+          }`}
+        >
+          <strong className="text-slate-900">Declaración de Conformidad: </strong>
+          {T2307_CONFORMITY_DECLARATION}
+        </p>
+
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-12">
+          <div className="space-y-1.5 sm:col-span-7">
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+              <div>
+                <label className="block text-[9.5px] font-semibold uppercase tracking-wide text-slate-500">
+                  Nombre y Apellido
+                </label>
+                {compact ? (
+                  <p className="font-bold text-slate-900">{conformitySignature.name}</p>
+                ) : (
+                  <input
+                    type="text"
+                    value={conformitySignature.name}
+                    onChange={(e) => handleUpdateConformityField('name', e.target.value)}
+                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-900 focus:border-[#0F375F] focus:outline-none print:border-0 print:bg-transparent print:px-0"
+                  />
+                )}
+              </div>
+              <div>
+                <label className="block text-[9.5px] font-semibold uppercase tracking-wide text-slate-500">
+                  Cargo / Rol
+                </label>
+                {compact ? (
+                  <p className="text-slate-700">{conformitySignature.role}</p>
+                ) : (
+                  <input
+                    type="text"
+                    value={conformitySignature.role}
+                    onChange={(e) => handleUpdateConformityField('role', e.target.value)}
+                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-800 focus:border-[#0F375F] focus:outline-none print:border-0 print:bg-transparent print:px-0"
+                  />
+                )}
+              </div>
+              <div>
+                <label className="block text-[9.5px] font-semibold uppercase tracking-wide text-slate-500">
+                  Organización
+                </label>
+                {compact ? (
+                  <p className="text-slate-700">{conformitySignature.organization}</p>
+                ) : (
+                  <input
+                    type="text"
+                    value={conformitySignature.organization}
+                    onChange={(e) => handleUpdateConformityField('organization', e.target.value)}
+                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-800 focus:border-[#0F375F] focus:outline-none print:border-0 print:bg-transparent print:px-0"
+                  />
+                )}
+              </div>
+            </div>
+            {hasSig && conformitySignature.signature?.signedAt && (
+              <p className="font-mono text-[9.5px] text-emerald-700 print:text-slate-500">
+                Fecha y hora de conformidad:{' '}
+                {formatSignatureTimestamp(conformitySignature.signature.signedAt)}
+              </p>
+            )}
+          </div>
+
+          <div className="sm:col-span-5">
+            <div className="flex flex-col items-center rounded border border-slate-300 bg-white px-3 py-2 text-center">
+              <div
+                className={`flex w-full items-center justify-center ${
+                  compact ? 'h-12' : 'h-16'
+                }`}
+              >
+                {hasSig && conformitySignature.signature ? (
+                  <button
+                    type="button"
+                    onClick={() => openConformitySignature(contextTitle)}
+                    title="Ver o actualizar firma de conformidad"
+                    className="flex h-full w-full cursor-pointer items-center justify-center rounded transition-colors hover:bg-sky-50/70 print:pointer-events-none"
+                  >
+                    <img
+                      src={conformitySignature.signature.dataUrl}
+                      alt={`Firma de conformidad de ${conformitySignature.name}`}
+                      className="max-h-full max-w-[92%] object-contain mix-blend-multiply"
+                    />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openConformitySignature(contextTitle)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-[#0F375F]/50 bg-sky-50/40 px-3 py-1.5 text-[11px] font-semibold text-[#0F375F] transition-colors hover:border-[#0F375F] hover:bg-sky-50 print:hidden"
+                  >
+                    <PenTool className="h-3.5 w-3.5" />
+                    Firmar conformidad
+                  </button>
+                )}
+              </div>
+              <div className="mt-1 w-full border-t border-slate-400 pt-1">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-700">
+                  Recibido / Aprobado Conforme
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const reportageUrl = withBaseUrl(REPORTAJE_VIDEO_META.fileUrl);
   const reportagePosterUrl = withBaseUrl(REPORTAJE_VIDEO_META.posterUrl);
@@ -1652,11 +1885,129 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 8. CONTROL DE APROBACIÓN Y FIRMAS */}
+          {/* 8. ANEXO: TESTIGOS FOTOGRÁFICOS DEL CHECKLIST DE ENTREGA (T-23-07) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-300 pb-1">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                8. ANEXO: TESTIGOS FOTOGRÁFICOS DEL CHECKLIST DE ENTREGA (T-23-07)
+              </h4>
+              <span className="text-[11px] text-slate-500">
+                Sincronizados desde el Checklist · Incluidos en PDF y Word
+              </span>
+            </div>
+            <div className="space-y-4">
+              {CHECKLIST_PHOTO_GROUPS.map((group) => {
+                const groupPhotos = [
+                  ...CHECKLIST_VERIFIED_PHOTOS.filter((p) => p.group === group.key),
+                  ...(state.checklistPhotos ?? [])
+                    .filter((p) => p.group === group.key)
+                    .map(checklistUploadedToFieldPhoto),
+                ];
+                return (
+                  <div
+                    key={group.key}
+                    className="overflow-hidden rounded border border-slate-300 bg-white"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-100 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h5 className="text-xs font-bold text-slate-900">
+                            {group.number} {group.title}
+                          </h5>
+                          <span className="text-[11px] text-slate-500">{group.checklistRef}</span>
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              groupPhotos.length > 0 ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {groupPhotos.length > 0
+                              ? `· ${groupPhotos.length} foto(s)`
+                              : '· Pendiente de foto'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-600">{group.description}</p>
+                      </div>
+                    </div>
+                    <div className="space-y-2.5 p-3">
+                      {groupPhotos.length > 0 ? (
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                          {groupPhotos.map((photo) => {
+                            const url = resolvePhotoSrc(photo.imageUrl);
+                            const failed = Boolean(failedImages[photo.id]);
+                            return (
+                              <button
+                                key={photo.id}
+                                type="button"
+                                onClick={() =>
+                                  setLightboxPhoto({
+                                    id: photo.id,
+                                    code: photo.code,
+                                    stage:
+                                      photo.group === 'manholes'
+                                        ? 'Manholes'
+                                        : 'Bridas y Válvulas',
+                                    title: photo.title,
+                                    caption: photo.caption,
+                                    imageUrl: photo.imageUrl,
+                                    width: photo.width,
+                                    height: photo.height,
+                                  })
+                                }
+                                className="group flex cursor-pointer flex-col overflow-hidden rounded border border-slate-300 bg-white text-left transition-colors hover:border-slate-500"
+                              >
+                                <div className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden border-b border-slate-200 bg-slate-900">
+                                  {failed ? (
+                                    <div className="px-2 text-center text-[11px] text-slate-300">
+                                      {photo.code}
+                                    </div>
+                                  ) : (
+                                    <img
+                                      src={url}
+                                      alt={photo.title}
+                                      loading="lazy"
+                                      referrerPolicy="no-referrer"
+                                      onError={() => markImageFailed(photo.id)}
+                                      className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                                    />
+                                  )}
+                                </div>
+                                <div className="flex-1 space-y-0.5 bg-slate-50/70 p-2">
+                                  <p className="font-mono text-[10px] font-semibold text-slate-500">
+                                    {photo.code} · {photo.dateLabel}
+                                  </p>
+                                  <p className="line-clamp-2 text-[11px] font-bold leading-snug text-slate-900">
+                                    {photo.title}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="rounded border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+                          <span className="font-semibold text-slate-800">
+                            Pendiente de carga:{' '}
+                          </span>
+                          {group.pendingNote}
+                        </div>
+                      )}
+                      {groupPhotos.length > 0 && group.extraPendingNote && (
+                        <div className="rounded border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                          {group.extraPendingNote}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 9. CONTROL DE APROBACIÓN Y FIRMAS */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
-                8. CONTROL DE APROBACIÓN Y FIRMAS
+                9. CONTROL DE APROBACIÓN Y FIRMAS
               </h4>
               <span className="text-[11px] font-semibold text-slate-500 print:hidden">
                 {approvalSignedCount}/{state.minuta.signatures.length} firmas registradas · Toque cada recuadro para firmar
@@ -1669,6 +2020,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               }
               onClearClick={handleQuickClearApproval}
             />
+            {renderConformitySignatureBlock('Firma de Conformidad — Minuta de Cierre T-23-07')}
           </div>
         </section>
       )}
@@ -2242,6 +2594,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
               }
               onClearClick={handleQuickClearApproval}
             />
+            {renderConformitySignatureBlock('Firma de Conformidad — Checklist de Entrega T-23-07')}
           </div>
         </section>
       )}
@@ -3226,7 +3579,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 </div>
               </div>
 
-              <div className="pt-2">
+              <div className="space-y-3 pt-2">
                 <ControlledSignatureStrip
                   signatures={state.minuta.signatures}
                   compact
@@ -3235,6 +3588,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                   }
                   onClearClick={handleQuickClearApproval}
                 />
+                {renderConformitySignatureBlock(
+                  'Firma de Conformidad — Checklist de Entrega T-23-07',
+                  true
+                )}
               </div>
             </div>
           </div>

@@ -63,6 +63,7 @@ export interface MinutaData {
   commitments: MinutaCommitment[];
   generalRemarks: string;
   signatures: MinutaSignatureSlot[];
+  conformitySignature?: MinutaSignatureSlot;
 }
 
 export type ChecklistCategory =
@@ -248,7 +249,22 @@ export interface CierreT2307State {
 }
 
 export const CIERRE_T2307_STORAGE_KEY = 'sgm_api653_cierre_t2307_v1';
-export const CIERRE_T2307_SCHEMA_VERSION = 5;
+export const CIERRE_T2307_SCHEMA_VERSION = 6;
+
+export const T2307_CONFORMITY_DECLARATION =
+  'Por medio de la presente firma se deja constancia de la conformidad con la inspección, verificación de campo, registro fotográfico y entrega técnica correspondiente al Tanque T-23-07, conforme a las normas API Std 653 / API Std 650 / ASME PCC-1 y especificaciones del contrato.';
+
+export const CONFORMITY_SIGNATURE_ID = 'sig-conformity';
+
+export function createDefaultConformitySignature(): MinutaSignatureSlot {
+  return {
+    id: CONFORMITY_SIGNATURE_ID,
+    label: 'Firma de Conformidad:',
+    name: 'Ing. Gustavo Fajardo',
+    role: 'Inspector / Representante Técnico',
+    organization: 'PDVSA — Planta Guatire',
+  };
+}
 
 export function formatSignatureTimestamp(iso?: string): string {
   if (!iso) return '';
@@ -1421,6 +1437,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
           organization: 'PDVSA — Planta Guatire',
         },
       ],
+      conformitySignature: createDefaultConformitySignature(),
     },
     checklist: [
       {
@@ -1733,6 +1750,15 @@ function migrateMinutaToV3(rawMinuta: MinutaData, baseMinuta: MinutaData): Minut
         }))
       : baseMinuta.commitments,
     signatures,
+    conformitySignature: merged.conformitySignature
+      ? {
+          ...createDefaultConformitySignature(),
+          ...merged.conformitySignature,
+          id: CONFORMITY_SIGNATURE_ID,
+          label: merged.conformitySignature.label || 'Firma de Conformidad:',
+          organization: migrateLegacyCompanyName(merged.conformitySignature.organization),
+        }
+      : createDefaultConformitySignature(),
   };
 }
 
@@ -1756,7 +1782,13 @@ export function loadCierreT2307State(): CierreT2307State {
         )
       : [];
 
-    if (parsed.version === 1 || parsed.version === 2 || parsed.version === 3 || parsed.version === 4) {
+    if (
+      parsed.version === 1 ||
+      parsed.version === 2 ||
+      parsed.version === 3 ||
+      parsed.version === 4 ||
+      parsed.version === 5
+    ) {
       let workingMinuta: MinutaData = parsed.minuta ? { ...base.minuta, ...parsed.minuta } : base.minuta;
       let workingChecklist: DeliveryChecklistItem[] =
         Array.isArray(parsed.checklist) && parsed.checklist.length === base.checklist.length
@@ -1826,7 +1858,19 @@ export function loadCierreT2307State(): CierreT2307State {
     return {
       version: CIERRE_T2307_SCHEMA_VERSION,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : base.updatedAt,
-      minuta: parsed.minuta ? { ...base.minuta, ...parsed.minuta } : base.minuta,
+      minuta: parsed.minuta
+        ? {
+            ...base.minuta,
+            ...parsed.minuta,
+            conformitySignature: parsed.minuta.conformitySignature
+              ? {
+                  ...createDefaultConformitySignature(),
+                  ...parsed.minuta.conformitySignature,
+                  id: CONFORMITY_SIGNATURE_ID,
+                }
+              : createDefaultConformitySignature(),
+          }
+        : base.minuta,
       checklist:
         Array.isArray(parsed.checklist) && parsed.checklist.length === base.checklist.length
           ? parsed.checklist

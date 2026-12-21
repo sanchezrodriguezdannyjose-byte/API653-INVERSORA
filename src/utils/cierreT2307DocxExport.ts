@@ -39,8 +39,10 @@ import {
   MinutaSignatureSlot,
   NORMATIVE_CALLOUTS,
   T2307_ASSET_SUMMARY,
+  T2307_CONFORMITY_DECLARATION,
   checklistUploadedToFieldPhoto,
   computeHydraulicMetrics,
+  createDefaultConformitySignature,
   formatDateLongEs,
   formatDateLongEsWithWeekday,
   formatNumVe,
@@ -705,6 +707,204 @@ function decodeSignaturePngBinary(
   } catch {
     return null;
   }
+}
+
+function buildConformitySignatureBox(slot: MinutaSignatureSlot): Table {
+  const bin = decodeSignaturePngBinary(slot.signature);
+  const leftW = Math.round(USABLE_W_TWIPS * 0.6);
+  const rightW = USABLE_W_TWIPS - leftW;
+  const fit = bin ? fitDimensions(bin.width, bin.height, Math.round(rightW / 15) - 30, 52) : null;
+  const sigDate = slot.signature?.signedAt ? formatSignatureTimestamp(slot.signature.signedAt) : '';
+
+  const accentBorder = {
+    style: BorderStyle.SINGLE,
+    size: 20,
+    color: COLOR_HEAD_SECONDARY,
+  } as const;
+
+  return new Table({
+    width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [leftW, rightW],
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            columnSpan: 2,
+            width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: COLOR_BG_SOFT },
+            margins: { top: 65, bottom: 55, left: 130, right: 120 },
+            borders: {
+              top: BORDER_THIN,
+              right: BORDER_THIN,
+              bottom: BORDER_THIN,
+              left: accentBorder,
+            },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 35, line: 210 },
+                children: [
+                  new TextRun({
+                    text: 'FIRMA DE CONFORMIDAD',
+                    font: FONT_FAMILY,
+                    size: 16,
+                    bold: true,
+                    color: COLOR_HEAD_SECONDARY,
+                  }),
+                  ...(bin
+                    ? [
+                        new TextRun({
+                          text: '   ·   FIRMADO CONFORME',
+                          font: FONT_FAMILY,
+                          size: 14,
+                          bold: true,
+                          color: '047857',
+                        }),
+                      ]
+                    : []),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 0, line: 210 },
+                children: [
+                  new TextRun({
+                    text: 'Declaración de Conformidad: ',
+                    font: FONT_FAMILY,
+                    size: 14,
+                    bold: true,
+                    color: COLOR_SLATE_900,
+                  }),
+                  new TextRun({
+                    text: T2307_CONFORMITY_DECLARATION,
+                    font: FONT_FAMILY,
+                    size: 14,
+                    color: COLOR_SLATE_800,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: leftW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.BOTTOM,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: COLOR_BG_SOFT },
+            margins: { top: 75, bottom: 85, left: 130, right: 120 },
+            borders: {
+              top: BORDER_NONE,
+              right: BORDER_THIN,
+              bottom: BORDER_THIN,
+              left: accentBorder,
+            },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 25 },
+                children: [
+                  new TextRun({
+                    text: 'REPRESENTANTE QUE RECIBE / APRUEBA CONFORME',
+                    font: FONT_FAMILY,
+                    size: 12,
+                    bold: true,
+                    color: COLOR_SLATE_500,
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 15 },
+                children: [
+                  new TextRun({
+                    text: slot.name,
+                    font: FONT_FAMILY,
+                    size: 17,
+                    bold: true,
+                    color: COLOR_SLATE_900,
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 15 },
+                children: [
+                  new TextRun({
+                    text: `${slot.role} · ${slot.organization}`,
+                    font: FONT_FAMILY,
+                    size: 14,
+                    color: COLOR_SLATE_700,
+                  }),
+                ],
+              }),
+              ...(sigDate
+                ? [
+                    new Paragraph({
+                      spacing: { before: 15, after: 0 },
+                      children: [
+                        new TextRun({
+                          text: `Fecha y hora: ${sigDate}`,
+                          font: FONT_FAMILY,
+                          size: 12,
+                          color: '047857',
+                        }),
+                      ],
+                    }),
+                  ]
+                : []),
+            ],
+          }),
+          new TableCell({
+            width: { size: rightW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.BOTTOM,
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'FFFFFF' },
+            margins: { top: 70, bottom: 75, left: 120, right: 120 },
+            borders: {
+              top: BORDER_NONE,
+              right: BORDER_THIN,
+              bottom: BORDER_THIN,
+              left: BORDER_THIN,
+            },
+            children: [
+              bin && fit
+                ? new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 10, after: 35 },
+                    children: [
+                      new ImageRun({
+                        type: bin.type,
+                        data: bin.bytes,
+                        transformation: fit,
+                      }),
+                    ],
+                  })
+                : new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 380, after: 0 },
+                    children: [new TextRun({ text: ' ', font: FONT_FAMILY, size: 12 })],
+                  }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 0, after: 0 },
+                border: {
+                  top: { style: BorderStyle.SINGLE, size: 6, color: '64748B' },
+                },
+                children: [
+                  new TextRun({
+                    text: 'RECIBIDO / APROBADO CONFORME',
+                    font: FONT_FAMILY,
+                    size: 13,
+                    bold: true,
+                    color: COLOR_SLATE_700,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
 }
 
 function buildSignatureStrip(signatures: MinutaSignatureSlot[]): Table {
@@ -1416,13 +1616,51 @@ export async function buildMinutaCierreT2307DocxBlob(
   const weekdayLongDate = formatDateLongEsWithWeekday(minuta.dateYmd);
   const longDate = formatDateLongEs(minuta.dateYmd);
   const logo = getOfficialLogoBinary();
-  const resolvedPhotos =
-    photoMap ??
-    (await loadPhotoBinaries(
-      [...CIERRE_INTERIOR_CLOSURE_PHOTOS, ...CIERRE_STUD_SPEC_DRAWINGS],
-      900,
-      0.85
-    ));
+  const uploadedFieldPhotos = (state.checklistPhotos ?? []).map(checklistUploadedToFieldPhoto);
+  const resolvedPhotos: Record<string, DocxImageBinary> = photoMap
+    ? { ...photoMap }
+    : await (async () => {
+        const bundledMap = await loadPhotoBinaries(
+          [
+            ...CIERRE_INTERIOR_CLOSURE_PHOTOS,
+            ...CIERRE_STUD_SPEC_DRAWINGS,
+            ...CHECKLIST_VERIFIED_PHOTOS.map((p) => ({
+              id: p.id,
+              code: p.code,
+              stage: 'Bridas y Válvulas' as const,
+              title: p.title,
+              caption: p.caption,
+              imageUrl: p.imageUrl,
+              width: p.width,
+              height: p.height,
+            })),
+          ],
+          800,
+          0.84
+        );
+        await Promise.all(
+          (state.checklistPhotos ?? []).map(async (ph) => {
+            const loaded = await loadResizedJpegDataUrl(ph.dataUrl, 720, 0.82);
+            const bin = loadedPhotoToDocxBinary(loaded);
+            if (bin) {
+              bundledMap[ph.id] = bin;
+            } else {
+              try {
+                const isPng = ph.dataUrl.startsWith('data:image/png');
+                bundledMap[ph.id] = {
+                  bytes: dataUrlToUint8Array(ph.dataUrl),
+                  width: ph.width,
+                  height: ph.height,
+                  type: isPng ? 'png' : 'jpg',
+                };
+              } catch {
+                // Skip invalid data URL cleanly
+              }
+            }
+          })
+        );
+        return bundledMap;
+      })();
 
   const metrics = computeHydraulicMetrics(
     drainReport.pipeNominalIn,
@@ -1714,8 +1952,48 @@ export async function buildMinutaCierreT2307DocxBlob(
   }
 
   children.push(
+    makeSectionHeading(`${nextSec}. Anexo: Testigos Fotográficos del Checklist de Entrega (T-23-07)`)
+  );
+  CHECKLIST_PHOTO_GROUPS.forEach((group) => {
+    const groupPhotos: ChecklistFieldPhoto[] = [
+      ...CHECKLIST_VERIFIED_PHOTOS.filter((p) => p.group === group.key),
+      ...uploadedFieldPhotos.filter((p) => p.group === group.key),
+    ];
+    children.push(
+      new Paragraph({ spacing: { before: 80, after: 0 }, children: [] }),
+      makeChecklistSubheadingTable(
+        `${group.number} ${group.title}`,
+        `${group.checklistRef} · ${groupPhotos.length > 0 ? `${groupPhotos.length} foto(s)` : 'Pendiente'}`
+      )
+    );
+    if (groupPhotos.length > 0) {
+      children.push(
+        new Paragraph({ spacing: { before: 35, after: 0 }, children: [] }),
+        buildChecklistFieldPhotoGridTable(groupPhotos, resolvedPhotos, 3, 175)
+      );
+      if (group.extraPendingNote) {
+        children.push(
+          new Paragraph({ spacing: { before: 40, after: 0 }, children: [] }),
+          makePendingEvidenceTable('Registro complementario pendiente', group.extraPendingNote)
+        );
+      }
+    } else {
+      children.push(
+        new Paragraph({ spacing: { before: 35, after: 0 }, children: [] }),
+        makePendingEvidenceTable(
+          'Evidencia fotográfica pendiente de carga (T-23-07)',
+          group.pendingNote
+        )
+      );
+    }
+  });
+  nextSec += 1;
+
+  children.push(
     makeSectionHeading(`${nextSec}. Control de Aprobación y Firmas`),
-    buildSignatureStrip(minuta.signatures)
+    buildSignatureStrip(minuta.signatures),
+    new Paragraph({ spacing: { before: 90, after: 0 }, children: [] }),
+    buildConformitySignatureBox(minuta.conformitySignature ?? createDefaultConformitySignature())
   );
 
   const doc = wrapControlledDocument({
@@ -2100,7 +2378,9 @@ export async function buildChecklistCierreT2307DocxBlob(
 
   children.push(
     makeSectionHeading(`${nextSec}. Control de Aprobación y Firmas`),
-    buildSignatureStrip(minuta.signatures)
+    buildSignatureStrip(minuta.signatures),
+    new Paragraph({ spacing: { before: 90, after: 0 }, children: [] }),
+    buildConformitySignatureBox(minuta.conformitySignature ?? createDefaultConformitySignature())
   );
 
   const doc = wrapControlledDocument({

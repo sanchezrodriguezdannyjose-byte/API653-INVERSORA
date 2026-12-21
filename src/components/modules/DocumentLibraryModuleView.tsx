@@ -89,9 +89,9 @@ import {
 } from '../../utils/siahoDailyTalks';
 import { loadCierreT2307State } from '../../data/cierreT2307Data';
 import {
-  buildChecklistCierreT2307PdfDoc,
+  buildChecklistCierreT2307PdfBlob,
   buildInformeDrenajeT2307PdfDoc,
-  buildMinutaCierreT2307PdfDoc,
+  buildMinutaCierreT2307PdfBlob,
 } from '../../utils/cierreT2307PdfExport';
 import {
   buildChecklistCierreT2307DocxBlob,
@@ -665,7 +665,7 @@ export function DocumentLibraryModuleView({
         category: 'Minutas y Actas',
         tankTag: 'T-23-07',
         dateYmd: cierreDate,
-        loadBlob: async () => buildMinutaCierreT2307PdfDoc(cierreState).output('blob'),
+        loadBlob: async () => buildMinutaCierreT2307PdfBlob(cierreState),
       });
       push({
         id: 'gen-cierre-minuta-docx',
@@ -691,7 +691,7 @@ export function DocumentLibraryModuleView({
         category: 'Minutas y Actas',
         tankTag: 'T-23-07',
         dateYmd: cierreDate,
-        loadBlob: async () => buildChecklistCierreT2307PdfDoc(cierreState).output('blob'),
+        loadBlob: async () => buildChecklistCierreT2307PdfBlob(cierreState),
       });
       push({
         id: 'gen-cierre-checklist-docx',

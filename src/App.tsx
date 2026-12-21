@@ -168,6 +168,10 @@ import {
   saveGeneralInventory,
 } from './utils/generalInventoryStorage';
 import { ModuleTile3D } from './components/ModuleTile3D';
+import {
+  ExportReportContent,
+  PrintableStatusReportModal,
+} from './components/PrintableStatusReport';
 import { ProcuraErrorBoundary } from './components/modules/ProcuraErrorBoundary';
 import { ProcuraCloudProvider, useProcuraCloud } from './context/ProcuraCloudContext';
 import {
@@ -274,14 +278,6 @@ const ScheduleView = lazy(() =>
 );
 const PdfDocsModal = lazy(() =>
   import('./components/PdfDocsModal').then((m) => ({ default: m.PdfDocsModal }))
-);
-const ExportReportContent = lazy(() =>
-  import('./components/PrintableStatusReport').then((m) => ({ default: m.ExportReportContent }))
-);
-const PrintableStatusReportModal = lazy(() =>
-  import('./components/PrintableStatusReport').then((m) => ({
-    default: m.PrintableStatusReportModal,
-  }))
 );
 const AddActivityModal = lazy(() =>
   import('./components/AddActivityModal').then((m) => ({ default: m.AddActivityModal }))
@@ -3734,21 +3730,19 @@ function AppWorkspace() {
 
         {/* Direct Ctrl+P simplified print view when on Home Screen */}
         <div className="print-only">
-          <Suspense fallback={null}>
-            <ExportReportContent
-              filters={{
-                granularity: '28',
-                tankFilter: 'Todos',
-                phaseFilter: 'Todas',
-                modalityFilter: 'Todas',
-                searchQuery: '',
-              }}
-              fieldStateMap={fieldStateMap}
-              includeNotes={true}
-              archetypes={allArchetypes}
-              workOrders={allWorkOrders}
-            />
-          </Suspense>
+          <ExportReportContent
+            filters={{
+              granularity: '28',
+              tankFilter: 'Todos',
+              phaseFilter: 'Todas',
+              modalityFilter: 'Todas',
+              searchQuery: '',
+            }}
+            fieldStateMap={fieldStateMap}
+            includeNotes={true}
+            archetypes={allArchetypes}
+            workOrders={allWorkOrders}
+          />
         </div>
       </main>
 
@@ -4466,23 +4460,21 @@ function AppWorkspace() {
 
       {/* Simplified Print / PDF Export Modal */}
       {modal.kind === 'printable_status' && (
-        <Suspense fallback={null}>
-          <PrintableStatusReportModal
-            key="export-open"
-            isOpen={true}
-            initialFilters={{
-              granularity: '28',
-              tankFilter: 'Todos',
-              phaseFilter: 'Todas',
-              modalityFilter: 'Todas',
-              searchQuery: '',
-            }}
-            fieldStateMap={fieldStateMap}
-            archetypes={allArchetypes}
-            workOrders={allWorkOrders}
-            onClose={closeModal}
-          />
-        </Suspense>
+        <PrintableStatusReportModal
+          key="export-open"
+          isOpen={true}
+          initialFilters={{
+            granularity: '28',
+            tankFilter: 'Todos',
+            phaseFilter: 'Todas',
+            modalityFilter: 'Todas',
+            searchQuery: '',
+          }}
+          fieldStateMap={fieldStateMap}
+          archetypes={allArchetypes}
+          workOrders={allWorkOrders}
+          onClose={closeModal}
+        />
       )}
 
       {/* Unified Parameterized PDF / Print / Excel Exporter Modal */}
