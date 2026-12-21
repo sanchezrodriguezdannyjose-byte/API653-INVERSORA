@@ -23,6 +23,7 @@ import {
   LIBRO_OBRAS_COLUMN_RATIOS,
   LIBRO_OBRAS_TOTAL_BODY_ROWS,
   LibroObrasRecord,
+  LibroObrasWatermarksConfig,
   formatLibroDateBox,
   imageDataUrlToPngBytes,
   rasterizeLibroObrasWatermarkToPng,
@@ -69,7 +70,8 @@ function wrapTextForPdf(
  * and dual CIV + Fundación Juan José Aguerrevere watermarks behind the entire table.
  */
 export async function buildLibroObrasPdfBlob(
-  record: LibroObrasRecord
+  record: LibroObrasRecord,
+  watermarksConfig?: LibroObrasWatermarksConfig
 ): Promise<Blob> {
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -141,7 +143,12 @@ export async function buildLibroObrasPdfBlob(
   // ------------------------------------------------------------------
   if (record.mostrarMarcasDeAgua) {
     try {
-      const wm = await rasterizeLibroObrasWatermarkToPng(record.opacidadMarcaAgua || 0.25, 2200, 1496);
+      const wm = await rasterizeLibroObrasWatermarkToPng(
+        record.opacidadMarcaAgua || 0.25,
+        2200,
+        1496,
+        watermarksConfig
+      );
       doc.addImage(
         wm.dataUrl,
         'PNG',
@@ -527,7 +534,8 @@ export async function buildLibroObrasPdfBlob(
  * as a behind-document floating image anchored right behind the table.
  */
 export async function buildLibroObrasDocxBlob(
-  record: LibroObrasRecord
+  record: LibroObrasRecord,
+  watermarksConfig?: LibroObrasWatermarksConfig
 ): Promise<Blob> {
   // Letter Landscape in twips (11in x 8.5in = 15840 x 12240 twips)
   const marginLeft = 720; // 0.5 in
@@ -560,7 +568,8 @@ export async function buildLibroObrasDocxBlob(
       const wm = await rasterizeLibroObrasWatermarkToPng(
         record.opacidadMarcaAgua || 0.25,
         1920,
-        1305
+        1305,
+        watermarksConfig
       );
       headerChildren.push(
         new Paragraph({

@@ -127,6 +127,161 @@ export function buildLibroObrasDocxFilename(record: LibroObrasRecord): string {
   return `${buildLibroObrasBaseFilename(record)}.docx`;
 }
 
+export type WatermarkRotationDeg = 0 | 90 | 180 | 270;
+
+export interface LibroObrasCustomWatermarkSlot {
+  dataUrl: string | null;
+  rotationDeg: WatermarkRotationDeg;
+  scale: number; // 0.5 to 1.6
+  offsetX: number; // -180 to 180 (SVG coords 0..1000)
+  offsetY: number; // -180 to 180 (SVG coords 0..680)
+  grayscale: boolean;
+  removeWhiteBg: boolean;
+}
+
+export interface LibroObrasWatermarksConfig {
+  civ: LibroObrasCustomWatermarkSlot;
+  fjja: LibroObrasCustomWatermarkSlot;
+  showCenterStrip: boolean;
+}
+
+export const LIBRO_OBRAS_WATERMARKS_STORAGE_KEY = 'sgm_libro_obras_watermarks_v1';
+
+export function createDefaultWatermarksConfig(): LibroObrasWatermarksConfig {
+  return {
+    civ: {
+      dataUrl: null,
+      rotationDeg: 90,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+      grayscale: true,
+      removeWhiteBg: true,
+    },
+    fjja: {
+      dataUrl: null,
+      rotationDeg: 90,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+      grayscale: true,
+      removeWhiteBg: true,
+    },
+    showCenterStrip: true,
+  };
+}
+
+export function loadLibroObrasWatermarksConfig(): LibroObrasWatermarksConfig {
+  const defaults = createDefaultWatermarksConfig();
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(LIBRO_OBRAS_WATERMARKS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<LibroObrasWatermarksConfig>;
+    return {
+      civ: {
+        ...defaults.civ,
+        ...(parsed.civ ?? {}),
+      },
+      fjja: {
+        ...defaults.fjja,
+        ...(parsed.fjja ?? {}),
+      },
+      showCenterStrip:
+        typeof parsed.showCenterStrip === 'boolean'
+          ? parsed.showCenterStrip
+          : defaults.showCenterStrip,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveLibroObrasWatermarksConfig(config: LibroObrasWatermarksConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LIBRO_OBRAS_WATERMARKS_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Converts an uploaded watermark image (PNG/JPG/WebP/SVG) into a compact high-res
+ * transparent PNG data URL, optionally converting to monochrome grayscale and
+ * stripping near-white background pixels so it overlays cleanly on ruled lines.
+ */
+export async function normalizeWatermarkImageFileToPng(
+  file: File,
+  opts?: { grayscale?: boolean; removeWhiteBg?: boolean; maxDim?: number }
+): Promise<string> {
+  const grayscale = opts?.grayscale ?? true;
+  const removeWhiteBg = opts?.removeWhiteBg ?? true;
+  const maxDim = opts?.maxDim ?? 760;
+
+  const rawDataUrl = await readSignatureFileAsDataUrl(file);
+  if (typeof document === 'undefined') return rawDataUrl;
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const natW = img.naturalWidth || 500;
+        const natH = img.naturalHeight || 500;
+        const scale = Math.min(1, maxDim / Math.max(natW, natH));
+        const w = Math.max(1, Math.round(natW * scale));
+        const h = Math.max(1, Math.round(natH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        if (grayscale || removeWhiteBg) {
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const data = imageData.data;
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            const a = data[i + 3];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+            if (grayscale) {
+              data[i] = lum;
+              data[i + 1] = lum;
+              data[i + 2] = lum;
+            }
+
+            if (removeWhiteBg && a > 0) {
+              // Smooth ramp so white backgrounds turn cleanly transparent with soft edges
+              if (lum >= 242) {
+                data[i + 3] = 0;
+              } else if (lum >= 205) {
+                const factor = (242 - lum) / (242 - 205);
+                data[i + 3] = Math.round(a * factor);
+              }
+            }
+          }
+          ctx.putImageData(imageData, 0, 0);
+        }
+
+        resolve(canvas.toDataURL('image/png'));
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('No se pudo procesar la imagen de marca de agua.'));
+      }
+    };
+    img.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'));
+    img.src = rawDataUrl;
+  });
+}
+
 /**
  * Generates the exact dual institutional watermarks seen behind the official
  * Venezuelan Libro de Obras (XVI. Control Diario de Obra):
@@ -136,16 +291,27 @@ export function buildLibroObrasDocxFilename(record: LibroObrasRecord): string {
  *   3. Right circular seal (rotated 90° CW): geometric FJJA monogram circle
  *
  * ViewBox matches the main table area aspect ratio (~1000 x 680).
+ * Flags allow suppressing either default vector slot when a custom uploaded
+ * image replaces it.
  */
-export function buildLibroObrasWatermarkSvgString(opacity = 0.25): string {
-  const safeOpacity = Math.max(0.08, Math.min(0.5, Number.isFinite(opacity) ? opacity : 0.25));
+export function buildLibroObrasWatermarkSvgString(
+  opacity = 0.25,
+  flags?: {
+    includeDefaultCiv?: boolean;
+    includeDefaultFjja?: boolean;
+    includeCenterStrip?: boolean;
+  }
+): string {
+  const safeOpacity = Math.max(0.08, Math.min(0.6, Number.isFinite(opacity) ? opacity : 0.25));
+  const includeDefaultCiv = flags?.includeDefaultCiv ?? true;
+  const includeDefaultFjja = flags?.includeDefaultFjja ?? true;
+  const includeCenterStrip = flags?.includeCenterStrip ?? true;
   const strokeGray = '#6b7280';
   const fillGray = '#6b7280';
   const softBlockGray = '#9ca3af';
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 680" width="1000" height="680">
-  <g opacity="${safeOpacity.toFixed(3)}">
-
+  const centerStripSvg = includeCenterStrip
+    ? `
     <!-- 1. Subtle architectural rectangular watermark band behind center column (Col 2) -->
     <g fill="${softBlockGray}" opacity="0.42">
       <rect x="330" y="95" width="38" height="475" rx="2"/>
@@ -153,43 +319,6 @@ export function buildLibroObrasWatermarkSvgString(opacity = 0.25): string {
       <rect x="442" y="135" width="112" height="24" rx="2"/>
       <rect x="442" y="485" width="112" height="28" rx="2"/>
       <rect x="488" y="185" width="66" height="275" rx="2" opacity="0.55"/>
-    </g>
-
-    <!-- 2. Left Watermark: Colegio de Ingenieros de Venezuela (rotated 90° CW) -->
-    <g transform="translate(232, 340) rotate(90)">
-      <!-- Outer & inner concentric rings -->
-      <circle cx="0" cy="0" r="218" fill="none" stroke="${strokeGray}" stroke-width="26"/>
-      <circle cx="0" cy="0" r="186" fill="none" stroke="${strokeGray}" stroke-width="5"/>
-      <circle cx="0" cy="0" r="142" fill="none" stroke="${strokeGray}" stroke-width="3" opacity="0.7"/>
-
-      <!-- Subtle side decorative brackets inside the circular seal -->
-      <path d="M -178 -62 L 178 -62" stroke="${strokeGray}" stroke-width="5" opacity="0.55"/>
-      <path d="M -178 62 L 178 62" stroke="${strokeGray}" stroke-width="5" opacity="0.55"/>
-
-      <!-- Curved institutional wordmarks (reading upright when tilted 90° CW) -->
-      <defs>
-        <path id="civTopArc" d="M -175 0 A 175 175 0 0 1 175 0"/>
-        <path id="civBottomArc" d="M -195 10 A 195 195 0 0 0 195 10"/>
-      </defs>
-
-      <!-- Upper inner arc: COLEGIO DE INGENIEROS -->
-      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="38" font-weight="800" fill="${fillGray}" letter-spacing="7" text-anchor="middle" x="0" y="-92">
-        COLEGIO
-      </text>
-      <text font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="700" fill="${fillGray}" letter-spacing="6" text-anchor="middle" x="0" y="-12">
-        DE
-      </text>
-      <!-- Center bold dominant band: INGENIEROS -->
-      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="60" font-weight="900" fill="${fillGray}" letter-spacing="3" text-anchor="middle" x="0" y="42">
-        INGENIEROS
-      </text>
-      <!-- Lower inner lines: DE / VENEZUELA -->
-      <text font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" fill="${fillGray}" letter-spacing="8" text-anchor="middle" x="0" y="96">
-        DE
-      </text>
-      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" fill="${fillGray}" letter-spacing="4" text-anchor="middle" x="0" y="148">
-        VENEZUELA
-      </text>
     </g>
 
     <!-- 3. Center-Right vertical rotated text strip: FUNDACIÓN JUAN JOSÉ AGUERREVERE -->
@@ -200,83 +329,179 @@ export function buildLibroObrasWatermarkSvgString(opacity = 0.25): string {
       <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="23" font-weight="700" fill="${fillGray}" letter-spacing="1.6" text-anchor="middle" x="0" y="6" opacity="0.82">
         JUAN JOSÉ AGUERREVERE
       </text>
-    </g>
+    </g>`
+    : '';
 
+  const civSvg = includeDefaultCiv
+    ? `
+    <!-- 2. Left Watermark: Colegio de Ingenieros de Venezuela (rotated 90° CW) -->
+    <g transform="translate(232, 340) rotate(90)">
+      <circle cx="0" cy="0" r="218" fill="none" stroke="${strokeGray}" stroke-width="26"/>
+      <circle cx="0" cy="0" r="186" fill="none" stroke="${strokeGray}" stroke-width="5"/>
+      <circle cx="0" cy="0" r="142" fill="none" stroke="${strokeGray}" stroke-width="3" opacity="0.7"/>
+      <path d="M -178 -62 L 178 -62" stroke="${strokeGray}" stroke-width="5" opacity="0.55"/>
+      <path d="M -178 62 L 178 62" stroke="${strokeGray}" stroke-width="5" opacity="0.55"/>
+      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="38" font-weight="800" fill="${fillGray}" letter-spacing="7" text-anchor="middle" x="0" y="-92">
+        COLEGIO
+      </text>
+      <text font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="700" fill="${fillGray}" letter-spacing="6" text-anchor="middle" x="0" y="-12">
+        DE
+      </text>
+      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="60" font-weight="900" fill="${fillGray}" letter-spacing="3" text-anchor="middle" x="0" y="42">
+        INGENIEROS
+      </text>
+      <text font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" fill="${fillGray}" letter-spacing="8" text-anchor="middle" x="0" y="96">
+        DE
+      </text>
+      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" fill="${fillGray}" letter-spacing="4" text-anchor="middle" x="0" y="148">
+        VENEZUELA
+      </text>
+    </g>`
+    : '';
+
+  const fjjaSvg = includeDefaultFjja
+    ? `
     <!-- 4. Right Watermark: Fundación Juan José Aguerrevere geometric circular monogram (behind Col 3) -->
     <g transform="translate(805, 360) rotate(90)">
-      <!-- Thick broken outer ring matching the real printed sheet -->
       <path d="M 184 0 A 184 184 0 1 1 58 -174" fill="none" stroke="${strokeGray}" stroke-width="34" stroke-linecap="butt"/>
       <path d="M 28 -182 A 184 184 0 0 1 184 0" fill="none" stroke="${strokeGray}" stroke-width="14" stroke-linecap="butt" opacity="0.5"/>
-
-      <!-- Stylized interlocking architectural monogram (F-J-J-A) -->
       <g fill="${fillGray}">
-        <!-- Outer square bracket frame -->
         <rect x="-108" y="-92" width="216" height="26"/>
         <rect x="-108" y="-92" width="26" height="178"/>
         <rect x="82" y="-92" width="26" height="118"/>
-        <!-- Inner interlocking cross/L bars -->
         <rect x="-56" y="-36" width="112" height="26"/>
         <rect x="-56" y="-36" width="26" height="122"/>
         <rect x="0" y="20" width="108" height="26"/>
         <rect x="-108" y="60" width="164" height="26"/>
-        <!-- Top corner accent block -->
         <rect x="30" y="60" width="78" height="26"/>
       </g>
-    </g>
+    </g>`
+    : '';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 680" width="1000" height="680">
+  <g opacity="${safeOpacity.toFixed(3)}">
+    ${centerStripSvg}
+    ${civSvg}
+    ${fjjaSvg}
   </g>
 </svg>`;
 }
 
-export function buildLibroObrasWatermarkDataUrl(opacity = 0.25): string {
-  const svg = buildLibroObrasWatermarkSvgString(opacity);
+export function buildLibroObrasWatermarkDataUrl(
+  opacity = 0.25,
+  flags?: {
+    includeDefaultCiv?: boolean;
+    includeDefaultFjja?: boolean;
+    includeCenterStrip?: boolean;
+  }
+): string {
+  const svg = buildLibroObrasWatermarkSvgString(opacity, flags);
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('No se pudo cargar imagen de marca de agua.'));
+    img.src = src;
+  });
+}
+
 /**
- * Rasterizes the watermark SVG into a high-resolution transparent PNG byte array
- * for exact 1:1 embedding into jsPDF and Word (.docx) documents.
+ * Rasterizes the full dual watermark composite (combining any uploaded custom
+ * CIV and Fundación J.J.A. images directly via HTML Canvas + fallback vector seals)
+ * into a high-resolution transparent PNG byte array for exact 1:1 embedding
+ * into jsPDF and Word (.docx) documents.
  */
 export async function rasterizeLibroObrasWatermarkToPng(
   opacity = 0.25,
   targetWidth = 2000,
-  targetHeight = 1360
+  targetHeight = 1360,
+  customConfig?: LibroObrasWatermarksConfig
 ): Promise<{ dataUrl: string; bytes: Uint8Array }> {
-  const svgDataUrl = buildLibroObrasWatermarkDataUrl(opacity);
-
   if (typeof document === 'undefined') {
     throw new Error('La exportación requiere un navegador activo para renderizar las marcas de agua.');
   }
 
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('No se pudo inicializar el lienzo de renderizado.'));
-          return;
-        }
-        ctx.clearRect(0, 0, targetWidth, targetHeight);
-        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-        const pngDataUrl = canvas.toDataURL('image/png');
-        const base64 = pngDataUrl.split(',')[1] || '';
-        const binary = window.atob(base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        resolve({ dataUrl: pngDataUrl, bytes });
-      } catch (err) {
-        reject(err instanceof Error ? err : new Error('Error rasterizando marcas de agua.'));
-      }
-    };
-    img.onerror = () => reject(new Error('No se pudo cargar la marca de agua vectorial.'));
-    img.src = svgDataUrl;
-  });
+  const config = customConfig ?? loadLibroObrasWatermarksConfig();
+  const safeOpacity = Math.max(0.08, Math.min(0.6, Number.isFinite(opacity) ? opacity : 0.25));
+
+  const hasCustomCiv = Boolean(config.civ.dataUrl);
+  const hasCustomFjja = Boolean(config.fjja.dataUrl);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('No se pudo inicializar el lienzo de renderizado.');
+  }
+  ctx.clearRect(0, 0, targetWidth, targetHeight);
+
+  // 1. Draw base vector SVG layer (only parts not replaced by custom uploaded images)
+  const shouldDrawSvg = !hasCustomCiv || !hasCustomFjja || config.showCenterStrip;
+  if (shouldDrawSvg) {
+    const svgDataUrl = buildLibroObrasWatermarkDataUrl(safeOpacity, {
+      includeDefaultCiv: !hasCustomCiv,
+      includeDefaultFjja: !hasCustomFjja,
+      includeCenterStrip: config.showCenterStrip,
+    });
+    try {
+      const svgImg = await loadImageElement(svgDataUrl);
+      ctx.drawImage(svgImg, 0, 0, targetWidth, targetHeight);
+    } catch {
+      // Continue drawing custom images if SVG fails
+    }
+  }
+
+  // Coordinate mapper from SVG 1000x680 space into target canvas resolution
+  const sx = targetWidth / 1000;
+  const sy = targetHeight / 680;
+
+  const drawCustomSlot = async (
+    slot: LibroObrasCustomWatermarkSlot,
+    baseCx: number,
+    baseCy: number,
+    baseBox: number
+  ) => {
+    if (!slot.dataUrl) return;
+    try {
+      const img = await loadImageElement(slot.dataUrl);
+      const natW = img.naturalWidth || 400;
+      const natH = img.naturalHeight || 400;
+      const targetSize = baseBox * (slot.scale || 1);
+      const fit = targetSize / Math.max(natW, natH);
+      const drawW = natW * fit * sx;
+      const drawH = natH * fit * sy;
+
+      ctx.save();
+      ctx.globalAlpha = safeOpacity;
+      ctx.translate((baseCx + (slot.offsetX || 0)) * sx, (baseCy + (slot.offsetY || 0)) * sy);
+      ctx.rotate(((slot.rotationDeg || 0) * Math.PI) / 180);
+      ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+    } catch {
+      // Skip invalid image gracefully
+    }
+  };
+
+  if (hasCustomCiv) {
+    await drawCustomSlot(config.civ, 232, 340, 440);
+  }
+  if (hasCustomFjja) {
+    await drawCustomSlot(config.fjja, 805, 360, 390);
+  }
+
+  const pngDataUrl = canvas.toDataURL('image/png');
+  const base64 = pngDataUrl.split(',')[1] || '';
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { dataUrl: pngDataUrl, bytes };
 }
 
 /** Splits a textarea string into an array of lines preserving explicit breaks. */
