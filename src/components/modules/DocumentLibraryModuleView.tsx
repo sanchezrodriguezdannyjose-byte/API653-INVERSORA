@@ -98,6 +98,11 @@ import {
   buildInformeDrenajeT2307DocxBlob,
   buildMinutaCierreT2307DocxBlob,
 } from '../../utils/cierreT2307DocxExport';
+import { loadMinutaT2301State } from '../../data/minutaT2301Data';
+import {
+  buildMinutaT2301DocxBlob,
+  buildMinutaT2301PdfBlob,
+} from '../../utils/minutaT2301Exports';
 import { loadInicioApi653Store } from '../../data/inicioApi653Data';
 import {
   buildInicioChecklistPdfDoc,
@@ -726,6 +731,43 @@ export function DocumentLibraryModuleView({
         tankTag: 'T-23-07',
         dateYmd: cierreDate,
         loadBlob: async () => buildInformeDrenajeT2307DocxBlob(cierreState),
+      });
+    } catch {
+      // ignore localStorage read issues
+    }
+
+    // ---------------------------------------------------------
+    // 3B. MINUTA TÉCNICA DE ALCANCE — T 23-01 (PDF y Word)
+    // ---------------------------------------------------------
+    try {
+      const m2301 = loadMinutaT2301State();
+      const mDate = m2301.issueDateYmd || m2301.dateYmd || todayYmd;
+      const mCode = m2301.documentCode || 'SGM-MIN-T2301-001';
+      push({
+        id: 'gen-minuta-t2301-pdf',
+        title: 'Minuta Técnica de Alcance y Espuma (6.17.1) — T 23-01 (PDF)',
+        subtitle: 'Brechas contractuales, 6.10.8, UT, 6.11–6.16, esquema Ø 4", múltiples 6.18 y solicitud Gerencia Técnica',
+        code: mCode,
+        filename: `MINUTA_TECNICA_T23-01_${mDate}.pdf`,
+        format: 'pdf',
+        origin: 'generado',
+        category: 'Minutas y Actas',
+        tankTag: 'T-23-01',
+        dateYmd: mDate,
+        loadBlob: async () => buildMinutaT2301PdfBlob(m2301),
+      });
+      push({
+        id: 'gen-minuta-t2301-docx',
+        title: 'Minuta Técnica de Alcance y Espuma (6.17.1) — T 23-01 (Word)',
+        subtitle: 'Editable Word (.docx) con esquema de prueba de espuma y solicitud a PDVSA',
+        code: mCode,
+        filename: `MINUTA_TECNICA_T23-01_${mDate}.docx`,
+        format: 'word',
+        origin: 'generado',
+        category: 'Minutas y Actas',
+        tankTag: 'T-23-01',
+        dateYmd: mDate,
+        loadBlob: async () => buildMinutaT2301DocxBlob(m2301),
       });
     } catch {
       // ignore localStorage read issues

@@ -449,6 +449,11 @@ const CierreT2307ModuleView = lazy(() =>
     default: m.CierreT2307ModuleView,
   }))
 );
+const MinutaT2301ModuleView = lazy(() =>
+  import('./components/modules/MinutaT2301ModuleView').then((m) => ({
+    default: m.MinutaT2301ModuleView,
+  }))
+);
 const InicioApi653ModuleView = lazy(() =>
   import('./components/modules/InicioApi653ModuleView').then((m) => ({
     default: m.InicioApi653ModuleView,
@@ -530,6 +535,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'avance_fibra',
   'tornilleria_torque',
   'cierre_t2307',
+  'minuta_t2301',
   'inicio_api653',
   'auditoria_tpm',
   'brochure_corporativo',
@@ -2814,6 +2820,17 @@ function AppWorkspace() {
         'Cierre y entrega del Tanque T23-07 (17/12/2026): Minuta conjunta, Checklist de 15 puntos, Informe Técnico de drenaje Ø 6" y Video Reportaje HD',
     },
     {
+      id: 'minuta_t2301',
+      group: 'ingenieria',
+      title: 'Minuta Técnica T23-01',
+      subtitle: 'Alcance · 6.10.8 · 6.17.1 · 6.18',
+      meta: 'GTEC Rev. 4 · PDF/Word',
+      icon: <ClipboardCheck className="h-7 w-7" />,
+      windowIcon: <ClipboardCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Minuta Técnica del Tanque T-23-01: brechas contractuales, 6.10.8, UT, 6.11–6.16, esquema prueba de espuma Ø 4" (6.17.1), numeración múltiple 6.18 y solicitud a Gerencia Técnica',
+    },
+    {
       id: 'inicio_api653',
       group: 'ingenieria',
       title: 'Inicio Mantto. API 653 (8 Tanques)',
@@ -4198,6 +4215,13 @@ function AppWorkspace() {
         {activeModule === 'cierre_t2307' && (
           <CierreT2307ModuleView
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+          />
+        )}
+
+        {activeModule === 'minuta_t2301' && (
+          <MinutaT2301ModuleView
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            onPopupOpenChange={setInnerPopupOpen}
           />
         )}
 
