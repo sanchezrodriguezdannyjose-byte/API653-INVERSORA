@@ -1,0 +1,1331 @@
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  Header,
+  HorizontalPositionRelativeFrom,
+  ImageRun,
+  Packer,
+  PageOrientation,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableLayoutType,
+  TableRow,
+  TextRun,
+  VerticalAlign,
+  VerticalPositionRelativeFrom,
+  WidthType,
+} from 'docx';
+import { jsPDF } from 'jspdf';
+import {
+  LIBRO_OBRAS_COLUMN_RATIOS,
+  LIBRO_OBRAS_TOTAL_BODY_ROWS,
+  LibroObrasRecord,
+  formatLibroDateBox,
+  imageDataUrlToPngBytes,
+  rasterizeLibroObrasWatermarkToPng,
+} from './libroObrasData';
+
+const HEADER_FILL_HEX = 'EAECEF';
+const BORDER_DARK = '111827';
+const BORDER_RULE = '6B7280';
+
+const PDF_HEADER_FILL_RGB: [number, number, number] = [234, 236, 239];
+const PDF_BORDER_DARK_RGB: [number, number, number] = [17, 24, 39];
+const PDF_RULE_GRAY_RGB: [number, number, number] = [107, 114, 128];
+
+/** Wraps arbitrary text into lines matching a target width in jsPDF. */
+function wrapTextForPdf(
+  doc: jsPDF,
+  text: string,
+  maxWidthMm: number,
+  maxLines: number
+): string[] {
+  const clean = (text || '').replace(/\r\n/g, '\n').trimEnd();
+  if (!clean) return [];
+  const rawParagraphs = clean.split('\n');
+  const result: string[] = [];
+  for (const para of rawParagraphs) {
+    if (!para.trim()) {
+      result.push('');
+      continue;
+    }
+    const splitLines = doc.splitTextToSize(para, maxWidthMm) as string[];
+    for (const line of splitLines) {
+      result.push(line);
+      if (result.length >= maxLines) return result;
+    }
+  }
+  return result.slice(0, maxLines);
+}
+
+/**
+ * Generates an exact 1-page Letter Landscape PDF replica of
+ * "XVI. CONTROL DIARIO DE OBRA" (Libro de Obras), including the vertical folio number,
+ * exact gray-shaded headers, 16 ruled body rows, split right-hand control panel,
+ * Resumen de Actividades por Partida, 3 signature boxes, top/bottom Fecha boxes,
+ * and dual CIV + Fundación Juan José Aguerrevere watermarks behind the entire table.
+ */
+export async function buildLibroObrasPdfBlob(
+  record: LibroObrasRecord
+): Promise<Blob> {
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'letter',
+    compress: true,
+  });
+
+  // Letter Landscape = 279.4mm x 215.9mm
+  const pageW = 279.4;
+  const pageH = 215.9;
+
+  // Left margin accommodates vertical rotated folio number ("32")
+  const tableX = 16.5;
+  const tableW = pageW - tableX - 10.5; // 252.4mm
+  const titleY = 12.2;
+  const tableY = 16.8;
+
+  // Column widths (28.5% / 37.5% / 34.0%)
+  const col1W = tableW * LIBRO_OBRAS_COLUMN_RATIOS.col1;
+  const col2W = tableW * LIBRO_OBRAS_COLUMN_RATIOS.col2;
+  const col3W = tableW * LIBRO_OBRAS_COLUMN_RATIOS.col3;
+  const col3HalfW = col3W / 2;
+
+  const col1X = tableX;
+  const col2X = col1X + col1W;
+  const col3X = col2X + col2W;
+  const col3MidX = col3X + col3HalfW;
+
+  // Vertical layout inside the main table
+  const headerH = 11.2;
+  const rowH = 7.45; // 16 rows = 119.2mm
+  const bodyEndY = tableY + headerH + LIBRO_OBRAS_TOTAL_BODY_ROWS * rowH; // ~147.2mm
+  const resumenHeaderH = 6.2;
+  const resumenBodyH = 15.8;
+  const resumenEndY = resumenHeaderH + resumenBodyH; // 22.0mm
+  const sigTopY = bodyEndY + resumenEndY; // ~169.2mm
+  const sigTotalH = 29.0; // Total table bottom ≈ 198.2mm (leaving ~17.7mm for bottom Fecha box)
+  const tableH = sigTopY + sigTotalH - tableY; // ~181.4mm
+  const tableBottomY = tableY + tableH;
+
+  // White paper base
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageW, pageH, 'F');
+
+  // ------------------------------------------------------------------
+  // 1. LIGHT GRAY HEADER & SUBHEADER SHADINGS (drawn BEFORE watermark so
+  //    the semi-transparent watermark shows organically through both white
+  //    cells AND light gray bands, just like the real printed sheet!)
+  // ------------------------------------------------------------------
+  doc.setFillColor(...PDF_HEADER_FILL_RGB);
+  // Top table header row (all 3 cols)
+  doc.rect(tableX, tableY, tableW, headerH, 'F');
+  // Row 5 (index 4): Personal de Inspección (Col 1)
+  doc.rect(col1X, tableY + headerH + 4 * rowH, col1W, rowH, 'F');
+  // Rows 10–11 (indices 9..10): Movimiento de Maquinaria y Equipo (Col 1, 2-row span)
+  doc.rect(col1X, tableY + headerH + 9 * rowH, col1W, rowH * 2, 'F');
+  // Row 10 left half (Col 3): Estado del Tiempo:
+  doc.rect(col3X, tableY + headerH + 9 * rowH, col3HalfW, rowH, 'F');
+  // Row 11 left half (Col 3): Horas Trabajadas:
+  doc.rect(col3X, tableY + headerH + 10 * rowH, col3HalfW, rowH, 'F');
+  // Row 12 full (Col 3): Control de Calidad | Revisado Por:
+  doc.rect(col3X, tableY + headerH + 11 * rowH, col3W, rowH, 'F');
+  // Resumen de Actividades por Partida header (Col 1 + Col 2 merged)
+  doc.rect(col1X, bodyEndY, col1W + col2W, resumenHeaderH, 'F');
+
+  // ------------------------------------------------------------------
+  // 2. DUAL INSTITUTIONAL WATERMARKS (CIV + Fundación Juan José Aguerrevere)
+  // ------------------------------------------------------------------
+  if (record.mostrarMarcasDeAgua) {
+    try {
+      const wm = await rasterizeLibroObrasWatermarkToPng(record.opacidadMarcaAgua || 0.25, 2200, 1496);
+      doc.addImage(
+        wm.dataUrl,
+        'PNG',
+        tableX + 1,
+        tableY + headerH * 0.35,
+        tableW - 2,
+        tableH - sigTotalH + 2
+      );
+    } catch {
+      // Proceed gracefully if canvas rasterization fails in restricted environments
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 3. OUTER HEADER ROW (Title + Top Fecha Box) & LEFT VERTICAL FOLIO
+  // ------------------------------------------------------------------
+  doc.setTextColor(17, 24, 39);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(13.5);
+  doc.text('XVI. CONTROL DIARIO DE OBRA', tableX, titleY);
+
+  // Top Fecha box
+  const fechaBoxW = 46;
+  const fechaBoxH = 7.4;
+  const fechaBoxX = tableX + tableW - fechaBoxW;
+  const fechaBoxY = titleY - 5.4;
+  doc.setFont('times', 'bold');
+  doc.setFontSize(10.5);
+  doc.text('Fecha:', fechaBoxX - 3, titleY - 0.3, { align: 'right' });
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(...PDF_BORDER_DARK_RGB);
+  doc.setLineWidth(0.6);
+  doc.rect(fechaBoxX, fechaBoxY, fechaBoxW, fechaBoxH, 'S');
+  const topDateStr = formatLibroDateBox(record.fechaObra);
+  if (topDateStr) {
+    doc.setFont('times', 'normal');
+    doc.setFontSize(10.5);
+    doc.text(topDateStr, fechaBoxX + fechaBoxW / 2, fechaBoxY + 5.1, { align: 'center' });
+  }
+
+  // Left vertical rotated folio number (rotated 90° clockwise like the photo: angle -90 in jsPDF)
+  const folioText = (record.folioNumero || '').trim();
+  if (folioText) {
+    doc.setFont('times', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(17, 24, 39);
+    doc.text(folioText, 8.8, tableY + tableH * 0.56, {
+      angle: -90,
+      align: 'center',
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 4. GRID BORDERS & RULED LINES
+  // ------------------------------------------------------------------
+  // Thin horizontal ruled lines across all 16 body rows
+  doc.setDrawColor(...PDF_RULE_GRAY_RGB);
+  doc.setLineWidth(0.24);
+  for (let i = 1; i < LIBRO_OBRAS_TOTAL_BODY_ROWS; i += 1) {
+    const y = tableY + headerH + i * rowH;
+    // Skip horizontal line inside Col 1 at i = 10 (inside 2-row merged "Movimiento de Maquinaria y Equipo")
+    if (i === 10) {
+      doc.line(col2X, y, tableX + tableW, y);
+    } else {
+      doc.line(tableX, y, tableX + tableW, y);
+    }
+  }
+
+  // Extra faint horizontal rule lines inside Col 3 alongside Resumen de Actividades por Partida
+  const rightExtraRowY = bodyEndY + (resumenEndY * 0.5);
+  doc.line(col3X, rightExtraRowY, tableX + tableW, rightExtraRowY);
+
+  // Stronger structural horizontal borders
+  doc.setDrawColor(...PDF_BORDER_DARK_RGB);
+  doc.setLineWidth(0.45);
+  // Under header row
+  doc.line(tableX, tableY + headerH, tableX + tableW, tableY + headerH);
+  // Above and below Personal de Inspección (row index 4)
+  doc.line(col1X, tableY + headerH + 4 * rowH, col1X + col1W, tableY + headerH + 4 * rowH);
+  doc.line(col1X, tableY + headerH + 5 * rowH, col1X + col1W, tableY + headerH + 5 * rowH);
+  // Above and below Movimiento de Maquinaria y Equipo (rows 9..10)
+  doc.line(col1X, tableY + headerH + 9 * rowH, col1X + col1W, tableY + headerH + 9 * rowH);
+  doc.line(col1X, tableY + headerH + 11 * rowH, col1X + col1W, tableY + headerH + 11 * rowH);
+  // Above Estado del Tiempo / Horas / Control de Calidad / Revisado Por
+  doc.line(col3X, tableY + headerH + 9 * rowH, tableX + tableW, tableY + headerH + 9 * rowH);
+  doc.line(col3X, tableY + headerH + 10 * rowH, tableX + tableW, tableY + headerH + 10 * rowH);
+  doc.line(col3X, tableY + headerH + 11 * rowH, tableX + tableW, tableY + headerH + 11 * rowH);
+  doc.line(col3X, tableY + headerH + 12 * rowH, tableX + tableW, tableY + headerH + 12 * rowH);
+
+  // Resumen de Actividades por Partida top & bottom of header (Col 1 + Col 2)
+  doc.setLineWidth(0.55);
+  doc.line(col1X, bodyEndY, col3X, bodyEndY);
+  doc.setLineWidth(0.35);
+  doc.line(col1X, bodyEndY + resumenHeaderH, col3X, bodyEndY + resumenHeaderH);
+
+  // Above signature boxes (full width across all 3 columns)
+  doc.setLineWidth(0.55);
+  doc.line(tableX, sigTopY, tableX + tableW, sigTopY);
+
+  // Divider between Inspector & Residente signature rows (Col 3 only)
+  const sigMidY = sigTopY + sigTotalH / 2;
+  doc.setLineWidth(0.3);
+  doc.line(col3X, sigMidY, tableX + tableW, sigMidY);
+
+  // Vertical structural dividers
+  doc.setLineWidth(0.55);
+  // Between Col 1 and Col 2 (stops at bodyEndY above Resumen de Actividades por Partida)
+  doc.line(col2X, tableY, col2X, bodyEndY);
+  // Between Col 2 and Col 3 (runs ALL the way down to bottom outer border)
+  doc.line(col3X, tableY, col3X, tableBottomY);
+
+  // Internal vertical split in Col 3 (from row 10 "Estado del Tiempo" down to sigTopY)
+  doc.setLineWidth(0.35);
+  doc.line(col3MidX, tableY + headerH + 9 * rowH, col3MidX, sigTopY);
+
+  // Outer thick border around the entire table
+  doc.setDrawColor(...PDF_BORDER_DARK_RGB);
+  doc.setLineWidth(0.7);
+  doc.rect(tableX, tableY, tableW, tableH, 'S');
+
+  // ------------------------------------------------------------------
+  // 5. STATIC PRINTED LABELS (EXACT SERIF TYPOGRAPHY)
+  // ------------------------------------------------------------------
+  doc.setTextColor(17, 24, 39);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('Movimiento de Personal', col1X + col1W / 2, tableY + 6.9, { align: 'center' });
+  doc.text('Descripción de la Labor Diaria', col2X + col2W / 2, tableY + 6.9, { align: 'center' });
+  doc.text('Observaciones', col3X + col3W / 2, tableY + 6.9, { align: 'center' });
+
+  doc.setFontSize(8.5);
+  doc.text(
+    'Personal de Inspección',
+    col1X + col1W / 2,
+    tableY + headerH + 4 * rowH + 4.9,
+    { align: 'center' }
+  );
+
+  doc.text(
+    'Movimiento de',
+    col1X + col1W / 2,
+    tableY + headerH + 9 * rowH + 6.3,
+    { align: 'center' }
+  );
+  doc.text(
+    'Maquinaria y Equipo',
+    col1X + col1W / 2,
+    tableY + headerH + 9 * rowH + 10.6,
+    { align: 'center' }
+  );
+
+  // Col 3 mid labels
+  doc.text('Estado del Tiempo:', col3X + 3.0, tableY + headerH + 9 * rowH + 4.9);
+  doc.text('Horas Trabajadas:', col3X + 3.0, tableY + headerH + 10 * rowH + 4.9);
+  doc.text(
+    'Control de Calidad',
+    col3X + col3HalfW / 2,
+    tableY + headerH + 11 * rowH + 4.9,
+    { align: 'center' }
+  );
+  doc.text(
+    'Revisado Por:',
+    col3MidX + col3HalfW / 2,
+    tableY + headerH + 11 * rowH + 4.9,
+    { align: 'center' }
+  );
+
+  // Resumen header
+  doc.setFontSize(8.8);
+  doc.text(
+    'Resumen de Actividades por Partida',
+    col1X + (col1W + col2W) / 2,
+    bodyEndY + 4.3,
+    { align: 'center' }
+  );
+
+  // Signature box labels (exact wording & capitalization from the photo)
+  doc.setFontSize(7.8);
+  doc.text('Firma del Contratista C.I. Nº', col1X + 3.0, sigTopY + 4.3);
+  doc.text(
+    'Firma del Profesional Inspector C.I.V. N°',
+    col3X + col3W / 2,
+    sigTopY + 4.1,
+    { align: 'center' }
+  );
+  doc.text(
+    'Firma del Profesional Residente C.I.V. N°',
+    col3X + col3W / 2,
+    sigMidY + 4.0,
+    { align: 'center' }
+  );
+
+  // ------------------------------------------------------------------
+  // 6. USER-FILLED CONTENT (aligned cleanly onto every ruled row)
+  // ------------------------------------------------------------------
+  doc.setFont('times', 'normal');
+  doc.setFontSize(9.0);
+  doc.setTextColor(15, 23, 42);
+
+  const drawRuledLines = (
+    text: string,
+    x: number,
+    startRowIdx: number,
+    maxWidthMm: number,
+    maxRows: number,
+    fontSize = 8.9
+  ) => {
+    doc.setFontSize(fontSize);
+    const lines = wrapTextForPdf(doc, text, maxWidthMm - 3.6, maxRows);
+    lines.forEach((line, idx) => {
+      if (!line) return;
+      const baselineY = tableY + headerH + (startRowIdx + idx) * rowH + 5.1;
+      doc.text(line, x + 1.9, baselineY);
+    });
+  };
+
+  // Col 1
+  drawRuledLines(record.movimientoPersonal, col1X, 0, col1W, 4, 8.7);
+  drawRuledLines(record.personalInspeccion, col1X, 5, col1W, 4, 8.7);
+  drawRuledLines(record.maquinariaEquipo, col1X, 11, col1W, 5, 8.6);
+
+  // Col 2
+  drawRuledLines(record.descripcionLabor, col2X, 0, col2W, 16, 8.9);
+
+  // Col 3 top (Observaciones)
+  drawRuledLines(record.observaciones, col3X, 0, col3W, 9, 8.9);
+
+  // Col 3 Estado del Tiempo / Horas Trabajadas (centered nicely)
+  doc.setFontSize(9.2);
+  if (record.estadoTiempo.trim()) {
+    doc.text(
+      record.estadoTiempo.trim(),
+      col3MidX + col3HalfW / 2,
+      tableY + headerH + 9 * rowH + 5.0,
+      { align: 'center', maxWidth: col3HalfW - 3 }
+    );
+  }
+  if (record.horasTrabajadas.trim()) {
+    doc.text(
+      record.horasTrabajadas.trim(),
+      col3MidX + col3HalfW / 2,
+      tableY + headerH + 10 * rowH + 5.0,
+      { align: 'center', maxWidth: col3HalfW - 3 }
+    );
+  }
+
+  // Col 3 Control de Calidad / Revisado Por (rows 12..15 + 2 extra lines alongside Resumen)
+  drawRuledLines(record.controlCalidad, col3X, 12, col3HalfW, 4, 8.4);
+  drawRuledLines(record.revisadoPor, col3MidX, 12, col3HalfW, 4, 8.4);
+
+  // Resumen de Actividades por Partida body
+  if (record.resumenPartida.trim()) {
+    doc.setFontSize(8.8);
+    const summaryLines = wrapTextForPdf(
+      doc,
+      record.resumenPartida,
+      col1W + col2W - 5,
+      4
+    );
+    summaryLines.forEach((line, idx) => {
+      doc.text(line, col1X + 2.5, bodyEndY + resumenHeaderH + 4.3 + idx * 3.7);
+    });
+  }
+
+  // Signature images + text metadata
+  if (record.contratistaFirmaDataUrl) {
+    const img = await imageDataUrlToPngBytes(record.contratistaFirmaDataUrl, 480, 140);
+    if (img) {
+      const targetH = 14.5;
+      const targetW = Math.min(58, (img.width / img.height) * targetH);
+      doc.addImage(
+        record.contratistaFirmaDataUrl,
+        'PNG',
+        col1X + 12,
+        sigTopY + 6.5,
+        targetW,
+        targetH
+      );
+    }
+  }
+  const contratistaMeta = [
+    record.contratistaNombre.trim(),
+    record.contratistaCi.trim() ? `C.I. ${record.contratistaCi.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('  —  ');
+  if (contratistaMeta) {
+    doc.setFontSize(8.4);
+    doc.text(contratistaMeta, col1X + 3.0, tableBottomY - 3.0);
+  }
+
+  if (record.inspectorFirmaDataUrl) {
+    const img = await imageDataUrlToPngBytes(record.inspectorFirmaDataUrl, 420, 100);
+    if (img) {
+      const targetH = 7.4;
+      const targetW = Math.min(44, (img.width / img.height) * targetH);
+      doc.addImage(
+        record.inspectorFirmaDataUrl,
+        'PNG',
+        col3X + (col3W - targetW) / 2,
+        sigTopY + 4.6,
+        targetW,
+        targetH
+      );
+    }
+  }
+  const inspectorMeta = [
+    record.inspectorNombre.trim(),
+    record.inspectorCiv.trim() ? `C.I.V. ${record.inspectorCiv.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('  |  ');
+  if (inspectorMeta) {
+    doc.setFontSize(7.6);
+    doc.text(inspectorMeta, col3X + col3W / 2, sigMidY - 1.4, {
+      align: 'center',
+      maxWidth: col3W - 4,
+    });
+  }
+
+  if (record.residenteFirmaDataUrl) {
+    const img = await imageDataUrlToPngBytes(record.residenteFirmaDataUrl, 420, 100);
+    if (img) {
+      const targetH = 7.4;
+      const targetW = Math.min(44, (img.width / img.height) * targetH);
+      doc.addImage(
+        record.residenteFirmaDataUrl,
+        'PNG',
+        col3X + (col3W - targetW) / 2,
+        sigMidY + 4.6,
+        targetW,
+        targetH
+      );
+    }
+  }
+  const residenteMeta = [
+    record.residenteNombre.trim(),
+    record.residenteCiv.trim() ? `C.I.V. ${record.residenteCiv.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('  |  ');
+  if (residenteMeta) {
+    doc.setFontSize(7.6);
+    doc.text(residenteMeta, col3X + col3W / 2, tableBottomY - 1.4, {
+      align: 'center',
+      maxWidth: col3W - 4,
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 7. FOOTER ROW (Bottom-Right Fecha Box)
+  // ------------------------------------------------------------------
+  const bottomBoxY = tableBottomY + 3.2;
+  const bottomBoxW = 46;
+  const bottomBoxH = 7.2;
+  const bottomBoxX = tableX + tableW - bottomBoxW;
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(17, 24, 39);
+  doc.text('Fecha:', bottomBoxX - 3, bottomBoxY + 5.0, { align: 'right' });
+
+  doc.setDrawColor(...PDF_BORDER_DARK_RGB);
+  doc.setLineWidth(0.6);
+  doc.rect(bottomBoxX, bottomBoxY, bottomBoxW, bottomBoxH, 'S');
+  const bottomDateStr = formatLibroDateBox(record.fechaFirma);
+  if (bottomDateStr) {
+    doc.setFont('times', 'normal');
+    doc.setFontSize(10.5);
+    doc.text(bottomDateStr, bottomBoxX + bottomBoxW / 2, bottomBoxY + 5.0, {
+      align: 'center',
+    });
+  }
+
+  return doc.output('blob');
+}
+
+/**
+ * Generates an editable Microsoft Word (.docx) replica of
+ * "XVI. CONTROL DIARIO DE OBRA" (Libro de Obras), Letter Landscape,
+ * embedding the exact dual CIV + Fundación Juan José Aguerrevere watermarks
+ * as a behind-document floating image anchored right behind the table.
+ */
+export async function buildLibroObrasDocxBlob(
+  record: LibroObrasRecord
+): Promise<Blob> {
+  // Letter Landscape in twips (11in x 8.5in = 15840 x 12240 twips)
+  const marginLeft = 720; // 0.5 in
+  const marginRight = 540; // 0.375 in
+  const marginTop = 440;
+  const marginBottom = 380;
+  const contentWidthTwips = 15840 - marginLeft - marginRight; // 14580 twips
+
+  // 4-column underlying grid: Col1 | Col2 | Col3a | Col3b
+  const w1 = Math.round(contentWidthTwips * LIBRO_OBRAS_COLUMN_RATIOS.col1);
+  const w2 = Math.round(contentWidthTwips * LIBRO_OBRAS_COLUMN_RATIOS.col2);
+  const w3Total = contentWidthTwips - w1 - w2;
+  const w3a = Math.floor(w3Total / 2);
+  const w3b = w3Total - w3a;
+
+  const darkBorder = (size = 8) => ({ style: BorderStyle.SINGLE, size, color: BORDER_DARK });
+  const thinRule = { style: BorderStyle.SINGLE, size: 4, color: BORDER_RULE };
+  const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+
+  const shadeHeader = {
+    type: ShadingType.CLEAR,
+    fill: HEADER_FILL_HEX,
+    color: 'auto',
+  };
+
+  // Pre-build optional floating watermark + folio in Word header so it sits behind the whole table
+  const headerChildren: Paragraph[] = [];
+  if (record.mostrarMarcasDeAgua) {
+    try {
+      const wm = await rasterizeLibroObrasWatermarkToPng(
+        record.opacidadMarcaAgua || 0.25,
+        1920,
+        1305
+      );
+      headerChildren.push(
+        new Paragraph({
+          spacing: { before: 0, after: 0 },
+          children: [
+            new ImageRun({
+              type: 'png',
+              data: wm.bytes,
+              transformation: {
+                width: 960,
+                height: 615,
+              },
+              floating: {
+                horizontalPosition: {
+                  relative: HorizontalPositionRelativeFrom.MARGIN,
+                  offset: 40000,
+                },
+                verticalPosition: {
+                  relative: VerticalPositionRelativeFrom.MARGIN,
+                  offset: 560000,
+                },
+                behindDocument: true,
+                allowOverlap: true,
+              },
+            }),
+          ],
+        })
+      );
+    } catch {
+      // Ignore if canvas rasterization fails
+    }
+  }
+
+  // Folio number rendered vertically on the far left margin via compact image canvas for crisp 90° rotation
+  const folioText = (record.folioNumero || '').trim();
+  if (folioText && typeof document !== 'undefined') {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 60;
+      canvas.height = 180;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.translate(30, 90);
+        ctx.rotate(Math.PI / 2);
+        ctx.font = 'bold 34px "Times New Roman", Times, serif';
+        ctx.fillStyle = '#111827';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(folioText, 0, 0);
+        ctx.restore();
+        const dataUrl = canvas.toDataURL('image/png');
+        const imgObj = await imageDataUrlToPngBytes(dataUrl, 60, 180);
+        if (imgObj) {
+          headerChildren.push(
+            new Paragraph({
+              spacing: { before: 0, after: 0 },
+              children: [
+                new ImageRun({
+                  type: 'png',
+                  data: imgObj.bytes,
+                  transformation: { width: 22, height: 66 },
+                  floating: {
+                    horizontalPosition: {
+                      relative: HorizontalPositionRelativeFrom.PAGE,
+                      offset: 230000,
+                    },
+                    verticalPosition: {
+                      relative: VerticalPositionRelativeFrom.PAGE,
+                      offset: 3600000,
+                    },
+                    behindDocument: false,
+                    allowOverlap: true,
+                  },
+                }),
+              ],
+            })
+          );
+        }
+      }
+    } catch {
+      // Skip rotated folio image if canvas unavailable
+    }
+  }
+
+  // Signature images helper
+  const buildSignatureImageRun = async (dataUrl: string | null, maxH: number) => {
+    if (!dataUrl) return null;
+    const img = await imageDataUrlToPngBytes(dataUrl, 400, 120);
+    if (!img) return null;
+    const w = Math.min(180, Math.round((img.width / img.height) * maxH));
+    return new ImageRun({
+      type: 'png',
+      data: img.bytes,
+      transformation: { width: w, height: maxH },
+    });
+  };
+
+  const [contratistaSigRun, inspectorSigRun, residenteSigRun] = await Promise.all([
+    buildSignatureImageRun(record.contratistaFirmaDataUrl, 46),
+    buildSignatureImageRun(record.inspectorFirmaDataUrl, 28),
+    buildSignatureImageRun(record.residenteFirmaDataUrl, 28),
+  ]);
+
+  const serifText = (text: string, opts?: { bold?: boolean; size?: number }) =>
+    new TextRun({
+      text,
+      font: 'Times New Roman',
+      bold: opts?.bold ?? false,
+      size: opts?.size ?? 18, // 9pt
+      color: BORDER_DARK,
+    });
+
+  const makeLineParagraph = (
+    text: string,
+    opts?: {
+      bold?: boolean;
+      size?: number;
+      align?: (typeof AlignmentType)[keyof typeof AlignmentType];
+      spaceBefore?: number;
+      spaceAfter?: number;
+    }
+  ) =>
+    new Paragraph({
+      alignment: opts?.align ?? AlignmentType.LEFT,
+      spacing: { before: opts?.spaceBefore ?? 10, after: opts?.spaceAfter ?? 10, line: 220 },
+      children: [serifText(text, { bold: opts?.bold, size: opts?.size ?? 17 })],
+    });
+
+  // Top Header Table (Title left, Fecha: [box] right)
+  const topDateStr = formatLibroDateBox(record.fechaObra);
+  const topHeaderTable = new Table({
+    width: { size: contentWidthTwips, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [contentWidthTwips - 3600, 900, 2700],
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: contentWidthTwips - 3600, type: WidthType.DXA },
+            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
+            verticalAlign: VerticalAlign.BOTTOM,
+            children: [
+              makeLineParagraph('XVI. CONTROL DIARIO DE OBRA', {
+                bold: true,
+                size: 26,
+                spaceBefore: 0,
+                spaceAfter: 40,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: 900, type: WidthType.DXA },
+            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              makeLineParagraph('Fecha:', {
+                bold: true,
+                size: 20,
+                align: AlignmentType.RIGHT,
+                spaceBefore: 0,
+                spaceAfter: 40,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: 2700, type: WidthType.DXA },
+            borders: {
+              top: darkBorder(10),
+              bottom: darkBorder(10),
+              left: darkBorder(10),
+              right: darkBorder(10),
+            },
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 40, bottom: 40, left: 80, right: 80 },
+            children: [
+              makeLineParagraph(topDateStr || ' ', {
+                size: 20,
+                align: AlignmentType.CENTER,
+                spaceBefore: 0,
+                spaceAfter: 0,
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  // Prepare line arrays for each body section
+  const persLines = (record.movimientoPersonal || '').replace(/\r\n/g, '\n').split('\n');
+  const inspLines = (record.personalInspeccion || '').replace(/\r\n/g, '\n').split('\n');
+  const maqLines = (record.maquinariaEquipo || '').replace(/\r\n/g, '\n').split('\n');
+  const laborLines = (record.descripcionLabor || '').replace(/\r\n/g, '\n').split('\n');
+  const obsLines = (record.observaciones || '').replace(/\r\n/g, '\n').split('\n');
+  const ccLines = (record.controlCalidad || '').replace(/\r\n/g, '\n').split('\n');
+  const revLines = (record.revisadoPor || '').replace(/\r\n/g, '\n').split('\n');
+
+  const bodyRowHeightTwips = 400; // ~7.05mm each
+  const rows: TableRow[] = [];
+
+  // Header Row inside main table
+  rows.push(
+    new TableRow({
+      height: { value: 560, rule: 'exact' },
+      children: [
+        new TableCell({
+          width: { size: w1, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          borders: { top: darkBorder(12), left: darkBorder(12), right: darkBorder(8), bottom: darkBorder(8) },
+          children: [makeLineParagraph('Movimiento de Personal', { bold: true, size: 19, align: AlignmentType.CENTER })],
+        }),
+        new TableCell({
+          width: { size: w2, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          borders: { top: darkBorder(12), left: darkBorder(8), right: darkBorder(8), bottom: darkBorder(8) },
+          children: [
+            makeLineParagraph('Descripción de la Labor Diaria', {
+              bold: true,
+              size: 19,
+              align: AlignmentType.CENTER,
+            }),
+          ],
+        }),
+        new TableCell({
+          columnSpan: 2,
+          width: { size: w3Total, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          borders: { top: darkBorder(12), left: darkBorder(8), right: darkBorder(12), bottom: darkBorder(8) },
+          children: [makeLineParagraph('Observaciones', { bold: true, size: 19, align: AlignmentType.CENTER })],
+        }),
+      ],
+    })
+  );
+
+  // Build 16 ruled rows
+  for (let i = 0; i < LIBRO_OBRAS_TOTAL_BODY_ROWS; i += 1) {
+    const rowCells: TableCell[] = [];
+
+    // COL 1
+    if (i < 4) {
+      rowCells.push(
+        new TableCell({
+          width: { size: w1, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 90, right: 60, top: 10, bottom: 10 },
+          borders: {
+            left: darkBorder(12),
+            right: darkBorder(8),
+            top: i === 0 ? darkBorder(8) : thinRule,
+            bottom: i === 3 ? darkBorder(8) : thinRule,
+          },
+          children: [makeLineParagraph(persLines[i] || '', { size: 17 })],
+        })
+      );
+    } else if (i === 4) {
+      rowCells.push(
+        new TableCell({
+          width: { size: w1, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(8), bottom: darkBorder(8) },
+          children: [
+            makeLineParagraph('Personal de Inspección', {
+              bold: true,
+              size: 17,
+              align: AlignmentType.CENTER,
+            }),
+          ],
+        })
+      );
+    } else if (i >= 5 && i <= 8) {
+      rowCells.push(
+        new TableCell({
+          width: { size: w1, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 90, right: 60, top: 10, bottom: 10 },
+          borders: {
+            left: darkBorder(12),
+            right: darkBorder(8),
+            top: i === 5 ? darkBorder(8) : thinRule,
+            bottom: i === 8 ? darkBorder(8) : thinRule,
+          },
+          children: [makeLineParagraph(inspLines[i - 5] || '', { size: 17 })],
+        })
+      );
+    } else if (i === 9) {
+      rowCells.push(
+        new TableCell({
+          rowSpan: 2,
+          width: { size: w1, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(8), bottom: darkBorder(8) },
+          children: [
+            makeLineParagraph('Movimiento de', {
+              bold: true,
+              size: 17,
+              align: AlignmentType.CENTER,
+              spaceBefore: 10,
+              spaceAfter: 0,
+            }),
+            makeLineParagraph('Maquinaria y Equipo', {
+              bold: true,
+              size: 17,
+              align: AlignmentType.CENTER,
+              spaceBefore: 0,
+              spaceAfter: 10,
+            }),
+          ],
+        })
+      );
+    } else if (i >= 11) {
+      rowCells.push(
+        new TableCell({
+          width: { size: w1, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 90, right: 60, top: 10, bottom: 10 },
+          borders: {
+            left: darkBorder(12),
+            right: darkBorder(8),
+            top: i === 11 ? darkBorder(8) : thinRule,
+            bottom: i === 15 ? darkBorder(10) : thinRule,
+          },
+          children: [makeLineParagraph(maqLines[i - 11] || '', { size: 17 })],
+        })
+      );
+    }
+
+    // COL 2
+    rowCells.push(
+      new TableCell({
+        width: { size: w2, type: WidthType.DXA },
+        verticalAlign: VerticalAlign.CENTER,
+        margins: { left: 90, right: 60, top: 10, bottom: 10 },
+        borders: {
+          left: darkBorder(8),
+          right: darkBorder(8),
+          top: i === 0 ? darkBorder(8) : thinRule,
+          bottom: i === 15 ? darkBorder(10) : thinRule,
+        },
+        children: [makeLineParagraph(laborLines[i] || '', { size: 17 })],
+      })
+    );
+
+    // COL 3
+    if (i <= 8) {
+      rowCells.push(
+        new TableCell({
+          columnSpan: 2,
+          width: { size: w3Total, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 90, right: 60, top: 10, bottom: 10 },
+          borders: {
+            left: darkBorder(8),
+            right: darkBorder(12),
+            top: i === 0 ? darkBorder(8) : thinRule,
+            bottom: i === 8 ? darkBorder(8) : thinRule,
+          },
+          children: [makeLineParagraph(obsLines[i] || '', { size: 17 })],
+        })
+      );
+    } else if (i === 9) {
+      rowCells.push(
+        new TableCell({
+          width: { size: w3a, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 90, right: 40, top: 10, bottom: 10 },
+          borders: { left: darkBorder(8), right: darkBorder(6), top: darkBorder(8), bottom: darkBorder(6) },
+          children: [makeLineParagraph('Estado del Tiempo:', { bold: true, size: 17 })],
+        }),
+        new TableCell({
+          width: { size: w3b, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 60, right: 60, top: 10, bottom: 10 },
+          borders: { left: darkBorder(6), right: darkBorder(12), top: darkBorder(8), bottom: darkBorder(6) },
+          children: [
+            makeLineParagraph(record.estadoTiempo.trim(), {
+              size: 18,
+              align: AlignmentType.CENTER,
+            }),
+          ],
+        })
+      );
+    } else if (i === 10) {
+      rowCells.push(
+        new TableCell({
+          width: { size: w3a, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 90, right: 40, top: 10, bottom: 10 },
+          borders: { left: darkBorder(8), right: darkBorder(6), top: darkBorder(6), bottom: darkBorder(6) },
+          children: [makeLineParagraph('Horas Trabajadas:', { bold: true, size: 17 })],
+        }),
+        new TableCell({
+          width: { size: w3b, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 60, right: 60, top: 10, bottom: 10 },
+          borders: { left: darkBorder(6), right: darkBorder(12), top: darkBorder(6), bottom: darkBorder(6) },
+          children: [
+            makeLineParagraph(record.horasTrabajadas.trim(), {
+              size: 18,
+              align: AlignmentType.CENTER,
+            }),
+          ],
+        })
+      );
+    } else if (i === 11) {
+      rowCells.push(
+        new TableCell({
+          width: { size: w3a, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          borders: { left: darkBorder(8), right: darkBorder(6), top: darkBorder(6), bottom: darkBorder(6) },
+          children: [
+            makeLineParagraph('Control de Calidad', {
+              bold: true,
+              size: 17,
+              align: AlignmentType.CENTER,
+            }),
+          ],
+        }),
+        new TableCell({
+          width: { size: w3b, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          borders: { left: darkBorder(6), right: darkBorder(12), top: darkBorder(6), bottom: darkBorder(6) },
+          children: [
+            makeLineParagraph('Revisado Por:', {
+              bold: true,
+              size: 17,
+              align: AlignmentType.CENTER,
+            }),
+          ],
+        })
+      );
+    } else {
+      const idx = i - 12;
+      rowCells.push(
+        new TableCell({
+          width: { size: w3a, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 80, right: 60, top: 10, bottom: 10 },
+          borders: {
+            left: darkBorder(8),
+            right: darkBorder(6),
+            top: idx === 0 ? darkBorder(6) : thinRule,
+            bottom: thinRule,
+          },
+          children: [makeLineParagraph(ccLines[idx] || '', { size: 16 })],
+        }),
+        new TableCell({
+          width: { size: w3b, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 80, right: 60, top: 10, bottom: 10 },
+          borders: {
+            left: darkBorder(6),
+            right: darkBorder(12),
+            top: idx === 0 ? darkBorder(6) : thinRule,
+            bottom: thinRule,
+          },
+          children: [makeLineParagraph(revLines[idx] || '', { size: 16 })],
+        })
+      );
+    }
+
+    rows.push(
+      new TableRow({
+        height: { value: bodyRowHeightTwips, rule: 'exact' },
+        children: rowCells,
+      })
+    );
+  }
+
+  // Row 17: Resumen de Actividades por Partida Header + Col 3 blank split row
+  rows.push(
+    new TableRow({
+      height: { value: 370, rule: 'exact' },
+      children: [
+        new TableCell({
+          columnSpan: 2,
+          width: { size: w1 + w2, type: WidthType.DXA },
+          shading: shadeHeader,
+          verticalAlign: VerticalAlign.CENTER,
+          borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(10), bottom: darkBorder(6) },
+          children: [
+            makeLineParagraph('Resumen de Actividades por Partida', {
+              bold: true,
+              size: 18,
+              align: AlignmentType.CENTER,
+            }),
+          ],
+        }),
+        new TableCell({
+          width: { size: w3a, type: WidthType.DXA },
+          borders: { left: darkBorder(8), right: darkBorder(6), top: thinRule, bottom: thinRule },
+          children: [makeLineParagraph('', { size: 16 })],
+        }),
+        new TableCell({
+          width: { size: w3b, type: WidthType.DXA },
+          borders: { left: darkBorder(6), right: darkBorder(12), top: thinRule, bottom: thinRule },
+          children: [makeLineParagraph('', { size: 16 })],
+        }),
+      ],
+    })
+  );
+
+  // Row 18: Resumen body box + Col 3 final blank split row
+  rows.push(
+    new TableRow({
+      height: { value: 860, rule: 'exact' },
+      children: [
+        new TableCell({
+          columnSpan: 2,
+          width: { size: w1 + w2, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.TOP,
+          margins: { left: 100, right: 80, top: 60, bottom: 40 },
+          borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(6), bottom: darkBorder(10) },
+          children: (record.resumenPartida || '').trim()
+            ? (record.resumenPartida || '')
+                .replace(/\r\n/g, '\n')
+                .split('\n')
+                .slice(0, 4)
+                .map((line) => makeLineParagraph(line, { size: 17 }))
+            : [makeLineParagraph('', { size: 17 })],
+        }),
+        new TableCell({
+          width: { size: w3a, type: WidthType.DXA },
+          borders: { left: darkBorder(8), right: darkBorder(6), top: thinRule, bottom: darkBorder(10) },
+          children: [makeLineParagraph('', { size: 16 })],
+        }),
+        new TableCell({
+          width: { size: w3b, type: WidthType.DXA },
+          borders: { left: darkBorder(6), right: darkBorder(12), top: thinRule, bottom: darkBorder(10) },
+          children: [makeLineParagraph('', { size: 16 })],
+        }),
+      ],
+    })
+  );
+
+  // Bottom Signature Block (Row 19 + Row 20: Contratista rowSpans 2 on left; Inspector & Residente stacked on right)
+  const contratistaChildren: Paragraph[] = [
+    makeLineParagraph('Firma del Contratista C.I. Nº', {
+      bold: true,
+      size: 16,
+      spaceBefore: 20,
+      spaceAfter: 20,
+    }),
+  ];
+  if (contratistaSigRun) {
+    contratistaChildren.push(
+      new Paragraph({
+        spacing: { before: 40, after: 20 },
+        children: [contratistaSigRun],
+      })
+    );
+  }
+  const contratistaMeta = [
+    record.contratistaNombre.trim(),
+    record.contratistaCi.trim() ? `C.I. ${record.contratistaCi.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('  —  ');
+  if (contratistaMeta) {
+    contratistaChildren.push(makeLineParagraph(contratistaMeta, { size: 16 }));
+  }
+
+  const inspectorChildren: Paragraph[] = [
+    makeLineParagraph('Firma del Profesional Inspector C.I.V. N°', {
+      bold: true,
+      size: 16,
+      align: AlignmentType.CENTER,
+      spaceBefore: 10,
+      spaceAfter: 10,
+    }),
+  ];
+  if (inspectorSigRun) {
+    inspectorChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 10, after: 0 },
+        children: [inspectorSigRun],
+      })
+    );
+  }
+  const inspectorMeta = [
+    record.inspectorNombre.trim(),
+    record.inspectorCiv.trim() ? `C.I.V. ${record.inspectorCiv.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('  |  ');
+  if (inspectorMeta) {
+    inspectorChildren.push(
+      makeLineParagraph(inspectorMeta, { size: 15, align: AlignmentType.CENTER })
+    );
+  }
+
+  const residenteChildren: Paragraph[] = [
+    makeLineParagraph('Firma del Profesional Residente C.I.V. N°', {
+      bold: true,
+      size: 16,
+      align: AlignmentType.CENTER,
+      spaceBefore: 10,
+      spaceAfter: 10,
+    }),
+  ];
+  if (residenteSigRun) {
+    residenteChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 10, after: 0 },
+        children: [residenteSigRun],
+      })
+    );
+  }
+  const residenteMeta = [
+    record.residenteNombre.trim(),
+    record.residenteCiv.trim() ? `C.I.V. ${record.residenteCiv.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('  |  ');
+  if (residenteMeta) {
+    residenteChildren.push(
+      makeLineParagraph(residenteMeta, { size: 15, align: AlignmentType.CENTER })
+    );
+  }
+
+  rows.push(
+    new TableRow({
+      height: { value: 780, rule: 'exact' },
+      children: [
+        new TableCell({
+          columnSpan: 2,
+          rowSpan: 2,
+          width: { size: w1 + w2, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.TOP,
+          margins: { left: 100, right: 80, top: 40, bottom: 40 },
+          borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(10), bottom: darkBorder(12) },
+          children: contratistaChildren,
+        }),
+        new TableCell({
+          columnSpan: 2,
+          width: { size: w3Total, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.TOP,
+          margins: { left: 60, right: 60, top: 30, bottom: 20 },
+          borders: { left: darkBorder(8), right: darkBorder(12), top: darkBorder(10), bottom: darkBorder(6) },
+          children: inspectorChildren,
+        }),
+      ],
+    }),
+    new TableRow({
+      height: { value: 780, rule: 'exact' },
+      children: [
+        new TableCell({
+          columnSpan: 2,
+          width: { size: w3Total, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.TOP,
+          margins: { left: 60, right: 60, top: 30, bottom: 20 },
+          borders: { left: darkBorder(8), right: darkBorder(12), top: darkBorder(6), bottom: darkBorder(12) },
+          children: residenteChildren,
+        }),
+      ],
+    })
+  );
+
+  const mainTable = new Table({
+    width: { size: contentWidthTwips, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [w1, w2, w3a, w3b],
+    rows,
+  });
+
+  // Footer Fecha Box
+  const bottomDateStr = formatLibroDateBox(record.fechaFirma);
+  const footerDateTable = new Table({
+    width: { size: contentWidthTwips, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [contentWidthTwips - 3600, 900, 2700],
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: contentWidthTwips - 3600, type: WidthType.DXA },
+            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
+            children: [makeLineParagraph('', { size: 12 })],
+          }),
+          new TableCell({
+            width: { size: 900, type: WidthType.DXA },
+            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
+            verticalAlign: VerticalAlign.CENTER,
+            children: [
+              makeLineParagraph('Fecha:', {
+                bold: true,
+                size: 20,
+                align: AlignmentType.RIGHT,
+                spaceBefore: 0,
+                spaceAfter: 0,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: 2700, type: WidthType.DXA },
+            borders: {
+              top: darkBorder(10),
+              bottom: darkBorder(10),
+              left: darkBorder(10),
+              right: darkBorder(10),
+            },
+            verticalAlign: VerticalAlign.CENTER,
+            margins: { top: 40, bottom: 40, left: 80, right: 80 },
+            children: [
+              makeLineParagraph(bottomDateStr || ' ', {
+                size: 20,
+                align: AlignmentType.CENTER,
+                spaceBefore: 0,
+                spaceAfter: 0,
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  const doc = new Document({
+    title: `Libro de Obras — XVI. Control Diario de Obra (Folio ${record.folioNumero || 'S/N'})`,
+    sections: [
+      {
+        properties: {
+          page: {
+            size: {
+              width: 12240,
+              height: 15840,
+              orientation: PageOrientation.LANDSCAPE,
+            },
+            margin: {
+              top: marginTop,
+              right: marginRight,
+              bottom: marginBottom,
+              left: marginLeft,
+              header: 180,
+              footer: 180,
+            },
+          },
+        },
+        headers: {
+          default: new Header({
+            children: headerChildren.length > 0 ? headerChildren : [new Paragraph('')],
+          }),
+        },
+        children: [
+          topHeaderTable,
+          new Paragraph({ spacing: { before: 40, after: 40 }, children: [] }),
+          mainTable,
+          new Paragraph({ spacing: { before: 120, after: 0 }, children: [] }),
+          footerDateTable,
+        ],
+      },
+    ],
+  });
+
+  return Packer.toBlob(doc);
+}

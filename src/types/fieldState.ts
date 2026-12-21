@@ -683,6 +683,7 @@ export function doesOrderBelongToModuleScope(
     case 'seguimiento':
     case 'formatos':
     case 'testigos_valuacion':
+    case 'libro_obras':
     case 'calculo_limpieza':
     case 'avance_fibra':
     case 'tornilleria_torque':

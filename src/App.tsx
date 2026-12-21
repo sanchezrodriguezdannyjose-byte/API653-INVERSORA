@@ -419,6 +419,11 @@ const TestigosValuacionModuleView = lazy(() =>
     default: m.TestigosValuacionModuleView,
   }))
 );
+const LibroObrasModuleView = lazy(() =>
+  import('./components/modules/LibroObrasModuleView').then((m) => ({
+    default: m.LibroObrasModuleView,
+  }))
+);
 const TankCleaningCalculatorModuleView = lazy(() =>
   import('./components/modules/TankCleaningCalculatorModuleView').then((m) => ({
     default: m.TankCleaningCalculatorModuleView,
@@ -514,6 +519,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'historial_correctivo',
   'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
+  'libro_obras',
   'calculo_limpieza',
   'avance_fibra',
   'tornilleria_torque',
@@ -2736,6 +2742,17 @@ function AppWorkspace() {
         'Generador automático de Testigos Fotográficos en formato Microsoft Word (.docx) — GTEC-IM-ET-2023-009 Rev. 4 / ISO 9001:2015',
     },
     {
+      id: 'libro_obras',
+      group: 'ingenieria',
+      title: 'Libro de Obras',
+      subtitle: 'XVI. Control Diario de Obra',
+      meta: 'CIV · PDF / Word (.docx)',
+      icon: <BookOpen className="h-7 w-7" />,
+      windowIcon: <BookOpen className="h-5 w-5" />,
+      windowSubtitle:
+        'Formato oficial exacto Carta Horizontal con marcas de agua CIV y Fundación Juan José Aguerrevere — exportable en PDF y Word (.docx)',
+    },
+    {
       id: 'calculo_limpieza',
       group: 'ingenieria',
       title: 'Cálculo de Limpieza',
@@ -4120,6 +4137,8 @@ function AppWorkspace() {
             onConsumePartidaTarget={clearGtecTestigoLaunch}
           />
         )}
+
+        {activeModule === 'libro_obras' && <LibroObrasModuleView />}
 
         {activeModule === 'calculo_limpieza' && (
           <TankCleaningCalculatorModuleView

@@ -132,6 +132,16 @@ import {
   buildTestigoValuacionDocxBlob,
   buildTestigoValuacionPdfBlob,
 } from '../../utils/testigosValuacionDocx';
+import {
+  buildLibroObrasDocxFilename,
+  buildLibroObrasPdfFilename,
+  createBlankLibroObrasRecord,
+  loadLibroObrasRecords,
+} from '../../utils/libroObrasData';
+import {
+  buildLibroObrasDocxBlob,
+  buildLibroObrasPdfBlob,
+} from '../../utils/libroObrasExports';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -143,6 +153,7 @@ type DocCategory =
   | 'Formatos Operacionales'
   | 'PTS y Pruebas'
   | 'Testigos y Valuación'
+  | 'Libro de Obras'
   | 'QA/QC y SIHO'
   | 'Procura'
   | 'Dossiers y Normativa'
@@ -196,6 +207,7 @@ const CATEGORIES: Array<'all' | DocCategory> = [
   'Formatos Operacionales',
   'PTS y Pruebas',
   'Testigos y Valuación',
+  'Libro de Obras',
   'QA/QC y SIHO',
   'Procura',
   'Dossiers y Normativa',
@@ -945,6 +957,68 @@ export function DocumentLibraryModuleView({
           },
         }),
     });
+
+    // ---------------------------------------------------------
+    // 6B. LIBRO DE OBRAS — XVI. CONTROL DIARIO DE OBRA (PDF y Word)
+    // ---------------------------------------------------------
+    const blankLibro = createBlankLibroObrasRecord('32');
+    push({
+      id: 'gen-libro-obras-template-pdf',
+      title: 'Libro de Obras — XVI. Control Diario de Obra (Plantilla en Blanco · PDF)',
+      subtitle: 'Formato exacto Carta Horizontal con marcas de agua CIV y Fundación J.J.A.',
+      code: 'CIV-LO-XVI',
+      filename: buildLibroObrasPdfFilename(blankLibro),
+      format: 'pdf',
+      origin: 'generado',
+      category: 'Libro de Obras',
+      tankTag: 'General',
+      dateYmd: todayYmd,
+      loadBlob: async () => buildLibroObrasPdfBlob(blankLibro),
+    });
+    push({
+      id: 'gen-libro-obras-template-docx',
+      title: 'Libro de Obras — XVI. Control Diario de Obra (Plantilla en Blanco · Word)',
+      subtitle: 'Formato editable Word (.docx) con marcas de agua CIV y Fundación J.J.A.',
+      code: 'CIV-LO-XVI',
+      filename: buildLibroObrasDocxFilename(blankLibro),
+      format: 'word',
+      origin: 'generado',
+      category: 'Libro de Obras',
+      tankTag: 'General',
+      dateYmd: todayYmd,
+      loadBlob: async () => buildLibroObrasDocxBlob(blankLibro),
+    });
+
+    for (const folioRec of loadLibroObrasRecords()) {
+      const fLabel = folioRec.folioNumero || 'S/N';
+      const fDate = folioRec.fechaObra || folioRec.updatedAt.slice(0, 10) || todayYmd;
+      push({
+        id: `saved-libro-pdf-${folioRec.id}`,
+        title: `Libro de Obras — Folio ${fLabel} (PDF)`,
+        subtitle: `XVI. Control Diario de Obra · ${folioRec.fechaObra || 'Sin fecha'}`,
+        code: `CIV-LO-${fLabel}`,
+        filename: buildLibroObrasPdfFilename(folioRec),
+        format: 'pdf',
+        origin: 'guardado',
+        category: 'Libro de Obras',
+        tankTag: folioRec.tanqueRef || 'General',
+        dateYmd: fDate,
+        loadBlob: async () => buildLibroObrasPdfBlob(folioRec),
+      });
+      push({
+        id: `saved-libro-docx-${folioRec.id}`,
+        title: `Libro de Obras — Folio ${fLabel} (Word)`,
+        subtitle: `Editable Word (.docx) · ${folioRec.fechaObra || 'Sin fecha'}`,
+        code: `CIV-LO-${fLabel}`,
+        filename: buildLibroObrasDocxFilename(folioRec),
+        format: 'word',
+        origin: 'guardado',
+        category: 'Libro de Obras',
+        tankTag: folioRec.tanqueRef || 'General',
+        dateYmd: fDate,
+        loadBlob: async () => buildLibroObrasDocxBlob(folioRec),
+      });
+    }
 
     // ---------------------------------------------------------
     // 7. REPORTES DIARIOS CORRECTIVOS GUARDADOS (PDF y Word)
