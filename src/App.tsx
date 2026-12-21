@@ -424,6 +424,11 @@ const LibroObrasModuleView = lazy(() =>
     default: m.LibroObrasModuleView,
   }))
 );
+const RevisionPlanProcuraModuleView = lazy(() =>
+  import('./components/modules/RevisionPlanProcuraModuleView').then((m) => ({
+    default: m.RevisionPlanProcuraModuleView,
+  }))
+);
 const TankCleaningCalculatorModuleView = lazy(() =>
   import('./components/modules/TankCleaningCalculatorModuleView').then((m) => ({
     default: m.TankCleaningCalculatorModuleView,
@@ -520,6 +525,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'mantenimiento_correctivo_pdf',
   'testigos_valuacion',
   'libro_obras',
+  'revision_plan_procura',
   'calculo_limpieza',
   'avance_fibra',
   'tornilleria_torque',
@@ -2612,6 +2618,17 @@ function AppWorkspace() {
         'Control Maestro KPIs (2026), Solicitud de Requerimientos COT, Órdenes de Compra Exp, Directorio de Proveedores y Almacén',
     },
     {
+      id: 'revision_plan_procura',
+      group: 'operativo',
+      title: 'Revisión Plan y Procura',
+      subtitle: 'Cruce en vivo · Ejecución vs. Suministros',
+      meta: `${allWorkOrders.length} OT · Alertas y PDF Oficial`,
+      icon: <ClipboardCheck className="h-7 w-7" />,
+      windowIcon: <ClipboardCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Auditoría integrada del Plan de Ejecución (EDT, OTs y HH) frente a Procura Normativa, Consumibles Críticos y cuellos de botella',
+    },
+    {
       id: 'personal',
       group: 'operativo',
       title: 'Personal y Cuadrillas',
@@ -4046,6 +4063,21 @@ function AppWorkspace() {
               onLockModule={() => setProcuraAccessToken(null)}
             />
           </ProcuraAccessGate>
+        )}
+
+        {activeModule === 'revision_plan_procura' && (
+          <RevisionPlanProcuraModuleView
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            tankApi653Evaluations={tankApi653Evaluations}
+            consumablesEval={consumablesEval}
+            todayYmd={todayYmd}
+            activeUserName={activeUserProfile?.name}
+            onNavigateModule={(modId) =>
+              setActiveModule(modId, modId === 'planificacion' ? 'edt' : undefined)
+            }
+          />
         )}
 
         {activeModule === 'personal' && (

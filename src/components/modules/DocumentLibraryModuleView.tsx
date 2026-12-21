@@ -142,6 +142,10 @@ import {
   buildLibroObrasDocxBlob,
   buildLibroObrasPdfBlob,
 } from '../../utils/libroObrasExports';
+import {
+  buildPlanProcuraReviewSnapshot,
+  buildRevisionPlanProcuraPdfBlob,
+} from '../../utils/revisionPlanProcuraEngine';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -1019,6 +1023,32 @@ export function DocumentLibraryModuleView({
         loadBlob: async () => buildLibroObrasDocxBlob(folioRec),
       });
     }
+
+    // ---------------------------------------------------------
+    // 6C. REVISIÓN DE PLAN DE EJECUCIÓN Y PROCURA (PDF Oficial)
+    // ---------------------------------------------------------
+    push({
+      id: 'gen-revision-plan-procura-pdf',
+      title: 'Revisión Integrada de Plan de Ejecución y Procura (PDF)',
+      subtitle: 'Auditoría en vivo: OTs, avance HH, etapas de procura y consumibles críticos',
+      code: 'SGM-REV-PLAN-PROC-001',
+      filename: `Revision_Plan_Ejecucion_y_Procura_${todayYmd}.pdf`,
+      format: 'pdf',
+      origin: 'generado',
+      category: 'Reportes',
+      tankTag: 'General',
+      dateYmd: todayYmd,
+      loadBlob: async () => {
+        const snap = buildPlanProcuraReviewSnapshot({
+          workOrders,
+          archetypes,
+          fieldStateMap,
+          tankApi653Evaluations,
+          todayYmd,
+        });
+        return buildRevisionPlanProcuraPdfBlob({ snapshot: snap });
+      },
+    });
 
     // ---------------------------------------------------------
     // 7. REPORTES DIARIOS CORRECTIVOS GUARDADOS (PDF y Word)
