@@ -2,14 +2,11 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
-  Footer,
   HeightRule,
   ImageRun,
   Packer,
-  PageNumber,
   PageOrientation,
   Paragraph,
-  ShadingType,
   Table,
   TableCell,
   TableLayoutType,
@@ -18,11 +15,14 @@ import {
   VerticalAlign,
   WidthType,
 } from 'docx';
+import { jsPDF } from 'jspdf';
+import { cleanControlledText } from './controlledDocPdfHeader';
 import {
   TestigoValuacionFormState,
   UploadedPhotoSlot,
   buildDefaultPdvsaLogoSvgString,
   dataUrlToUint8Array,
+  formatDateDdMmYy,
   formatDateDdMmYyyy,
   rasterizeImageUrlToPngBytes,
 } from './testigosValuacionData';
@@ -40,9 +40,15 @@ export interface GenerateTestigoDocxParams {
   };
 }
 
-const THIN_BLACK_BORDER = {
+const THIN_BLACK = {
   style: BorderStyle.SINGLE,
-  size: 4,
+  size: 6,
+  color: '000000',
+} as const;
+
+const MED_BLACK = {
+  style: BorderStyle.SINGLE,
+  size: 12,
   color: '000000',
 } as const;
 
@@ -51,13 +57,6 @@ const NO_BORDER = {
   size: 0,
   color: 'FFFFFF',
 } as const;
-
-const ALL_BLACK_BORDERS = {
-  top: THIN_BLACK_BORDER,
-  bottom: THIN_BLACK_BORDER,
-  left: THIN_BLACK_BORDER,
-  right: THIN_BLACK_BORDER,
-};
 
 const ALL_NO_BORDERS = {
   top: NO_BORDER,
@@ -84,19 +83,24 @@ function fitDimensionsProportionally(
   };
 }
 
-function makeTextCell(opts: {
+function makeBorderedCell(opts: {
   text: string;
   widthTwips?: number;
   bold?: boolean;
   fontSizeHalfPt?: number;
   align?: (typeof AlignmentType)[keyof typeof AlignmentType];
   vAlign?: 'top' | 'center' | 'bottom';
-  shadingHex?: string;
   colSpan?: number;
   rowSpan?: number;
-  borders?: typeof ALL_BLACK_BORDERS | typeof ALL_NO_BORDERS;
+  borders?: {
+    top: typeof THIN_BLACK | typeof MED_BLACK | typeof NO_BORDER;
+    bottom: typeof THIN_BLACK | typeof MED_BLACK | typeof NO_BORDER;
+    left: typeof THIN_BLACK | typeof MED_BLACK | typeof NO_BORDER;
+    right: typeof THIN_BLACK | typeof MED_BLACK | typeof NO_BORDER;
+  };
   marginTwips?: { top?: number; bottom?: number; left?: number; right?: number };
 }): TableCell {
+  const lines = (opts.text ?? '').split(/\r?\n/);
   return new TableCell({
     width: opts.widthTwips
       ? { size: opts.widthTwips, type: WidthType.DXA }
@@ -104,39 +108,34 @@ function makeTextCell(opts: {
     columnSpan: opts.colSpan,
     rowSpan: opts.rowSpan,
     verticalAlign: opts.vAlign ?? VerticalAlign.CENTER,
-    borders: opts.borders ?? ALL_BLACK_BORDERS,
-    shading: opts.shadingHex
-      ? {
-          type: ShadingType.CLEAR,
-          color: 'auto',
-          fill: opts.shadingHex,
-        }
-      : undefined,
-    margins: {
-      top: opts.marginTwips?.top ?? 45,
-      bottom: opts.marginTwips?.bottom ?? 45,
-      left: opts.marginTwips?.left ?? 80,
-      right: opts.marginTwips?.right ?? 80,
+    borders: opts.borders ?? {
+      top: THIN_BLACK,
+      bottom: THIN_BLACK,
+      left: THIN_BLACK,
+      right: THIN_BLACK,
     },
-    children: (() => {
-      const lines = (opts.text ?? '').split(/\r?\n/);
-      return lines.map(
-        (line) =>
-          new Paragraph({
-            alignment: opts.align ?? AlignmentType.LEFT,
-            spacing: { before: 0, after: 0, line: 230 },
-            children: [
-              new TextRun({
-                text: line,
-                font: 'Arial',
-                size: opts.fontSizeHalfPt ?? 16, // 8pt default
-                bold: opts.bold ?? false,
-                color: '000000',
-              }),
-            ],
-          })
-      );
-    })(),
+    margins: {
+      top: opts.marginTwips?.top ?? 40,
+      bottom: opts.marginTwips?.bottom ?? 40,
+      left: opts.marginTwips?.left ?? 75,
+      right: opts.marginTwips?.right ?? 75,
+    },
+    children: lines.map(
+      (line) =>
+        new Paragraph({
+          alignment: opts.align ?? AlignmentType.LEFT,
+          spacing: { before: 0, after: 0, line: 220 },
+          children: [
+            new TextRun({
+              text: line,
+              font: 'Arial',
+              size: opts.fontSizeHalfPt ?? 14, // 7pt matching PDF
+              bold: opts.bold ?? false,
+              color: '000000',
+            }),
+          ],
+        })
+    ),
   });
 }
 
@@ -155,143 +154,178 @@ async function resolveLogoBinary(
   return null;
 }
 
+function uint8ToDataUrlPng(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...sub);
+  }
+  return `data:image/png;base64,${btoa(binary)}`;
+}
+
+/**
+ * Generates a Word (.docx) valuation photo sheet 100% identical in structure
+ * to the official PDF Testigos_Valuacion_17_7be95176.pdf.
+ */
 export async function buildTestigoValuacionDocxBlob(
   params: GenerateTestigoDocxParams
 ): Promise<Blob> {
   const { form, photos, logos } = params;
   const isLandscape = form.orientacionDocx === 'landscape';
 
-  // docx automatically swaps width & height when PageOrientation.LANDSCAPE is specified
   const portraitWidthTwips = 12240; // 8.5 in
   const portraitHeightTwips = 15840; // 11 in
-  const marginSide = 520;
+  const marginSide = 360; // tight clean edge like official PDF
   const contentWidthTwips =
     (isLandscape ? portraitHeightTwips : portraitWidthTwips) - marginSide * 2;
-  const contentWidthPx = Math.round(contentWidthTwips / 15); // ~986px landscape, ~746px portrait
+  const contentWidthPx = Math.round(contentWidthTwips / 15);
 
   const [contratistaLogoBin, pdvsaLogoBin] = await Promise.all([
     resolveLogoBinary(logos.contratistaDataUrl),
     resolveLogoBinary(logos.pdvsaDataUrl, buildDefaultPdvsaLogoSvgString()),
   ]);
 
-  // 1. Top Header & Control Block
-  const leftHeaderW = Math.round(contentWidthTwips * 0.34);
-  const centerHeaderW = Math.round(contentWidthTwips * 0.28);
-  const rightHeaderW = contentWidthTwips - leftHeaderW - centerHeaderW;
-
   const leftLogoFit = contratistaLogoBin
-    ? fitDimensionsProportionally(
-        contratistaLogoBin.width,
-        contratistaLogoBin.height,
-        175,
-        62
-      )
+    ? fitDimensionsProportionally(contratistaLogoBin.width, contratistaLogoBin.height, 145, 58)
     : null;
-
   const pdvsaLogoFit = pdvsaLogoBin
-    ? fitDimensionsProportionally(
-        pdvsaLogoBin.width,
-        pdvsaLogoBin.height,
-        155,
-        52
-      )
+    ? fitDimensionsProportionally(pdvsaLogoBin.width, pdvsaLogoBin.height, 195, 62)
     : null;
 
-  const ctrlHalfW = Math.round(rightHeaderW / 2);
+  // 1. Top Header (no outer border around logos, unbordered labels + bordered white value box on right)
+  const ctrlLabelW = Math.round(contentWidthTwips * 0.14);
+  const ctrlValW = Math.round(contentWidthTwips * 0.14);
+  const rightBlockW = ctrlLabelW + ctrlValW;
+  const centerHeaderW = Math.round(contentWidthTwips * 0.42);
+  const leftHeaderW = contentWidthTwips - centerHeaderW - rightBlockW;
 
-  const controlSubTable = new Table({
-    width: { size: rightHeaderW, type: WidthType.DXA },
+  const rightControlSubTable = new Table({
+    width: { size: rightBlockW, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
-    columnWidths: [ctrlHalfW, rightHeaderW - ctrlHalfW],
+    columnWidths: [ctrlLabelW, ctrlValW],
     rows: [
       new TableRow({
         children: [
-          makeTextCell({
+          makeBorderedCell({
             text: 'FECHA:',
-            widthTwips: ctrlHalfW,
+            widthTwips: ctrlLabelW,
             bold: true,
-            fontSizeHalfPt: 16,
-            marginTwips: { top: 30, bottom: 30, left: 70, right: 70 },
+            fontSizeHalfPt: 14,
+            align: AlignmentType.RIGHT,
+            borders: ALL_NO_BORDERS,
+            marginTwips: { top: 24, bottom: 24, left: 40, right: 60 },
           }),
-          makeTextCell({
-            text: formatDateDdMmYyyy(form.fechaDocumento) || '—',
-            widthTwips: rightHeaderW - ctrlHalfW,
+          makeBorderedCell({
+            text: formatDateDdMmYyyy(form.fechaDocumento) || ' ',
+            widthTwips: ctrlValW,
             bold: true,
-            fontSizeHalfPt: 16,
+            fontSizeHalfPt: 14,
             align: AlignmentType.CENTER,
-            marginTwips: { top: 30, bottom: 30, left: 70, right: 70 },
+            borders: { top: MED_BLACK, bottom: THIN_BLACK, left: MED_BLACK, right: MED_BLACK },
+            marginTwips: { top: 24, bottom: 24, left: 40, right: 40 },
           }),
         ],
       }),
       new TableRow({
         children: [
-          makeTextCell({
+          makeBorderedCell({
             text: 'VALUACIÓN N°:',
-            widthTwips: ctrlHalfW,
+            widthTwips: ctrlLabelW,
             bold: true,
-            fontSizeHalfPt: 16,
-            marginTwips: { top: 30, bottom: 30, left: 70, right: 70 },
+            fontSizeHalfPt: 14,
+            align: AlignmentType.RIGHT,
+            borders: ALL_NO_BORDERS,
+            marginTwips: { top: 24, bottom: 24, left: 40, right: 60 },
           }),
-          makeTextCell({
-            text: upper(form.valuacionNumero) || '—',
-            widthTwips: rightHeaderW - ctrlHalfW,
+          makeBorderedCell({
+            text: upper(form.valuacionNumero) || ' ',
+            widthTwips: ctrlValW,
             bold: true,
-            fontSizeHalfPt: 16,
+            fontSizeHalfPt: 14,
             align: AlignmentType.CENTER,
-            marginTwips: { top: 30, bottom: 30, left: 70, right: 70 },
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: MED_BLACK, right: MED_BLACK },
+            marginTwips: { top: 24, bottom: 24, left: 40, right: 40 },
           }),
         ],
       }),
       new TableRow({
         children: [
-          makeTextCell({
+          makeBorderedCell({
             text: 'CONTRATO N°:',
-            widthTwips: ctrlHalfW,
+            widthTwips: ctrlLabelW,
             bold: true,
-            fontSizeHalfPt: 16,
-            marginTwips: { top: 30, bottom: 30, left: 70, right: 70 },
+            fontSizeHalfPt: 14,
+            align: AlignmentType.RIGHT,
+            borders: ALL_NO_BORDERS,
+            marginTwips: { top: 24, bottom: 24, left: 40, right: 60 },
           }),
-          makeTextCell({
-            text: upper(form.contratoNumero) || '—',
-            widthTwips: rightHeaderW - ctrlHalfW,
+          makeBorderedCell({
+            text: upper(form.contratoNumero) || ' ',
+            widthTwips: ctrlValW,
             bold: true,
-            fontSizeHalfPt: 16,
+            fontSizeHalfPt: 14,
             align: AlignmentType.CENTER,
-            marginTwips: { top: 30, bottom: 30, left: 70, right: 70 },
+            borders: { top: THIN_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: MED_BLACK },
+            marginTwips: { top: 24, bottom: 24, left: 40, right: 40 },
           }),
         ],
       }),
       new TableRow({
         children: [
-          makeTextCell({
+          makeBorderedCell({
             text: 'PERIODO DE VALUACIÓN',
-            widthTwips: rightHeaderW,
+            widthTwips: rightBlockW,
             colSpan: 2,
             bold: true,
-            fontSizeHalfPt: 15,
+            fontSizeHalfPt: 14,
             align: AlignmentType.CENTER,
-            shadingHex: 'D9D9D9',
-            marginTwips: { top: 28, bottom: 28, left: 70, right: 70 },
+            borders: ALL_NO_BORDERS,
+            marginTwips: { top: 55, bottom: 20, left: 20, right: 20 },
           }),
         ],
       }),
       new TableRow({
         children: [
-          makeTextCell({
-            text: `DESDE: ${formatDateDdMmYyyy(form.periodoDesde) || '—'}`,
-            widthTwips: ctrlHalfW,
+          makeBorderedCell({
+            text: 'DESDE:',
+            widthTwips: ctrlLabelW,
             bold: true,
-            fontSizeHalfPt: 15,
+            fontSizeHalfPt: 14,
             align: AlignmentType.CENTER,
-            marginTwips: { top: 28, bottom: 28, left: 50, right: 50 },
+            borders: { top: MED_BLACK, bottom: THIN_BLACK, left: MED_BLACK, right: THIN_BLACK },
+            marginTwips: { top: 22, bottom: 22, left: 40, right: 40 },
           }),
-          makeTextCell({
-            text: `HASTA: ${formatDateDdMmYyyy(form.periodoHasta) || '—'}`,
-            widthTwips: rightHeaderW - ctrlHalfW,
-            bold: true,
-            fontSizeHalfPt: 15,
+          makeBorderedCell({
+            text: formatDateDdMmYy(form.periodoDesde) || ' ',
+            widthTwips: ctrlValW,
+            bold: false,
+            fontSizeHalfPt: 14,
             align: AlignmentType.CENTER,
-            marginTwips: { top: 28, bottom: 28, left: 50, right: 50 },
+            borders: { top: MED_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: MED_BLACK },
+            marginTwips: { top: 22, bottom: 22, left: 40, right: 40 },
+          }),
+        ],
+      }),
+      new TableRow({
+        children: [
+          makeBorderedCell({
+            text: 'HASTA:',
+            widthTwips: ctrlLabelW,
+            bold: true,
+            fontSizeHalfPt: 14,
+            align: AlignmentType.CENTER,
+            borders: { top: THIN_BLACK, bottom: NO_BORDER, left: MED_BLACK, right: THIN_BLACK },
+            marginTwips: { top: 22, bottom: 22, left: 40, right: 40 },
+          }),
+          makeBorderedCell({
+            text: formatDateDdMmYy(form.periodoHasta) || ' ',
+            widthTwips: ctrlValW,
+            bold: false,
+            fontSizeHalfPt: 14,
+            align: AlignmentType.CENTER,
+            borders: { top: THIN_BLACK, bottom: NO_BORDER, left: THIN_BLACK, right: MED_BLACK },
+            marginTwips: { top: 22, bottom: 22, left: 40, right: 40 },
           }),
         ],
       }),
@@ -301,7 +335,7 @@ export async function buildTestigoValuacionDocxBlob(
   const headerLayoutTable = new Table({
     width: { size: contentWidthTwips, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
-    columnWidths: [leftHeaderW, centerHeaderW, rightHeaderW],
+    columnWidths: [leftHeaderW, centerHeaderW, rightBlockW],
     rows: [
       new TableRow({
         children: [
@@ -309,6 +343,7 @@ export async function buildTestigoValuacionDocxBlob(
             width: { size: leftHeaderW, type: WidthType.DXA },
             verticalAlign: VerticalAlign.CENTER,
             borders: ALL_NO_BORDERS,
+            margins: { top: 0, bottom: 40, left: 0, right: 60 },
             children: [
               new Paragraph({
                 alignment: AlignmentType.LEFT,
@@ -326,7 +361,7 @@ export async function buildTestigoValuacionDocxBlob(
                         new TextRun({
                           text: upper(form.contratista),
                           font: 'Arial',
-                          size: 18,
+                          size: 16,
                           bold: true,
                         }),
                       ],
@@ -335,8 +370,9 @@ export async function buildTestigoValuacionDocxBlob(
           }),
           new TableCell({
             width: { size: centerHeaderW, type: WidthType.DXA },
-            verticalAlign: VerticalAlign.CENTER,
+            verticalAlign: VerticalAlign.TOP,
             borders: ALL_NO_BORDERS,
+            margins: { top: 20, bottom: 40, left: 40, right: 40 },
             children: [
               new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -354,238 +390,273 @@ export async function buildTestigoValuacionDocxBlob(
                         new TextRun({
                           text: 'PDVSA',
                           font: 'Arial',
-                          size: 24,
+                          size: 28,
                           bold: true,
+                          color: 'DC2626',
                         }),
                       ],
               }),
             ],
           }),
           new TableCell({
-            width: { size: rightHeaderW, type: WidthType.DXA },
-            verticalAlign: VerticalAlign.TOP,
+            width: { size: rightBlockW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.BOTTOM,
             borders: ALL_NO_BORDERS,
             margins: { top: 0, bottom: 0, left: 0, right: 0 },
-            children: [controlSubTable],
+            children: [rightControlSubTable],
           }),
         ],
       }),
     ],
   });
 
-  // 2. Main General Data Table (6-column exact grid matching Excel "Testigos Valuacion 17" sheet 6.2.4)
-  const w1 = Math.round(contentWidthTwips * 0.17);
-  const w2 = Math.round(contentWidthTwips * 0.29);
-  const w3 = Math.round(contentWidthTwips * 0.06);
-  const w4 = Math.round(contentWidthTwips * 0.13);
-  const w5 = Math.round(contentWidthTwips * 0.18);
-  const w6 = contentWidthTwips - w1 - w2 - w3 - w4 - w5;
+  // 2. Main Metadata Table (Pure White, Thick Black Outer Border, Exact Column Geometry)
+  const w1 = Math.round(contentWidthTwips * 0.13);
+  const w2 = Math.round(contentWidthTwips * 0.34);
+  const w3 = Math.round(contentWidthTwips * 0.25);
+  const w4 = Math.round(contentWidthTwips * 0.14);
+  const w5 = contentWidthTwips - w1 - w2 - w3 - w4;
 
   const generalDataTable = new Table({
     width: { size: contentWidthTwips, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
-    columnWidths: [w1, w2, w3, w4, w5, w6],
+    columnWidths: [w1, w2, w3, w4, w5],
     rows: [
-      // Row 1: CONTRATISTA | INVERSORA... | RIF: | J-410856882 (colSpan 3)
+      // Row 1: CONTRATISTA: | NAME | RIF: ... (spans 3)
       new TableRow({
         children: [
-          makeTextCell({
+          makeBorderedCell({
             text: 'CONTRATISTA:',
             widthTwips: w1,
             bold: true,
-            fontSizeHalfPt: 16,
-            shadingHex: 'F3F4F6',
+            align: AlignmentType.RIGHT,
+            borders: { top: MED_BLACK, bottom: THIN_BLACK, left: MED_BLACK, right: THIN_BLACK },
           }),
-          makeTextCell({
+          makeBorderedCell({
             text: upper(form.contratista),
             widthTwips: w2,
             bold: true,
-            fontSizeHalfPt: 16,
+            align: AlignmentType.CENTER,
+            borders: { top: MED_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: THIN_BLACK },
           }),
-          makeTextCell({
-            text: 'RIF:',
-            widthTwips: w3,
-            bold: true,
-            fontSizeHalfPt: 16,
-            shadingHex: 'F3F4F6',
-          }),
-          makeTextCell({
-            text: upper(form.rifContratista),
-            widthTwips: w4 + w5 + w6,
+          makeBorderedCell({
+            text: `RIF: ${upper(form.rifContratista)}`,
+            widthTwips: w3 + w4 + w5,
             colSpan: 3,
             bold: true,
-            fontSizeHalfPt: 16,
+            align: AlignmentType.CENTER,
+            borders: { top: MED_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: MED_BLACK },
           }),
         ],
       }),
-      // Row 2: CLIENTE | PDVSA PETROLEO, S.A. | RIF.: | J-00123072-6 | SOLICITADO POR: | GUSTAVO FAJARDO.
+      // Row 2: CLIENTE: | PDVSA PETRÓLEO, S.A. | RIF.: ... | SOLICITADO POR: | GUSTAVO FAJARDO.
       new TableRow({
         children: [
-          makeTextCell({
+          makeBorderedCell({
             text: 'CLIENTE:',
             widthTwips: w1,
             bold: true,
-            fontSizeHalfPt: 16,
-            shadingHex: 'F3F4F6',
+            align: AlignmentType.RIGHT,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: MED_BLACK, right: THIN_BLACK },
           }),
-          makeTextCell({
+          makeBorderedCell({
             text: upper(form.cliente),
             widthTwips: w2,
             bold: true,
-            fontSizeHalfPt: 16,
+            align: AlignmentType.CENTER,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: THIN_BLACK },
           }),
-          makeTextCell({
-            text: 'RIF.:',
+          makeBorderedCell({
+            text: `RIF.: ${upper(form.rifCliente)}`,
             widthTwips: w3,
             bold: true,
-            fontSizeHalfPt: 16,
-            shadingHex: 'F3F4F6',
+            align: AlignmentType.CENTER,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: THIN_BLACK },
           }),
-          makeTextCell({
-            text: upper(form.rifCliente),
+          makeBorderedCell({
+            text: 'SOLICITADO POR:',
             widthTwips: w4,
             bold: true,
-            fontSizeHalfPt: 16,
+            align: AlignmentType.RIGHT,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: THIN_BLACK },
           }),
-          makeTextCell({
-            text: 'SOLICITADO POR:',
+          makeBorderedCell({
+            text: upper(form.solicitadoPor),
             widthTwips: w5,
             bold: true,
-            fontSizeHalfPt: 16,
-            shadingHex: 'F3F4F6',
-          }),
-          makeTextCell({
-            text: upper(form.solicitadoPor),
-            widthTwips: w6,
-            bold: true,
-            fontSizeHalfPt: 16,
+            align: AlignmentType.LEFT,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: MED_BLACK },
           }),
         ],
       }),
-      // Row 3: SERVICIO | [Full Service text] (colSpan 3) | LUGAR DONDE SE EJECUTÓ LA ACTIVIDAD: | [Lugar]
+      // Row 3: SERVICIO: | "..." (colSpan 2) | LUGAR DONDE SE EJECUTÓ LA ACTIVIDAD: | TANQUE XX
       new TableRow({
         children: [
-          makeTextCell({
+          makeBorderedCell({
             text: 'SERVICIO:',
             widthTwips: w1,
             bold: true,
-            fontSizeHalfPt: 16,
-            shadingHex: 'F3F4F6',
+            align: AlignmentType.RIGHT,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: MED_BLACK, right: THIN_BLACK },
           }),
-          makeTextCell({
-            text: upper(form.servicio),
+          makeBorderedCell({
+            text: `"${upper(form.servicio).replace(/^"+|"+$/g, '')}"`,
+            widthTwips: w2 + w3,
+            colSpan: 2,
+            bold: false,
+            fontSizeHalfPt: 13,
+            align: AlignmentType.LEFT,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: THIN_BLACK },
+          }),
+          makeBorderedCell({
+            text: 'LUGAR DONDE\nSE EJECUTÓ LA\nACTIVIDAD:',
+            widthTwips: w4,
+            bold: true,
+            fontSizeHalfPt: 13,
+            align: AlignmentType.LEFT,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: THIN_BLACK },
+          }),
+          makeBorderedCell({
+            text: upper(form.lugarActividad),
+            widthTwips: w5,
+            bold: false,
+            fontSizeHalfPt: 14,
+            align: AlignmentType.CENTER,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: MED_BLACK },
+          }),
+        ],
+      }),
+      // Row 4: RESUMEN DE LA ACTIVIDAD EJECUTADA: | ... (colSpan 4)
+      new TableRow({
+        height: { value: 640, rule: HeightRule.ATLEAST },
+        children: [
+          makeBorderedCell({
+            text: 'RESUMEN DE LA\nACTIVIDAD\nEJECUTADA:',
+            widthTwips: w1,
+            bold: true,
+            fontSizeHalfPt: 13,
+            align: AlignmentType.RIGHT,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: MED_BLACK, right: THIN_BLACK },
+          }),
+          makeBorderedCell({
+            text: upper(form.resumenActividad) || ' ',
+            widthTwips: w2 + w3 + w4 + w5,
+            colSpan: 4,
+            bold: false,
+            fontSizeHalfPt: 14,
+            align: AlignmentType.LEFT,
+            borders: { top: THIN_BLACK, bottom: THIN_BLACK, left: THIN_BLACK, right: MED_BLACK },
+          }),
+        ],
+      }),
+      // Row 5: DESCRIPCION DE PARTIDA: | ... (colSpan 3) | Single right cell with N° PARTIDA: + code
+      new TableRow({
+        height: { value: 680, rule: HeightRule.ATLEAST },
+        children: [
+          makeBorderedCell({
+            text: 'DESCRIPCION DE\nPARTIDA:',
+            widthTwips: w1,
+            bold: true,
+            fontSizeHalfPt: 13,
+            align: AlignmentType.RIGHT,
+            borders: { top: THIN_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: THIN_BLACK },
+          }),
+          makeBorderedCell({
+            text: upper(form.partidaDescripcion) || ' ',
             widthTwips: w2 + w3 + w4,
             colSpan: 3,
             bold: false,
-            fontSizeHalfPt: 15,
-          }),
-          makeTextCell({
-            text: 'LUGAR DONDE SE EJECUTÓ LA ACTIVIDAD:',
-            widthTwips: w5,
-            bold: true,
-            fontSizeHalfPt: 15,
-            shadingHex: 'F3F4F6',
-          }),
-          makeTextCell({
-            text: upper(form.lugarActividad),
-            widthTwips: w6,
-            bold: true,
-            fontSizeHalfPt: 16,
+            fontSizeHalfPt: 14,
             align: AlignmentType.CENTER,
+            borders: { top: THIN_BLACK, bottom: MED_BLACK, left: THIN_BLACK, right: THIN_BLACK },
           }),
-        ],
-      }),
-      // Row 4: RESUMEN DE LA ACTIVIDAD EJECUTADA | [Resumen en mayúsculas]
-      new TableRow({
-        children: [
-          makeTextCell({
-            text: 'RESUMEN DE LA ACTIVIDAD EJECUTADA:',
-            widthTwips: w1,
-            bold: true,
-            fontSizeHalfPt: 15,
-            shadingHex: 'F3F4F6',
-          }),
-          makeTextCell({
-            text: upper(form.resumenActividad) || '—',
-            widthTwips: w2 + w3 + w4 + w5 + w6,
-            colSpan: 5,
-            bold: false,
-            fontSizeHalfPt: 16,
-          }),
-        ],
-      }),
-      // Row 5a: DESCRIPCION DE PARTIDA (rowSpan 2) | [Desc] (colSpan 4, rowSpan 2) | N° PARTIDA: (shaded)
-      new TableRow({
-        children: [
-          makeTextCell({
-            text: 'DESCRIPCION DE PARTIDA:',
-            widthTwips: w1,
-            rowSpan: 2,
-            bold: true,
-            fontSizeHalfPt: 16,
-            shadingHex: 'F3F4F6',
-          }),
-          makeTextCell({
-            text: upper(form.partidaDescripcion) || '—',
-            widthTwips: w2 + w3 + w4 + w5,
-            colSpan: 4,
-            rowSpan: 2,
-            bold: true,
-            fontSizeHalfPt: 16,
-          }),
-          makeTextCell({
-            text: 'N° PARTIDA:',
-            widthTwips: w6,
-            bold: true,
-            fontSizeHalfPt: 16,
-            align: AlignmentType.CENTER,
-            shadingHex: 'D9D9D9',
-            marginTwips: { top: 30, bottom: 30, left: 60, right: 60 },
-          }),
-        ],
-      }),
-      // Row 5b: [Código de partida]
-      new TableRow({
-        children: [
-          makeTextCell({
-            text: upper(form.partidaCodigo) || '—',
-            widthTwips: w6,
-            bold: true,
-            fontSizeHalfPt: 18,
-            align: AlignmentType.CENTER,
-            marginTwips: { top: 35, bottom: 35, left: 60, right: 60 },
+          new TableCell({
+            width: { size: w5, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: { top: THIN_BLACK, bottom: MED_BLACK, left: THIN_BLACK, right: MED_BLACK },
+            margins: { top: 45, bottom: 45, left: 50, right: 50 },
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 0, after: 140 },
+                children: [
+                  new TextRun({
+                    text: 'N° PARTIDA:',
+                    font: 'Arial',
+                    size: 13,
+                    bold: true,
+                    color: '000000',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 0, after: 0 },
+                children: [
+                  new TextRun({
+                    text: upper(form.partidaCodigo) || '—',
+                    font: 'Arial',
+                    size: 15,
+                    bold: false,
+                    color: '000000',
+                  }),
+                ],
+              }),
+            ],
           }),
         ],
       }),
     ],
   });
 
-  // 3. Sección de Memoria Fotográfica
+  // 3. MEMORIA FOTOGRAFICA plain centered title + 3-column framed photo grid
+  const memoriaHeading = new Paragraph({
+    alignment: AlignmentType.CENTER,
+    spacing: { before: 70, after: 35 },
+    children: [
+      new TextRun({
+        text: 'MEMORIA FOTOGRAFICA',
+        font: 'Arial',
+        size: 16,
+        bold: true,
+        color: '000000',
+      }),
+    ],
+  });
+
   const photoColW = Math.floor(contentWidthTwips / 3);
   const photoCol3W = contentWidthTwips - photoColW * 2;
-  const photoCellPxW = Math.floor(contentWidthPx / 3) - 18;
-  const photoRowHeightTwips = isLandscape ? 3300 : 3450; // ~220px
-  const photoCellPxH = 204;
+  const photoRowHeightTwips = isLandscape ? 3900 : 4800; // tall cells like official PDF
+  const photoCellPxW = Math.floor(contentWidthPx / 3) - 24;
+  const photoCellPxH = isLandscape ? 235 : 292;
 
   const makePhotoCell = (
     slot: UploadedPhotoSlot | null,
-    colW: number
+    colW: number,
+    isLeft: boolean,
+    isRight: boolean
   ): TableCell => {
+    const outerBorders = {
+      top: THIN_BLACK,
+      bottom: MED_BLACK,
+      left: isLeft ? MED_BLACK : THIN_BLACK,
+      right: isRight ? MED_BLACK : THIN_BLACK,
+    };
+
     if (!slot) {
       return new TableCell({
         width: { size: colW, type: WidthType.DXA },
         verticalAlign: VerticalAlign.CENTER,
-        borders: ALL_BLACK_BORDERS,
+        borders: outerBorders,
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
             spacing: { before: 0, after: 0 },
             children: [
               new TextRun({
-                text: 'SIN REGISTRO FOTOGRÁFICO',
+                text: ' ',
                 font: 'Arial',
-                size: 16,
-                color: '94A3B8',
+                size: 14,
               }),
             ],
           }),
@@ -600,24 +671,49 @@ export async function buildTestigoValuacionDocxBlob(
       photoCellPxH
     );
 
-    return new TableCell({
-      width: { size: colW, type: WidthType.DXA },
-      verticalAlign: VerticalAlign.CENTER,
-      borders: ALL_BLACK_BORDERS,
-      margins: { top: 60, bottom: 60, left: 60, right: 60 },
-      children: [
-        new Paragraph({
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 0, after: 0 },
+    // Wrap image inside a tight black-bordered single-cell table so the photo itself has a crisp black border
+    const framedImageTable = new Table({
+      width: { size: fitted.width * 15, type: WidthType.DXA },
+      alignment: AlignmentType.CENTER,
+      layout: TableLayoutType.FIXED,
+      columnWidths: [fitted.width * 15],
+      rows: [
+        new TableRow({
           children: [
-            new ImageRun({
-              type: slot.mimeType === 'image/png' ? 'png' : 'jpg',
-              data: dataUrlToUint8Array(slot.dataUrl),
-              transformation: fitted,
+            new TableCell({
+              width: { size: fitted.width * 15, type: WidthType.DXA },
+              margins: { top: 0, bottom: 0, left: 0, right: 0 },
+              borders: {
+                top: MED_BLACK,
+                bottom: MED_BLACK,
+                left: MED_BLACK,
+                right: MED_BLACK,
+              },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { before: 0, after: 0 },
+                  children: [
+                    new ImageRun({
+                      type: slot.mimeType === 'image/png' ? 'png' : 'jpg',
+                      data: dataUrlToUint8Array(slot.dataUrl),
+                      transformation: fitted,
+                    }),
+                  ],
+                }),
+              ],
             }),
           ],
         }),
       ],
+    });
+
+    return new TableCell({
+      width: { size: colW, type: WidthType.DXA },
+      verticalAlign: VerticalAlign.CENTER,
+      borders: outerBorders,
+      margins: { top: 90, bottom: 90, left: 90, right: 90 },
+      children: [framedImageTable],
     });
   };
 
@@ -628,46 +724,32 @@ export async function buildTestigoValuacionDocxBlob(
     rows: [
       new TableRow({
         children: [
-          makeTextCell({
-            text: 'MEMORIA FOTOGRAFICA',
-            widthTwips: contentWidthTwips,
-            colSpan: 3,
-            bold: true,
-            fontSizeHalfPt: 18,
-            align: AlignmentType.CENTER,
-            shadingHex: 'D9D9D9',
-            marginTwips: { top: 45, bottom: 45, left: 60, right: 60 },
-          }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          makeTextCell({
+          makeBorderedCell({
             text: 'ANTES',
             widthTwips: photoColW,
             bold: true,
-            fontSizeHalfPt: 16,
+            fontSizeHalfPt: 15,
             align: AlignmentType.CENTER,
-            shadingHex: 'E5E7EB',
-            marginTwips: { top: 35, bottom: 35, left: 60, right: 60 },
+            borders: { top: MED_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: THIN_BLACK },
+            marginTwips: { top: 28, bottom: 28, left: 40, right: 40 },
           }),
-          makeTextCell({
+          makeBorderedCell({
             text: 'DURANTE',
             widthTwips: photoColW,
             bold: true,
-            fontSizeHalfPt: 16,
+            fontSizeHalfPt: 15,
             align: AlignmentType.CENTER,
-            shadingHex: 'E5E7EB',
-            marginTwips: { top: 35, bottom: 35, left: 60, right: 60 },
+            borders: { top: MED_BLACK, bottom: MED_BLACK, left: THIN_BLACK, right: THIN_BLACK },
+            marginTwips: { top: 28, bottom: 28, left: 40, right: 40 },
           }),
-          makeTextCell({
+          makeBorderedCell({
             text: 'DESPUES',
             widthTwips: photoCol3W,
             bold: true,
-            fontSizeHalfPt: 16,
+            fontSizeHalfPt: 15,
             align: AlignmentType.CENTER,
-            shadingHex: 'E5E7EB',
-            marginTwips: { top: 35, bottom: 35, left: 60, right: 60 },
+            borders: { top: MED_BLACK, bottom: MED_BLACK, left: THIN_BLACK, right: MED_BLACK },
+            marginTwips: { top: 28, bottom: 28, left: 40, right: 40 },
           }),
         ],
       }),
@@ -675,175 +757,112 @@ export async function buildTestigoValuacionDocxBlob(
         height: { value: photoRowHeightTwips, rule: HeightRule.EXACT },
         cantSplit: true,
         children: [
-          makePhotoCell(photos.antes, photoColW),
-          makePhotoCell(photos.durante, photoColW),
-          makePhotoCell(photos.despues, photoCol3W),
+          makePhotoCell(photos.antes, photoColW, true, false),
+          makePhotoCell(photos.durante, photoColW, false, false),
+          makePhotoCell(photos.despues, photoCol3W, false, true),
         ],
       }),
     ],
   });
 
-  // 4. Signatures & Bottom Dates Block
-  const sigTableWidth = Math.round(contentWidthTwips * 0.72);
-  const sigHalfW = Math.round(sigTableWidth / 2);
+  // 4. Bottom Signatures Block (100% width, ~38% contractor / ~62% PDVSA matching exact PDF)
+  const sigLeftW = Math.round(contentWidthTwips * 0.375);
+  const sigRightW = contentWidthTwips - sigLeftW;
+  const fechaEntLabel = `FECHA ENTREGA: ${formatDateDdMmYyyy(form.fechaEntrega)}`;
+  const fechaInspLabel = `FECHA DE INSPECCION: ${formatDateDdMmYyyy(form.fechaInspeccion)}`;
 
   const signaturesTable = new Table({
-    width: { size: sigTableWidth, type: WidthType.DXA },
-    alignment: AlignmentType.CENTER,
-    layout: TableLayoutType.FIXED,
-    columnWidths: [sigHalfW, sigTableWidth - sigHalfW],
-    rows: [
-      new TableRow({
-        children: [
-          makeTextCell({
-            text: `Por: ${upper(form.contratista)}`,
-            widthTwips: sigHalfW,
-            bold: true,
-            fontSizeHalfPt: 16,
-            align: AlignmentType.CENTER,
-            shadingHex: 'F3F4F6',
-            marginTwips: { top: 35, bottom: 35, left: 60, right: 60 },
-          }),
-          makeTextCell({
-            text: 'Por: PDVSA',
-            widthTwips: sigTableWidth - sigHalfW,
-            bold: true,
-            fontSizeHalfPt: 16,
-            align: AlignmentType.CENTER,
-            shadingHex: 'F3F4F6',
-            marginTwips: { top: 35, bottom: 35, left: 60, right: 60 },
-          }),
-        ],
-      }),
-      new TableRow({
-        height: { value: 825, rule: HeightRule.EXACT }, // ~55px blank signature space
-        cantSplit: true,
-        children: [
-          makeTextCell({
-            text: '',
-            widthTwips: sigHalfW,
-            align: AlignmentType.CENTER,
-          }),
-          makeTextCell({
-            text: '',
-            widthTwips: sigTableWidth - sigHalfW,
-            align: AlignmentType.CENTER,
-          }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          makeTextCell({
-            text: upper(form.representanteContratista),
-            widthTwips: sigHalfW,
-            bold: true,
-            fontSizeHalfPt: 16,
-            align: AlignmentType.CENTER,
-            marginTwips: { top: 35, bottom: 35, left: 60, right: 60 },
-          }),
-          makeTextCell({
-            text: upper(form.solicitadoPor),
-            widthTwips: sigTableWidth - sigHalfW,
-            bold: true,
-            fontSizeHalfPt: 16,
-            align: AlignmentType.CENTER,
-            marginTwips: { top: 35, bottom: 35, left: 60, right: 60 },
-          }),
-        ],
-      }),
-    ],
-  });
-
-  const footerHalfW = Math.round(contentWidthTwips / 2);
-  const footerDatesTable = new Table({
     width: { size: contentWidthTwips, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
-    columnWidths: [footerHalfW, contentWidthTwips - footerHalfW],
+    columnWidths: [sigLeftW, sigRightW],
     rows: [
       new TableRow({
         children: [
-          makeTextCell({
-            text: `FECHA ENTREGA: ${formatDateDdMmYyyy(form.fechaEntrega) || '____/____/________'}`,
-            widthTwips: footerHalfW,
+          makeBorderedCell({
+            text: `Por: ${upper(form.contratista)}`,
+            widthTwips: sigLeftW,
             bold: true,
-            fontSizeHalfPt: 16,
-            align: AlignmentType.LEFT,
-            borders: ALL_NO_BORDERS,
-            marginTwips: { top: 40, bottom: 0, left: 20, right: 20 },
+            fontSizeHalfPt: 14,
+            align: AlignmentType.CENTER,
+            borders: { top: MED_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: MED_BLACK },
+            marginTwips: { top: 26, bottom: 26, left: 60, right: 60 },
           }),
-          makeTextCell({
-            text: `FECHA DE INSPECCION: ${formatDateDdMmYyyy(form.fechaInspeccion) || '____/____/________'}`,
-            widthTwips: contentWidthTwips - footerHalfW,
+          makeBorderedCell({
+            text: 'Por: PDVSA',
+            widthTwips: sigRightW,
             bold: true,
-            fontSizeHalfPt: 16,
-            align: AlignmentType.RIGHT,
-            borders: ALL_NO_BORDERS,
-            marginTwips: { top: 40, bottom: 0, left: 20, right: 20 },
+            fontSizeHalfPt: 14,
+            align: AlignmentType.CENTER,
+            borders: { top: MED_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: MED_BLACK },
+            marginTwips: { top: 26, bottom: 26, left: 60, right: 60 },
           }),
         ],
       }),
-    ],
-  });
-
-  const spacer = (pts = 4) =>
-    new Paragraph({
-      spacing: { before: 0, after: pts * 15 },
-      children: [],
-    });
-
-  const footerLeftW = Math.round(contentWidthTwips * 0.78);
-  const footerRightW = contentWidthTwips - footerLeftW;
-  const corporateDocxFooter = new Footer({
-    children: [
-      new Table({
-        width: { size: contentWidthTwips, type: WidthType.DXA },
-        layout: TableLayoutType.FIXED,
-        columnWidths: [footerLeftW, footerRightW],
-        rows: [
-          new TableRow({
+      new TableRow({
+        height: { value: 1450, rule: HeightRule.EXACT },
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: sigLeftW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: { top: MED_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: MED_BLACK },
+            margins: { top: 65, bottom: 45, left: 85, right: 85 },
             children: [
-              new TableCell({
-                width: { size: footerLeftW, type: WidthType.DXA },
-                borders: {
-                  top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                  bottom: NO_BORDER,
-                  left: NO_BORDER,
-                  right: NO_BORDER,
-                },
-                margins: { top: 45, bottom: 0, left: 0, right: 60 },
+              new Paragraph({
+                spacing: { before: 0, after: 760 },
+                indent: { left: 260 },
                 children: [
-                  new Paragraph({
-                    spacing: { before: 0, after: 0 },
-                    children: [
-                      new TextRun({
-                        text: `${upper(form.contratista) || 'INVERSORA LA EXPERTA B.G., C.A.'} · RIF ${upper(form.rifContratista) || 'J-410856882'} · Partida ${upper(form.partidaCodigo) || '—'} · Valuación N° ${upper(form.valuacionNumero) || '—'}`,
-                        font: 'Arial',
-                        size: 13,
-                        color: '64748B',
-                      }),
-                    ],
+                  new TextRun({
+                    text: upper(form.representanteContratista) || ' ',
+                    font: 'Arial',
+                    size: 14,
+                    bold: false,
+                    color: '000000',
                   }),
                 ],
               }),
-              new TableCell({
-                width: { size: footerRightW, type: WidthType.DXA },
-                borders: {
-                  top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
-                  bottom: NO_BORDER,
-                  left: NO_BORDER,
-                  right: NO_BORDER,
-                },
-                margins: { top: 45, bottom: 0, left: 60, right: 0 },
+              new Paragraph({
+                spacing: { before: 0, after: 0 },
                 children: [
-                  new Paragraph({
-                    alignment: AlignmentType.RIGHT,
-                    spacing: { before: 0, after: 0 },
-                    children: [
-                      new TextRun({ text: 'Página ', font: 'Arial', size: 13, color: '64748B' }),
-                      new TextRun({ children: [PageNumber.CURRENT], font: 'Arial', size: 13, color: '64748B' }),
-                      new TextRun({ text: ' de ', font: 'Arial', size: 13, color: '64748B' }),
-                      new TextRun({ children: [PageNumber.TOTAL_PAGES], font: 'Arial', size: 13, color: '64748B' }),
-                    ],
+                  new TextRun({
+                    text: fechaEntLabel.trim(),
+                    font: 'Arial',
+                    size: 14,
+                    bold: true,
+                    color: '000000',
+                  }),
+                ],
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: sigRightW, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.TOP,
+            borders: { top: MED_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: MED_BLACK },
+            margins: { top: 65, bottom: 45, left: 85, right: 85 },
+            children: [
+              new Paragraph({
+                spacing: { before: 0, after: 760 },
+                indent: { left: 1050 },
+                children: [
+                  new TextRun({
+                    text: upper(form.solicitadoPor) || ' ',
+                    font: 'Arial',
+                    size: 14,
+                    bold: false,
+                    color: '000000',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { before: 0, after: 0 },
+                children: [
+                  new TextRun({
+                    text: fechaInspLabel.trim(),
+                    font: 'Arial',
+                    size: 14,
+                    bold: true,
+                    color: '000000',
                   }),
                 ],
               }),
@@ -852,6 +871,11 @@ export async function buildTestigoValuacionDocxBlob(
         ],
       }),
     ],
+  });
+
+  const thinGap = new Paragraph({
+    spacing: { before: 0, after: 140 },
+    children: [],
   });
 
   const doc = new Document({
@@ -870,30 +894,406 @@ export async function buildTestigoValuacionDocxBlob(
                 : PageOrientation.PORTRAIT,
             },
             margin: {
-              top: 380,
-              bottom: 460,
+              top: 520,
+              bottom: 360,
               left: marginSide,
               right: marginSide,
-              footer: 180,
             },
           },
         },
-        footers: {
-          default: corporateDocxFooter,
-        },
         children: [
           headerLayoutTable,
-          spacer(5),
           generalDataTable,
-          spacer(5),
+          memoriaHeading,
           photoTable,
-          spacer(7),
+          thinGap,
           signaturesTable,
-          footerDatesTable,
         ],
       },
     ],
   });
 
   return Packer.toBlob(doc);
+}
+
+/**
+ * Generates a vector PDF valuation photo sheet 100% identical in layout
+ * and proportions to the official PDF Testigos_Valuacion_17_7be95176.pdf.
+ */
+export async function buildTestigoValuacionPdfBlob(
+  params: GenerateTestigoDocxParams
+): Promise<Blob> {
+  const { form, photos, logos } = params;
+  const isLandscape = form.orientacionDocx === 'landscape';
+  const doc = new jsPDF({
+    orientation: isLandscape ? 'landscape' : 'portrait',
+    unit: 'mm',
+    format: 'letter',
+  });
+
+  const pageW = doc.internal.pageSize.getWidth();
+  const marginX = 6.5;
+  const usableW = pageW - marginX * 2;
+
+  const [contratistaLogoBin, pdvsaLogoBin] = await Promise.all([
+    resolveLogoBinary(logos.contratistaDataUrl),
+    resolveLogoBinary(logos.pdvsaDataUrl, buildDefaultPdvsaLogoSvgString()),
+  ]);
+
+  const topY = isLandscape ? 12 : 42;
+  const ctrlLabelW = 22;
+  const ctrlValW = 19;
+  const ctrlX = marginX + usableW - (ctrlLabelW + ctrlValW);
+  const rowH = 4.6;
+
+  // Contractor logo (left)
+  if (contratistaLogoBin) {
+    const maxW = 28;
+    const maxH = 16;
+    const ratio = contratistaLogoBin.width / Math.max(1, contratistaLogoBin.height);
+    let dw = maxW;
+    let dh = dw / ratio;
+    if (dh > maxH) {
+      dh = maxH;
+      dw = dh * ratio;
+    }
+    try {
+      doc.addImage(uint8ToDataUrlPng(contratistaLogoBin.bytes), 'PNG', marginX + 1, topY + 2, dw, dh);
+    } catch {
+      // ignore invalid logo
+    }
+  }
+
+  // PDVSA logo (center)
+  if (pdvsaLogoBin) {
+    const maxW = 39;
+    const maxH = 14;
+    const ratio = pdvsaLogoBin.width / Math.max(1, pdvsaLogoBin.height);
+    let dw = maxW;
+    let dh = dw / ratio;
+    if (dh > maxH) {
+      dh = maxH;
+      dw = dh * ratio;
+    }
+    try {
+      doc.addImage(
+        uint8ToDataUrlPng(pdvsaLogoBin.bytes),
+        'PNG',
+        pageW / 2 - dw / 2 - 4,
+        topY + 1,
+        dw,
+        dh
+      );
+    } catch {
+      // ignore invalid logo
+    }
+  }
+
+  // Top-right unbordered labels + bordered white value boxes
+  const rightMetaRows = [
+    { label: 'FECHA:', value: formatDateDdMmYyyy(form.fechaDocumento) },
+    { label: 'VALUACIÓN N°:', value: upper(form.valuacionNumero) },
+    { label: 'CONTRATO N°:', value: upper(form.contratoNumero) },
+  ];
+
+  let ry = topY + 4.5;
+  doc.setDrawColor(0, 0, 0);
+  doc.setTextColor(0, 0, 0);
+  rightMetaRows.forEach((r) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.text(cleanControlledText(r.label), ctrlX + ctrlLabelW - 1.5, ry + 3.1, { align: 'right' });
+    doc.setLineWidth(0.45);
+    doc.rect(ctrlX + ctrlLabelW, ry, ctrlValW, rowH);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.text(cleanControlledText(r.value), ctrlX + ctrlLabelW + ctrlValW / 2, ry + 3.1, {
+      align: 'center',
+    });
+    ry += rowH;
+  });
+
+  // PERIODO DE VALUACIÓN heading + DESDE / HASTA flush on main table
+  ry += 3.6;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.text('PERIODO DE VALUACIÓN', ctrlX + (ctrlLabelW + ctrlValW) / 2, ry, { align: 'center' });
+  ry += 1.2;
+
+  const periodRows = [
+    { label: 'DESDE:', value: formatDateDdMmYy(form.periodoDesde) },
+    { label: 'HASTA:', value: formatDateDdMmYy(form.periodoHasta) },
+  ];
+  periodRows.forEach((pr, idx) => {
+    doc.setLineWidth(idx === 0 ? 0.5 : 0.3);
+    doc.rect(ctrlX, ry, ctrlLabelW, rowH);
+    doc.rect(ctrlX + ctrlLabelW, ry, ctrlValW, rowH);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.text(pr.label, ctrlX + ctrlLabelW / 2, ry + 3.1, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.text(cleanControlledText(pr.value), ctrlX + ctrlLabelW + ctrlValW / 2, ry + 3.1, {
+      align: 'center',
+    });
+    ry += rowH;
+  });
+
+  // Outer thick border around right period block
+  doc.setLineWidth(0.5);
+  doc.rect(ctrlX, ry - rowH * 2, ctrlLabelW + ctrlValW, rowH * 2);
+
+  // 2. Main Metadata Table (pure white, thick black outer border)
+  const tblY = ry;
+  const col1W = usableW * 0.13;
+  const col2W = usableW * 0.34;
+  const col3W = usableW * 0.25;
+  const col4W = usableW * 0.14;
+  const col5W = usableW - col1W - col2W - col3W - col4W;
+
+  const r1H = 4.6;
+  const r2H = 4.6;
+  const r3H = 9.5;
+  const r4H = 10.5;
+  const r5H = 11.5;
+  const totalMetaH = r1H + r2H + r3H + r4H + r5H;
+
+  let cy = tblY;
+  doc.setLineWidth(0.25);
+
+  // Row 1
+  doc.rect(marginX, cy, col1W, r1H);
+  doc.rect(marginX + col1W, cy, col2W, r1H);
+  doc.rect(marginX + col1W + col2W, cy, col3W + col4W + col5W, r1H);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.4);
+  doc.text('CONTRATISTA:', marginX + col1W - 1.5, cy + 3.1, { align: 'right' });
+  doc.text(cleanControlledText(upper(form.contratista)), marginX + col1W + col2W / 2, cy + 3.1, {
+    align: 'center',
+  });
+  doc.text(
+    cleanControlledText(`RIF: ${upper(form.rifContratista)}`),
+    marginX + col1W + col2W + (col3W + col4W + col5W) / 2,
+    cy + 3.1,
+    { align: 'center' }
+  );
+  cy += r1H;
+
+  // Row 2
+  doc.rect(marginX, cy, col1W, r2H);
+  doc.rect(marginX + col1W, cy, col2W, r2H);
+  doc.rect(marginX + col1W + col2W, cy, col3W, r2H);
+  doc.rect(marginX + col1W + col2W + col3W, cy, col4W, r2H);
+  doc.rect(marginX + col1W + col2W + col3W + col4W, cy, col5W, r2H);
+  doc.text('CLIENTE:', marginX + col1W - 1.5, cy + 3.1, { align: 'right' });
+  doc.text(cleanControlledText(upper(form.cliente)), marginX + col1W + col2W / 2, cy + 3.1, {
+    align: 'center',
+  });
+  doc.text(
+    cleanControlledText(`RIF.: ${upper(form.rifCliente)}`),
+    marginX + col1W + col2W + col3W / 2,
+    cy + 3.1,
+    { align: 'center' }
+  );
+  doc.text('SOLICITADO POR:', marginX + col1W + col2W + col3W + col4W - 1.2, cy + 3.1, {
+    align: 'right',
+  });
+  doc.text(
+    cleanControlledText(upper(form.solicitadoPor)),
+    marginX + col1W + col2W + col3W + col4W + 1.5,
+    cy + 3.1
+  );
+  cy += r2H;
+
+  // Row 3: SERVICIO
+  doc.rect(marginX, cy, col1W, r3H);
+  doc.rect(marginX + col1W, cy, col2W + col3W, r3H);
+  doc.rect(marginX + col1W + col2W + col3W, cy, col4W, r3H);
+  doc.rect(marginX + col1W + col2W + col3W + col4W, cy, col5W, r3H);
+  doc.text('SERVICIO:', marginX + col1W - 1.5, cy + 5.3, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.1);
+  const servLines = doc.splitTextToSize(
+    cleanControlledText(`"${upper(form.servicio).replace(/^"+|"+$/g, '')}"`),
+    col2W + col3W - 3
+  ) as string[];
+  doc.text(servLines.slice(0, 3), marginX + col1W + 1.5, cy + 3.9);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.9);
+  doc.text(
+    ['LUGAR DONDE', 'SE EJECUTÓ LA', 'ACTIVIDAD:'],
+    marginX + col1W + col2W + col3W + 1.2,
+    cy + 3.2
+  );
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.3);
+  doc.text(
+    cleanControlledText(upper(form.lugarActividad)),
+    marginX + col1W + col2W + col3W + col4W + col5W / 2,
+    cy + 5.4,
+    { align: 'center' }
+  );
+  cy += r3H;
+
+  // Row 4: RESUMEN DE LA ACTIVIDAD EJECUTADA
+  doc.rect(marginX, cy, col1W, r4H);
+  doc.rect(marginX + col1W, cy, col2W + col3W + col4W + col5W, r4H);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.9);
+  doc.text(
+    ['RESUMEN DE LA', 'ACTIVIDAD', 'EJECUTADA:'],
+    marginX + col1W - 1.5,
+    cy + 3.6,
+    { align: 'right' }
+  );
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.4);
+  const resLines = doc.splitTextToSize(
+    cleanControlledText(upper(form.resumenActividad)),
+    col2W + col3W + col4W + col5W - 3
+  ) as string[];
+  doc.text(resLines.slice(0, 3), marginX + col1W + 1.5, cy + 5.6);
+  cy += r4H;
+
+  // Row 5: DESCRIPCION DE PARTIDA + single right cell N° PARTIDA
+  doc.rect(marginX, cy, col1W, r5H);
+  doc.rect(marginX + col1W, cy, col2W + col3W + col4W, r5H);
+  doc.rect(marginX + col1W + col2W + col3W + col4W, cy, col5W, r5H);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.9);
+  doc.text(['DESCRIPCION DE', 'PARTIDA:'], marginX + col1W - 1.5, cy + 4.9, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.4);
+  const partLines = doc.splitTextToSize(
+    cleanControlledText(upper(form.partidaDescripcion)),
+    col2W + col3W + col4W - 4
+  ) as string[];
+  doc.text(
+    partLines.slice(0, 3),
+    marginX + col1W + (col2W + col3W + col4W) / 2,
+    cy + (partLines.length > 1 ? 4.8 : 6.2),
+    { align: 'center' }
+  );
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.1);
+  doc.text('N° PARTIDA:', marginX + col1W + col2W + col3W + col4W + col5W / 2, cy + 3.4, {
+    align: 'center',
+  });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.text(
+    cleanControlledText(upper(form.partidaCodigo) || '-'),
+    marginX + col1W + col2W + col3W + col4W + col5W / 2,
+    cy + 8.6,
+    { align: 'center' }
+  );
+  cy += r5H;
+
+  // Thick outer border on Metadata Table
+  doc.setLineWidth(0.55);
+  doc.rect(marginX, tblY, usableW, totalMetaH);
+
+  // 3. MEMORIA FOTOGRAFICA plain centered title + 3-column framed photos
+  cy += 3.5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.text('MEMORIA FOTOGRAFICA', pageW / 2, cy, { align: 'center' });
+  cy += 1.2;
+
+  const pHdrH = 4.2;
+  const pBodyH = isLandscape ? 72 : 76;
+  const pColW = usableW / 3;
+
+  const pHeaders = ['ANTES', 'DURANTE', 'DESPUES'] as const;
+  const pSlots = [photos.antes, photos.durante, photos.despues];
+
+  doc.setLineWidth(0.35);
+  pHeaders.forEach((lbl, idx) => {
+    const px = marginX + idx * pColW;
+    doc.rect(px, cy, pColW, pHdrH);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.9);
+    doc.text(lbl, px + pColW / 2, cy + 3.0, { align: 'center' });
+
+    doc.rect(px, cy + pHdrH, pColW, pBodyH);
+    const slot = pSlots[idx];
+    if (slot) {
+      const availW = pColW - 6;
+      const availH = pBodyH - 6;
+      const ratio = slot.width / Math.max(1, slot.height);
+      let dw = availW;
+      let dh = dw / ratio;
+      if (dh > availH) {
+        dh = availH;
+        dw = dh * ratio;
+      }
+      const ix = px + (pColW - dw) / 2;
+      const iy = cy + pHdrH + (pBodyH - dh) / 2;
+      try {
+        doc.addImage(
+          slot.dataUrl,
+          slot.mimeType === 'image/png' ? 'PNG' : 'JPEG',
+          ix,
+          iy,
+          dw,
+          dh
+        );
+        doc.setLineWidth(0.45);
+        doc.setDrawColor(0, 0, 0);
+        doc.rect(ix, iy, dw, dh);
+      } catch {
+        // ignore invalid photo
+      }
+    }
+  });
+
+  doc.setLineWidth(0.55);
+  doc.rect(marginX, cy, usableW, pHdrH + pBodyH);
+  doc.line(marginX, cy + pHdrH, marginX + usableW, cy + pHdrH);
+
+  // 4. Bottom Signatures Block (100% width, ~37.5% left / ~62.5% right)
+  cy += pHdrH + pBodyH + 3.2;
+  const sigHdrH = 4.2;
+  const sigBodyH = 21;
+  const sigLeftW = usableW * 0.375;
+  const sigRightW = usableW - sigLeftW;
+
+  doc.setLineWidth(0.55);
+  doc.rect(marginX, cy, sigLeftW, sigHdrH);
+  doc.rect(marginX + sigLeftW, cy, sigRightW, sigHdrH);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.6);
+  doc.text(
+    cleanControlledText(`Por: ${upper(form.contratista)}`),
+    marginX + sigLeftW / 2,
+    cy + 3.0,
+    { align: 'center' }
+  );
+  doc.text('Por: PDVSA', marginX + sigLeftW + sigRightW / 2, cy + 3.0, { align: 'center' });
+
+  doc.rect(marginX, cy + sigHdrH, sigLeftW, sigBodyH);
+  doc.rect(marginX + sigLeftW, cy + sigHdrH, sigRightW, sigBodyH);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.6);
+  doc.text(cleanControlledText(upper(form.representanteContratista)), marginX + 4.5, cy + sigHdrH + 3.6);
+  doc.text(
+    cleanControlledText(upper(form.solicitadoPor)),
+    marginX + sigLeftW + 17,
+    cy + sigHdrH + 3.6
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.4);
+  doc.text(
+    cleanControlledText(`FECHA ENTREGA: ${formatDateDdMmYyyy(form.fechaEntrega)}`.trim()),
+    marginX + 1.5,
+    cy + sigHdrH + sigBodyH - 1.8
+  );
+  doc.text(
+    cleanControlledText(`FECHA DE INSPECCION: ${formatDateDdMmYyyy(form.fechaInspeccion)}`.trim()),
+    marginX + sigLeftW + 1.5,
+    cy + sigHdrH + sigBodyH - 1.8
+  );
+
+  return doc.output('blob');
 }

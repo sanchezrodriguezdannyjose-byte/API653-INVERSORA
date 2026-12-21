@@ -2,6 +2,11 @@ import ExcelJS from 'exceljs';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
+import {
   INSTITUTIONAL_META,
   PHASE_GROUPS,
   PhaseId,
@@ -1129,27 +1134,22 @@ export function buildProcurementMatrixPdfBlob(
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  doc.setFillColor(15, 23, 42);
-  doc.rect(0, 0, pageWidth, 22, 'F');
-  drawOfficialLogoInPdf(doc, pageWidth - 31, 4.5, 19, 13);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(255, 255, 255);
-  doc.text('MATRIZ MAESTRA DE PROCURA NORMATIVA — SGM API 653 / ISO 9001:2026', 12, 11, {
-    maxWidth: pageWidth - 54,
+  const issueYmd = new Date().toISOString().slice(0, 10);
+  const procGeom = drawControlledDocHeader(doc, {
+    title: 'MATRIZ MAESTRA DE PROCURA NORMATIVA - SGM API 653 / ISO 9001:2026',
+    subtitle: `${INSTITUTIONAL_META.documentoMaster} | Control de Compras y Materiales Críticos`,
+    documentCode: 'SGM-PRO-MAT-001',
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(issueYmd),
+    marginX: 10,
+    headerY: 8,
+    compact: true,
   });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(148, 163, 184);
-  doc.text(
-    `${INSTITUTIONAL_META.empresa} · ${INSTITUTIONAL_META.rif} · ${INSTITUTIONAL_META.documentoMaster} · Generado: ${new Date().toLocaleString('es-VE')}`,
-    12,
-    18,
-    { maxWidth: pageWidth - 54 }
-  );
+  void pageWidth;
 
   autoTable(doc, {
-    startY: 29,
+    startY: procGeom.contentTopY + 1,
+    margin: { left: 10, right: 10, bottom: 13 },
     head: [
       [
         'Total Ítems',
@@ -1216,6 +1216,15 @@ export function buildProcurementMatrixPdfBlob(
       1: { cellWidth: 52 },
       3: { cellWidth: 44 },
     },
+  });
+
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: procGeom,
+    documentCode: 'SGM-PRO-MAT-001',
+    revision: '00',
+    dateLabel: formatControlledDateSlash(issueYmd),
+    extraNote: 'Matriz de Procura Normativa',
+    pageNumbersWithHeader: [1],
   });
 
   return doc.output('blob');

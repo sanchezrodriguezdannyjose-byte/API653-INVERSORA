@@ -937,7 +937,7 @@ export function ParetoAnalysisContent({
           onClick={() => setSelectedItemId(null)}
         >
           <div
-            className="sgm-modal-panel max-w-[820px]"
+            className="sgm-modal-panel"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sgm-modal-header flex-wrap items-start">

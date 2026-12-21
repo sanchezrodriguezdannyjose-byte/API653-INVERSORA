@@ -100,10 +100,6 @@ import { GlobalOrderSearchBar } from './components/GlobalOrderSearchBar';
 import { DesignerCredit } from './components/DesignerCredit';
 import { ModuleDynamicStatusBar, PushToastStack } from './components/PushNotificationOverlay';
 import type { ProgramStartState } from './components/ProgramStartModal';
-import {
-  generateIso9001MasterPdfBlob,
-  generateIso9001MasterPrintHtml,
-} from './utils/iso9001PdfExport';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { IosSafariInstallModal } from './components/IosSafariInstallModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -111,6 +107,10 @@ import {
   COMPLEMENTARY_MAINTENANCE_TASKS,
   SYSTEM_COMPONENTS,
 } from './data/iso9001MaintenanceData';
+import {
+  generateIso9001MasterPdfBlob,
+  generateIso9001MasterPrintHtml,
+} from './utils/iso9001PdfExport';
 import { warmOfflineAssetsAndPdfs } from './utils/offlineCache';
 import {
   buildWeeklyReportSummary,
@@ -384,6 +384,11 @@ const GlobalArchiverModuleView = lazy(() =>
     default: m.GlobalArchiverModuleView,
   }))
 );
+const DocumentLibraryModuleView = lazy(() =>
+  import('./components/modules/DocumentLibraryModuleView').then((m) => ({
+    default: m.DocumentLibraryModuleView,
+  }))
+);
 const ProcurementManagementModuleView = lazy(() =>
   import('./components/modules/ProcurementManagementModuleView').then((m) => ({
     default: m.ProcurementManagementModuleView,
@@ -504,6 +509,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'charlas_siho',
   'kanban_critico',
   'archivador_registro',
+  'centro_documental',
   'gestion_procura',
   'historial_correctivo',
   'mantenimiento_correctivo_pdf',
@@ -2864,6 +2870,17 @@ function AppWorkspace() {
         'Archivador global API 653 y del sistema SGM: carpetas personalizables, planos, fotos, videos y sincronización en tiempo real en la nube',
     },
     {
+      id: 'centro_documental',
+      group: 'ingenieria',
+      title: 'Centro Documental PDF y Word',
+      subtitle: 'Generados · Guardados · Oficiales',
+      meta: 'Buscador Unificado · Visor',
+      icon: <FileText className="h-7 w-7" />,
+      windowIcon: <FileText className="h-5 w-5" />,
+      windowSubtitle:
+        'Buscador unificado y visor a pantalla completa de todos los documentos PDF y Word (.docx) generados por el sistema, oficiales base y guardados en el archivador',
+    },
+    {
       id: 'brochure_corporativo',
       group: 'ingenieria',
       title: 'Brochure Corporativo',
@@ -4248,6 +4265,19 @@ function AppWorkspace() {
             siahoIncidents={siahoIncidents}
             siahoUnsafeActs={siahoUnsafeActs}
             siahoEppInspections={siahoEppInspections}
+            onPopupOpenChange={setInnerPopupOpen}
+          />
+        )}
+
+        {activeModule === 'centro_documental' && (
+          <DocumentLibraryModuleView
+            workOrders={allWorkOrders}
+            archetypes={allArchetypes}
+            fieldStateMap={fieldStateMap}
+            programStartDate={programStartState.startDate}
+            qaReports={qaReports}
+            roster={personnelRoster}
+            tankApi653Evaluations={tankApi653Evaluations}
             onPopupOpenChange={setInnerPopupOpen}
           />
         )}

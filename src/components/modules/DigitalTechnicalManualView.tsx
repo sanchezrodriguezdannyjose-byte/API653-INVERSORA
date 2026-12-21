@@ -1525,14 +1525,14 @@ function ManualDetailPopupModal({
 
   return (
     <div
-      className="no-print fixed inset-0 z-[48] flex items-center justify-center bg-slate-900/75 p-2 sm:p-5"
+      className="no-print fixed inset-0 z-[48] flex items-stretch justify-stretch bg-slate-900 p-0"
       role="dialog"
       aria-modal="true"
       aria-label={headerMeta.title}
     >
-      <div className="flex max-h-[92vh] w-full max-w-[1060px] min-w-0 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl">
+      <div className="flex h-[100dvh] w-screen max-w-none min-w-0 flex-col overflow-hidden rounded-none border-0 bg-white shadow-none">
         {/* Popup Header */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3.5 text-white sm:px-6">
+        <div className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2.5 text-white sm:gap-3 sm:px-5 sm:py-3">
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="font-mono text-[11px] font-bold text-sky-300">
               {headerMeta.kicker}

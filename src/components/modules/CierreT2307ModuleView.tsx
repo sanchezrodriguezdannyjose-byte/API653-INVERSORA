@@ -3246,34 +3246,34 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       {/* ================================================================= */}
       {lightboxPhoto && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-950 p-0"
           role="dialog"
           aria-modal="true"
           aria-label={lightboxPhoto.title}
           onClick={() => setLightboxPhoto(null)}
         >
           <div
-            className="bg-white rounded-xl overflow-hidden max-w-3xl w-full max-h-[92vh] flex flex-col"
+            className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-white"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 bg-[#0F3D56] text-white flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3 bg-[#0F3D56] px-3 py-2.5 text-white sm:px-5">
               <div className="min-w-0">
-                <p className="text-[11px] font-mono text-sky-200">
+                <p className="font-mono text-[11px] text-sky-200">
                   {lightboxPhoto.code} · {lightboxPhoto.stage}
                 </p>
-                <p className="text-sm font-bold truncate">{lightboxPhoto.title}</p>
+                <p className="truncate text-sm font-bold">{lightboxPhoto.title}</p>
               </div>
               <button
                 type="button"
                 aria-label="Cerrar fotografía"
                 onClick={() => setLightboxPhoto(null)}
-                className="p-1.5 rounded hover:bg-white/15 cursor-pointer shrink-0"
+                className="shrink-0 cursor-pointer rounded p-1.5 hover:bg-white/15"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
             <div
-              className={`flex-1 overflow-auto flex items-center justify-center p-2 ${
+              className={`flex min-h-0 flex-1 items-center justify-center overflow-auto p-2 sm:p-4 ${
                 lightboxPhoto.stage === 'Planos Técnicos' ? 'bg-white' : 'bg-slate-950'
               }`}
             >
@@ -3281,10 +3281,10 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 src={resolvePhotoSrc(lightboxPhoto.imageUrl)}
                 alt={lightboxPhoto.title}
                 referrerPolicy="no-referrer"
-                className="max-h-[68vh] w-auto object-contain"
+                className="max-h-full max-w-full object-contain"
               />
             </div>
-            <div className="p-3.5 text-xs text-slate-700 bg-slate-50 border-t border-slate-200">
+            <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 sm:px-5">
               {lightboxPhoto.caption}
             </div>
           </div>
@@ -3296,48 +3296,48 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
       {/* ================================================================= */}
       {activeClipModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-950 p-0"
           role="dialog"
           aria-modal="true"
           aria-label={activeClipModal.title}
           onClick={() => setActiveClipModal(null)}
         >
           <div
-            className="bg-white rounded-xl overflow-hidden max-w-md w-full max-h-[92vh] flex flex-col"
+            className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-slate-950"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 bg-[#0F3D56] text-white flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3 bg-[#0F3D56] px-3 py-2.5 text-white sm:px-5">
               <div className="min-w-0">
-                <p className="text-[11px] font-mono text-sky-200">
+                <p className="font-mono text-[11px] text-sky-200">
                   {activeClipModal.code} · {activeClipModal.phase}
                 </p>
-                <p className="text-xs font-bold truncate">{activeClipModal.title}</p>
+                <p className="truncate text-xs font-bold sm:text-sm">{activeClipModal.title}</p>
               </div>
               <button
                 type="button"
                 aria-label="Cerrar video"
                 onClick={() => setActiveClipModal(null)}
-                className="p-1.5 rounded hover:bg-white/15 cursor-pointer shrink-0"
+                className="shrink-0 cursor-pointer rounded p-1.5 hover:bg-white/15"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="bg-black flex items-center justify-center">
+            <div className="flex min-h-0 flex-1 items-center justify-center bg-black p-1 sm:p-4">
               <video
                 src={withBaseUrl(activeClipModal.fileUrl)}
                 poster={withBaseUrl(activeClipModal.posterUrl)}
                 controls
                 autoPlay
                 playsInline
-                className="max-h-[66vh] w-full object-contain"
+                className="max-h-full max-w-full object-contain"
               />
             </div>
-            <div className="p-3.5 flex items-center justify-between gap-3 bg-slate-50 border-t border-slate-200">
-              <p className="text-[11px] text-slate-600">{activeClipModal.originalWaRef}</p>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-3 py-2.5 sm:px-5">
+              <p className="truncate text-[11px] text-slate-600">{activeClipModal.originalWaRef}</p>
               <a
                 href={withBaseUrl(activeClipModal.fileUrl)}
                 download={activeClipModal.downloadName}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#0284C7] text-white hover:bg-sky-600 whitespace-nowrap shrink-0"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[#0284C7] px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-600"
               >
                 <Download className="h-3.5 w-3.5" />
                 Descargar

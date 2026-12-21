@@ -47,6 +47,7 @@ import {
   saveHydrostaticReports,
 } from '../../utils/hydrostaticTestReports';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
+import { ControlledDocHeader } from '../ControlledDocHeader';
 import { OfficialLogo } from '../OfficialLogo';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -782,8 +783,24 @@ export function HydrostaticPtsReportsPanel({
             </div>
           ) : (
             <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+              {/* Official Controlled Header (Matches Reports & Minutes) */}
+              <div className="p-3 pb-0 sm:p-4 sm:pb-0">
+                <ControlledDocHeader
+                  title={`PRUEBA HIDROSTÁTICA PTS — ${selectedReport.tankDisplayCode} (${selectedReport.fuelType})`}
+                  subtitle={
+                    <>
+                      Circuito: <strong className="font-semibold text-slate-800">{selectedReport.circuitTested}</strong> ·{' '}
+                      {selectedReport.diameterLabel} · Vol: {selectedReport.volumeLabel}
+                    </>
+                  }
+                  documentCode={selectedReport.ptsCode || selectedReport.reportCode}
+                  revision="00"
+                  issueDateLabel={formatYmdSlash(selectedReport.executionDateYmd)}
+                />
+              </div>
+
               {/* Top Report Action & Export Bar */}
-              <div className="border-b border-slate-200 px-4 py-4 sm:px-6">
+              <div className="border-b border-slate-200 px-4 py-3 sm:px-6">
                 <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 tabular-nums">
@@ -1669,13 +1686,13 @@ export function HydrostaticPtsReportsPanel({
       {/* Modal: Create Hydrostatic PTS Report for Any Tank */}
       {isCreateModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5"
+          className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-900/80 p-0 sm:items-center sm:p-5"
           role="dialog"
           aria-modal="true"
           aria-label="Generar Nuevo Reporte de Prueba Hidrostática PTS"
         >
-          <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
+          <div className="flex h-[100dvh] w-screen flex-col overflow-hidden rounded-none border-0 bg-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-lg sm:rounded-xl sm:border sm:border-slate-200">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
               <div className="flex min-w-0 items-center gap-2">
                 <FilePlus2 className="h-4 w-4 shrink-0 text-sky-700" />
                 <h3 className="truncate text-sm font-bold text-slate-900">

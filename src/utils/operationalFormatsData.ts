@@ -1,8 +1,35 @@
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  Footer,
+  Header,
+  ImageRun,
+  Packer,
+  PageNumber,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  VerticalAlign,
+  WidthType,
+} from 'docx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { INSTITUTIONAL_META, TANK_INFO, TankId } from '../data/activitiesData';
+import {
+  cleanControlledText,
+  drawControlledDocHeader,
+  drawControlledSectionHeading,
+  drawControlledSignatureStrip,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import { loadOtPhotoEvidencesForPdf } from './evidenceStorage';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import { OFFICIAL_LOGO_ASPECT_RATIO, OFFICIAL_LOGO_PNG_BASE64 } from './officialLogoBase64';
+import { dataUrlToUint8Array } from './testigosValuacionData';
 import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export type FormatCategoryId = 'seguridad' | 'inspeccion' | 'recubrimientos' | 'mantenimiento';
@@ -1185,75 +1212,128 @@ export async function buildOperationalFormatPdfBlob(
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 12;
+  const marginX = 14;
   const contentW = pageWidth - marginX * 2;
-  const headerTop = 10;
-  const headerH = 22;
-  const tableMargin = { top: 36, left: marginX, right: marginX, bottom: 16 };
+  const issueDateYmd = (pkg.updatedAt || new Date().toISOString()).slice(0, 10);
+  const issueDateLabel = formatControlledDateSlash(issueDateYmd);
 
-  // 1. Metadata & Asset Traceability Control Section
+  const headerOpts = {
+    title: meta.title,
+    subtitle: `Activo: ${pkg.tank} · OT: ${pkg.linkedOtCode} · Norma: ${meta.norma} · Correlativo: ${pkg.correlative}`,
+    documentCode: meta.code,
+    revision: '04',
+    issueDateLabel,
+    marginX,
+  };
+
+  const geom = drawControlledDocHeader(doc, headerOpts);
+  const tableMargin = { top: geom.contentTopY, left: marginX, right: marginX, bottom: 18 };
+  const redrawHeaderOnNewPage = (data: { pageNumber: number }) => {
+    if (data.pageNumber > 1) {
+      drawControlledDocHeader(doc, headerOpts, geom);
+    }
+  };
+
+  const getLastY = (fallback: number) =>
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? fallback;
+
+  // 1. DATOS GENERALES Y CONTROL DOCUMENTAL
+  let y = drawControlledSectionHeading(
+    doc,
+    geom.contentTopY,
+    '1. DATOS GENERALES Y CONTROL DOCUMENTAL',
+    marginX,
+    contentW
+  );
+
   autoTable(doc, {
-    startY: 36,
+    startY: y,
     margin: tableMargin,
     theme: 'grid',
-    styles: { fontSize: 7.8, cellPadding: 2.1, textColor: [15, 23, 42] },
-    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
-    head: [['1. CONTROL DOCUMENTAL, TRAZABILIDAD DEL ACTIVO Y OBJETO', '', '']],
-    body: [
-      [
-        `Equipo Activo: ${pkg.tank}`,
-        `Correlativo: ${pkg.correlative}`,
-        `OT Vinculada: ${pkg.linkedOtCode}`,
-      ],
-      [
-        `Estado Formato: ${formatState}`,
-        `Estado Paquete: ${packageStatus}`,
-        `Actualizado: ${pkg.updatedAt.slice(0, 16).replace('T', ' ')}`,
-      ],
-      [
-        `Planificación: ${pkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador}`,
-        `Responsable Campo: ${pkg.irS04.ejecutorNombre || 'Supervisor de Frente'}`,
-        `Ubicación: Planta Distribución Guatire`,
-      ],
-    ],
-    didParseCell: (data) => {
-      if (data.section === 'head' && data.column.index === 0) {
-        data.cell.colSpan = 3;
-      }
+    styles: { fontSize: 7.8, cellPadding: 2.2, textColor: [15, 23, 42] },
+    columnStyles: {
+      0: { cellWidth: 36, fontStyle: 'bold', fillColor: [241, 245, 249], textColor: [30, 41, 59] },
+      1: { cellWidth: contentW / 2 - 36 },
+      2: { cellWidth: 36, fontStyle: 'bold', fillColor: [241, 245, 249], textColor: [30, 41, 59] },
+      3: { cellWidth: contentW / 2 - 36 },
     },
+    body: [
+      ['Empresa Ejecutora:', INSTITUTIONAL_META.empresa, 'RIF:', INSTITUTIONAL_META.rif],
+      ['Equipo Activo:', pkg.tank, 'Correlativo / Paquete:', pkg.correlative],
+      ['OT Vinculada:', pkg.linkedOtCode, 'Estado Formato:', formatState],
+      ['Estado Paquete:', packageStatus, 'Actualizado:', pkg.updatedAt.slice(0, 16).replace('T', ' ')],
+      [
+        'Planificación:',
+        pkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador,
+        'Responsable Campo:',
+        pkg.irS04.ejecutorNombre || 'Supervisor de Frente',
+      ],
+      ['Ubicación:', INSTITUTIONAL_META.planta, 'Norma Aplicable:', meta.norma],
+    ].map((r) => r.map((v) => cleanControlledText(v))),
+    didDrawPage: redrawHeaderOnNewPage,
   });
 
-  const afterMetaY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 60;
+  // 2. VERIFICACIÓN POR SECCIONES DEL FORMATO
+  y = getLastY(y + 30) + 5;
+  if (y > pageHeight - 40) {
+    doc.addPage();
+    drawControlledDocHeader(doc, headerOpts, geom);
+    y = geom.contentTopY;
+  }
+  y = drawControlledSectionHeading(
+    doc,
+    y,
+    '2. VERIFICACIÓN POR SECCIONES DEL FORMATO',
+    marginX,
+    contentW
+  );
 
-  // 2. Section verification summary
   autoTable(doc, {
-    startY: afterMetaY + 4,
+    startY: y,
     margin: tableMargin,
     theme: 'grid',
-    styles: { fontSize: 7.8, cellPadding: 2.1, textColor: [15, 23, 42] },
-    headStyles: { fillColor: [3, 105, 161], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
-    head: [['2. VERIFICACIÓN POR SECCIONES DEL FORMATO', 'Estado', 'Criterio / Resumen Técnico']],
-    body: sections.map((s) => [s.title, s.state.toUpperCase(), s.summary]),
+    styles: { fontSize: 7.7, cellPadding: 2.1, textColor: [15, 23, 42] },
+    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.8 },
+    head: [['Sección', 'Estado', 'Criterio / Resumen Técnico']],
+    body: sections.map((s) => [
+      cleanControlledText(s.title),
+      cleanControlledText(s.state.toUpperCase()),
+      cleanControlledText(s.summary),
+    ]),
+    didDrawPage: redrawHeaderOnNewPage,
   });
 
-  const afterSecY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 95;
+  // 3. PARÁMETROS DE CAMPO Y REGISTRO TÉCNICO
+  y = getLastY(y + 28) + 5;
+  if (y > pageHeight - 40) {
+    doc.addPage();
+    drawControlledDocHeader(doc, headerOpts, geom);
+    y = geom.contentTopY;
+  }
+  y = drawControlledSectionHeading(
+    doc,
+    y,
+    '3. PARÁMETROS DE CAMPO / CRITERIO TÉCNICO',
+    marginX,
+    contentW
+  );
 
-  // 3. Detailed field capture table
   autoTable(doc, {
-    startY: afterSecY + 4,
+    startY: y,
     margin: tableMargin,
     theme: 'grid',
-    styles: { fontSize: 7.8, cellPadding: 2.2, overflow: 'linebreak', textColor: [15, 23, 42] },
-    headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
+    styles: { fontSize: 7.7, cellPadding: 2.1, overflow: 'linebreak', textColor: [15, 23, 42] },
+    headStyles: { fillColor: [15, 55, 95], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.8 },
     columnStyles: {
       0: { cellWidth: 56, fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [30, 41, 59] },
       1: { cellWidth: contentW - 56, textColor: [15, 23, 42] },
     },
-    head: [['3. PARÁMETRO DE CAMPO / CRITERIO TÉCNICO', 'VALOR REGISTRADO / CÁLCULO / OBSERVACIÓN']],
-    body: rows,
+    head: [['Parámetro de Campo / Criterio Técnico', 'Valor Registrado / Cálculo / Observación']],
+    body: rows.map(([k, v]) => [cleanControlledText(k), cleanControlledText(v)]),
+    didDrawPage: redrawHeaderOnNewPage,
   });
 
-  // 4. Attach field evidence photos captured directly for this format or linked OT
+  // 4. REGISTRO FOTOGRÁFICO DE CAMPO
   const formatEvidenceKey = `FMT-${pkg.correlative}-${formatId}`;
   const fmtPhotos = await loadOtPhotoEvidencesForPdf(formatEvidenceKey);
   const otPhotos = fmtPhotos.length === 0 ? await loadOtPhotoEvidencesForPdf(pkg.linkedOtCode) : [];
@@ -1261,133 +1341,427 @@ export async function buildOperationalFormatPdfBlob(
 
   if (photos.length > 0) {
     doc.addPage();
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(15, 23, 42);
-    doc.text(`4. REGISTRO FOTOGRÁFICO DE CAMPO — ${meta.code} (${pkg.tank})`, marginX, 40);
-    let yCursor = 46;
+    drawControlledDocHeader(doc, headerOpts, geom);
+    let yCursor = drawControlledSectionHeading(
+      doc,
+      geom.contentTopY,
+      `4. REGISTRO FOTOGRÁFICO DE CAMPO — ${meta.code} (${pkg.tank})`,
+      marginX,
+      contentW
+    );
     for (const p of photos.slice(0, 4)) {
-      if (yCursor > 210) {
+      if (yCursor > pageHeight - 78) {
         doc.addPage();
-        yCursor = 40;
+        drawControlledDocHeader(doc, headerOpts, geom);
+        yCursor = geom.contentTopY;
       }
-      doc.setFontSize(8.2);
+      doc.setFontSize(8.0);
       doc.setFont('helvetica', 'bold');
-      doc.text(`${p.title} (${p.createdAt.slice(0, 16).replace('T', ' ')})`, marginX, yCursor);
-      yCursor += 4;
+      doc.setTextColor(15, 23, 42);
+      doc.text(
+        cleanControlledText(`${p.title} (${p.createdAt.slice(0, 16).replace('T', ' ')})`),
+        marginX,
+        yCursor + 3
+      );
+      yCursor += 5;
       try {
         const aspect = p.width > 0 && p.height > 0 ? p.height / p.width : 0.75;
-        const imgW = 90;
-        const imgH = Math.min(60, imgW * aspect);
+        const imgW = 88;
+        const imgH = Math.min(58, imgW * aspect);
         doc.addImage(p.dataUrl, 'JPEG', marginX, yCursor, imgW, imgH);
-        yCursor += imgH + 8;
+        yCursor += imgH + 7;
       } catch {
-        yCursor += 8;
+        yCursor += 6;
       }
     }
+    y = yCursor;
+  } else {
+    y = getLastY(y + 20) + 6;
   }
 
-  // 5. Verification & Approval Signatures Section
-  const lastTableY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 180;
-  const sigStartY = photos.length > 0 ? Math.max(46, Math.min(lastTableY + 8, pageHeight - 54)) : lastTableY + 6;
-  autoTable(doc, {
-    startY: sigStartY > pageHeight - 48 ? undefined : sigStartY,
-    margin: tableMargin,
-    theme: 'grid',
-    styles: { fontSize: 7.4, cellPadding: 2.2, textColor: [15, 23, 42], minCellHeight: 16 },
-    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.8 },
-    head: [[
-      '5. ELABORÓ / EJECUTOR EN CAMPO',
-      'REVISÓ / QA-QC & SIHO-A',
-      'APROBÓ / GERENCIA TÉCNICA',
-    ]],
-    body: [[
-      `Nombre: ${pkg.irS04.ejecutorNombre || 'Supervisor de Frente'}\nFirma: _______________________\nFecha / Sello:`,
-      `Nombre: ${pkg.irS04.custodioSiahoNombre || 'Inspector QA-QC / SIHO-A'}\nFirma: _______________________\nFecha / Sello:`,
-      `Nombre: ${pkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador}\nFirma: _______________________\nFecha / Sello:`,
-    ]],
+  // 5. FIRMAS DE APROBACIÓN Y CONTROL
+  if (y > pageHeight - 54) {
+    doc.addPage();
+    drawControlledDocHeader(doc, headerOpts, geom);
+    y = geom.contentTopY;
+  }
+  const sigSectionTitle =
+    photos.length > 0 ? '5. FIRMAS DE APROBACIÓN Y CONTROL' : '4. FIRMAS DE APROBACIÓN Y CONTROL';
+  y = drawControlledSectionHeading(doc, y, sigSectionTitle, marginX, contentW);
+  drawControlledSignatureStrip(doc, y, marginX, contentW, [
+    {
+      label: 'ELABORÓ / CAMPO',
+      name: pkg.irS04.ejecutorNombre || 'Supervisor de Frente',
+      role: 'Supervisor Ejecutor',
+      organization: INSTITUTIONAL_META.empresa,
+    },
+    {
+      label: 'REVISÓ / SIHO-A',
+      name: pkg.irS04.custodioSiahoNombre || 'Inspector SIHO-A / QA-QC',
+      role: 'Seguridad Industrial / Calidad',
+      organization: INSTITUTIONAL_META.empresa,
+    },
+    {
+      label: 'PLANIFICACIÓN',
+      name: pkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador,
+      role: 'Planificadora Principal',
+      organization: INSTITUTIONAL_META.empresa,
+    },
+    {
+      label: 'APROBÓ / CUSTODIO',
+      name: INSTITUTIONAL_META.residente,
+      role: 'Ingeniero Residente',
+      organization: INSTITUTIONAL_META.empresa,
+    },
+  ]);
+
+  // Unified Controlled Pagination & Footer matching Official Reports and Minutes
+  stampControlledDocPaginationAndFooter(doc, {
+    geom,
+    documentCode: meta.code,
+    revision: '04',
+    dateLabel: issueDateLabel,
+    extraNote: `${pkg.tank} · ${pkg.correlative}`,
   });
-
-  // Draw uniform Quality Control Header with Official Logo & Footer on every page
-  const pageCount = doc.getNumberOfPages();
-  const logoColW = 36;
-  const rightColW = 54;
-  const centerColW = contentW - logoColW - rightColW;
-
-  for (let i = 1; i <= pageCount; i += 1) {
-    doc.setPage(i);
-
-    // Outer 3-column Document Control Box
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(100, 116, 139);
-    doc.setLineWidth(0.3);
-    doc.rect(marginX, headerTop, contentW, headerH, 'FD');
-
-    // Column dividers
-    doc.line(marginX + logoColW, headerTop, marginX + logoColW, headerTop + headerH);
-    doc.line(marginX + logoColW + centerColW, headerTop, marginX + logoColW + centerColW, headerTop + headerH);
-
-    // Left cell: official logo neatly centered
-    drawOfficialLogoInPdf(doc, marginX + 2.5, headerTop + 2, logoColW - 5, headerH - 4, false);
-
-    // Center cell: enterprise, RIF, format title & normative alignment
-    const centerX = marginX + logoColW + centerColW / 2;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.8);
-    doc.setTextColor(15, 23, 42);
-    doc.text(INSTITUTIONAL_META.empresa.toUpperCase(), centerX, headerTop + 5.2, { align: 'center' });
-
-    doc.setFontSize(7.1);
-    doc.setTextColor(3, 105, 161);
-    doc.text(`RIF: ${INSTITUTIONAL_META.rif}  ·  SGM API 653`, centerX, headerTop + 9.4, { align: 'center' });
-
-    doc.setFontSize(7.8);
-    doc.setTextColor(15, 23, 42);
-    doc.text(meta.title.toUpperCase(), centerX, headerTop + 14.3, {
-      align: 'center',
-      maxWidth: centerColW - 4,
-    });
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`Norma: ${meta.norma} · PDVSA / COVENIN 3049-93`, centerX, headerTop + 19.6, {
-      align: 'center',
-      maxWidth: centerColW - 4,
-    });
-
-    // Right cell: 4-row document control grid
-    const rightX = marginX + logoColW + centerColW;
-    const rowH = headerH / 4;
-    for (let r = 1; r <= 3; r += 1) {
-      doc.line(rightX, headerTop + rowH * r, marginX + contentW, headerTop + rowH * r);
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
-    doc.setTextColor(30, 41, 59);
-    doc.text(`Código: ${meta.code}`, rightX + 2, headerTop + 3.8);
-    doc.text(`Revisión: 04 · ${pkg.correlative}`, rightX + 2, headerTop + 9.3);
-    doc.text(`Activo / OT: ${pkg.tank} · ${pkg.linkedOtCode}`, rightX + 2, headerTop + 14.8);
-    doc.text(`Página: ${i} de ${pageCount}`, rightX + 2, headerTop + 20.3);
-
-    // Footer
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.25);
-    doc.line(marginX, pageHeight - 13, pageWidth - marginX, pageHeight - 13);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(71, 85, 105);
-    doc.text('Sistema diseñado por: Ing. Danny José Sánchez Rodríguez', marginX, pageHeight - 8.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(
-      `${INSTITUTIONAL_META.empresa} · ${meta.code} · ${pkg.tank} · Pág. ${i}/${pageCount}`,
-      pageWidth - marginX,
-      pageHeight - 8.5,
-      { align: 'right' }
-    );
-  }
 
   const blob = doc.output('blob');
   const fileName = `SGM_${meta.id}_${pkg.tank}_${pkg.correlative}.pdf`;
+  return { blob, fileName };
+}
+
+export async function buildOperationalFormatDocxBlob(
+  pkg: OperationalFormatPackage,
+  formatId: OperationalFormatId
+): Promise<{ blob: Blob; fileName: string }> {
+  const meta = OPERATIONAL_FORMATS_META[formatId];
+  const sections = evaluateFormatSections(pkg, formatId);
+  const rows = buildFormatSummaryLines(pkg, formatId);
+  const packageStatus = computePackageStatus(pkg);
+  const formatState = getFormatOverallState(pkg, formatId).toUpperCase();
+  const issueDateYmd = (pkg.updatedAt || new Date().toISOString()).slice(0, 10);
+  const issueDateLabel = formatControlledDateSlash(issueDateYmd);
+  const companyName = INSTITUTIONAL_META.empresa.toUpperCase();
+
+  const thinBorder = { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' } as const;
+  const gridBorders = { top: thinBorder, bottom: thinBorder, left: thinBorder, right: thinBorder };
+
+  const logoChildren: Paragraph[] = [];
+  try {
+    const logoBytes = dataUrlToUint8Array(OFFICIAL_LOGO_PNG_BASE64);
+    const height = 46;
+    const width = Math.round(height * (OFFICIAL_LOGO_ASPECT_RATIO || 1.4));
+    logoChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [
+          new ImageRun({
+            data: logoBytes,
+            type: 'png',
+            transformation: { width, height },
+          }),
+        ],
+      })
+    );
+  } catch {
+    logoChildren.push(new Paragraph({ text: 'SGM', alignment: AlignmentType.CENTER }));
+  }
+
+  const ctrlRow = (label: string, value: string, bold = false) =>
+    new TableRow({
+      children: [
+        new TableCell({
+          width: { size: 1100, type: WidthType.DXA },
+          shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
+          borders: gridBorders,
+          verticalAlign: VerticalAlign.CENTER,
+          children: [
+            new Paragraph({
+              children: [new TextRun({ text: label, bold: true, size: 14, color: '0F172A' })],
+            }),
+          ],
+        }),
+        new TableCell({
+          width: { size: 2200, type: WidthType.DXA },
+          borders: gridBorders,
+          verticalAlign: VerticalAlign.CENTER,
+          children: [
+            new Paragraph({
+              children: [new TextRun({ text: value, bold, size: 14, color: '1E293B' })],
+            }),
+          ],
+        }),
+      ],
+    });
+
+  const headerTable = new Table({
+    width: { size: 10660, type: WidthType.DXA },
+    borders: gridBorders,
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: 2000, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: gridBorders,
+            children: logoChildren,
+          }),
+          new TableCell({
+            width: { size: 5360, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: gridBorders,
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.LEFT,
+                spacing: { after: 40 },
+                children: [
+                  new TextRun({
+                    text: `${companyName} | ${INSTITUTIONAL_META.rif}`,
+                    bold: true,
+                    size: 14,
+                    color: 'B91C1C',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { after: 40 },
+                children: [
+                  new TextRun({
+                    text: meta.title.toUpperCase(),
+                    bold: true,
+                    size: 19,
+                    color: '0F172A',
+                  }),
+                ],
+              }),
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    text: `Activo: ${pkg.tank} · OT: ${pkg.linkedOtCode} · Norma: ${meta.norma} · Correlativo: ${pkg.correlative}`,
+                    size: 14,
+                    color: '475569',
+                  }),
+                ],
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: 3300, type: WidthType.DXA },
+            verticalAlign: VerticalAlign.CENTER,
+            borders: gridBorders,
+            children: [
+              new Table({
+                width: { size: 3300, type: WidthType.DXA },
+                rows: [
+                  ctrlRow('Código:', meta.code, true),
+                  ctrlRow('Revisión:', '04', true),
+                  ctrlRow('Emisión:', issueDateLabel),
+                  new TableRow({
+                    children: [
+                      new TableCell({
+                        width: { size: 1100, type: WidthType.DXA },
+                        shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' },
+                        borders: gridBorders,
+                        children: [
+                          new Paragraph({
+                            children: [new TextRun({ text: 'Página:', bold: true, size: 14, color: '0F172A' })],
+                          }),
+                        ],
+                      }),
+                      new TableCell({
+                        width: { size: 2200, type: WidthType.DXA },
+                        borders: gridBorders,
+                        children: [
+                          new Paragraph({
+                            children: [
+                              new TextRun({ children: [PageNumber.CURRENT], size: 14, color: '1E293B' }),
+                              new TextRun({ text: ' de ', size: 14, color: '1E293B' }),
+                              new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 14, color: '1E293B' }),
+                            ],
+                          }),
+                        ],
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  const sectionHeading = (title: string) =>
+    new Paragraph({
+      spacing: { before: 180, after: 80 },
+      border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: '94A3B8' } },
+      children: [new TextRun({ text: title, bold: true, size: 19, color: '0F172A' })],
+    });
+
+  const cell = (text: string, opts?: { bold?: boolean; fill?: string; width?: number }) =>
+    new TableCell({
+      width: opts?.width ? { size: opts.width, type: WidthType.DXA } : undefined,
+      shading: opts?.fill ? { type: ShadingType.CLEAR, color: 'auto', fill: opts.fill } : undefined,
+      borders: gridBorders,
+      margins: { top: 60, bottom: 60, left: 100, right: 100 },
+      children: [
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: String(text ?? ''),
+              bold: opts?.bold,
+              size: 16,
+              color: opts?.fill === '1E293B' || opts?.fill === '0F375F' ? 'FFFFFF' : '0F172A',
+            }),
+          ],
+        }),
+      ],
+    });
+
+  const doc = new Document({
+    sections: [
+      {
+        properties: {
+          page: {
+            margin: { top: 720, bottom: 720, left: 790, right: 790, header: 400, footer: 400 },
+          },
+        },
+        headers: {
+          default: new Header({
+            children: [headerTable, new Paragraph({ text: '', spacing: { after: 60 } })],
+          }),
+        },
+        footers: {
+          default: new Footer({
+            children: [
+              new Paragraph({
+                border: { top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' } },
+                spacing: { before: 60 },
+                children: [
+                  new TextRun({
+                    text: `${companyName} · ${INSTITUTIONAL_META.rif} · ${meta.code} · Rev. 04 · ${issueDateLabel} · ${pkg.tank} (${pkg.correlative})`,
+                    size: 13,
+                    color: '64748B',
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
+        children: [
+          sectionHeading('1. DATOS GENERALES Y CONTROL DOCUMENTAL'),
+          new Table({
+            width: { size: 10660, type: WidthType.DXA },
+            rows: [
+              new TableRow({
+                children: [
+                  cell('Empresa Ejecutora:', { bold: true, fill: 'F1F5F9', width: 2200 }),
+                  cell(INSTITUTIONAL_META.empresa, { width: 3130 }),
+                  cell('RIF:', { bold: true, fill: 'F1F5F9', width: 2000 }),
+                  cell(INSTITUTIONAL_META.rif, { width: 3330 }),
+                ],
+              }),
+              new TableRow({
+                children: [
+                  cell('Equipo Activo:', { bold: true, fill: 'F1F5F9', width: 2200 }),
+                  cell(pkg.tank, { width: 3130 }),
+                  cell('Correlativo:', { bold: true, fill: 'F1F5F9', width: 2000 }),
+                  cell(pkg.correlative, { width: 3330 }),
+                ],
+              }),
+              new TableRow({
+                children: [
+                  cell('OT Vinculada:', { bold: true, fill: 'F1F5F9', width: 2200 }),
+                  cell(pkg.linkedOtCode, { width: 3130 }),
+                  cell('Estado Formato:', { bold: true, fill: 'F1F5F9', width: 2000 }),
+                  cell(`${formatState} (Paquete: ${packageStatus})`, { width: 3330 }),
+                ],
+              }),
+              new TableRow({
+                children: [
+                  cell('Planificación:', { bold: true, fill: 'F1F5F9', width: 2200 }),
+                  cell(pkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador, { width: 3130 }),
+                  cell('Responsable Campo:', { bold: true, fill: 'F1F5F9', width: 2000 }),
+                  cell(pkg.irS04.ejecutorNombre || 'Supervisor de Frente', { width: 3330 }),
+                ],
+              }),
+            ],
+          }),
+
+          sectionHeading('2. VERIFICACIÓN POR SECCIONES DEL FORMATO'),
+          new Table({
+            width: { size: 10660, type: WidthType.DXA },
+            rows: [
+              new TableRow({
+                children: [
+                  cell('Sección', { bold: true, fill: '1E293B', width: 3200 }),
+                  cell('Estado', { bold: true, fill: '1E293B', width: 1600 }),
+                  cell('Criterio / Resumen Técnico', { bold: true, fill: '1E293B', width: 5860 }),
+                ],
+              }),
+              ...sections.map(
+                (s) =>
+                  new TableRow({
+                    children: [
+                      cell(s.title, { bold: true, width: 3200 }),
+                      cell(s.state.toUpperCase(), { width: 1600 }),
+                      cell(s.summary, { width: 5860 }),
+                    ],
+                  })
+              ),
+            ],
+          }),
+
+          sectionHeading('3. PARÁMETROS DE CAMPO / CRITERIO TÉCNICO'),
+          new Table({
+            width: { size: 10660, type: WidthType.DXA },
+            rows: [
+              new TableRow({
+                children: [
+                  cell('Parámetro de Campo / Criterio Técnico', { bold: true, fill: '0F375F', width: 3600 }),
+                  cell('Valor Registrado / Cálculo / Observación', { bold: true, fill: '0F375F', width: 7060 }),
+                ],
+              }),
+              ...rows.map(
+                ([k, v]) =>
+                  new TableRow({
+                    children: [
+                      cell(k, { bold: true, fill: 'F8FAFC', width: 3600 }),
+                      cell(v, { width: 7060 }),
+                    ],
+                  })
+              ),
+            ],
+          }),
+
+          sectionHeading('4. FIRMAS DE APROBACIÓN Y CONTROL'),
+          new Table({
+            width: { size: 10660, type: WidthType.DXA },
+            rows: [
+              new TableRow({
+                children: [
+                  cell('ELABORÓ / CAMPO', { bold: true, fill: 'F1F5F9', width: 2665 }),
+                  cell('REVISÓ / SIHO-A', { bold: true, fill: 'F1F5F9', width: 2665 }),
+                  cell('PLANIFICACIÓN', { bold: true, fill: 'F1F5F9', width: 2665 }),
+                  cell('APROBÓ / CUSTODIO', { bold: true, fill: 'F1F5F9', width: 2665 }),
+                ],
+              }),
+              new TableRow({
+                children: [
+                  cell(`\n\n____________________\n${pkg.irS04.ejecutorNombre || 'Supervisor de Frente'}\nSupervisor Ejecutor`, { width: 2665 }),
+                  cell(`\n\n____________________\n${pkg.irS04.custodioSiahoNombre || 'Inspector SIHO-A / QA-QC'}\nSIHO-A / Calidad`, { width: 2665 }),
+                  cell(`\n\n____________________\n${pkg.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador}\nPlanificadora Principal`, { width: 2665 }),
+                  cell(`\n\n____________________\n${INSTITUTIONAL_META.residente}\nIngeniero Residente`, { width: 2665 }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      },
+    ],
+  });
+
+  const blob = await Packer.toBlob(doc);
+  const fileName = `SGM_${meta.id}_${pkg.tank}_${pkg.correlative}.docx`;
   return { blob, fileName };
 }

@@ -736,14 +736,14 @@ export function PublishOptimizerModal({ isOpen, onClose }: PublishOptimizerModal
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-2 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-950 p-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby="publish-optimizer-title"
     >
-      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-2xl">
+      <div className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-slate-50 shadow-none">
         {/* Top Industrial Bar */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-[#0F2942] px-4 py-3 text-white">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-[#0F2942] px-3 py-2.5 text-white sm:gap-3 sm:px-5 sm:py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-500/20 text-sky-300">
               <HardDrive className="h-5 w-5" />

@@ -4787,6 +4787,19 @@ self.addEventListener('fetch', (event) => {
 `);
     });
 
+    app.use((req: Request, res: Response, next) => {
+      if (req.method === 'GET' && req.path.toLowerCase().endsWith('.pdf') && req.path.startsWith('/assets/')) {
+        const publicDir = path.resolve(process.cwd(), 'public');
+        const safeRel = path.posix.normalize(decodeURIComponent(req.path)).replace(/^\/+/, '');
+        const candidate = path.resolve(publicDir, safeRel);
+        if (!candidate.startsWith(publicDir + path.sep) || !fs.existsSync(candidate)) {
+          res.status(404).json({ error: 'PDF_NOT_FOUND' });
+          return;
+        }
+      }
+      next();
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -4828,7 +4841,11 @@ self.addEventListener('fetch', (event) => {
         },
       })
     );
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.toLowerCase().endsWith('.pdf') && req.path.startsWith('/assets/')) {
+        res.status(404).json({ error: 'PDF_NOT_FOUND' });
+        return;
+      }
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });

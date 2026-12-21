@@ -225,17 +225,17 @@ export function CameraPhotoCaptureControl({
 
       {liveModalOpen && (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/80 p-3 sm:p-5"
+          className="fixed inset-0 z-[80] flex items-stretch justify-stretch bg-slate-950 p-0"
           role="dialog"
           aria-modal="true"
           aria-label={`Cámara en vivo para evidencia técnica ${otCode}`}
           onClick={() => setLiveModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-white shadow-2xl"
+            className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-slate-900 text-white shadow-none"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-3 py-2.5 sm:px-5 sm:py-3">
               <div className="min-w-0">
                 <div className="text-xs font-bold uppercase tracking-wider text-sky-300">
                   Evidencia Fotográfica Nivel IV · {otCode}
@@ -248,13 +248,13 @@ export function CameraPhotoCaptureControl({
                 type="button"
                 onClick={() => setLiveModalOpen(false)}
                 aria-label="Cerrar cámara en vivo"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="relative aspect-video w-full bg-black">
+            <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black">
               <video
                 ref={videoRef}
                 playsInline

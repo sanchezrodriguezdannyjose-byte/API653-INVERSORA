@@ -182,11 +182,11 @@ export function GtecAdvancedSearchModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-2.5 backdrop-blur-[2px] sm:p-5"
+      className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-950 p-0"
     >
-      <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl">
+      <div className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-white shadow-none">
         {/* Top Modal Header with Clear Close Button */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-4 py-3 text-white sm:px-5">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-3 py-2.5 text-white sm:gap-3 sm:px-5 sm:py-3">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
               {COMPUTOS_DOCUMENT_META.codigoDocumento} ({COMPUTOS_DOCUMENT_META.revision}) ·{' '}

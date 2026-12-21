@@ -35,7 +35,13 @@ import {
   buildApi653ReportTableRows,
   resolveApi653LinkForArchetype,
 } from './api653SystemIntegration';
-import { drawOfficialLogoInPdf, getOfficialLogoDataUrl } from './officialLogoAsset';
+import { getOfficialLogoDataUrl } from './officialLogoAsset';
+import {
+  cleanControlledText,
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 
 type JsPdfWithAutoTable = jsPDF & {
   lastAutoTable?: { finalY: number };
@@ -93,40 +99,6 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function addPageFooters(doc: jsPDF, docLabel: string, marginX = 12) {
-  const pageCount = doc.getNumberOfPages();
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const maxLeftW = Math.max(60, pageWidth - marginX * 2 - 34);
-  for (let i = 1; i <= pageCount; i += 1) {
-    doc.setPage(i);
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.2);
-    doc.line(marginX, pageHeight - 12.5, pageWidth - marginX, pageHeight - 12.5);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.3);
-    doc.setTextColor(100, 116, 139);
-    const footerLines = doc.splitTextToSize(
-      `${INSTITUTIONAL_META.empresa} · ${INSTITUTIONAL_META.sistema} · ${docLabel}`,
-      maxLeftW
-    ) as string[];
-    doc.text(footerLines[0] ?? '', marginX, pageHeight - 8);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(184, 134, 11);
-    doc.text(
-      'Sistema diseñado por: Ingeniero Sánchez Danny',
-      pageWidth / 2,
-      pageHeight - 4.2,
-      { align: 'center' }
-    );
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.3);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Página ${i} de ${pageCount}`, pageWidth - marginX, pageHeight - 8, { align: 'right' });
-  }
 }
 
 export interface WorkOrderPdfInput {
@@ -192,82 +164,19 @@ export function generateWorkOrderPdfBlob({
         : 'Pendiente';
   const issuedStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-  // Cajetín Normativo de Orden de Trabajo (ISO 9001 / COVENIN 3049-93 / API 653 / MM-001)
-  const boxTop = 10;
-  const boxH = 22;
-  const logoColW = 26;
-  const ctrlColW = 50;
-  const titleColW = contentWidth - logoColW - ctrlColW;
+  // Cajetín Normativo Oficial de Orden de Trabajo (mismo estándar que Reportes y Minutas)
+  const otIssueDate = formatControlledDateSlash(issuedStamp.slice(0, 10));
+  const otHdrGeom = drawControlledDocHeader(doc, {
+    title: `ORDEN DE TRABAJO ${workOrder.otCode} - EDT ${archetype.edt}: ${archetype.name}`,
+    subtitle: `Norma: ${workOrder.norma} | Formato: ${archetype.formatoNormativo} | Estado: ${status} (${progress.checked}/${progress.total})`,
+    documentCode: workOrder.otCode,
+    revision: '01',
+    issueDateLabel: otIssueDate,
+    marginX,
+    headerY: 10,
+  });
 
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.45);
-  doc.rect(marginX, boxTop, contentWidth, boxH);
-  doc.setLineWidth(0.25);
-  doc.line(marginX + logoColW, boxTop, marginX + logoColW, boxTop + boxH);
-  doc.line(
-    marginX + logoColW + titleColW,
-    boxTop,
-    marginX + logoColW + titleColW,
-    boxTop + boxH
-  );
-
-  // Columna Izquierda: Logo Oficial de la Empresa (compacto, nítido y proporcional)
-  drawOfficialLogoInPdf(doc, marginX + (logoColW - 18.5) / 2, boxTop + 4.75, 18.5, 12.5);
-
-  // Columna Central: Título y Alcance Controlado OT
-  const titleX = marginX + logoColW + 3;
-  const titleMaxW = titleColW - 6;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.6);
-  doc.setTextColor(3, 105, 161);
-  doc.text(
-    `ORDEN DE TRABAJO DE MANTENIMIENTO (OT) · ${INSTITUTIONAL_META.empresa.toUpperCase()}`,
-    titleX,
-    boxTop + 4.4,
-    { maxWidth: titleMaxW }
-  );
-  doc.setFontSize(10.5);
-  doc.setTextColor(15, 23, 42);
-  const titleLines = doc.splitTextToSize(
-    `${workOrder.otCode} — EDT ${archetype.edt}: ${archetype.name}`,
-    titleMaxW
-  ) as string[];
-  doc.text(titleLines.slice(0, 2), titleX, boxTop + 9.2);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.3);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    `RIF: ${INSTITUTIONAL_META.rif} · Norma: ${workOrder.norma} · ${archetype.formatoDescripcion}`,
-    titleX,
-    boxTop + 19.6,
-    { maxWidth: titleMaxW }
-  );
-
-  // Columna Derecha: Control Documental ISO 9001 Cl. 7.5
-  const ctrlX = marginX + logoColW + titleColW + 2.5;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`Código: ${workOrder.otCode}`, ctrlX, boxTop + 4.4);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.text(`Formato: ${archetype.formatoNormativo}`, ctrlX, boxTop + 8.3);
-  doc.text(`Rev.: REV-01 · ${INSTITUTIONAL_META.selloCodigo}`, ctrlX, boxTop + 12.1);
-  doc.text(`Emisión: ${issuedStamp}`, ctrlX, boxTop + 15.9);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(
-    status === 'Completada' ? 5 : status === 'En Ejecución' ? 3 : 71,
-    status === 'Completada' ? 120 : status === 'En Ejecución' ? 105 : 85,
-    status === 'Completada' ? 85 : status === 'En Ejecución' ? 161 : 105
-  );
-  doc.text(
-    `Estado: ${status} (${progress.checked}/${progress.total})`,
-    ctrlX,
-    boxTop + 19.7
-  );
-
-  let y = boxTop + boxH + 4;
+  let y = otHdrGeom.contentTopY;
 
   // Bloque 1: Identificación del Activo, Programación y Responsables
   const thirdColW = Math.floor((contentWidth / 3) * 10) / 10;
@@ -527,7 +436,14 @@ export function generateWorkOrderPdfBlob({
     });
   }
 
-  addPageFooters(doc, `${workOrder.otCode} · Sello ${INSTITUTIONAL_META.selloCodigo}`, marginX);
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: otHdrGeom,
+    documentCode: workOrder.otCode,
+    revision: '01',
+    dateLabel: otIssueDate,
+    extraNote: `Sello ${INSTITUTIONAL_META.selloCodigo}`,
+    pageNumbersWithHeader: [1],
+  });
   return doc.output('blob');
 }
 
@@ -867,40 +783,21 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
   const contentWidth = pageWidth - marginX * 2;
   const dateStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-  const statusLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9.5, 18.5, 12.5);
-  const statusHeaderW = contentWidth - (statusLogoW > 0 ? statusLogoW + 5 : 0);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(3, 105, 161);
-  const statusEyebrow = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema}`,
-    statusHeaderW
-  ) as string[];
-  doc.text(statusEyebrow, marginX, 12);
-
-  let headerY = 12 + statusEyebrow.length * 4 + 1.5;
-  doc.setFontSize(11.5);
-  doc.setTextColor(15, 23, 42);
-  const statusTitle = doc.splitTextToSize(
-    `REPORTE DE ESTADO DE ACTIVIDADES — ${INSTITUTIONAL_META.tanques.join(' · ')}`,
-    statusHeaderW
-  ) as string[];
-  doc.text(statusTitle, marginX, headerY);
-
-  headerY += statusTitle.length * 4.8;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  const statusSub = doc.splitTextToSize(
-    `Documento: ${INSTITUTIONAL_META.documentoMaster} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${dateStamp}`,
-    statusHeaderW
-  ) as string[];
-  doc.text(statusSub, marginX, headerY);
+  const statusIssueDate = formatControlledDateSlash(dateStamp.slice(0, 10));
+  const statusHdrGeom = drawControlledDocHeader(doc, {
+    title: `REPORTE DE ESTADO DE ACTIVIDADES - ${INSTITUTIONAL_META.tanques.join(' · ')}`,
+    subtitle: `Planificadora: ${INSTITUTIONAL_META.planificador} | Ing. Residente: ${INSTITUTIONAL_META.residente} | ${dateStamp}`,
+    documentCode: 'SGM-REP-EST-001',
+    revision: '00',
+    issueDateLabel: statusIssueDate,
+    marginX,
+    headerY: 9,
+    compact: !showDetailedOt,
+  });
 
   // KPI strip
   autoTable(doc, {
-    startY: Math.max(27, headerY + statusSub.length * 3.8 + 2),
+    startY: statusHdrGeom.contentTopY,
     margin: { top: 14, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -1092,7 +989,14 @@ export function generateStatusReportPdfBlob(input: StatusReportPdfInput): Blob {
     doc.text(sigLines, x + 2, sigY + 12);
   });
 
-  addPageFooters(doc, INSTITUTIONAL_META.documentoMaster, marginX);
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: statusHdrGeom,
+    documentCode: 'SGM-REP-EST-001',
+    revision: '00',
+    dateLabel: statusIssueDate,
+    extraNote: INSTITUTIONAL_META.documentoMaster,
+    pageNumbersWithHeader: [1],
+  });
   return doc.output('blob');
 }
 
@@ -1412,40 +1316,20 @@ export function generateWeeklyReportPdfBlob({
   const contentWidth = pageWidth - marginX * 2;
   const issuedStamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
-  const weekLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9.5, 18.5, 12.5);
-  const weekHeaderW = contentWidth - (weekLogoW > 0 ? weekLogoW + 5 : 0);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(3, 105, 161);
-  const weekEyebrow = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema}`,
-    weekHeaderW
-  ) as string[];
-  doc.text(weekEyebrow, marginX, 12);
-
-  let headerY = 12 + weekEyebrow.length * 4 + 1.5;
-  doc.setFontSize(11.5);
-  doc.setTextColor(15, 23, 42);
-  const weekTitle = doc.splitTextToSize(
-    'INFORME SEMANAL DE ACTIVIDADES, HORAS-HOMBRE Y CUMPLIMIENTO',
-    weekHeaderW
-  ) as string[];
-  doc.text(weekTitle, marginX, headerY);
-
-  headerY += weekTitle.length * 4.8;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  const weekSub = doc.splitTextToSize(
-    `Semana en Curso: ${summary.week.label} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${issuedStamp}`,
-    weekHeaderW
-  ) as string[];
-  doc.text(weekSub, marginX, headerY);
+  const weekIssueDate = formatControlledDateSlash(issuedStamp.slice(0, 10));
+  const weekHdrGeom = drawControlledDocHeader(doc, {
+    title: 'INFORME SEMANAL DE ACTIVIDADES, HORAS-HOMBRE Y CUMPLIMIENTO',
+    subtitle: `Semana: ${summary.week.label} | Planificadora: ${INSTITUTIONAL_META.planificador} | Ing. Residente: ${INSTITUTIONAL_META.residente}`,
+    documentCode: 'SGM-INF-SEM-001',
+    revision: '00',
+    issueDateLabel: weekIssueDate,
+    marginX,
+    headerY: 9,
+  });
 
   // Weekly KPI Summary
   autoTable(doc, {
-    startY: Math.max(27, headerY + weekSub.length * 3.8 + 2),
+    startY: weekHdrGeom.contentTopY,
     margin: { top: 14, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -1614,7 +1498,14 @@ export function generateWeeklyReportPdfBlob({
     doc.text(sigLines, x + 2, sigY + 12);
   });
 
-  addPageFooters(doc, `Informe Semanal ${summary.week.label}`, marginX);
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: weekHdrGeom,
+    documentCode: 'SGM-INF-SEM-001',
+    revision: '00',
+    dateLabel: weekIssueDate,
+    extraNote: `Semana ${summary.week.label}`,
+    pageNumbersWithHeader: [1],
+  });
   return doc.output('blob');
 }
 
@@ -1875,36 +1766,18 @@ export function generateConsolidatedHistoryPdfBlob({
   const pageHeight = doc.internal.pageSize.getHeight();
   const contentWidth = pageWidth - marginX * 2;
 
-  // Header
-  const histLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9, 18.5, 12.5);
-  const histHeaderW = contentWidth - (histLogoW > 0 ? histLogoW + 5 : 0);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(3, 105, 161);
-  const histEyebrow = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · ${INSTITUTIONAL_META.documentoMaster}`,
-    histHeaderW
-  ) as string[];
-  doc.text(histEyebrow, marginX, 11);
-
-  let histY = 11 + histEyebrow.length * 4 + 1.5;
-  doc.setFontSize(11.5);
-  doc.setTextColor(15, 23, 42);
-  const histTitle = doc.splitTextToSize(
-    'INFORME CONSOLIDADO HISTÓRICO DE ÓRDENES DE TRABAJO (MATRIZ PARA ANÁLISIS EN HOJA DE CÁLCULO)',
-    histHeaderW
-  ) as string[];
-  doc.text(histTitle, marginX, histY);
-
-  histY += histTitle.length * 4.8;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(71, 85, 105);
-  const histSub = doc.splitTextToSize(
-    `Inicio Programa: ${programStartDate} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Total OT: ${workOrders.length} (${completedCount} Comp. / ${inProgressCount} Ejec. / ${scheduledCount} Prog.) · HH Plan: ${totalPlannedHh.toLocaleString('es-VE')} · HH Ganadas: ${totalEarnedHh.toLocaleString('es-VE')} · Emisión: ${issuedStamp}`,
-    histHeaderW
-  ) as string[];
-  doc.text(histSub, marginX, histY);
+  // Official Controlled Header
+  const histIssueDate = formatControlledDateSlash(issuedStamp.slice(0, 10));
+  const histHdrGeom = drawControlledDocHeader(doc, {
+    title: 'INFORME CONSOLIDADO HISTÓRICO DE ÓRDENES DE TRABAJO',
+    subtitle: `Inicio: ${programStartDate} | Total OT: ${workOrders.length} (${completedCount} Comp. / ${inProgressCount} Ejec. / ${scheduledCount} Prog.) | HH Plan: ${totalPlannedHh.toLocaleString('es-VE')}`,
+    documentCode: 'SGM-INF-HIST-001',
+    revision: '00',
+    issueDateLabel: histIssueDate,
+    marginX,
+    headerY: 8,
+    compact: true,
+  });
 
   // Table 1: Tank Consolidated Summary
   const tankRows = INSTITUTIONAL_META.tanques.map((tank) => {
@@ -1947,7 +1820,7 @@ export function generateConsolidatedHistoryPdfBlob({
   ]);
 
   autoTable(doc, {
-    startY: histY + histSub.length * 3.8 + 2,
+    startY: histHdrGeom.contentTopY,
     margin: { top: 12, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -2121,7 +1994,14 @@ export function generateConsolidatedHistoryPdfBlob({
     });
   }
 
-  addPageFooters(doc, `Consolidado Histórico (${workOrders.length} OT)`, marginX);
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: histHdrGeom,
+    documentCode: 'SGM-INF-HIST-001',
+    revision: '00',
+    dateLabel: histIssueDate,
+    extraNote: `Consolidado Histórico (${workOrders.length} OT)`,
+    pageNumbersWithHeader: [1],
+  });
   return doc.output('blob');
 }
 
@@ -2378,40 +2258,22 @@ export function generateTrackingAuditPdfBlob({
   const pageHeight = doc.internal.pageSize.getHeight();
   const contentWidth = pageWidth - marginX * 2;
 
-  // Header
-  const trackLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9, 18.5, 12.5);
-  const trackHeaderW = contentWidth - (trackLogoW > 0 ? trackLogoW + 5 : 0);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(3, 105, 161);
-  const trackEyebrow = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · SEGUIMIENTO Y AUDITORÍA`,
-    trackHeaderW
-  ) as string[];
-  doc.text(trackEyebrow, marginX, 11);
-
-  let trackY = 11 + trackEyebrow.length * 4 + 1.5;
-  doc.setFontSize(11.5);
-  doc.setTextColor(15, 23, 42);
-  const trackTitle = doc.splitTextToSize(
-    'AUDITORÍA CONSOLIDADA DE COMENTARIOS, NOTAS DE CAMPO Y REGISTRO DE FIRMAS (TODAS LAS OT)',
-    trackHeaderW
-  ) as string[];
-  doc.text(trackTitle, marginX, trackY);
-
-  trackY += trackTitle.length * 4.8;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(71, 85, 105);
-  const trackSub = doc.splitTextToSize(
-    `Inicio Vigente: ${programStartDate} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Total OT Auditadas: ${workOrders.length} · 4/4 Firmas: ${countFullSigned} · Con Notas: ${countWithNotes} · En Revisión: ${countNeedsReview} · Emisión: ${issuedStamp}`,
-    trackHeaderW
-  ) as string[];
-  doc.text(trackSub, marginX, trackY);
+  // Official Controlled Header
+  const trackIssueDate = formatControlledDateSlash(issuedStamp.slice(0, 10));
+  const trackHdrGeom = drawControlledDocHeader(doc, {
+    title: 'AUDITORÍA CONSOLIDADA DE COMENTARIOS, NOTAS Y FIRMAS (TODAS LAS OT)',
+    subtitle: `Inicio: ${programStartDate} | OT Auditadas: ${workOrders.length} | 4/4 Firmas: ${countFullSigned} | Con Notas: ${countWithNotes} | En Revisión: ${countNeedsReview}`,
+    documentCode: 'SGM-AUD-SEG-001',
+    revision: '00',
+    issueDateLabel: trackIssueDate,
+    marginX,
+    headerY: 8,
+    compact: true,
+  });
 
   // Summary Table of Signatures per Role
   autoTable(doc, {
-    startY: Math.max(27, trackY + trackSub.length * 3.8 + 2),
+    startY: trackHdrGeom.contentTopY,
     margin: { top: 12, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -2528,7 +2390,14 @@ export function generateTrackingAuditPdfBlob({
     ]),
   });
 
-  addPageFooters(doc, `Auditoría Notas y Firmas (${workOrders.length} OT)`, marginX);
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: trackHdrGeom,
+    documentCode: 'SGM-AUD-SEG-001',
+    revision: '00',
+    dateLabel: trackIssueDate,
+    extraNote: `Auditoría Notas y Firmas (${workOrders.length} OT)`,
+    pageNumbersWithHeader: [1],
+  });
   return doc.output('blob');
 }
 
@@ -2685,55 +2554,21 @@ export function generateReviewDailyClosePdfBlob({
     };
   });
 
-  const revHeaderW = contentWidth - 34;
-
-  // Header Banner (dynamically wrapped inside revHeaderW)
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  const revEyebrow = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · REUNIÓN DE CIERRE DIARIO`,
-    revHeaderW
-  ) as string[];
-  doc.setFontSize(11.5);
-  const revTitle = doc.splitTextToSize(
-    "REPORTE DE OBSERVACIONES Y NOTAS DESTACADAS — ÓRDENES DE TRABAJO 'EN REVISIÓN'",
-    revHeaderW
-  ) as string[];
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  const revSub = doc.splitTextToSize(
-    `Emisión Cierre Diario: ${issuedStamp} · Inicio Campaña: ${programStartDate} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · OT En Revisión: ${reviewOrders.length}`,
-    revHeaderW
-  ) as string[];
-
-  const bannerH = Math.max(
-    21,
-    5 + revEyebrow.length * 3.8 + revTitle.length * 4.8 + revSub.length * 3.6 + 3
-  );
-  doc.setFillColor(120, 53, 15);
-  doc.rect(marginX, 10, contentWidth, bannerH, 'F');
-  drawOfficialLogoInPdf(doc, marginX + contentWidth - 22.5, 13.2, 18.5, 12.5);
-
-  let bannerCursorY = 14.5;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.setTextColor(253, 230, 138);
-  doc.text(revEyebrow, marginX + 4, bannerCursorY);
-  bannerCursorY += revEyebrow.length * 3.8 + 1;
-
-  doc.setFontSize(11.5);
-  doc.setTextColor(255, 255, 255);
-  doc.text(revTitle, marginX + 4, bannerCursorY);
-  bannerCursorY += revTitle.length * 4.8;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(254, 243, 199);
-  doc.text(revSub, marginX + 4, bannerCursorY);
+  const revIssueDate = formatControlledDateSlash(issuedStamp.slice(0, 10));
+  const revHdrGeom = drawControlledDocHeader(doc, {
+    title: "REPORTE DE OBSERVACIONES Y NOTAS DESTACADAS - OT 'EN REVISIÓN'",
+    subtitle: `Cierre Diario | Inicio Campaña: ${programStartDate} | OT En Revisión: ${reviewOrders.length} | Planificadora: ${INSTITUTIONAL_META.planificador}`,
+    documentCode: 'SGM-REP-REV-001',
+    revision: '00',
+    issueDateLabel: revIssueDate,
+    marginX,
+    headerY: 8,
+    compact: true,
+  });
 
   // Executive KPI Summary for Daily Close Meeting
   autoTable(doc, {
-    startY: 10 + bannerH + 3,
+    startY: revHdrGeom.contentTopY,
     margin: { top: 12, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -2854,7 +2689,14 @@ export function generateReviewDailyClosePdfBlob({
     });
   }
 
-  addPageFooters(doc, `Cierre Diario — OT En Revisión (${reviewOrders.length} OT)`, marginX);
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: revHdrGeom,
+    documentCode: 'SGM-REP-REV-001',
+    revision: '00',
+    dateLabel: revIssueDate,
+    extraNote: `Cierre Diario - OT En Revisión (${reviewOrders.length} OT)`,
+    pageNumbersWithHeader: [1],
+  });
   return doc.output('blob');
 }
 
@@ -3518,42 +3360,21 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
   const contentWidth = pageWidth - marginX * 2;
   const issuedStamp = formatIsoStampShort(new Date().toISOString());
 
-  // Header
-  const kpiLogoW = drawOfficialLogoInPdf(doc, pageWidth - marginX - 18.5, 9.5, 18.5, 12.5);
-  const kpiHeaderW = contentWidth - (kpiLogoW > 0 ? kpiLogoW + 5 : 0);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(3, 105, 161);
-  const kpiEyebrow = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.sistema} · INDICADORES DE GESTIÓN`,
-    kpiHeaderW
-  ) as string[];
-  doc.text(kpiEyebrow, marginX, 12);
-
-  let kpiY = 12 + kpiEyebrow.length * 4 + 1.5;
-  doc.setFontSize(11.2);
-  doc.setTextColor(15, 23, 42);
-  const kpiTitle = doc.splitTextToSize(
-    `INFORME MENSUAL CONSOLIDADO DE INDICADORES DE GESTIÓN (${summary.monthLabel.toUpperCase()})`,
-    kpiHeaderW
-  ) as string[];
-  doc.text(kpiTitle, marginX, kpiY);
-
-  kpiY += kpiTitle.length * 4.8;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(71, 85, 105);
-  const kpiSub = doc.splitTextToSize(
-    `Período: ${summary.monthLabel} (${summary.monthKey}) · Estado: ${
-      summary.isProgramStarted ? `Activo desde ${summary.programStartDate}` : `Sin Iniciar (Base ${summary.programStartDate})`
-    } · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Emisión: ${issuedStamp}`,
-    kpiHeaderW
-  ) as string[];
-  doc.text(kpiSub, marginX, kpiY);
+  // Official Controlled Header
+  const kpiIssueDate = formatControlledDateSlash(new Date().toISOString().slice(0, 10));
+  const kpiHdrGeom = drawControlledDocHeader(doc, {
+    title: `INFORME MENSUAL CONSOLIDADO DE INDICADORES DE GESTIÓN (${summary.monthLabel.toUpperCase()})`,
+    subtitle: `Período: ${summary.monthKey} | ${summary.isProgramStarted ? `Activo desde ${summary.programStartDate}` : `Base ${summary.programStartDate}`} | Planificadora: ${INSTITUTIONAL_META.planificador}`,
+    documentCode: 'SGM-INF-KPI-001',
+    revision: '00',
+    issueDateLabel: kpiIssueDate,
+    marginX,
+    headerY: 9,
+  });
 
   // Executive Period vs Campaign Strip
   autoTable(doc, {
-    startY: Math.max(27, kpiY + kpiSub.length * 3.8 + 2),
+    startY: kpiHdrGeom.contentTopY,
     margin: { top: 14, left: marginX, right: marginX, bottom: 18 },
     showHead: 'everyPage',
     rowPageBreak: 'avoid',
@@ -4056,7 +3877,14 @@ export function generateMonthlyKpiPdfBlob(input: MonthlyKpiReportInput): Blob {
     doc.text(sigLines, x + 2, sigY + 12);
   });
 
-  addPageFooters(doc, `Reporte Mensual KPIs (${summary.monthLabel})`, marginX);
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: kpiHdrGeom,
+    documentCode: 'SGM-INF-KPI-001',
+    revision: '00',
+    dateLabel: kpiIssueDate,
+    extraNote: `Reporte Mensual KPIs (${summary.monthLabel})`,
+    pageNumbersWithHeader: [1],
+  });
   return doc.output('blob');
 }
 

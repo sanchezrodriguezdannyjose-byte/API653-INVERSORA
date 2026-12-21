@@ -192,6 +192,8 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+
+
 export function buildQaSignatureEntries(
   workOrder: WorkOrder,
   orderState: OrderFieldState

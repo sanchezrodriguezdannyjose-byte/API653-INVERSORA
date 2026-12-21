@@ -10,7 +10,11 @@ import {
   resolveMemberAccessPermissions,
 } from '../data/orgChartData';
 import { PersonnelMember } from '../types/personnel';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 
 function getMembersForRole(
   roster: PersonnelMember[],
@@ -31,34 +35,18 @@ export function generateOrgChartPdfBlob(roster: PersonnelMember[]): Blob {
   const pageH = doc.internal.pageSize.getHeight(); // 215.9mm
   const marginX = 12;
 
-  // Header
-  drawOfficialLogoInPdf(doc, marginX, 9, 24, 15);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(127, 29, 29);
-  doc.text(INSTITUTIONAL_META.empresa.toUpperCase(), marginX + 27, 13.5);
-  doc.setFontSize(7.8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(INSTITUTIONAL_META.rif, marginX + 27, 17.5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(15, 23, 42);
-  doc.text(ORG_CHART_TITLE, pageW / 2 + 10, 15, { align: 'center' });
-  const titleW = doc.getTextWidth(ORG_CHART_TITLE);
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.45);
-  doc.line(pageW / 2 + 10 - titleW / 2, 16.5, pageW / 2 + 10 + titleW / 2, 16.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    `${INSTITUTIONAL_META.planta} · Emisión: ${new Date().toISOString().slice(0, 10)} · ${roster.length} integrante(s) en nómina`,
-    pageW - marginX,
-    22,
-    { align: 'right' }
-  );
+  const issueYmd = new Date().toISOString().slice(0, 10);
+  const orgHdrOpts = {
+    title: ORG_CHART_TITLE,
+    subtitle: `${INSTITUTIONAL_META.planta} | ${roster.length} integrante(s) en nómina`,
+    documentCode: 'SGM-RH-ORG-001',
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(issueYmd),
+    marginX,
+    headerY: 7,
+    compact: true,
+  };
+  const orgGeom = drawControlledDocHeader(doc, orgHdrOpts);
 
   const byId = new Map<OrgChartRoleId, PersonnelMember[]>();
   ORG_CHART_NODES.forEach((n) => {
@@ -222,14 +210,14 @@ export function generateOrgChartPdfBlob(roster: PersonnelMember[]): Blob {
 
   // Page 2+: Personal Data Roster by Org Chart Role
   doc.addPage();
+  const orgPage2Geom = drawControlledDocHeader(doc, {
+    ...orgHdrOpts,
+    subtitle: 'Nómina y datos personales por cargo del organigrama',
+  });
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
+  doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('NÓMINA Y DATOS PERSONALES POR CARGO DEL ORGANIGRAMA', marginX, 16);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`${INSTITUTIONAL_META.empresa} (${INSTITUTIONAL_META.rif}) — ${ORG_CHART_TITLE}`, marginX, 21);
+  doc.text('NÓMINA Y DATOS PERSONALES POR CARGO DEL ORGANIGRAMA', marginX, orgPage2Geom.contentTopY + 2);
 
   const tableRows: string[][] = [];
   ORG_CHART_NODES.forEach((node) => {
@@ -265,8 +253,8 @@ export function generateOrgChartPdfBlob(roster: PersonnelMember[]): Blob {
   });
 
   autoTable(doc, {
-    startY: 25,
-    margin: { left: marginX, right: marginX },
+    startY: orgPage2Geom.contentTopY + 5,
+    margin: { left: marginX, right: marginX, bottom: 13 },
     head: [
       [
         'Cód.',
@@ -297,19 +285,15 @@ export function generateOrgChartPdfBlob(roster: PersonnelMember[]): Blob {
     },
   });
 
-  const totalPages = doc.getNumberOfPages();
-  for (let p = 1; p <= totalPages; p += 1) {
-    doc.setPage(p);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `${INSTITUTIONAL_META.empresa} · ${ORG_CHART_TITLE} · ${INSTITUTIONAL_META.sistema}`,
-      marginX,
-      pageH - 7
-    );
-    doc.text(`Página ${p} de ${totalPages}`, pageW - marginX, pageH - 7, { align: 'right' });
-  }
+  void pageH;
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: orgGeom,
+    documentCode: 'SGM-RH-ORG-001',
+    revision: '00',
+    dateLabel: formatControlledDateSlash(issueYmd),
+    extraNote: ORG_CHART_TITLE,
+    pageNumbersWithHeader: [1, 2],
+  });
 
   return doc.output('blob');
 }

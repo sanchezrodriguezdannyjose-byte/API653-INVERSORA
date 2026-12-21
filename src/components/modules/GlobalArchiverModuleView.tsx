@@ -4087,14 +4087,14 @@ export function GlobalArchiverModuleView({
       {/* Rich File Preview Modal */}
       {previewState && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-xs sm:p-5"
+          className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-950 p-0"
           onClick={closePreviewModal}
         >
           <div
-            className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0b1324] text-slate-100 shadow-2xl"
+            className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-[#0b1324] text-slate-100 shadow-none"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3 sm:px-5">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-2 sm:gap-3 sm:px-5 sm:py-2.5">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span
@@ -4168,9 +4168,9 @@ export function GlobalArchiverModuleView({
               </div>
             </div>
 
-            <div className="flex-1 overflow-auto bg-[#070d19] p-4">
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-[#070d19] p-2 sm:p-4">
               {previewState.loading ? (
-                <div className="flex h-64 flex-col items-center justify-center gap-2 text-xs text-slate-400">
+                <div className="flex h-full min-h-[16rem] flex-col items-center justify-center gap-2 text-xs text-slate-400">
                   <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
                   <span>Cargando vista previa...</span>
                 </div>
@@ -4179,36 +4179,36 @@ export function GlobalArchiverModuleView({
                   {previewState.error}
                 </div>
               ) : previewState.textContent !== null ? (
-                <pre className="max-h-[68vh] overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
+                <pre className="min-h-0 flex-1 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200 sm:p-4">
                   {previewState.textContent}
                 </pre>
               ) : (previewState.category === 'image' ||
                   previewState.mimeType.startsWith('image/')) &&
                 previewState.url ? (
-                <div className="flex justify-center">
+                <div className="flex min-h-0 flex-1 items-center justify-center">
                   <img
                     src={previewState.url}
                     alt={previewState.title}
-                    className="max-h-[70vh] rounded-xl border border-slate-800 object-contain"
+                    className="max-h-full max-w-full rounded-lg border border-slate-800 object-contain"
                   />
                 </div>
               ) : previewState.category === 'video' && previewState.url ? (
-                <div className="flex justify-center">
+                <div className="flex min-h-0 flex-1 items-center justify-center">
                   <video
                     src={previewState.url}
                     controls
                     playsInline
-                    className="max-h-[70vh] w-full rounded-xl border border-slate-800 bg-black"
+                    className="max-h-full w-full rounded-lg border border-slate-800 bg-black object-contain"
                   />
                 </div>
               ) : previewState.extension === 'PDF' && previewState.url ? (
-                <div className="space-y-2">
+                <div className="flex min-h-0 flex-1 flex-col gap-2">
                   <iframe
                     src={previewState.url}
                     title={previewState.title}
-                    className="h-[66vh] w-full rounded-xl border border-slate-800 bg-white"
+                    className="min-h-0 w-full flex-1 rounded-lg border border-slate-800 bg-white"
                   />
-                  <div className="flex justify-end">
+                  <div className="flex shrink-0 justify-end">
                     <a
                       href={previewState.url}
                       target="_blank"
@@ -4301,11 +4301,11 @@ export function GlobalArchiverModuleView({
       {/* Native Device Application Chooser Modal (Extension-Aware) */}
       {nativeAppPicker && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-xs sm:p-5"
+          className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-950/90 p-0 sm:items-center sm:p-5"
           onClick={() => !nativeLaunchLoading && setNativeAppPicker(null)}
         >
           <div
-            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0b1324] text-slate-100 shadow-2xl"
+            className="flex h-[100dvh] w-screen flex-col overflow-hidden rounded-none border-0 bg-[#0b1324] text-slate-100 shadow-2xl sm:h-auto sm:max-h-[92vh] sm:max-w-lg sm:rounded-2xl sm:border sm:border-slate-700"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
@@ -4497,11 +4497,11 @@ export function GlobalArchiverModuleView({
       {/* Mobile Device Persistent Storage, Backups & Movement Audit Modal */}
       {deviceModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-xs sm:p-5"
+          className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-950 p-0"
           onClick={() => setDeviceModalOpen(false)}
         >
           <div
-            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0b1324] text-slate-100 shadow-2xl"
+            className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-[#0b1324] text-slate-100 shadow-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5">

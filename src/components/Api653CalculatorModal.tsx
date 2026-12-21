@@ -1100,18 +1100,18 @@ export function Api653CalculatorModal({
         const currentStepStatus = stepStatuses[openStepWindow] ?? 'CUMPLE';
         return (
           <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-2 backdrop-blur-xs sm:p-5"
+            className="fixed inset-0 z-[60] flex items-stretch justify-stretch bg-slate-950 p-0"
             role="dialog"
             aria-modal="true"
             aria-label={`${currentStepDef.short}: ${currentStepDef.title}`}
             onClick={() => setOpenStepWindow(null)}
           >
             <div
-              className="flex max-h-[92vh] w-full max-w-6xl min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-300 bg-slate-100 shadow-2xl"
+              className="flex h-[100dvh] w-screen max-w-none min-w-0 flex-col overflow-hidden rounded-none border-0 bg-slate-100 shadow-none"
               onClick={(e) => e.stopPropagation()}
             >
               {/* External Window Header */}
-              <div className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white sm:px-6">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2.5 text-white sm:gap-3 sm:px-5 sm:py-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-sky-300">
                     <span className="font-mono font-bold">

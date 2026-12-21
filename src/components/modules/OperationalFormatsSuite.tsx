@@ -51,6 +51,7 @@ import {
   OperationalFormatPackage,
   SectionIndicatorState,
   buildFormatWhatsAppUrl,
+  buildOperationalFormatDocxBlob,
   buildOperationalFormatPdfBlob,
   computeAsentamientoCalculations,
   computeCoatingCalculations,
@@ -62,9 +63,10 @@ import {
   loadOperationalPackages,
   saveOperationalPackages,
 } from '../../utils/operationalFormatsData';
+import { formatControlledDateSlash } from '../../utils/controlledDocPdfHeader';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
+import { ControlledDocHeader, ControlledSignatureStrip } from '../ControlledDocHeader';
 import { DesignerCredit } from '../DesignerCredit';
-import { OfficialLogo } from '../OfficialLogo';
 
 interface OperationalFormatsSuiteProps {
   workOrders?: WorkOrder[];
@@ -244,6 +246,7 @@ export function OperationalFormatsSuite({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pdfDownload, setPdfDownload] = useState<{ url: string; fileName: string } | null>(null);
   const [isBuildingPdf, setIsBuildingPdf] = useState(false);
+  const [isBuildingDocx, setIsBuildingDocx] = useState(false);
   const [isBuildingPacketPdf, setIsBuildingPacketPdf] = useState(false);
   const [allEvidences, setAllEvidences] = useState<EvidenceRecord[]>([]);
   const [selectedGtecChapter, setSelectedGtecChapter] = useState<string>(
@@ -437,6 +440,27 @@ export function OperationalFormatsSuite({
       showToast('Error al generar el PDF institucional.');
     } finally {
       setIsBuildingPdf(false);
+    }
+  };
+
+  const handleGenerateWordDocx = async () => {
+    if (!activePackage || isBuildingDocx) return;
+    setIsBuildingDocx(true);
+    try {
+      const { blob, fileName } = await buildOperationalFormatDocxBlob(activePackage, activeFormatId);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(`Word (.docx) generado: ${fileName}`);
+    } catch {
+      showToast('Error al generar el documento Word (.docx).');
+    } finally {
+      setIsBuildingDocx(false);
     }
   };
 
@@ -921,28 +945,34 @@ export function OperationalFormatsSuite({
         </div>
       )}
 
-      {/* Active Format Header Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-3">
-          <OfficialLogo
-            className="h-9 w-auto"
-            frameClassName="px-1.5 py-0.5"
-            heightPx={34}
-          />
-          <div className="min-w-0">
-            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-600">
-              {INSTITUTIONAL_META.empresa} · RIF {INSTITUTIONAL_META.rif}
-            </div>
-            <div className="font-mono text-[11px] font-bold text-sky-700">
-              {OPERATIONAL_FORMATS_META[activeFormatId].code} ·{' '}
-              {OPERATIONAL_FORMATS_META[activeFormatId].norma}
-            </div>
-            <h4 className="text-sm font-bold text-slate-900">
-              {OPERATIONAL_FORMATS_META[activeFormatId].title}
-            </h4>
-          </div>
+      {/* Active Format Official Controlled Header (Matches Reports & Minutes) */}
+      <div className="space-y-2">
+        <ControlledDocHeader
+          title={OPERATIONAL_FORMATS_META[activeFormatId].title}
+          subtitle={
+            <>
+              Activo: <strong className="font-semibold text-slate-800">{activeTank}</strong> · OT:{' '}
+              <strong className="font-mono font-semibold text-slate-800">
+                {activePackage.linkedOtCode}
+              </strong>{' '}
+              · Norma: {OPERATIONAL_FORMATS_META[activeFormatId].norma} · Correlativo:{' '}
+              <span className="font-mono font-semibold text-slate-800">
+                {activePackage.correlative}
+              </span>
+            </>
+          }
+          documentCode={OPERATIONAL_FORMATS_META[activeFormatId].code}
+          revision="04"
+          issueDateLabel={formatControlledDateSlash(
+            (activePackage.updatedAt || new Date().toISOString()).slice(0, 10)
+          )}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px]">
+          <span className="font-bold uppercase tracking-wider text-slate-700">
+            1. DATOS GENERALES Y SECCIONES DEL FORMATO ({activeFormatId})
+          </span>
+          <StateIndicator state={formatState} />
         </div>
-        <StateIndicator state={formatState} />
       </div>
 
       {/* 3. COLLAPSIBLE ACCORDION SECTIONS PER FORMAT */}
@@ -2797,42 +2827,88 @@ export function OperationalFormatsSuite({
         className="hidden"
       />
 
+      {/* Official Controlled Signature Strip (Matches Reports & Minutes) */}
+      <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+        <h4 className="border-b border-slate-300 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
+          FIRMAS DE APROBACIÓN Y CONTROL — {OPERATIONAL_FORMATS_META[activeFormatId].code}
+        </h4>
+        <ControlledSignatureStrip
+          compact
+          signatures={[
+            {
+              label: 'ELABORÓ / CAMPO',
+              name: activePackage.irS04.ejecutorNombre || 'Supervisor de Frente',
+              role: 'Supervisor Ejecutor',
+              organization: INSTITUTIONAL_META.empresa,
+            },
+            {
+              label: 'REVISÓ / SIHO-A',
+              name: activePackage.irS04.custodioSiahoNombre || 'Inspector SIHO-A / QA-QC',
+              role: 'Seguridad Industrial / Calidad',
+              organization: INSTITUTIONAL_META.empresa,
+            },
+            {
+              label: 'PLANIFICACIÓN',
+              name: activePackage.sapPm.planificadorNombre || INSTITUTIONAL_META.planificador,
+              role: 'Planificadora Principal',
+              organization: INSTITUTIONAL_META.empresa,
+            },
+            {
+              label: 'APROBÓ / CUSTODIO',
+              name: INSTITUTIONAL_META.residente,
+              role: 'Ingeniero Residente',
+              organization: INSTITUTIONAL_META.empresa,
+            },
+          ]}
+        />
+      </div>
+
       {/* 4. FIXED BOTTOM QUICK-ACTION BAR */}
       <div className="sticky bottom-0 z-20 -mx-1 rounded-xl border border-slate-300 bg-slate-900/95 p-2 shadow-lg backdrop-blur">
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-5 gap-1.5">
           <button
             type="button"
             onClick={handleSaveLocal}
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1 text-[11px] font-bold text-white transition-colors hover:bg-slate-700 sm:flex-row sm:gap-1.5 sm:text-xs"
+            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-1.5 py-1 text-[10px] font-bold text-white transition-colors hover:bg-slate-700 sm:flex-row sm:gap-1.5 sm:text-xs"
           >
             <Save className="h-4 w-4 text-sky-400" />
-            <span>Guardar Local</span>
+            <span>Guardar</span>
           </button>
 
           <button
             type="button"
             onClick={() => photoInputRef.current?.click()}
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1 text-[11px] font-bold text-white transition-colors hover:bg-slate-700 sm:flex-row sm:gap-1.5 sm:text-xs"
+            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-1.5 py-1 text-[10px] font-bold text-white transition-colors hover:bg-slate-700 sm:flex-row sm:gap-1.5 sm:text-xs"
           >
             <Camera className="h-4 w-4 text-amber-400" />
-            <span>Tomar Foto</span>
+            <span>Foto</span>
           </button>
 
           <button
             type="button"
             onClick={handleGeneratePdvsaPdf}
             disabled={isBuildingPdf}
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-700 px-2 py-1 text-[11px] font-bold text-white transition-colors hover:bg-rose-800 disabled:opacity-60 sm:flex-row sm:gap-1.5 sm:text-xs"
+            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-700 px-1.5 py-1 text-[10px] font-bold text-white transition-colors hover:bg-rose-800 disabled:opacity-60 sm:flex-row sm:gap-1.5 sm:text-xs"
           >
             <FileText className="h-4 w-4" />
-            <span>{isBuildingPdf ? 'Generando...' : 'PDF PDVSA'}</span>
+            <span>{isBuildingPdf ? '...' : 'PDF'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleGenerateWordDocx()}
+            disabled={isBuildingDocx}
+            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-blue-700 px-1.5 py-1 text-[10px] font-bold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 sm:flex-row sm:gap-1.5 sm:text-xs"
+          >
+            <Download className="h-4 w-4" />
+            <span>{isBuildingDocx ? '...' : 'Word'}</span>
           </button>
 
           <a
             href={whatsAppUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white transition-colors hover:bg-emerald-700 sm:flex-row sm:gap-1.5 sm:text-xs"
+            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg bg-emerald-600 px-1.5 py-1 text-[10px] font-bold text-white transition-colors hover:bg-emerald-700 sm:flex-row sm:gap-1.5 sm:text-xs"
           >
             <MessageCircle className="h-4 w-4" />
             <span>WhatsApp</span>
@@ -2853,7 +2929,7 @@ export function OperationalFormatsSuite({
           onClick={() => setShowLinkedDocsDrawer(false)}
         >
           <div
-            className="sgm-modal-panel max-w-2xl"
+            className="sgm-modal-panel"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sgm-modal-header items-center">

@@ -17,6 +17,11 @@ import ExcelJS from 'exceljs';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
+import {
   addOfficialLogoToExcelWorksheet,
   drawOfficialLogoInPdf,
   getOfficialLogoBase64,
@@ -125,30 +130,20 @@ export function exportProcuraMasterPdf(
   const kpis = computeProcuraMasterKpis(items);
   const breakdowns = computeMasterBreakdowns(items, catalogs);
 
-  // Header Banner
-  doc.setFillColor(15, 23, 42);
-  doc.rect(10, 8, pageW - 20, 22, 'F');
-  drawOfficialLogoInPdf(doc, 12, 10, 34, 18, true);
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.text('CONTROL MAESTRO E INDICADORES DE PROCURA Y LOGÍSTICA (KPIs)', 50, 15.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(
-    `${PROCURA_CORPORATE_META.empresa}  |  RIF: ${PROCURA_CORPORATE_META.rif}  |  Contrato: ${PROCURA_CORPORATE_META.contrato}`,
-    50,
-    20.5
-  );
-  doc.setFontSize(7.5);
-  doc.setTextColor(203, 213, 225);
-  doc.text(
-    `Proyecto: ${PROCURA_CORPORATE_META.proyecto} · ${PROCURA_CORPORATE_META.ubicacion}`,
-    50,
-    25.5
-  );
+  const issueYmd = new Date().toISOString().slice(0, 10);
+  const masterHdrOpts = {
+    title: 'CONTROL MAESTRO E INDICADORES DE PROCURA Y LOGÍSTICA (KPIs)',
+    subtitle: `Contrato: ${PROCURA_CORPORATE_META.contrato} | Proyecto: ${PROCURA_CORPORATE_META.proyecto}`,
+    documentCode: 'SGM-PRO-KPI-001',
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(issueYmd),
+    companyName: PROCURA_CORPORATE_META.empresa,
+    companyRif: PROCURA_CORPORATE_META.rif,
+    marginX: 10,
+    headerY: 7,
+    compact: true,
+  };
+  const masterGeom = drawControlledDocHeader(doc, masterHdrOpts);
 
   // KPI Strip
   const kpiBoxes = [
@@ -160,7 +155,7 @@ export function exportProcuraMasterPdf(
     { label: 'Monto Total Estimado', val: fmtUsd(kpis.totalEstimatedUsd) },
   ];
 
-  const stripY = 33;
+  const stripY = masterGeom.contentTopY;
   const boxW = (pageW - 20 - 10) / 6;
   kpiBoxes.forEach((box, idx) => {
     const x = 10 + idx * (boxW + 2);
@@ -177,8 +172,8 @@ export function exportProcuraMasterPdf(
   });
 
   autoTable(doc, {
-    startY: 49,
-    margin: { left: 10, right: 10, bottom: 14 },
+    startY: stripY + 15.5,
+    margin: { left: 10, right: 10, bottom: 13 },
     rowPageBreak: 'avoid',
     head: [[
       'Ítem',
@@ -243,27 +238,19 @@ export function exportProcuraMasterPdf(
       15: { cellWidth: 18 },
       16: { cellWidth: 20 },
     },
-    didDrawPage: (data) => {
-      const h = doc.internal.pageSize.getHeight();
-      doc.setFontSize(7);
-      doc.setTextColor(100, 116, 139);
-      doc.text(
-        `${PROCURA_CORPORATE_META.empresa} · Control_Indicadores_Procura_Master_2026 · Pág. ${data.pageNumber}`,
-        10,
-        h - 6
-      );
-    },
+    didDrawPage: undefined,
   });
 
   // Dedicated Breakdown Summary Page (4 Sub-tables with counts, % and USD)
   doc.addPage();
   const pageH = doc.internal.pageSize.getHeight();
-  doc.setFillColor(15, 23, 42);
-  doc.rect(10, 8, pageW - 20, 14, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text('RESUMEN EJECUTIVO DE DESGLOSES E INDICADORES KPIs (CANTIDADES, % Y MONTOS)', 14, 16.8);
+  const summaryPageNo = doc.getNumberOfPages();
+  const summaryGeom = drawControlledDocHeader(doc, {
+    ...masterHdrOpts,
+    subtitle: 'Resumen Ejecutivo de Desgloses e Indicadores KPIs (Cantidades, % y Montos)',
+  });
+  void pageH;
+  const summaryStartY = summaryGeom.contentTopY + 3;
 
   const halfW = (pageW - 26) / 2;
   const drawBreakdownTable = (
@@ -302,14 +289,14 @@ export function exportProcuraMasterPdf(
     '1) RESUMEN POR ETAPA / ESTATUS DEL PROCESO',
     breakdowns.byStatus,
     10,
-    28,
+    summaryStartY,
     halfW
   );
   const deptEndY = drawBreakdownTable(
     '2) RESUMEN POR DEPARTAMENTO SOLICITANTE',
     breakdowns.byDepartment,
     16 + halfW,
-    28,
+    summaryStartY,
     halfW
   );
   drawBreakdownTable(
@@ -323,19 +310,22 @@ export function exportProcuraMasterPdf(
     '4) RESUMEN POR CATEGORÍA TÉCNICA / RUBRO',
     breakdowns.byCategory,
     10,
-    Math.max(statusEndY + 7, 100),
+    Math.max(statusEndY + 7, summaryStartY + 72),
     halfW
   );
 
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    `${PROCURA_CORPORATE_META.empresa} · Control_Indicadores_Procura_Master_2026 · Resumen KPIs`,
-    10,
-    pageH - 6
-  );
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: masterGeom,
+    documentCode: 'SGM-PRO-KPI-001',
+    revision: '00',
+    dateLabel: formatControlledDateSlash(issueYmd),
+    companyName: PROCURA_CORPORATE_META.empresa,
+    companyRif: PROCURA_CORPORATE_META.rif,
+    extraNote: 'Control_Indicadores_Procura_Master_2026',
+    pageNumbersWithHeader: [1, summaryPageNo],
+  });
 
-  doc.save(`Control_Indicadores_Procura_Master_2026_${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`Control_Indicadores_Procura_Master_2026_${issueYmd}.pdf`);
 }
 
 export function exportProcuraRequisitionPdf(

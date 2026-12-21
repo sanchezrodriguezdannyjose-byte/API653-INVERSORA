@@ -707,14 +707,14 @@ ${contentHtml}
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-5 print:static print:inset-auto print:block print:bg-white print:p-0"
+      className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-900 p-0 print:static print:inset-auto print:block print:bg-white print:p-0"
       role="dialog"
       aria-modal="true"
       aria-label="Exportar o Imprimir Reporte Simplificado"
     >
-      <div className="flex max-h-[94vh] w-full max-w-6xl min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
+      <div className="flex h-[100dvh] w-screen max-w-none min-w-0 flex-col overflow-hidden rounded-none border-0 bg-white shadow-none print:h-auto print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
         {/* Modal Action Bar (omitted in print) */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5 sm:py-3.5">
+        <div className="no-print flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 sm:gap-3 sm:px-5 sm:py-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <FileDown className="h-4 w-4 shrink-0 text-sky-700" />

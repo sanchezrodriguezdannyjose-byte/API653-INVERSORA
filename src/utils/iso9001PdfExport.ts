@@ -22,7 +22,11 @@ import {
   getOrderProgress,
   getOrderStatus,
 } from '../types/fieldState';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import {
+  drawControlledDocHeader,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import { OFFICIAL_LOGO_DATA_URL } from './officialLogoBase64';
 
 type JsPdfWithAutoTable = jsPDF & {
@@ -43,44 +47,6 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function addIsoPageFooters(doc: jsPDF) {
-  const pageCount = doc.getNumberOfPages();
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 14;
-  const maxLeftW = Math.max(60, pageWidth - marginX * 2 - 34);
-
-  for (let i = 1; i <= pageCount; i += 1) {
-    doc.setPage(i);
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.2);
-    doc.line(marginX, pageHeight - 12.5, pageWidth - marginX, pageHeight - 12.5);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.3);
-    doc.setTextColor(100, 116, 139);
-    const leftLines = doc.splitTextToSize(
-      `${INSTITUTIONAL_META.empresa} · ${ISO_9001_DOC_META.code} · Planificadora Principal: ${INSTITUTIONAL_META.planificador}`,
-      maxLeftW
-    ) as string[];
-    doc.text(leftLines[0] ?? '', marginX, pageHeight - 8);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(184, 134, 11);
-    doc.text(
-      'Sistema diseñado por: Ingeniero Sánchez Danny',
-      pageWidth / 2,
-      pageHeight - 4.2,
-      { align: 'center' }
-    );
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.3);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Página ${i} de ${pageCount}`, pageWidth - marginX, pageHeight - 8, {
-      align: 'right',
-    });
-  }
 }
 
 function buildSystemSummaryStats(input: Iso9001ExportInput) {
@@ -133,52 +99,17 @@ export function generateIso9001MasterPdfBlob(input: Iso9001ExportInput): Blob {
   const contentWidth = pageWidth - marginX * 2;
   const stats = buildSystemSummaryStats(input);
 
-  // Header Block with dynamic wrapping leaving clean room on right for official logo
-  const textMaxW = contentWidth - 34;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.3);
-  const hdrEyebrow = doc.splitTextToSize(
-    `${INSTITUTIONAL_META.empresa.toUpperCase()} · ${INSTITUTIONAL_META.rif} · SGM API 653`,
-    textMaxW
-  ) as string[];
-  doc.setFontSize(11.5);
-  const hdrTitle = doc.splitTextToSize(
-    'DOCUMENTO MAESTRO DE MANTENIMIENTO INTEGRAL — NORMA ISO 9001:2026',
-    textMaxW
-  ) as string[];
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  const hdrSub = doc.splitTextToSize(
-    `Códigos: ${ISO_9001_DOC_META.code} · ${ISO_9001_DOC_META.masterManualCode} · Planificadora Principal: ${INSTITUTIONAL_META.planificador} · Ing. Residente: ${INSTITUTIONAL_META.residente} · Inicio: ${input.programStartDate}`,
-    textMaxW
-  ) as string[];
+  const hdrGeom = drawControlledDocHeader(doc, {
+    title: 'DOCUMENTO MAESTRO DE MANTENIMIENTO INTEGRAL - NORMA ISO 9001:2026',
+    subtitle: `${ISO_9001_DOC_META.masterManualCode} | Planificadora: ${INSTITUTIONAL_META.planificador} | Ing. Residente: ${INSTITUTIONAL_META.residente}`,
+    documentCode: ISO_9001_DOC_META.code,
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(input.programStartDate || new Date().toISOString().slice(0, 10)),
+    marginX,
+    headerY: 11,
+  });
 
-  const bannerH = Math.max(
-    22,
-    5 + hdrEyebrow.length * 3.8 + hdrTitle.length * 5.0 + hdrSub.length * 3.6 + 3
-  );
-  doc.setFillColor(15, 23, 42);
-  doc.rect(marginX, 11, contentWidth, bannerH, 'F');
-  drawOfficialLogoInPdf(doc, marginX + contentWidth - 22.5, 14, 18.5, 12.5);
-
-  let bannerY = 16;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.3);
-  doc.setTextColor(56, 189, 248);
-  doc.text(hdrEyebrow, marginX + 4, bannerY);
-  bannerY += hdrEyebrow.length * 3.8 + 1;
-
-  doc.setFontSize(11.5);
-  doc.setTextColor(255, 255, 255);
-  doc.text(hdrTitle, marginX + 4, bannerY);
-  bannerY += hdrTitle.length * 5.0;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(226, 232, 240);
-  doc.text(hdrSub, marginX + 4, bannerY);
-
-  let y = 11 + bannerH + 4.5;
+  let y = hdrGeom.contentTopY;
 
   // Context & Summary Card
   doc.setFont('helvetica', 'normal');
@@ -714,7 +645,14 @@ export function generateIso9001MasterPdfBlob(input: Iso9001ExportInput): Blob {
     ]),
   });
 
-  addIsoPageFooters(doc);
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: hdrGeom,
+    documentCode: ISO_9001_DOC_META.code,
+    revision: '00',
+    dateLabel: formatControlledDateSlash(input.programStartDate || new Date().toISOString().slice(0, 10)),
+    extraNote: `Planificadora: ${INSTITUTIONAL_META.planificador}`,
+    pageNumbersWithHeader: [1],
+  });
   return doc.output('blob');
 }
 

@@ -129,10 +129,41 @@ export function initServiceWorker(): void {
   }
 }
 
+const missingPdfPaths = new Set<string>();
+
 function isPdfBuffer(buffer: ArrayBuffer): boolean {
   if (buffer.byteLength < 5) return false;
   const headerBytes = new Uint8Array(buffer.slice(0, 5));
   return String.fromCharCode(...headerBytes) === '%PDF-';
+}
+
+function isCookieCheckHtml(buffer: ArrayBuffer): boolean {
+  try {
+    const sample = new TextDecoder('utf-8', { fatal: false })
+      .decode(buffer.slice(0, 2048))
+      .toLowerCase();
+    return (
+      sample.includes('action required to load your app') ||
+      sample.includes('blocking a required security cookie') ||
+      sample.includes('<title>cookie check</title>')
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function tryBuildFallbackPdfBuffer(path: string): Promise<ArrayBuffer | null> {
+  if (path !== INSTITUTIONAL_META.pdfComputosMetricosPath) return null;
+  try {
+    const { buildComputosMetricosPdfBlob, loadComputosPricingMap } = await import(
+      '../data/computosMetricosData'
+    );
+    const blob = buildComputosMetricosPdfBlob(loadComputosPricingMap());
+    const buf = await blob.arrayBuffer();
+    return isPdfBuffer(buf) ? buf : null;
+  } catch {
+    return null;
+  }
 }
 
 async function readPdfFromAnyCache(
@@ -170,11 +201,12 @@ async function writePdfToCache(path: string, buffer: ArrayBuffer): Promise<void>
 
 /**
  * Fetches an official PDF document, seamlessly falling back to Service Worker /
- * CacheStorage when offline, and writing valid PDFs to CacheStorage when online.
+ * CacheStorage when offline, generating the structured GTEC-IM-ET-2023-009 PDF
+ * when its static asset is absent, and writing valid PDFs to CacheStorage when online.
  */
 export async function fetchPdfWithOfflineCache(path: string): Promise<{
   buffer: ArrayBuffer;
-  source: 'network' | 'cache';
+  source: 'network' | 'cache' | 'generated';
 }> {
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
 
@@ -183,17 +215,41 @@ export async function fetchPdfWithOfflineCache(path: string): Promise<{
     if (cached) {
       return { buffer: cached, source: 'cache' };
     }
+    const generated = await tryBuildFallbackPdfBuffer(path);
+    if (generated) {
+      return { buffer: generated, source: 'generated' };
+    }
     throw new Error('OFFLINE_PDF_NOT_CACHED');
+  }
+
+  if (missingPdfPaths.has(path)) {
+    const cached = await readPdfFromAnyCache(path);
+    if (cached) {
+      return { buffer: cached, source: 'cache' };
+    }
+    const generated = await tryBuildFallbackPdfBuffer(path);
+    if (generated) {
+      return { buffer: generated, source: 'generated' };
+    }
+    throw new Error('PDF_NOT_FOUND');
   }
 
   try {
     const res = await fetch(path, { credentials: 'include' });
+    if (res.status === 404) {
+      missingPdfPaths.add(path);
+      throw new Error('PDF_NOT_FOUND');
+    }
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
     const buffer = await res.arrayBuffer();
     if (!isPdfBuffer(buffer)) {
-      throw new Error('COOKIE_CHECK_OR_HTML');
+      if (isCookieCheckHtml(buffer)) {
+        throw new Error('COOKIE_CHECK_OR_HTML');
+      }
+      missingPdfPaths.add(path);
+      throw new Error('PDF_NOT_FOUND');
     }
     await writePdfToCache(path, buffer);
     notifyListeners();
@@ -204,8 +260,41 @@ export async function fetchPdfWithOfflineCache(path: string): Promise<{
     if (cached) {
       return { buffer: cached, source: 'cache' };
     }
+    // For Cómputos Métricos, build the real official PDF locally from structured data
+    const generated = await tryBuildFallbackPdfBuffer(path);
+    if (generated) {
+      return { buffer: generated, source: 'generated' };
+    }
     throw err;
   }
+}
+
+export async function downloadPdfWithSession(
+  path: string,
+  filename: string
+): Promise<'network' | 'cache' | 'generated'> {
+  const { buffer, source } = await fetchPdfWithOfflineCache(path);
+  const blob = new Blob([buffer], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  return source;
+}
+
+export async function openPdfWithSession(
+  path: string,
+  filename: string
+): Promise<'network' | 'cache' | 'generated'> {
+  return downloadPdfWithSession(path, filename);
 }
 
 export async function inspectOfflineCacheStatus(): Promise<
@@ -312,12 +401,21 @@ export async function warmOfflineAssetsAndPdfs(
             continue;
           }
         }
+        if (missingPdfPaths.has(pdfPath)) {
+          continue;
+        }
         const res = await fetch(pdfPath, { credentials: 'include' });
+        if (res.status === 404) {
+          missingPdfPaths.add(pdfPath);
+          continue;
+        }
         if (res.ok) {
           const buf = await res.arrayBuffer();
           if (isPdfBuffer(buf)) {
             await writePdfToCache(pdfPath, buf);
             cachedCount += 1;
+          } else if (!isCookieCheckHtml(buf)) {
+            missingPdfPaths.add(pdfPath);
           }
         }
         await delayMs(180);

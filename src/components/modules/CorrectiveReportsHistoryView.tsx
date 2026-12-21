@@ -69,7 +69,7 @@ import {
   generateConsolidatedCorrectivePdfBlob,
   generateCorrectiveSingleDocxBlob,
 } from '../../utils/correctiveConsolidatedExport';
-import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
+import { fetchPdfWithOfflineCache, openPdfWithSession } from '../../utils/offlineCache';
 import { OfficialLogo } from '../OfficialLogo';
 import { ControlledDocHeader } from '../ControlledDocHeader';
 import { HydrostaticPtsReportsPanel } from './HydrostaticPtsReportsPanel';
@@ -1569,15 +1569,19 @@ export function CorrectiveReportsHistoryView({
 
                   <div className="flex flex-wrap items-center gap-3">
                     {selectedReport.referencePdfPath && (
-                      <a
-                        href={selectedReport.referencePdfPath}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void openPdfWithSession(
+                            selectedReport.referencePdfPath!,
+                            selectedReport.pdfFilename || 'Reporte_Base_SGM.pdf'
+                          );
+                        }}
                         className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline"
                       >
                         <ExternalLink className="h-3 w-3" />
                         Ver PDF Base Anexado
-                      </a>
+                      </button>
                     )}
                     <span className="text-[11px] font-medium text-slate-500">
                       {selectedReport.isOfficialSeed
@@ -2205,13 +2209,13 @@ export function CorrectiveReportsHistoryView({
       {/* Modal: Register / Edit Official Daily Activity Report */}
       {isNewModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4"
+          className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-900 p-0"
           role="dialog"
           aria-modal="true"
           aria-label="Registrar Reporte Diario Oficial de Actividades"
         >
-          <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
+          <div className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-white shadow-none">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
               <div className="flex min-w-0 items-center gap-2">
                 <FilePlus2 className="h-4 w-4 shrink-0 text-sky-700" />
                 <h3 className="truncate text-sm font-bold text-slate-900">

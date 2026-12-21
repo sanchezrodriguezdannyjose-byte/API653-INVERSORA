@@ -15,7 +15,12 @@ import {
 } from 'docx';
 import { ActivityArchetype, INSTITUTIONAL_META, WorkOrder } from '../data/activitiesData';
 import { FieldStateMap } from '../types/fieldState';
-import { drawOfficialLogoInPdf } from './officialLogoAsset';
+import {
+  drawControlledDocHeader,
+  drawControlledSignatureStrip,
+  formatControlledDateSlash,
+  stampControlledDocPaginationAndFooter,
+} from './controlledDocPdfHeader';
 import {
   TpmAuditEvaluation,
   TpmAuditState,
@@ -41,38 +46,39 @@ export function generateTpmAuditDossierPdfBlob(params: {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const todayYmd = getTodayYmd();
 
+  const tpmHeaderOpts = {
+    title: 'DOSSIER UNIFICADO DE AUDITORÍA TPM - 7 PRUEBAS OBLIGATORIAS',
+    subtitle: `${state.plantName} | Norma: ${state.standardRef}`,
+    documentCode: 'SGM-TPM-AUD-001',
+    revision: '00',
+    issueDateLabel: formatControlledDateSlash(todayYmd),
+    marginX: 12,
+    headerY: 9,
+    compact: true,
+  };
+  let tpmGeom = drawControlledDocHeader(doc, tpmHeaderOpts);
   const drawPageHeader = (sectionTitle: string) => {
-    doc.setFillColor(15, 23, 42);
-    doc.rect(12, 10, 192, 18, 'F');
-    drawOfficialLogoInPdf(doc, 15, 12.2, 26, 13.5, true);
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.text('DOSSIER UNIFICADO DE AUDITORÍA TPM · 7 PRUEBAS OBLIGATORIAS', 44, 17);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.text(`${INSTITUTIONAL_META.empresa} · ${state.plantName}`, 44, 21.8);
-    doc.text(sectionTitle, 44, 25.8);
-    doc.setTextColor(15, 23, 42);
+    tpmGeom = drawControlledDocHeader(doc, {
+      ...tpmHeaderOpts,
+      subtitle: `${state.plantName} | ${sectionTitle}`,
+    });
   };
 
-  // Cover / Executive Summary Page
-  drawPageHeader(`Normativa: ${state.standardRef} | Fecha Emisión: ${todayYmd}`);
-
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text('RESUMEN EJECUTIVO DE PREPARACIÓN PARA AUDITORÍA', 12, 36);
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('RESUMEN EJECUTIVO DE PREPARACIÓN PARA AUDITORÍA', 12, tpmGeom.contentTopY + 3.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.2);
   doc.text(
     `Índice Global de Preparación: ${evaluation.overallReadinessPct}%   |   MTBF Actual: ${evaluation.liveKpis.mtbfHours} h   |   Cumplimiento Plan: ${evaluation.liveKpis.planCompliancePct}%   |   Disponibilidad: ${evaluation.liveKpis.availabilityPct}%`,
     12,
-    42
+    tpmGeom.contentTopY + 8.5
   );
 
   autoTable(doc, {
-    startY: 46,
+    startY: tpmGeom.contentTopY + 11.5,
     margin: { left: 12, right: 12 },
     head: [['Carpeta', 'Requisito del Auditor', 'Prueba Exigida', 'Avance', 'Estado', 'Brechas Detectadas']],
     body: evaluation.folders.map((f) => [
@@ -341,18 +347,29 @@ export function generateTpmAuditDossierPdfBlob(params: {
     headStyles: { fillColor: [15, 23, 42], textColor: 255 },
   });
 
-  const signY = Math.min(242, getLastAutoTableY(doc, 160) + 18);
-  doc.setDrawColor(15, 23, 42);
-  doc.line(18, signY, 92, signY);
-  doc.line(118, signY, 192, signY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text(state.preAuditSignedBy || INSTITUTIONAL_META.residente, 55, signY + 5, { align: 'center' });
-  doc.text('Ing. Samuel Gill', 155, signY + 5, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.text('Ingeniero Residente / Auditor Interno TPM', 55, signY + 9.5, { align: 'center' });
-  doc.text('Coordinación Gerencia / Calidad ISO 9001', 155, signY + 9.5, { align: 'center' });
+  const signY = Math.min(232, getLastAutoTableY(doc, 160) + 12);
+  drawControlledSignatureStrip(doc, signY, 12, 192, [
+    {
+      label: 'ELABORADO / AUDITORÍA INTERNA',
+      name: state.preAuditSignedBy || INSTITUTIONAL_META.residente,
+      role: 'Ingeniero Residente / Auditor Interno TPM',
+      organization: INSTITUTIONAL_META.empresa,
+    },
+    {
+      label: 'REVISADO / CALIDAD ISO 9001',
+      name: 'Ing. Samuel Gill',
+      role: 'Coordinación Gerencia / Calidad ISO 9001',
+      organization: INSTITUTIONAL_META.empresa,
+    },
+  ]);
+
+  stampControlledDocPaginationAndFooter(doc, {
+    geom: tpmGeom,
+    documentCode: 'SGM-TPM-AUD-001',
+    revision: '00',
+    dateLabel: formatControlledDateSlash(todayYmd),
+    extraNote: state.plantName,
+  });
 
   return doc.output('blob');
 }

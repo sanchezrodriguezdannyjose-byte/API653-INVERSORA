@@ -57,6 +57,7 @@ export type ModuleId =
   | 'charlas_siho'
   | 'kanban_critico'
   | 'archivador_registro'
+  | 'centro_documental'
   | 'gestion_procura'
   | 'historial_correctivo'
   | 'mantenimiento_correctivo_pdf'
@@ -91,6 +92,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'charlas_siho',
   'kanban_critico',
   'archivador_registro',
+  'centro_documental',
   'gestion_procura',
   'historial_correctivo',
   'mantenimiento_correctivo_pdf',

@@ -154,14 +154,14 @@ export function DevicePrintModal({
   if (buildError || !artifacts) {
     return (
       <div
-        className="no-print fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/70 p-3 sm:p-5"
+        className="no-print fixed inset-0 z-[60] flex items-stretch justify-center bg-slate-900/80 p-0 sm:items-center sm:p-5"
         role="dialog"
         aria-modal="true"
         aria-label="Error de generación PDF"
         onClick={onClose}
       >
         <div
-          className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-2xl"
+          className="h-[100dvh] w-screen rounded-none border-0 bg-white p-5 shadow-2xl sm:h-auto sm:max-w-md sm:rounded-xl sm:border sm:border-slate-200"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-start justify-between gap-2">
@@ -238,14 +238,14 @@ export function DevicePrintModal({
 
   return (
     <div
-      className="no-print fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/70 p-3 sm:p-5"
+      className="no-print fixed inset-0 z-[60] flex items-stretch justify-center bg-slate-900/80 p-0 sm:items-center sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label="Opciones de Impresión Móvil, PDF e Impresora Externa"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92vh] w-full max-w-lg min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+        className="flex h-[100dvh] w-screen min-w-0 flex-col overflow-hidden rounded-none border-0 bg-white shadow-2xl sm:h-auto sm:max-h-[92vh] sm:max-w-lg sm:rounded-xl sm:border sm:border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3.5 sm:px-5">

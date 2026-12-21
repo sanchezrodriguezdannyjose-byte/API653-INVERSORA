@@ -39,36 +39,38 @@ export function ModuleWindow({
 
   return (
     <div
-      className={`fixed inset-0 z-40 flex items-center justify-center bg-slate-900/65 p-2 sm:p-4 md:p-5 print:static print:inset-auto print:block print:bg-white print:p-0 ${
+      className={`fixed inset-0 z-40 flex items-stretch justify-stretch bg-slate-900 p-0 print:static print:inset-auto print:block print:bg-white print:p-0 ${
         isChildModalOpen ? 'no-print' : ''
       }`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
-      <div className="flex h-[95vh] w-full max-w-[1360px] min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-2xl sm:h-[92vh] print:h-auto print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:bg-white print:shadow-none">
+      <div className="flex h-[100dvh] w-screen max-w-none min-w-0 flex-col overflow-hidden rounded-none border-0 bg-slate-50 shadow-none print:h-auto print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:bg-white print:shadow-none">
         {/* Fixed Uniform Top Window Header with Single Top-Right Close Button */}
         <div className="no-print sgm-window-header">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sky-700 text-white">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-700 text-white sm:h-9 sm:w-9">
               {icon}
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
+              <h2 className="truncate text-xs font-bold text-slate-900 sm:text-base">
                 {title}
               </h2>
-              <p className="truncate text-xs text-slate-600">{subtitle}</p>
+              <p className="hidden truncate text-xs text-slate-600 sm:block">{subtitle}</p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {headerActions}
 
-            <OfficialLogo
-              className="h-7 w-auto"
-              frameClassName="inline-flex px-1 py-0.5"
-              heightPx={26}
-            />
+            <div className="hidden sm:block">
+              <OfficialLogo
+                className="h-7 w-auto"
+                frameClassName="inline-flex px-1 py-0.5"
+                heightPx={26}
+              />
+            </div>
 
             <button
               type="button"
@@ -77,13 +79,13 @@ export function ModuleWindow({
               aria-label="Cerrar ventana"
               title="Cerrar y volver al menú principal"
             >
-              <X className="h-5 w-5 sm:h-4 sm:w-4" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
         {/* Scrollable Content Body */}
-        <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 print:overflow-visible print:p-0">
+        <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-2.5 sm:p-5 print:overflow-visible print:p-0">
           {children}
         </div>
         <DesignerCredit />

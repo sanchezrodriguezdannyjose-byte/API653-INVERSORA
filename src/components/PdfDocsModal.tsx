@@ -55,7 +55,8 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
   const [renderingPage, setRenderingPage] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
-  const [pdfSource, setPdfSource] = useState<'network' | 'cache' | null>(null);
+  const [pdfSource, setPdfSource] = useState<'network' | 'cache' | 'generated' | null>(null);
+  const [reloadTick, setReloadTick] = useState<number>(0);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -212,9 +213,11 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
           setErrorMsg(
             code === 'COOKIE_CHECK_OR_HTML'
               ? 'El navegador bloqueó la cookie de seguridad para archivos PDF dentro del visor embebido. Abra la aplicación en una pestaña independiente del navegador o habilite las cookies de sesión para este sitio.'
-              : code === 'OFFLINE_PDF_NOT_CACHED'
-                ? 'Sin conexión a internet y este documento aún no está en la caché local del dispositivo. Conéctese brevemente o pulse «Preparar PDFs Offline» en el panel principal para almacenarlo.'
-                : 'No se pudo cargar la vista previa del PDF en este dispositivo. Puede intentar descargarlo o recargar la página.'
+              : code === 'PDF_NOT_FOUND'
+                ? 'El archivo PDF estático no se encuentra disponible en el servidor en este momento.'
+                : code === 'OFFLINE_PDF_NOT_CACHED'
+                  ? 'Sin conexión a internet y este documento aún no está en la caché local del dispositivo. Conéctese brevemente o pulse «Preparar PDFs Offline» en el panel principal para almacenarlo.'
+                  : 'No se pudo cargar la vista previa del PDF en este dispositivo. Puede intentar descargarlo o recargar la página.'
           );
         }
       } finally {
@@ -236,7 +239,7 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
         window.setTimeout(() => URL.revokeObjectURL(urlToRevoke), 5000);
       }
     };
-  }, [isOpen, current.path, current.filename]);
+  }, [isOpen, current.path, current.filename, reloadTick]);
 
   // Render active page onto high-DPI canvas
   useEffect(() => {
@@ -253,10 +256,10 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
         if (cancelled) return;
 
         const baseViewport = page.getViewport({ scale: 1 });
-        const availableW = Math.max((stageWidth || 360) - 24, 240);
+        const availableW = Math.max((stageWidth || window.innerWidth || 360) - 12, 220);
         const computedScale =
           zoomScale === 'fit'
-            ? Math.min(Math.max(availableW / baseViewport.width, 0.45), 2.2)
+            ? Math.min(Math.max(availableW / baseViewport.width, 0.45), 2.5)
             : zoomScale;
 
         setEffectiveScale(computedScale);
@@ -356,24 +359,59 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-5"
+      className="no-print fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-900 p-0"
       role="dialog"
       aria-modal="true"
       aria-label="Documentos Fuente PDF"
     >
-      <div className="flex h-[94vh] w-full max-w-6xl min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <FileText className="h-4 w-4 shrink-0 text-sky-700" />
-              <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
-                Documentos Fuente Normativos (PDF Oficiales)
-              </h2>
+      <div className="flex h-[100dvh] w-screen max-w-none min-w-0 flex-col overflow-hidden rounded-none border-0 bg-white">
+        {/* Compact Full-Width Header */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-4 sm:py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <FileText className="h-4 w-4 shrink-0 text-sky-700" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <h2 className="truncate text-xs font-bold text-slate-900 sm:text-sm">
+                  Documentos Fuente PDF
+                </h2>
+                {pdfSource && (
+                  <span
+                    className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      pdfSource === 'cache'
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : pdfSource === 'generated'
+                          ? 'bg-indigo-100 text-indigo-900'
+                          : 'bg-sky-50 text-sky-800'
+                    }`}
+                    title={
+                      pdfSource === 'cache'
+                        ? 'Cargado desde caché offline'
+                        : pdfSource === 'generated'
+                          ? 'PDF generado desde datos oficiales (20 cap. · 109 partidas)'
+                          : 'Disponible offline en caché'
+                    }
+                  >
+                    <span className="sm:hidden">
+                      {pdfSource === 'cache'
+                        ? 'Caché'
+                        : pdfSource === 'generated'
+                          ? 'Generado'
+                          : 'Offline'}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {pdfSource === 'cache'
+                        ? 'Cargado desde caché offline'
+                        : pdfSource === 'generated'
+                          ? 'PDF generado desde datos oficiales (20 cap. · 109 partidas)'
+                          : 'Disponible offline en caché'}
+                    </span>
+                  </span>
+                )}
+              </div>
+              <p className="hidden truncate text-[11px] text-slate-600 sm:block">
+                {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.documentoMaster}
+              </p>
             </div>
-            <p className="mt-0.5 truncate text-xs text-slate-600">
-              {INSTITUTIONAL_META.empresa} · {INSTITUTIONAL_META.documentoMaster}
-            </p>
           </div>
           <button
             type="button"
@@ -385,87 +423,89 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
           </button>
         </div>
 
-        {/* Selector & File Actions Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveDoc('ordenes')}
-              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
-                activeDoc === 'ordenes'
-                  ? 'border-sky-700 bg-sky-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              1. Órdenes Programadas (136 págs.)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDoc('edt')}
-              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
-                activeDoc === 'edt'
-                  ? 'border-sky-700 bg-sky-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              2. EDT y Especificaciones (5 págs.)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDoc('manual_maestro')}
-              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
-                activeDoc === 'manual_maestro'
-                  ? 'border-sky-700 bg-sky-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              3. Manual Maestro MP/MPd (12 págs.)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDoc('computos_metricos')}
-              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
-                activeDoc === 'computos_metricos'
-                  ? 'border-sky-700 bg-sky-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              4. Cómputos Métricos (GTEC-IM-ET-2023-009)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDoc('medidas_tanques')}
-              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
-                activeDoc === 'medidas_tanques'
-                  ? 'border-sky-700 bg-sky-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              5. Medidas Tanques Guatire (PDF)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDoc('pts_hidrostatica_t2307')}
-              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
-                activeDoc === 'pts_hidrostatica_t2307'
-                  ? 'border-sky-700 bg-sky-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              6. PTS Prueba Hidrostática T 23-07 (3 págs.)
-            </button>
-          </div>
+        {/* Single-Row Horizontally Scrollable Document Selector */}
+        <div className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50 px-3 py-1.5 sm:px-4">
+          <button
+            type="button"
+            onClick={() => setActiveDoc('ordenes')}
+            className={`shrink-0 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${
+              activeDoc === 'ordenes'
+                ? 'border-sky-700 bg-sky-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            1. Órdenes (136p)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDoc('edt')}
+            className={`shrink-0 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${
+              activeDoc === 'edt'
+                ? 'border-sky-700 bg-sky-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            2. EDT (5p)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDoc('manual_maestro')}
+            className={`shrink-0 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${
+              activeDoc === 'manual_maestro'
+                ? 'border-sky-700 bg-sky-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            3. Manual MP/MPd (12p)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDoc('computos_metricos')}
+            className={`shrink-0 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${
+              activeDoc === 'computos_metricos'
+                ? 'border-sky-700 bg-sky-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            4. Cómputos Métricos
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDoc('medidas_tanques')}
+            className={`shrink-0 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${
+              activeDoc === 'medidas_tanques'
+                ? 'border-sky-700 bg-sky-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            5. Medidas Tanques
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveDoc('pts_hidrostatica_t2307')}
+            className={`shrink-0 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${
+              activeDoc === 'pts_hidrostatica_t2307'
+                ? 'border-sky-700 bg-sky-700 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            6. PTS Hidrostática T 23-07
+          </button>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Compact Action & Pagination Toolbar */}
+        <div className="flex shrink-0 flex-col border-b border-slate-200 bg-white sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-4 sm:py-1.5">
+          {/* File Actions Row */}
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-slate-100 px-3 py-1.5 sm:min-w-0 sm:flex-1 sm:border-b-0 sm:p-0">
             {blobUrl && (
               <a
                 href={blobUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-sky-800"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-sky-800 sm:px-3 sm:py-1.5 sm:text-xs"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                Abrir PDF
+                <span>Abrir PDF</span>
               </a>
             )}
 
@@ -473,10 +513,11 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
               <button
                 type="button"
                 onClick={handleSharePdf}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700 sm:px-3 sm:py-1.5 sm:text-xs"
               >
                 <Share2 className="h-3.5 w-3.5" />
-                Compartir / Imprimir
+                <span className="sm:hidden">Compartir</span>
+                <span className="hidden sm:inline">Compartir / Imprimir</span>
               </button>
             )}
 
@@ -484,46 +525,36 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
               <a
                 href={blobUrl}
                 download={current.filename}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 transition-colors hover:border-sky-600 hover:text-sky-700 sm:px-3 sm:py-1.5 sm:text-xs"
               >
                 <Download className="h-3.5 w-3.5" />
-                Descargar ({current.pages})
-              </a>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-400">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Preparando PDF...
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Active document summary + Inline PDF Pagination & Zoom Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2 sm:px-5">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-xs font-semibold text-slate-900">
-                {current.title}
-              </span>
-              {pdfSource && (
-                <span
-                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                    pdfSource === 'cache'
-                      ? 'bg-emerald-100 text-emerald-900'
-                      : 'bg-sky-50 text-sky-800'
-                  }`}
-                >
-                  {pdfSource === 'cache'
-                    ? 'Cargado desde caché offline'
-                    : 'Disponible offline en caché'}
+                <span>
+                  Descargar{numPages > 0 ? ` (${numPages}p)` : ''}
                 </span>
-              )}
-            </div>
-            <div className="truncate text-[11px] text-slate-600">{current.subtitle}</div>
+              </a>
+            ) : loading ? (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Preparando...</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setReloadTick((n) => n + 1)}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition-colors hover:bg-amber-100"
+              >
+                Reintentar
+              </button>
+            )}
+
+            <span className="ml-1 hidden truncate text-xs font-medium text-slate-600 lg:inline">
+              {current.title}
+            </span>
           </div>
 
+          {/* Pagination & Zoom Row */}
           {numPages > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+            <div className="flex shrink-0 items-center justify-between gap-1.5 px-3 py-1.5 text-xs tabular-nums sm:justify-end sm:p-0">
               <div className="flex items-center rounded-md border border-slate-300 bg-slate-50 p-0.5">
                 <button
                   type="button"
@@ -540,7 +571,7 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
                     const parsed = Number.parseInt(pageInput, 10);
                     if (!Number.isNaN(parsed)) goToPage(parsed);
                   }}
-                  className="flex items-center gap-1 px-1.5"
+                  className="flex items-center gap-1 px-1"
                 >
                   <input
                     type="number"
@@ -554,9 +585,11 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
                       else setPageInput(String(currentPage));
                     }}
                     aria-label="Número de página"
-                    className="w-11 rounded border border-slate-300 bg-white px-1 py-0.5 text-center font-mono text-xs font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
+                    className="w-10 rounded border border-slate-300 bg-white px-1 py-0.5 text-center font-mono text-xs font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
                   />
-                  <span className="font-mono text-[11px] text-slate-600">/ {numPages}</span>
+                  <span className="whitespace-nowrap font-mono text-[11px] text-slate-600">
+                    / {numPages}
+                  </span>
                 </form>
                 <button
                   type="button"
@@ -580,7 +613,7 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
                 >
                   <ZoomOut className="h-3.5 w-3.5" />
                 </button>
-                <span className="min-w-[44px] text-center font-mono text-[11px] font-semibold text-slate-800">
+                <span className="min-w-[40px] text-center font-mono text-[11px] font-semibold text-slate-800">
                   {Math.round(effectiveScale * 100)}%
                 </span>
                 <button
@@ -612,7 +645,7 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
         </div>
 
         {shareFeedback && (
-          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">
+          <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-950 sm:px-4">
             {shareFeedback}
           </div>
         )}
@@ -620,7 +653,7 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
         {/* Inline PDF.js Canvas Stage (works identically on Android, iOS & Desktop without iframe plugin) */}
         <div
           ref={stageRef}
-          className="relative min-h-0 flex-1 overflow-auto bg-slate-200 p-3 sm:p-5"
+          className="relative min-h-0 flex-1 overflow-auto bg-slate-200 p-1.5 sm:p-4"
         >
           {loading && (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-xs text-slate-700">
@@ -634,6 +667,13 @@ export function PdfDocsModal({ isOpen, initialDoc, onClose }: PdfDocsModalProps)
               <div className="max-w-md rounded-lg border border-amber-300 bg-amber-50 p-5">
                 <AlertCircle className="mx-auto h-6 w-6 text-amber-700" />
                 <p className="mt-2 text-xs leading-relaxed text-amber-950">{errorMsg}</p>
+                <button
+                  type="button"
+                  onClick={() => setReloadTick((n) => n + 1)}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-amber-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
+                >
+                  Reintentar carga
+                </button>
               </div>
             </div>
           )}

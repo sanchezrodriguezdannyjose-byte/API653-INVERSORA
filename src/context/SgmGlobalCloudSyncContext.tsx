@@ -737,9 +737,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
   const queueDirtyKeys = useCallback(
     (keys: SgmStoreKey[], immediate = false) => {
       if (!canWriteOnlineRef.current) return;
-      keys.forEach((raw) => {
-        dirtyKeysRef.current.add(normalizeWorkspaceSyncKey(raw));
-      });
+      keys.forEach((raw) => dirtyKeysRef.current.add(normalizeWorkspaceSyncKey(raw)));
       setPendingCount(dirtyKeysRef.current.size);
 
       if (flushTimerRef.current) {
@@ -797,7 +795,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
     await flushDirtyQueue();
   }, [flushDirtyQueue]);
 
-  // Listen to all standalone store mutations (formats, archive, evidences, corrective, etc.)
+  // Listen to all standalone store mutations (formats, archive, evidences, corrective)
   useEffect(() => {
     return subscribeLocalStoreChanged((storeKey) => {
       if (!canWriteOnlineRef.current) return;
@@ -984,13 +982,17 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
             }
             return;
           }
-          const nextMap: FieldStateMap = {};
+          const nextMap: FieldStateMap = { ...fieldStateMapRef.current };
+          let changed = false;
           items.forEach(({ otCode, state }) => {
-            nextMap[otCode] = state;
+            if (canonicalJson(nextMap[otCode]) !== canonicalJson(state)) {
+              nextMap[otCode] = state;
+              changed = true;
+            }
           });
-          const nextFp = canonicalJson(nextMap);
-          const currFp = canonicalJson(fieldStateMapRef.current);
-          if (nextFp !== currFp) {
+
+          if (changed) {
+            const nextFp = canonicalJson(nextMap);
             remoteHydratingKeysRef.current.add('work_orders');
             lastReactFpsRef.current.set('work_orders', nextFp);
             replaceFieldStateMapRef.current(nextMap);

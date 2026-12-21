@@ -1273,20 +1273,20 @@ export function Api653MeasurementDiagram({
 
       {expanded && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-xs sm:p-6"
+          className="fixed inset-0 z-[70] flex items-stretch justify-stretch bg-slate-950 p-0"
           role="dialog"
           aria-modal="true"
           aria-label={`Vista ampliada: ${meta.title}`}
           onClick={() => setExpanded(false)}
         >
           <div
-            className="w-full max-w-4xl overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl"
+            className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-white shadow-none"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-4 py-3 text-white">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-3 py-2.5 text-white sm:px-5 sm:py-3">
               <div className="min-w-0">
                 <h3 className="truncate text-sm font-bold">{meta.title}</h3>
-                <p className="mt-0.5 text-xs text-slate-300">{meta.subtitle}</p>
+                <p className="mt-0.5 truncate text-xs text-slate-300">{meta.subtitle}</p>
               </div>
               <button
                 type="button"
@@ -1297,11 +1297,11 @@ export function Api653MeasurementDiagram({
                 <span>Cerrar</span>
               </button>
             </div>
-            <div className="bg-slate-50 p-4 sm:p-6">
-              <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-slate-50 p-2 sm:p-5">
+              <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white p-2 sm:p-4">
                 {renderSvgWithUid(modalUid)}
               </div>
-              <div className="mt-3 grid grid-cols-1 gap-2 text-xs text-slate-700 sm:grid-cols-2">
+              <div className="mt-2.5 grid shrink-0 grid-cols-1 gap-2 text-xs text-slate-700 sm:mt-3 sm:grid-cols-2">
                 <div className="rounded-md border border-slate-200 bg-white p-2.5">
                   <span className="font-bold text-slate-900">Zona de inspeccion: </span>
                   {meta.targetZone}

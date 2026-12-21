@@ -31,12 +31,17 @@ import {
   UploadedPhotoSlot,
   buildDefaultPdvsaLogoSvgString,
   buildTestigoDocxFilename,
+  buildTestigoPdfFilename,
   createInitialTestigoFormState,
+  formatDateDdMmYy,
   formatDateDdMmYyyy,
   normalizeImageFileToSlot,
   suggestTechnicalSummaryForPartida,
 } from '../../utils/testigosValuacionData';
-import { buildTestigoValuacionDocxBlob } from '../../utils/testigosValuacionDocx';
+import {
+  buildTestigoValuacionDocxBlob,
+  buildTestigoValuacionPdfBlob,
+} from '../../utils/testigosValuacionDocx';
 import {
   ALL_COMPUTOS_METRICOS_ITEMS,
   COMPUTOS_METRICOS_CHAPTERS,
@@ -137,6 +142,7 @@ export function TestigosValuacionModuleView({
   // Drag & drop highlight state
   const [dragOverSlot, setDragOverSlot] = useState<PhotoSlotKey | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -502,6 +508,36 @@ export function TestigosValuacionModuleView({
     }
   };
 
+  const handleGeneratePdf = async () => {
+    setIsGeneratingPdf(true);
+    try {
+      const pdfName = buildTestigoPdfFilename(
+        form.partidaCodigo,
+        form.lugarActividad,
+        form.valuacionNumero
+      );
+      const blob = await buildTestigoValuacionPdfBlob({
+        form,
+        photos,
+        logos: {
+          contratistaDataUrl: activeContratistaLogoUrl,
+          pdvsaDataUrl: customPdvsaLogo,
+        },
+      });
+      triggerBlobDownload(blob, pdfName);
+      showToast('success', `PDF exacto generado y descargado: ${pdfName}`);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Error al generar el documento PDF.'
+      );
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
   const uploadedPhotoCount = [photos.antes, photos.durante, photos.despues].filter(
     Boolean
   ).length;
@@ -716,7 +752,19 @@ export function TestigosValuacionModuleView({
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
           >
             <Printer className="h-3.5 w-3.5 text-slate-700" />
-            <span>Imprimir / PDF</span>
+            <span>Imprimir</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isGeneratingPdf}
+            onClick={() => void handleGeneratePdf()}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-rose-700 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-rose-800 disabled:opacity-60"
+          >
+            <FileDown className="h-4 w-4" />
+            <span>
+              {isGeneratingPdf ? 'Generando PDF...' : 'Descargar PDF Exacto'}
+            </span>
           </button>
 
           <button
@@ -728,8 +776,8 @@ export function TestigosValuacionModuleView({
             <FileDown className="h-4 w-4" />
             <span>
               {isGenerating
-                ? 'Generando Word (.docx)...'
-                : 'Generar y Descargar Word (.docx)'}
+                ? 'Generando Word...'
+                : 'Descargar Word (.docx)'}
             </span>
           </button>
         </div>
@@ -1512,69 +1560,77 @@ export function TestigosValuacionModuleView({
           <div className="overflow-x-auto rounded-lg border border-slate-300 bg-slate-200/70 p-3 sm:p-4 print:overflow-visible print:border-0 print:bg-white print:p-0">
             <article
               style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
-              className={`mx-auto bg-white p-4 text-black uppercase shadow-sm print:min-w-0 print:max-w-none print:p-0 print:shadow-none ${
+              className={`mx-auto bg-white px-3 py-4 text-black uppercase shadow-sm print:min-w-0 print:max-w-none print:p-0 print:shadow-none ${
                 form.orientacionDocx === 'landscape'
                   ? 'min-w-[740px] max-w-[980px]'
                   : 'min-w-[600px] max-w-[760px]'
               }`}
             >
-              {/* 1. Top Header & Control Block */}
-              <div className="mb-2 grid grid-cols-12 items-center gap-3">
-                <div className="col-span-4 flex items-center justify-start">
+              {/* 1. Top Header (Logos + Unbordered Right Labels with Bordered White Value Boxes) */}
+              <div className="grid grid-cols-12 items-end gap-2">
+                <div className="col-span-3 flex items-center justify-start pb-2">
                   <img
                     src={activeContratistaLogoUrl}
                     alt={form.contratista}
-                    className="h-14 w-auto max-w-[170px] object-contain"
+                    className="h-14 w-auto max-w-[140px] object-contain"
                   />
                 </div>
-                <div className="col-span-3 flex items-center justify-center">
+                <div className="col-span-5 flex items-start justify-center self-start pt-1">
                   <img
                     src={activePdvsaLogoUrl}
                     alt="PDVSA"
-                    className="h-12 w-auto max-w-[140px] object-contain"
+                    className="h-12 w-auto max-w-[190px] object-contain"
                   />
                 </div>
-                <div className="col-span-5">
-                  <table className="w-full border-collapse text-[10px] leading-tight font-bold">
+                <div className="col-span-4">
+                  <table className="w-full border-collapse text-[9.5px] leading-tight">
                     <tbody>
                       <tr>
-                        <td className="w-1/2 border border-black px-2 py-0.5">
+                        <td className="w-[52%] pr-1.5 py-[2px] text-right font-bold">
                           FECHA:
                         </td>
-                        <td className="w-1/2 border border-black px-2 py-0.5 text-center font-mono tabular-nums">
-                          {formatDateDdMmYyyy(form.fechaDocumento) || '—'}
+                        <td className="w-[48%] border-[1.5px] border-b border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
+                          {formatDateDdMmYyyy(form.fechaDocumento) || '\u00A0'}
                         </td>
                       </tr>
                       <tr>
-                        <td className="border border-black px-2 py-0.5">
+                        <td className="pr-1.5 py-[2px] text-right font-bold">
                           VALUACIÓN N°:
                         </td>
-                        <td className="border border-black px-2 py-0.5 text-center font-mono tabular-nums">
-                          {form.valuacionNumero || '—'}
+                        <td className="border-x-[1.5px] border-y border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
+                          {form.valuacionNumero || '\u00A0'}
                         </td>
                       </tr>
                       <tr>
-                        <td className="border border-black px-2 py-0.5">
+                        <td className="pr-1.5 py-[2px] text-right font-bold">
                           CONTRATO N°:
                         </td>
-                        <td className="border border-black px-2 py-0.5 text-center font-mono tabular-nums">
-                          {form.contratoNumero || '—'}
+                        <td className="border-x-[1.5px] border-t border-b-[1.5px] border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
+                          {form.contratoNumero || '\u00A0'}
                         </td>
                       </tr>
                       <tr>
                         <td
                           colSpan={2}
-                          className="border border-black bg-[#D9D9D9] px-2 py-0.5 text-center text-[9.5px]"
+                          className="pt-2 pb-0.5 text-center text-[9px] font-bold tracking-tight"
                         >
                           PERIODO DE VALUACIÓN
                         </td>
                       </tr>
                       <tr>
-                        <td className="border border-black px-1.5 py-0.5 text-center text-[9.5px] font-mono tabular-nums">
-                          DESDE: {formatDateDdMmYyyy(form.periodoDesde) || '—'}
+                        <td className="border-l-[1.5px] border-t-[1.5px] border-r border-b border-black bg-white px-1 py-[2px] text-center font-bold">
+                          DESDE:
                         </td>
-                        <td className="border border-black px-1.5 py-0.5 text-center text-[9.5px] font-mono tabular-nums">
-                          HASTA: {formatDateDdMmYyyy(form.periodoHasta) || '—'}
+                        <td className="border-r-[1.5px] border-t-[1.5px] border-b border-black bg-white px-1 py-[2px] text-center tabular-nums">
+                          {formatDateDdMmYy(form.periodoDesde) || '\u00A0'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="border-l-[1.5px] border-r border-t border-black bg-white px-1 py-[2px] text-center font-bold">
+                          HASTA:
+                        </td>
+                        <td className="border-r-[1.5px] border-t border-black bg-white px-1 py-[2px] text-center tabular-nums">
+                          {formatDateDdMmYy(form.periodoHasta) || '\u00A0'}
                         </td>
                       </tr>
                     </tbody>
@@ -1582,118 +1638,98 @@ export function TestigosValuacionModuleView({
                 </div>
               </div>
 
-              {/* 2. Tabla Principal de Datos Generales */}
-              <table className="mb-2 w-full table-fixed border-collapse text-[10px] leading-snug">
+              {/* 2. Main Metadata Table (Pure White, Thick Outer Black Border, Flush with DESDE/HASTA) */}
+              <table className="w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[9.5px] leading-snug">
                 <colgroup>
-                  <col style={{ width: '17%' }} />
-                  <col style={{ width: '29%' }} />
-                  <col style={{ width: '6%' }} />
                   <col style={{ width: '13%' }} />
-                  <col style={{ width: '18%' }} />
-                  <col style={{ width: '17%' }} />
+                  <col style={{ width: '34%' }} />
+                  <col style={{ width: '25%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '14%' }} />
                 </colgroup>
                 <tbody>
                   <tr>
-                    <td className="border border-black bg-slate-100 px-2 py-1 font-bold">
+                    <td className="border border-black px-1.5 py-[3px] text-right font-bold">
                       CONTRATISTA:
                     </td>
-                    <td className="border border-black px-2 py-1 font-bold">
+                    <td className="border border-black px-1.5 py-[3px] text-center font-bold">
                       {form.contratista}
                     </td>
-                    <td className="border border-black bg-slate-100 px-1.5 py-1 font-bold">
-                      RIF:
-                    </td>
-                    <td colSpan={3} className="border border-black px-2 py-1 font-bold">
-                      {form.rifContratista}
+                    <td
+                      colSpan={3}
+                      className="border border-black px-1.5 py-[3px] text-center font-bold"
+                    >
+                      RIF: {form.rifContratista}
                     </td>
                   </tr>
                   <tr>
-                    <td className="border border-black bg-slate-100 px-2 py-1 font-bold">
+                    <td className="border border-black px-1.5 py-[3px] text-right font-bold">
                       CLIENTE:
                     </td>
-                    <td className="border border-black px-2 py-1 font-bold">
+                    <td className="border border-black px-1.5 py-[3px] text-center font-bold">
                       {form.cliente}
                     </td>
-                    <td className="border border-black bg-slate-100 px-1.5 py-1 font-bold">
-                      RIF.:
+                    <td className="border border-black px-1.5 py-[3px] text-center font-bold">
+                      RIF.: {form.rifCliente}
                     </td>
-                    <td className="border border-black px-2 py-1 font-bold">
-                      {form.rifCliente}
-                    </td>
-                    <td className="border border-black bg-slate-100 px-2 py-1 font-bold">
+                    <td className="border border-black px-1.5 py-[3px] text-right text-[8.5px] font-bold">
                       SOLICITADO POR:
                     </td>
-                    <td className="border border-black px-2 py-1 font-bold">
+                    <td className="border border-black px-1.5 py-[3px] font-bold">
                       {form.solicitadoPor}
                     </td>
                   </tr>
                   <tr>
-                    <td className="border border-black bg-slate-100 px-2 py-1 font-bold">
+                    <td className="border border-black px-1.5 py-1.5 text-right font-bold">
                       SERVICIO:
                     </td>
-                    <td colSpan={3} className="border border-black px-2 py-1 text-[9.5px]">
-                      {form.servicio}
+                    <td colSpan={2} className="border border-black px-1.5 py-1.5 text-[8.5px] leading-tight">
+                      &ldquo;{String(form.servicio || '').replace(/^"+|"+$/g, '')}&rdquo;
                     </td>
-                    <td className="border border-black bg-slate-100 px-2 py-1 text-[9.5px] font-bold">
+                    <td className="border border-black px-1.5 py-1.5 text-[8.5px] font-bold leading-tight">
                       LUGAR DONDE SE EJECUTÓ LA ACTIVIDAD:
                     </td>
-                    <td className="border border-black px-2 py-1 text-center font-bold">
+                    <td className="border border-black px-1.5 py-1.5 text-center text-[9.5px]">
                       {form.lugarActividad}
                     </td>
                   </tr>
                   <tr>
-                    <td className="border border-black bg-slate-100 px-2 py-1 text-[9.5px] font-bold">
+                    <td className="border border-black px-1.5 py-2 text-right text-[8.5px] font-bold leading-tight">
                       RESUMEN DE LA ACTIVIDAD EJECUTADA:
                     </td>
-                    <td colSpan={5} className="border border-black px-2 py-1.5">
-                      {form.resumenActividad || '—'}
+                    <td colSpan={4} className="border border-black px-2 py-2 text-[9px]">
+                      {form.resumenActividad || '\u00A0'}
                     </td>
                   </tr>
                   <tr>
-                    <td
-                      rowSpan={2}
-                      className="border border-black bg-slate-100 px-2 py-1 font-bold"
-                    >
+                    <td className="border border-black px-1.5 py-2 text-right text-[8.5px] font-bold leading-tight">
                       DESCRIPCION DE PARTIDA:
                     </td>
-                    <td
-                      colSpan={4}
-                      rowSpan={2}
-                      className="border border-black px-2 py-1 font-bold"
-                    >
-                      {form.partidaDescripcion || '—'}
+                    <td colSpan={3} className="border border-black px-2 py-2 text-center text-[9px]">
+                      {form.partidaDescripcion || '\u00A0'}
                     </td>
-                    <td className="border border-black bg-[#D9D9D9] px-2 py-0.5 text-center font-bold">
-                      N° PARTIDA:
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="border border-black px-2 py-1 text-center text-[11px] font-bold">
-                      {form.partidaCodigo || '—'}
+                    <td className="border border-black px-1.5 py-1.5 text-center align-middle">
+                      <div className="mb-2 text-[8.5px] font-bold">N° PARTIDA:</div>
+                      <div className="text-[10px]">{form.partidaCodigo || '—'}</div>
                     </td>
                   </tr>
                 </tbody>
               </table>
 
-              {/* 3. Sección de Memoria Fotográfica */}
-              <table className="mb-3 w-full table-fixed border-collapse text-[10px]">
+              {/* 3. Plain Centered Heading + 3-Column Framed Photo Grid */}
+              <div className="pt-1.5 pb-0.5 text-center text-[10.5px] font-bold tracking-wide">
+                MEMORIA FOTOGRAFICA
+              </div>
+              <table className="mb-2.5 w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[10px]">
                 <tbody>
                   <tr>
-                    <td
-                      colSpan={3}
-                      className="border border-black bg-[#D9D9D9] px-2 py-1 text-center text-[11px] font-bold tracking-wide"
-                    >
-                      MEMORIA FOTOGRAFICA
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="w-1/3 border border-black bg-[#E5E7EB] px-2 py-0.5 text-center font-bold">
+                    <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
                       ANTES
                     </td>
-                    <td className="w-1/3 border border-black bg-[#E5E7EB] px-2 py-0.5 text-center font-bold">
+                    <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
                       DURANTE
                     </td>
-                    <td className="w-1/3 border border-black bg-[#E5E7EB] px-2 py-0.5 text-center font-bold">
+                    <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
                       DESPUES
                     </td>
                   </tr>
@@ -1703,17 +1739,17 @@ export function TestigosValuacionModuleView({
                       return (
                         <td
                           key={slot}
-                          className="h-[205px] border border-black p-1.5 text-center align-middle"
+                          className="h-[250px] border border-black bg-white p-2 text-center align-middle"
                         >
                           {img ? (
                             <img
                               src={img.dataUrl}
                               alt={slot}
-                              className="mx-auto max-h-[192px] max-w-full object-contain"
+                              className="mx-auto max-h-[234px] max-w-full border border-black object-contain"
                             />
                           ) : (
-                            <span className="text-[10px] text-slate-400">
-                              SIN REGISTRO FOTOGRÁFICO
+                            <span className="text-[9.5px] text-slate-300">
+                              SIN FOTO
                             </span>
                           )}
                         </td>
@@ -1723,44 +1759,47 @@ export function TestigosValuacionModuleView({
                 </tbody>
               </table>
 
-              {/* 4. Bloque de Firmas y Fechas */}
-              <div className="mx-auto w-[72%]">
-                <table className="w-full table-fixed border-collapse text-[10px]">
-                  <tbody>
-                    <tr>
-                      <td className="w-1/2 border border-black bg-slate-100 px-2 py-1 text-center font-bold">
-                        Por: {form.contratista}
-                      </td>
-                      <td className="w-1/2 border border-black bg-slate-100 px-2 py-1 text-center font-bold">
-                        Por: PDVSA
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="h-[52px] border border-black" />
-                      <td className="h-[52px] border border-black" />
-                    </tr>
-                    <tr>
-                      <td className="border border-black px-2 py-1 text-center font-bold">
-                        {form.representanteContratista}
-                      </td>
-                      <td className="border border-black px-2 py-1 text-center font-bold">
-                        {form.solicitadoPor}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="mt-2 flex items-center justify-between text-[10px] font-bold">
-                <span>
-                  FECHA ENTREGA:{' '}
-                  {formatDateDdMmYyyy(form.fechaEntrega) || '____/____/________'}
-                </span>
-                <span>
-                  FECHA DE INSPECCION:{' '}
-                  {formatDateDdMmYyyy(form.fechaInspeccion) || '____/____/________'}
-                </span>
-              </div>
+              {/* 4. Full-Width Bottom Signatures Block (37.5% Contractor / 62.5% PDVSA) */}
+              <table className="w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[9.5px]">
+                <colgroup>
+                  <col style={{ width: '37.5%' }} />
+                  <col style={{ width: '62.5%' }} />
+                </colgroup>
+                <tbody>
+                  <tr>
+                    <td className="border-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
+                      Por: {form.contratista}
+                    </td>
+                    <td className="border-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
+                      Por: PDVSA
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="h-[74px] border-[1.5px] border-black px-2 py-1 align-top">
+                      <div className="flex h-full flex-col justify-between">
+                        <div className="pl-4 pt-0.5 text-[9.5px]">
+                          {form.representanteContratista || '\u00A0'}
+                        </div>
+                        <div className="text-[9px] font-bold">
+                          FECHA ENTREGA:{' '}
+                          {formatDateDdMmYyyy(form.fechaEntrega)}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="h-[74px] border-[1.5px] border-black px-2 py-1 align-top">
+                      <div className="flex h-full flex-col justify-between">
+                        <div className="pl-16 pt-0.5 text-[9.5px]">
+                          {form.solicitadoPor || '\u00A0'}
+                        </div>
+                        <div className="text-[9px] font-bold">
+                          FECHA DE INSPECCION:{' '}
+                          {formatDateDdMmYyyy(form.fechaInspeccion)}
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </article>
           </div>
         </div>

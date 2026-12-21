@@ -307,9 +307,9 @@ export function createInitialTestigoFormState(): TestigoValuacionFormState {
     editarDescripcionManual: false,
     resumenActividad:
       'Se realizó la extracción y transporte de líquidos contaminados con hidrocarburos en TANQUE 23-07 mediante camión de vacío, con disposición final certificada.',
-    fechaEntrega: defaultHasta,
-    fechaInspeccion: defaultHasta,
-    orientacionDocx: 'landscape',
+    fechaEntrega: '',
+    fechaInspeccion: '',
+    orientacionDocx: 'portrait',
   };
 }
 
@@ -318,6 +318,13 @@ export function formatDateDdMmYyyy(ymd: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
   if (!m) return ymd.toUpperCase();
   return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+export function formatDateDdMmYy(ymd: string): string {
+  if (!ymd) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
+  if (!m) return ymd.toUpperCase();
+  return `${m[3]}/${m[2]}/${m[1].slice(2)}`;
 }
 
 export function suggestTechnicalSummaryForPartida(
@@ -329,11 +336,14 @@ export function suggestTechnicalSummaryForPartida(
 }
 
 export function buildDefaultPdvsaLogoSvgString(): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 88" width="260" height="88">
-    <rect x="2" y="2" width="256" height="84" rx="6" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
-    <rect x="14" y="14" width="232" height="10" fill="#dc2626"/>
-    <text x="130" y="61" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="40" letter-spacing="4" fill="#b91c1c">PDVSA</text>
-    <text x="130" y="77" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="9" letter-spacing="1.2" fill="#334155">PETRÓLEOS DE VENEZUELA, S.A.</text>
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 90" width="320" height="90">
+    <g transform="translate(8,8)">
+      <polygon points="37,0 74,37 37,74 0,37" fill="#dc2626"/>
+      <polygon points="37,10 64,37 37,64 10,37" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+      <polyline points="20,25 37,42 54,25" fill="none" stroke="#ffffff" stroke-width="5" stroke-linejoin="miter"/>
+      <polyline points="20,40 37,57 54,40" fill="none" stroke="#ffffff" stroke-width="5" stroke-linejoin="miter"/>
+    </g>
+    <text x="98" y="61" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="48" letter-spacing="1.5" fill="#dc2626">PDVSA</text>
   </svg>`;
 }
 
@@ -356,6 +366,14 @@ export function buildTestigoDocxFilename(
     .replace(/\s+/g, '_')
     .replace(/[^a-zA-Z0-9_-]/g, '');
   return `Testigo_Partida_${cleanPartida}_${cleanLugar}_Val${cleanVal}.docx`;
+}
+
+export function buildTestigoPdfFilename(
+  partidaCodigo: string,
+  lugar: string,
+  valuacionNumero: string
+): string {
+  return buildTestigoDocxFilename(partidaCodigo, lugar, valuacionNumero).replace(/\.docx$/i, '.pdf');
 }
 
 export async function normalizeImageFileToSlot(

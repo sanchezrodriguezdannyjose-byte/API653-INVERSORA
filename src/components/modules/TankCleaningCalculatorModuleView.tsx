@@ -58,6 +58,7 @@ import {
   exportGuatireFleetPdf,
   exportTankCleaningPdf,
 } from '../../utils/tankCleaningPdfExport';
+import { downloadPdfWithSession } from '../../utils/offlineCache';
 import { T2301FiberRemovalProgressView } from './T2301FiberRemovalProgressView';
 
 interface TankCleaningCalculatorModuleViewProps {
@@ -2662,14 +2663,19 @@ export function TankCleaningCalculatorModuleView({
               Esta memoria completa (Pasos 1–{memoSteps.length}) se incluye automáticamente en el botón{' '}
               <strong className="text-slate-700">Reporte PDF detallado</strong> junto con las 3 láminas CAD API 650/653.
             </span>
-            <a
-              href={INSTITUTIONAL_META.pdfMedidasTanquesPath}
-              download="MEDIDAS_TANQUES_PLANTA_GUATIRE.pdf"
+            <button
+              type="button"
+              onClick={() => {
+                void downloadPdfWithSession(
+                  INSTITUTIONAL_META.pdfMedidasTanquesPath,
+                  'MEDIDAS_TANQUES_PLANTA_GUATIRE.pdf'
+                );
+              }}
               className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-sky-700 hover:underline"
             >
               <ExternalLink className="h-3 w-3" />
               Descargar tabla oficial Guatire (PDF)
-            </a>
+            </button>
           </div>
         </section>
       )}

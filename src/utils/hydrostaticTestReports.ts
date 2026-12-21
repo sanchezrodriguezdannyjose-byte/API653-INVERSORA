@@ -16,6 +16,72 @@ import {
   VerticalAlign,
   WidthType,
 } from 'docx';
+
+const THIN_BORDER = {
+  style: BorderStyle.SINGLE,
+  size: 4,
+  color: '334155',
+} as const;
+
+const ALL_BORDERS = {
+  top: THIN_BORDER,
+  bottom: THIN_BORDER,
+  left: THIN_BORDER,
+  right: THIN_BORDER,
+};
+
+const NO_BORDER = {
+  style: BorderStyle.NONE,
+  size: 0,
+  color: 'FFFFFF',
+} as const;
+
+const NO_BORDERS = {
+  top: NO_BORDER,
+  bottom: NO_BORDER,
+  left: NO_BORDER,
+  right: NO_BORDER,
+};
+
+function makeDocxCell(opts: {
+  text: string;
+  widthTwips?: number;
+  bold?: boolean;
+  fontSizeHalfPt?: number;
+  colorHex?: string;
+  shadingHex?: string;
+  align?: (typeof AlignmentType)[keyof typeof AlignmentType];
+  colSpan?: number;
+  borders?: typeof ALL_BORDERS | typeof NO_BORDERS;
+}) {
+  const lines = String(opts.text ?? '').split('\n');
+  return new TableCell({
+    width: opts.widthTwips ? { size: opts.widthTwips, type: WidthType.DXA } : undefined,
+    columnSpan: opts.colSpan,
+    verticalAlign: VerticalAlign.CENTER,
+    borders: opts.borders ?? ALL_BORDERS,
+    shading: opts.shadingHex
+      ? { type: ShadingType.CLEAR, color: 'auto', fill: opts.shadingHex }
+      : undefined,
+    margins: { top: 55, bottom: 55, left: 90, right: 90 },
+    children: lines.map(
+      (line) =>
+        new Paragraph({
+          alignment: opts.align ?? AlignmentType.LEFT,
+          spacing: { before: 10, after: 10, line: 230 },
+          children: [
+            new TextRun({
+              text: line,
+              font: 'Arial',
+              size: opts.fontSizeHalfPt ?? 17,
+              bold: opts.bold ?? false,
+              color: opts.colorHex ?? '0F172A',
+            }),
+          ],
+        })
+    ),
+  });
+}
 import { INSTITUTIONAL_META, TANK_INFO, TankId } from '../data/activitiesData';
 import {
   drawControlledDocHeader,
@@ -908,72 +974,6 @@ export async function generateHydrostaticReportPdfBlob(
 // WORD (.DOCX) GENERATOR — PTS + HYDROSTATIC REPORT + PHOTOGRAPHIC WITNESSES
 // ============================================================================
 
-const THIN_BORDER = {
-  style: BorderStyle.SINGLE,
-  size: 4,
-  color: '334155',
-} as const;
-
-const ALL_BORDERS = {
-  top: THIN_BORDER,
-  bottom: THIN_BORDER,
-  left: THIN_BORDER,
-  right: THIN_BORDER,
-};
-
-const NO_BORDER = {
-  style: BorderStyle.NONE,
-  size: 0,
-  color: 'FFFFFF',
-} as const;
-
-const NO_BORDERS = {
-  top: NO_BORDER,
-  bottom: NO_BORDER,
-  left: NO_BORDER,
-  right: NO_BORDER,
-};
-
-function makeDocxCell(opts: {
-  text: string;
-  widthTwips?: number;
-  bold?: boolean;
-  fontSizeHalfPt?: number;
-  colorHex?: string;
-  shadingHex?: string;
-  align?: (typeof AlignmentType)[keyof typeof AlignmentType];
-  colSpan?: number;
-  borders?: typeof ALL_BORDERS | typeof NO_BORDERS;
-}): TableCell {
-  const lines = String(opts.text ?? '').split('\n');
-  return new TableCell({
-    width: opts.widthTwips ? { size: opts.widthTwips, type: WidthType.DXA } : undefined,
-    columnSpan: opts.colSpan,
-    verticalAlign: VerticalAlign.CENTER,
-    borders: opts.borders ?? ALL_BORDERS,
-    shading: opts.shadingHex
-      ? { type: ShadingType.CLEAR, color: 'auto', fill: opts.shadingHex }
-      : undefined,
-    margins: { top: 55, bottom: 55, left: 90, right: 90 },
-    children: lines.map(
-      (line) =>
-        new Paragraph({
-          alignment: opts.align ?? AlignmentType.LEFT,
-          spacing: { before: 10, after: 10, line: 230 },
-          children: [
-            new TextRun({
-              text: line,
-              font: 'Arial',
-              size: opts.fontSizeHalfPt ?? 17,
-              bold: opts.bold ?? false,
-              color: opts.colorHex ?? '0F172A',
-            }),
-          ],
-        })
-    ),
-  });
-}
-
 function fitProportionallyPx(
   srcW: number,
   srcH: number,
@@ -991,6 +991,7 @@ function fitProportionallyPx(
 export async function generateHydrostaticReportDocxBlob(
   record: HydrostaticTestReportRecord
 ): Promise<Blob> {
+
   const pageWidthTwips = 12240; // Letter width 8.5in
   const pageHeightTwips = 15840; // Letter height 11in
   const marginTwips = 620;

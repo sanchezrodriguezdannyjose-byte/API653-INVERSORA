@@ -407,14 +407,14 @@ export function OrderDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-5 print:static print:inset-auto print:block print:bg-white print:p-0"
+      className="fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-900 p-0 print:static print:inset-auto print:block print:bg-white print:p-0"
       role="dialog"
       aria-modal="true"
       aria-label={`Orden de Trabajo ${workOrder.otCode}`}
     >
-      <div className="flex max-h-[94vh] w-full max-w-5xl min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
+      <div className="flex h-[100dvh] w-screen max-w-none min-w-0 flex-col overflow-hidden rounded-none border-0 bg-white shadow-none print:h-auto print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
         {/* Top Modal Header — Cajetín Normativo OT */}
-        <div className="flex flex-col gap-3 border-b-2 border-slate-900 bg-white px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex shrink-0 flex-col gap-2 border-b-2 border-slate-900 bg-white px-3 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5">
           <div className="flex min-w-0 flex-1 items-start gap-3">
             <OfficialLogo
               className="h-10 w-auto"

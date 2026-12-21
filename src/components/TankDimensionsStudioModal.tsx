@@ -19,6 +19,7 @@ import {
 import { INSTITUTIONAL_META, TANK_INFO } from '../data/activitiesData';
 import { FRAC_TANK_T2303, StudioAssetId } from '../data/fracTankData';
 import { useFullscreenState } from '../hooks/useFullscreenState';
+import { downloadPdfWithSession } from '../utils/offlineCache';
 import { AssetScaleComparisonPanel } from './AssetScaleComparisonPanel';
 import { DesignerCredit } from './DesignerCredit';
 import { FracTankThreeDViewer } from './FracTankThreeDViewer';
@@ -158,39 +159,30 @@ export function TankDimensionsStudioModal({
       role="dialog"
       aria-modal="true"
       aria-label="Dimensiones, Capacidades y Planos 3D / 2D — Tanques Planta Guatire"
-      className={`no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 ${
-        isModalFullscreen ? 'p-0' : 'p-2 sm:p-4'
-      }`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="no-print fixed inset-0 z-50 flex items-stretch justify-stretch bg-slate-950 p-0"
     >
       <div
         ref={modalBoxRef}
-        className={`flex flex-col overflow-hidden bg-white shadow-2xl ${
-          isModalFullscreen
-            ? 'h-[100dvh] w-screen max-w-none rounded-none border-0'
-            : 'h-[94vh] w-full max-w-[1400px] rounded-xl border border-slate-200'
-        }`}
+        className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-white shadow-none"
       >
         {/* Studio Header */}
-        <header className="flex flex-col gap-2 border-b border-slate-200 bg-slate-900 px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="flex flex-col gap-1.5 border-b border-slate-200 bg-slate-900 px-3 py-2 text-white sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-5 sm:py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <OfficialLogo className="hidden h-8 w-auto sm:block" frameClassName="px-1.5 py-0.5" />
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-600/20 text-sky-300 ring-1 ring-sky-400/30">
-              <Box className="h-5 w-5" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-600/20 text-sky-300 ring-1 ring-sky-400/30 sm:h-9 sm:w-9">
+              <Box className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-bold sm:text-base">
+              <h2 className="truncate text-xs font-bold sm:text-base">
                 Dimensiones, Capacidades y Planos 3D / 2D — Tanques Planta Guatire
               </h2>
-              <p className="truncate text-[11px] text-slate-300">
+              <p className="hidden truncate text-[11px] text-slate-300 sm:block">
                 Planta de Distribución y Llenado Guatire, Edo. Miranda · 8 Tanques (T 23-01 a T 23-08) + Frac Tank T 23-03 · Modelo CAD 3D y Plano Ortogonal 2D
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-nowrap items-center justify-end gap-1.5 overflow-x-auto sm:gap-2">
             {onOpenPdfDoc && (
               <button
                 type="button"
@@ -202,14 +194,19 @@ export function TankDimensionsStudioModal({
               </button>
             )}
 
-            <a
-              href={INSTITUTIONAL_META.pdfMedidasTanquesPath}
-              download="MEDIDAS_TANQUES_PLANTA_GUATIRE.pdf"
+            <button
+              type="button"
+              onClick={() => {
+                void downloadPdfWithSession(
+                  INSTITUTIONAL_META.pdfMedidasTanquesPath,
+                  'MEDIDAS_TANQUES_PLANTA_GUATIRE.pdf'
+                );
+              }}
               className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700"
             >
               <Download className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Descargar PDF</span>
-            </a>
+            </button>
 
             <button
               type="button"
