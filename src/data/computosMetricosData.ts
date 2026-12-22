@@ -199,7 +199,7 @@ export const COMPUTOS_METRICOS_CHAPTERS: ComputoMetricChapter[] = [
         capituloCodigo: '6.2',
         descripcion:
           'Extracción y transporte de lodo contaminado con hidrocarburos en camiones de vacío hacia el centro de manejo de desechos peligrosos',
-        unidad: 'm³x km',
+        unidad: 'm³ x km',
         cantidad: 124000,
         alcanceTecnico:
           'Succión mediante camiones de vacío autorizados (RACDA) y traslado de hasta 310 m³ de lodos/líquidos contaminados en ruta certificada de hasta 400 km hacia centro de manejo.',
@@ -255,7 +255,7 @@ export const COMPUTOS_METRICOS_CHAPTERS: ComputoMetricChapter[] = [
         codigo: '6.3.3',
         capituloCodigo: '6.3',
         descripcion:
-          'Espárragos 5/8" x 4-3/4" material ASTM A-193 Gr B7 y material de las tuercas ASTM A-194 2H en válvula de venteo de NPS 12"',
+          'Espárragos Ø 5/8" x 4-3/4" material ASTM A-193 Gr B7 y material de las tuercas ASTM A-194 2H en válvula de venteo de NPS 12"',
         unidad: 'und.',
         cantidad: 12,
       },
@@ -322,6 +322,8 @@ export const COMPUTOS_METRICOS_CHAPTERS: ComputoMetricChapter[] = [
           'Empacaduras de fibra comprimidas de 1/8" de espesor para bocas de visita de NPS 30" del cuerpo del tanque',
         unidad: 'und.',
         cantidad: 1,
+        alcanceTecnico:
+          'Verificado en original PDF GTEC-IM-ET-2023-009 Rev. 4 (pág. 2): espesor impreso 1/8" (⅛").',
       },
       {
         codigo: '6.3.12',
@@ -467,6 +469,8 @@ export const COMPUTOS_METRICOS_CHAPTERS: ComputoMetricChapter[] = [
         descripcion: 'Válvula de compuerta de Ø 2" 150# WCB',
         unidad: 'und.',
         cantidad: 4,
+        alcanceTecnico:
+          'Nota de verificación PDF: la tabla impresa indica 4 und. en mantenimiento (6.5.3), mientras desmontaje (6.4.3) e instalación (6.7.3) indican 1 und.',
       },
       {
         codigo: '6.5.4',
@@ -1187,8 +1191,100 @@ export function resetComputosPricingToZero(): ComputoPricingMap {
   return empty;
 }
 
+export interface ComputoMetricOverrideEntry {
+  descripcion?: string;
+  unidad?: string;
+  cantidad?: number;
+  categoria?: string;
+}
+
+export type ComputoMetricOverridesMap = Record<string, ComputoMetricOverrideEntry>;
+
+const COMPUTOS_OVERRIDES_STORAGE_KEY = 'sgm_api653_computos_metricos_overrides_v1';
+
+export function loadComputosOverridesMap(): ComputoMetricOverridesMap {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(COMPUTOS_OVERRIDES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, Partial<ComputoMetricOverrideEntry>>;
+    const clean: ComputoMetricOverridesMap = {};
+    Object.entries(parsed).forEach(([code, entry]) => {
+      if (!entry || typeof entry !== 'object') return;
+      clean[code] = {
+        descripcion: typeof entry.descripcion === 'string' ? entry.descripcion : undefined,
+        unidad: typeof entry.unidad === 'string' ? entry.unidad : undefined,
+        cantidad:
+          typeof entry.cantidad === 'number' && Number.isFinite(entry.cantidad)
+            ? Math.max(0, entry.cantidad)
+            : undefined,
+        categoria: typeof entry.categoria === 'string' ? entry.categoria : undefined,
+      };
+    });
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function saveComputosOverridesMap(map: ComputoMetricOverridesMap): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(COMPUTOS_OVERRIDES_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+export function buildComputosMetricosJsonArray(
+  overridesMap: ComputoMetricOverridesMap = {}
+): Array<{
+  item: string;
+  categoria: string;
+  descripcion: string;
+  unidad: string;
+  cantidad: number | null;
+}> {
+  const rows: Array<{
+    item: string;
+    categoria: string;
+    descripcion: string;
+    unidad: string;
+    cantidad: number | null;
+  }> = [];
+
+  COMPUTOS_METRICOS_CHAPTERS.forEach((chap) => {
+    const catLabel =
+      chap.codigo === '6.19' ? `${chap.titulo} (6.18 en doc.)` : chap.titulo;
+    rows.push({
+      item: chap.codigo,
+      categoria: catLabel,
+      descripcion: '',
+      unidad: '',
+      cantidad: null,
+    });
+
+    chap.items.forEach((it) => {
+      const ov = overridesMap[it.codigo];
+      const itemLabel = it.codigoTablaPdf
+        ? `${it.codigo} (${it.codigoTablaPdf} en doc.)`
+        : it.codigo;
+      rows.push({
+        item: itemLabel,
+        categoria: ov?.categoria ?? chap.titulo,
+        descripcion: ov?.descripcion ?? it.descripcion,
+        unidad: ov?.unidad ?? it.unidad,
+        cantidad: ov?.cantidad ?? it.cantidad,
+      });
+    });
+  });
+
+  return rows;
+}
+
 export async function buildComputosMetricosExcelBlob(
-  pricingMap: ComputoPricingMap
+  pricingMap: ComputoPricingMap,
+  overridesMap: ComputoMetricOverridesMap = {}
 ): Promise<Blob> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = INSTITUTIONAL_META.empresa;
@@ -1278,7 +1374,9 @@ export async function buildComputosMetricosExcelBlob(
   COMPUTOS_METRICOS_CHAPTERS.forEach((chap) => {
     const chapRow = ws.getRow(rowIdx++);
     ws.mergeCells(`A${chapRow.number}:K${chapRow.number}`);
-    chapRow.getCell(1).value = `${chap.codigo} — ${chap.titulo}${chap.notaCapitulo ? ` (${chap.notaCapitulo})` : ''}`;
+    const chapTitle =
+      chap.codigo === '6.19' ? `${chap.titulo} (6.18 en doc.)` : chap.titulo;
+    chapRow.getCell(1).value = `${chap.codigo} — ${chapTitle}${chap.notaCapitulo ? ` (${chap.notaCapitulo})` : ''}`;
     chapRow.getCell(1).font = { bold: true, size: 9.5, color: { argb: 'FF0C4A6E' } };
     chapRow.getCell(1).fill = {
       type: 'pattern',
@@ -1288,26 +1386,30 @@ export async function buildComputosMetricosExcelBlob(
     chapRow.height = 20;
 
     chap.items.forEach((item) => {
+      const ov = overridesMap[item.codigo];
+      const effDesc = ov?.descripcion ?? item.descripcion;
+      const effUnit = ov?.unidad ?? item.unidad;
+      const effQty = ov?.cantidad ?? item.cantidad;
       const entry = pricingMap[item.codigo] ?? { unitPriceUsd: 0, executedQty: 0 };
-      const pct = item.cantidad > 0 ? Math.min(1, entry.executedQty / item.cantidad) : 0;
-      const montoContrato = item.cantidad * entry.unitPriceUsd;
+      const pct = effQty > 0 ? Math.min(1, entry.executedQty / effQty) : 0;
+      const montoContrato = effQty * entry.unitPriceUsd;
       const montoEjecutado = entry.executedQty * entry.unitPriceUsd;
       grandTotalContrato += montoContrato;
       grandTotalEjecutado += montoEjecutado;
 
       const r = ws.getRow(rowIdx++);
       r.values = [
-        item.codigo,
+        item.codigoTablaPdf ? `${item.codigo} (${item.codigoTablaPdf} en doc.)` : item.codigo,
         item.codigoTablaPdf ?? item.codigo,
-        item.descripcion,
-        item.unidad,
-        item.cantidad,
+        effDesc,
+        effUnit,
+        effQty,
         entry.executedQty,
         pct,
         entry.unitPriceUsd,
         montoContrato,
         montoEjecutado,
-        item.formaPagoNota ?? item.alcanceTecnico ?? '',
+        entry.notes || item.formaPagoNota || item.alcanceTecnico || '',
       ];
       r.getCell(1).font = { bold: true, size: 9 };
       r.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
@@ -1339,7 +1441,10 @@ export async function buildComputosMetricosExcelBlob(
   });
 }
 
-export function buildComputosMetricosPdfBlob(pricingMap: ComputoPricingMap): Blob {
+export function buildComputosMetricosPdfBlob(
+  pricingMap: ComputoPricingMap,
+  overridesMap: ComputoMetricOverridesMap = {}
+): Blob {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -1373,9 +1478,11 @@ export function buildComputosMetricosPdfBlob(pricingMap: ComputoPricingMap): Blo
   let totalEjecutado = 0;
 
   COMPUTOS_METRICOS_CHAPTERS.forEach((chap) => {
+    const chapTitle =
+      chap.codigo === '6.19' ? `${chap.titulo} (6.18 en doc.)` : chap.titulo;
     bodyRows.push([
       {
-        content: `${chap.codigo} — ${chap.titulo} (${chap.items.length} partidas)`,
+        content: `${chap.codigo} — ${chapTitle} (${chap.items.length} partidas)`,
         colSpan: 8,
         styles: {
           fillColor: [224, 242, 254],
@@ -1387,18 +1494,22 @@ export function buildComputosMetricosPdfBlob(pricingMap: ComputoPricingMap): Blo
     ]);
 
     chap.items.forEach((item) => {
+      const ov = overridesMap[item.codigo];
+      const effDesc = ov?.descripcion ?? item.descripcion;
+      const effUnit = ov?.unidad ?? item.unidad;
+      const effQty = ov?.cantidad ?? item.cantidad;
       const entry = pricingMap[item.codigo] ?? { unitPriceUsd: 0, executedQty: 0 };
-      const pct = item.cantidad > 0 ? Math.min(100, (entry.executedQty / item.cantidad) * 100) : 0;
-      const mContrato = item.cantidad * entry.unitPriceUsd;
+      const pct = effQty > 0 ? Math.min(100, (entry.executedQty / effQty) * 100) : 0;
+      const mContrato = effQty * entry.unitPriceUsd;
       const mEjecutado = entry.executedQty * entry.unitPriceUsd;
       totalContrato += mContrato;
       totalEjecutado += mEjecutado;
 
       bodyRows.push([
-        item.codigoTablaPdf ? `${item.codigo} (PDF ${item.codigoTablaPdf})` : item.codigo,
-        item.descripcion,
-        item.unidad,
-        item.cantidad.toLocaleString('es-VE'),
+        item.codigoTablaPdf ? `${item.codigo} (${item.codigoTablaPdf} en doc.)` : item.codigo,
+        effDesc,
+        effUnit,
+        effQty.toLocaleString('es-VE'),
         entry.executedQty.toLocaleString('es-VE'),
         `${pct.toFixed(1)}%`,
         `$ ${entry.unitPriceUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,

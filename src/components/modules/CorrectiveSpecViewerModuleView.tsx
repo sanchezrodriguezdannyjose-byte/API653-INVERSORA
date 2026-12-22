@@ -45,8 +45,9 @@ import {
 } from '../../utils/operationalFormatsData';
 import { downloadPdfWithSession, openPdfWithSession } from '../../utils/offlineCache';
 import { GtecAdvancedSearchModal } from './GtecAdvancedSearchModal';
+import { ComputosMetricosTablePanel } from './ComputosMetricosTablePanel';
 
-type ViewerSubTab = 'catalogo_detalle' | 'matriz_pie' | 'pdf_fuente';
+type ViewerSubTab = 'computos_metricos' | 'catalogo_detalle' | 'matriz_pie' | 'pdf_fuente';
 type PermitFilter = 'Todos' | 'Frío' | 'Caliente' | 'Espacio Confinado';
 type CoatingFilter =
   | 'Todos'
@@ -106,7 +107,7 @@ export function CorrectiveSpecViewerModuleView({
   onOpenPdfDocs,
   onOpenApi653Calculator,
 }: CorrectiveSpecViewerModuleViewProps) {
-  const [subTab, setSubTab] = useState<ViewerSubTab>('catalogo_detalle');
+  const [subTab, setSubTab] = useState<ViewerSubTab>('computos_metricos');
   const [selectedTank, setSelectedTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [chapterFilter, setChapterFilter] = useState<string>('Todos');
@@ -423,6 +424,19 @@ export function CorrectiveSpecViewerModuleView({
             aria-label="Vistas de especificación técnica GTEC"
             className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
           >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'computos_metricos'}
+              onClick={() => setSubTab('computos_metricos')}
+              className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                subTab === 'computos_metricos'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Tabla Cómputos Métricos ({totalFilteredItems})
+            </button>
             <button
               type="button"
               role="tab"
@@ -763,6 +777,15 @@ export function CorrectiveSpecViewerModuleView({
             Limpiar todos los filtros
           </button>
         </section>
+      ) : subTab === 'computos_metricos' ? (
+        <ComputosMetricosTablePanel
+          filteredChapters={filteredChapters}
+          onSelectPartidaDetail={(chapterCode, partidaCode) => {
+            setSubTab('catalogo_detalle');
+            setCollapsedChapters((prev) => ({ ...prev, [chapterCode]: false }));
+            setSelectedPartidaCode(partidaCode);
+          }}
+        />
       ) : subTab === 'matriz_pie' ? (
         <div className="space-y-4">
           {/* Coating Systems Reference Table */}

@@ -2676,13 +2676,13 @@ function AppWorkspace() {
     {
       id: 'mantenimiento_correctivo_pdf',
       group: 'operativo',
-      title: 'Especificación Técnica GTEC PDF',
-      subtitle: 'GTEC-IM-ET-2023-009 Rev. 4 · Limpieza e Insp.',
-      meta: '20 Cap. · 109 Partidas · PIE',
+      title: 'Cómputos Métricos y E.T. GTEC',
+      subtitle: 'GTEC-IM-ET-2023-009 Rev. 4 · 6.1–6.20',
+      meta: '20 Cap. · 109 Partidas · Excel/PDF',
       icon: <Wrench className="h-7 w-7" />,
       windowIcon: <Wrench className="h-5 w-5" />,
       windowSubtitle:
-        'Visor detallado y filtro avanzado de Especificación Técnica PDVSA (GTEC-IM-ET-2023-009 Rev. 4) para Mantenimiento Preventivo: 20 capítulos (6.1–6.20), 109 partidas, PIE, pintura 9B/14B y PDF anexo',
+        'Cómputos Métricos oficiales editables (6.1–6.20, 109 partidas) y Especificación Técnica PDVSA GTEC-IM-ET-2023-009 Rev. 4: avances, precios unitarios, Excel/PDF/JSON, PIE y pintura 9B/14B',
     },
     {
       id: 'seguimiento',
