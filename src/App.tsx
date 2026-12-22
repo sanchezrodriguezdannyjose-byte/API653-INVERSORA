@@ -187,7 +187,15 @@ import {
   syncConsumablesMapToFirestore,
   syncGeneralInventoryToFirestore,
 } from './utils/firebaseProcuraSync';
-import { readRemoteSignDeepLink } from './utils/remoteSignatureSync';
+import {
+  readQrSignTokenFromUrl,
+  readRemoteSignDeepLink,
+} from './utils/remoteSignatureSync';
+const QrInstantSignPage = lazy(() =>
+  import('./components/QrInstantSignPage').then((m) => ({
+    default: m.QrInstantSignPage,
+  }))
+);
 import type { ProcessVideoToOrderPayload } from './components/modules/TpmVideoWorkflowRecorder';
 import {
   EppInspectionRecord,
@@ -461,6 +469,11 @@ const CalibracionTanquesModuleView = lazy(() =>
     default: m.CalibracionTanquesModuleView,
   }))
 );
+const ValuacionesT2301ModuleView = lazy(() =>
+  import('./components/modules/ValuacionesT2301ModuleView').then((m) => ({
+    default: m.ValuacionesT2301ModuleView,
+  }))
+);
 const TpmAuditModuleView = lazy(() =>
   import('./components/modules/TpmAuditModuleView').then((m) => ({
     default: m.TpmAuditModuleView,
@@ -540,6 +553,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'minuta_t2301',
   'inicio_api653',
   'calibracion_tanques',
+  'valuaciones_t2301',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);
@@ -636,6 +650,24 @@ interface MenuTileConfig {
 }
 
 export default function App() {
+  const [qrSignToken] = useState<string | null>(() => readQrSignTokenFromUrl());
+
+  if (qrSignToken) {
+    return (
+      <ProcuraErrorBoundary>
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center bg-slate-100 text-sm font-medium text-slate-600">
+              Cargando panel de firma QR...
+            </div>
+          }
+        >
+          <QrInstantSignPage token={qrSignToken} />
+        </Suspense>
+      </ProcuraErrorBoundary>
+    );
+  }
+
   return (
     <ProcuraErrorBoundary>
       <ProcuraCloudProvider>
@@ -731,6 +763,8 @@ function AppWorkspace() {
       setActiveModule('inicio_api653');
     } else if (link.docKey.startsWith('calibracion_')) {
       setActiveModule('calibracion_tanques');
+    } else if (link.docKey.startsWith('testigo_')) {
+      setActiveModule('testigos_valuacion');
     } else if (link.docKey === 'consolidated_traceability') {
       setActiveModule('historial_correctivo');
     }
@@ -2876,6 +2910,17 @@ function AppWorkspace() {
         'Calibración metrológica de tanques cilíndricos verticales (FO-CT-03(S) Ed. 02 Rev. 2 · ISO 7507-1/2/3 / API 2A-2C): datos reales T-23-07, 4 estaciones ópticas, accesorios, tabla de aforo y firmas digitales',
     },
     {
+      id: 'valuaciones_t2301',
+      group: 'ingenieria',
+      title: 'Valuaciones Automatizadas T23-01',
+      subtitle: 'GTEC-IM-ET-2023-009 Rev. 4 · 109 Part.',
+      meta: 'Hitos · EETT 21 Secc. · PDF/XLSX/Word',
+      icon: <FileText className="h-7 w-7" />,
+      windowIcon: <FileText className="h-5 w-5" />,
+      windowSubtitle:
+        'Valuaciones automatizadas para TK 23-01 (PD Guatire) con alcance íntegro, hitos de pago (70/30, 50/50, 30/20/30/20), soportes exigidos, 21 secciones EETT y discrepancias contractuales',
+    },
+    {
       id: 'auditoria_tpm',
       group: 'ingenieria',
       title: 'Auditoría TPM · 7 Pruebas',
@@ -4047,6 +4092,7 @@ function AppWorkspace() {
               openSimpleModal('pdf_docs');
             }}
             onOpenApi653Calculator={openApi653Calculator}
+            onOpenValuacionesT2301={() => setActiveModule('valuaciones_t2301')}
           />
         )}
 
@@ -4266,6 +4312,10 @@ function AppWorkspace() {
 
         {activeModule === 'calibracion_tanques' && (
           <CalibracionTanquesModuleView onPopupOpenChange={setInnerPopupOpen} />
+        )}
+
+        {activeModule === 'valuaciones_t2301' && (
+          <ValuacionesT2301ModuleView onPopupOpenChange={setInnerPopupOpen} />
         )}
 
         {activeModule === 'brochure_corporativo' && (

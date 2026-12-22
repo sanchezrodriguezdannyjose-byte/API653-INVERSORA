@@ -81,6 +81,7 @@ interface CorrectiveSpecViewerModuleViewProps {
   }) => void;
   onOpenPdfDocs: () => void;
   onOpenApi653Calculator: (target?: Api653CalculatorContextTarget) => void;
+  onOpenValuacionesT2301?: () => void;
 }
 
 interface FilteredChapterBlock {
@@ -106,6 +107,7 @@ export function CorrectiveSpecViewerModuleView({
   onLaunchTestigos,
   onOpenPdfDocs,
   onOpenApi653Calculator,
+  onOpenValuacionesT2301,
 }: CorrectiveSpecViewerModuleViewProps) {
   const [subTab, setSubTab] = useState<ViewerSubTab>('computos_metricos');
   const [selectedTank, setSelectedTank] = useState<TankId>(INSTITUTIONAL_META.tanques[0]);
@@ -347,6 +349,17 @@ export function CorrectiveSpecViewerModuleView({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {onOpenValuacionesT2301 && (
+              <button
+                type="button"
+                onClick={onOpenValuacionesT2301}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+              >
+                <Calculator className="h-3.5 w-3.5" />
+                Valuaciones Automatizadas T23-01
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setIsAdvancedSearchOpen(true)}

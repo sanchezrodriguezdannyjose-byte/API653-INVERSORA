@@ -692,6 +692,7 @@ export function doesOrderBelongToModuleScope(
     case 'minuta_t2301':
     case 'inicio_api653':
     case 'calibracion_tanques':
+    case 'valuaciones_t2301':
     case 'manual_integral':
     case 'pareto_analisis':
     case 'kanban_critico':

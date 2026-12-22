@@ -11,15 +11,36 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  PenTool,
   Printer,
   RotateCcw,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { OfficialLogo } from '../OfficialLogo';
+import type { DigitalSignatureRecord } from '../../data/cierreT2307Data';
+import {
+  ControlledSignatureItem,
+  ControlledSignatureStrip,
+} from '../ControlledDocHeader';
+import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
+import {
+  RemoteSignShareModal,
+  RemoteSignShareTarget,
+  RemoteSignaturesBar,
+} from '../RemoteSignShareModal';
+import {
+  RemoteSignatureDocRecord,
+  clearRemoteSignSlotFromUrl,
+  readRemoteSignDeepLink,
+  remoteDocToDigitalSignature,
+  sanitizeRemoteKey,
+  useRemoteDocumentSignatures,
+} from '../../utils/remoteSignatureSync';
 import {
   DEFAULT_CONTRATISTA_LOGO_DATA_URL,
   LUGAR_PRESETS,
@@ -30,13 +51,13 @@ import {
   TestigoValuacionFormState,
   UploadedPhotoSlot,
   buildDefaultPdvsaLogoSvgString,
+  buildConciseFieldsForPartida,
   buildTestigoDocxFilename,
   buildTestigoPdfFilename,
   createInitialTestigoFormState,
   formatDateDdMmYy,
   formatDateDdMmYyyy,
   normalizeImageFileToSlot,
-  suggestTechnicalSummaryForPartida,
 } from '../../utils/testigosValuacionData';
 import {
   buildTestigoValuacionDocxBlob,
@@ -147,6 +168,161 @@ export function TestigosValuacionModuleView({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  // Digital signatures (Contratista + PDVSA) with worldwide Firestore sync
+  const [signatures, setSignatures] = useState<{
+    contratista?: DigitalSignatureRecord;
+    pdvsa?: DigitalSignatureRecord;
+  }>({});
+  const [sigTarget, setSigTarget] = useState<SignatureModalTarget | null>(null);
+  const [shareTarget, setShareTarget] = useState<RemoteSignShareTarget | null>(null);
+  const [deepLinkDocKey] = useState<string | null>(() => {
+    const link = readRemoteSignDeepLink();
+    return link?.docKey?.startsWith('testigo_') ? link.docKey : null;
+  });
+
+  const remoteDocKey = useMemo(() => {
+    if (deepLinkDocKey) return deepLinkDocKey;
+    const valKey = sanitizeRemoteKey(form.valuacionNumero || '0');
+    const tankKey = sanitizeRemoteKey(form.lugarActividad || 'TANQUE');
+    const partKey = sanitizeRemoteKey(form.partidaCodigo || 'SN');
+    return `testigo_v${valKey}_${tankKey}_${partKey}`;
+  }, [deepLinkDocKey, form.valuacionNumero, form.lugarActividad, form.partidaCodigo]);
+
+  const {
+    remoteBySlot,
+    cloudActive,
+    canWriteCloud,
+    isLoading: remoteLoading,
+    isSyncing: remoteSyncing,
+    lastError: remoteLastError,
+    saveSignatureToCloud,
+    removeSignatureFromCloud,
+    syncBatchToCloud,
+  } = useRemoteDocumentSignatures(
+    remoteDocKey,
+    useCallback((bySlot: Record<string, RemoteSignatureDocRecord>) => {
+      if (Object.keys(bySlot).length === 0) return;
+      setSignatures((prev) => ({
+        contratista: bySlot.contratista
+          ? remoteDocToDigitalSignature(bySlot.contratista)
+          : prev.contratista,
+        pdvsa: bySlot.pdvsa
+          ? remoteDocToDigitalSignature(bySlot.pdvsa)
+          : prev.pdvsa,
+      }));
+    }, [])
+  );
+
+  // Auto-open signature pad if entering from a remote link (?signDoc=testigo_...&signSlot=...)
+  useEffect(() => {
+    const link = readRemoteSignDeepLink();
+    if (!link || link.docKey !== remoteDocKey || !link.slotKey) return;
+    if (link.slotKey !== 'contratista' && link.slotKey !== 'pdvsa') return;
+    const isCtr = link.slotKey === 'contratista';
+    setSigTarget({
+      kind: 'approval',
+      id: link.slotKey,
+      label: isCtr ? `Por: ${form.contratista}` : 'Por: PDVSA',
+      contextTitle: `Testigo Fotográfico Partida ${form.partidaCodigo || '—'} · ${form.lugarActividad}`,
+      name: isCtr ? form.representanteContratista : form.solicitadoPor,
+      role: isCtr ? 'Representante Contratista' : 'Inspector / Solicitado por PDVSA',
+      organization: isCtr ? form.contratista : form.cliente,
+      existing: isCtr ? signatures.contratista : signatures.pdvsa,
+      matchingCount: 0,
+    });
+    clearRemoteSignSlotFromUrl();
+  }, [
+    remoteDocKey,
+    form.contratista,
+    form.cliente,
+    form.representanteContratista,
+    form.solicitadoPor,
+    form.partidaCodigo,
+    form.lugarActividad,
+    signatures.contratista,
+    signatures.pdvsa,
+  ]);
+
+  const remoteSyncedIds = useMemo(() => {
+    const out: Record<string, boolean> = {};
+    Object.keys(remoteBySlot).forEach((k) => {
+      out[k] = true;
+    });
+    return out;
+  }, [remoteBySlot]);
+
+  const localPendingCount = useMemo(() => {
+    let count = 0;
+    if (signatures.contratista?.dataUrl && !remoteBySlot.contratista) count += 1;
+    if (signatures.pdvsa?.dataUrl && !remoteBySlot.pdvsa) count += 1;
+    return count;
+  }, [signatures, remoteBySlot]);
+
+  const controlledSigItems: ControlledSignatureItem[] = useMemo(
+    () => [
+      {
+        id: 'contratista',
+        label: `Por: ${form.contratista || 'CONTRATISTA'}`,
+        name: form.representanteContratista || '—',
+        role: 'Representante Contratista',
+        organization: form.contratista || 'CONTRATISTA',
+        signature: signatures.contratista,
+      },
+      {
+        id: 'pdvsa',
+        label: 'Por: PDVSA',
+        name: form.solicitadoPor || '—',
+        role: 'Inspección / Solicitado por PDVSA',
+        organization: form.cliente || 'PDVSA',
+        signature: signatures.pdvsa,
+      },
+    ],
+    [form.contratista, form.representanteContratista, form.solicitadoPor, form.cliente, signatures]
+  );
+
+  const openSignModalFor = (slotKey: 'contratista' | 'pdvsa') => {
+    const isCtr = slotKey === 'contratista';
+    setSigTarget({
+      kind: 'approval',
+      id: slotKey,
+      label: isCtr ? `Por: ${form.contratista || 'CONTRATISTA'}` : 'Por: PDVSA',
+      contextTitle: `Testigo Fotográfico Partida ${form.partidaCodigo || '—'} · ${form.lugarActividad}`,
+      name: isCtr ? form.representanteContratista : form.solicitadoPor,
+      role: isCtr ? 'Representante Contratista' : 'Inspector / Solicitado por PDVSA',
+      organization: isCtr ? form.contratista : form.cliente,
+      existing: isCtr ? signatures.contratista : signatures.pdvsa,
+      matchingCount: 0,
+    });
+  };
+
+  const openShareModalFor = (slotKey?: 'contratista' | 'pdvsa') => {
+    const isCtr = slotKey === 'contratista';
+    setShareTarget({
+      docKey: remoteDocKey,
+      docTitle: `Testigo Fotográfico Partida ${form.partidaCodigo || '—'} · Val. ${form.valuacionNumero} (${form.lugarActividad})`,
+      slotKey,
+      slotKind: 'approval',
+      slotLabel: slotKey ? (isCtr ? `Por: ${form.contratista}` : 'Por: PDVSA') : undefined,
+      signerName: slotKey
+        ? isCtr
+          ? form.representanteContratista
+          : form.solicitadoPor
+        : undefined,
+      signerRole: slotKey
+        ? isCtr
+          ? 'Representante Contratista'
+          : 'Inspector / Solicitado por PDVSA'
+        : undefined,
+      signerOrg: slotKey ? (isCtr ? form.contratista : form.cliente) : undefined,
+      tank: form.lugarActividad,
+    });
+  };
+
+  const clearSignatureSlot = (slotKey: 'contratista' | 'pdvsa') => {
+    setSignatures((prev) => ({ ...prev, [slotKey]: undefined }));
+    void removeSignatureFromCloud(slotKey);
+  };
 
   const loadAuthStatus = useCallback(async () => {
     setAuthMode('loading');
@@ -357,15 +533,16 @@ export function TestigosValuacionModuleView({
     const targetCode = initialPartidaTarget.partidaCode || initialPartidaTarget.chapterCode || '';
     if (targetCode) {
       const matched = ALL_COMPUTOS_METRICOS_ITEMS.find((i) => i.codigo === targetCode);
-      const desc = matched ? matched.descripcion.toUpperCase() : PARTIDA_BY_CODE[targetCode] ?? '';
+      const rawDesc = matched ? matched.descripcion.toUpperCase() : PARTIDA_BY_CODE[targetCode] ?? '';
       const lugar = initialPartidaTarget.tankLabel || form.lugarActividad;
-      const summary = suggestTechnicalSummaryForPartida(targetCode, desc, lugar);
+      const concise = buildConciseFieldsForPartida(targetCode, rawDesc, lugar);
       setForm((prev) => ({
         ...prev,
         lugarActividad: initialPartidaTarget.tankLabel || prev.lugarActividad,
         partidaCodigo: targetCode,
-        partidaDescripcion: desc,
-        resumenActividad: summary,
+        servicio: concise.servicio,
+        partidaDescripcion: concise.partidaDescripcion,
+        resumenActividad: concise.resumenActividad,
       }));
     }
     onConsumePartidaTarget?.();
@@ -392,14 +569,22 @@ export function TestigosValuacionModuleView({
   };
 
   const handleSelectPartida = (codigo: string) => {
-    const desc = activePartidaDescriptionMap[codigo] ?? '';
+    const rawDesc =
+      activePartidaDescriptionMap[codigo] ??
+      ALL_COMPUTOS_METRICOS_ITEMS.find((i) => i.codigo === codigo)?.descripcion ??
+      PARTIDA_BY_CODE[codigo] ??
+      '';
+    const concise = buildConciseFieldsForPartida(codigo, rawDesc, form.lugarActividad);
     setForm((prev) => ({
       ...prev,
       partidaCodigo: codigo,
-      partidaDescripcion: desc,
+      servicio: concise.servicio,
+      partidaDescripcion: concise.partidaDescripcion,
+      resumenActividad: concise.resumenActividad,
     }));
     setPartidaDropdownOpen(false);
     setPartidaSearch('');
+    showToast('success', `Partida ${codigo} cargada: Servicio, Resumen y Descripción actualizados.`);
   };
 
   const handleSuggestSummary = () => {
@@ -407,14 +592,18 @@ export function TestigosValuacionModuleView({
       showToast('error', 'Seleccione primero un N° de Partida para sugerir la redacción técnica.');
       return;
     }
-    const suggested = suggestTechnicalSummaryForPartida(
+    const rawDesc =
+      activePartidaDescriptionMap[form.partidaCodigo] ?? form.partidaDescripcion;
+    const concise = buildConciseFieldsForPartida(
       form.partidaCodigo,
-      form.partidaDescripcion,
+      rawDesc,
       form.lugarActividad
     );
     setForm((prev) => ({
       ...prev,
-      resumenActividad: suggested,
+      servicio: concise.servicio,
+      partidaDescripcion: concise.partidaDescripcion,
+      resumenActividad: concise.resumenActividad,
     }));
   };
 
@@ -493,6 +682,7 @@ export function TestigosValuacionModuleView({
           contratistaDataUrl: activeContratistaLogoUrl,
           pdvsaDataUrl: customPdvsaLogo,
         },
+        signatures,
       });
       triggerBlobDownload(blob, generatedFilename);
       showToast('success', `Word generado y descargado: ${generatedFilename}`);
@@ -523,6 +713,7 @@ export function TestigosValuacionModuleView({
           contratistaDataUrl: activeContratistaLogoUrl,
           pdvsaDataUrl: customPdvsaLogo,
         },
+        signatures,
       });
       triggerBlobDownload(blob, pdfName);
       showToast('success', `PDF exacto generado y descargado: ${pdfName}`);
@@ -542,7 +733,7 @@ export function TestigosValuacionModuleView({
     Boolean
   ).length;
 
-  if (!accessToken) {
+  if (!accessToken && !deepLinkDocKey) {
     return (
       <div className="mx-auto flex min-h-[520px] max-w-md items-center justify-center py-6">
         <div className="w-full rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -1542,6 +1733,64 @@ export function TestigosValuacionModuleView({
               </div>
             </div>
           </section>
+
+          {/* 06. Firmas Digitales de Conformidad (Sincronizadas en la Nube) */}
+          <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+            <h3 className="border-b border-slate-200 pb-2 text-xs font-bold tracking-wide text-slate-900 uppercase">
+              06. Firmas Digitales de Conformidad (Mundial / Nube)
+            </h3>
+            <RemoteSignaturesBar
+              cloudActive={cloudActive}
+              canWriteCloud={canWriteCloud}
+              isLoading={remoteLoading}
+              isSyncing={remoteSyncing}
+              lastError={remoteLastError}
+              remoteCount={Object.keys(remoteBySlot).length}
+              localPendingCount={localPendingCount}
+              onShareDocument={() => openShareModalFor()}
+              onUploadLocalPending={() => {
+                const items = (['contratista', 'pdvsa'] as const)
+                  .filter((k) => Boolean(signatures[k]?.dataUrl) && !remoteBySlot[k])
+                  .map((k) => {
+                    const isCtr = k === 'contratista';
+                    return {
+                      docTitle: `Testigo Fotográfico Partida ${form.partidaCodigo || '—'} · Val. ${form.valuacionNumero} (${form.lugarActividad})`,
+                      slotKey: k,
+                      slotKind: 'approval' as const,
+                      slotLabel: isCtr ? `Por: ${form.contratista}` : 'Por: PDVSA',
+                      signerName: isCtr ? form.representanteContratista : form.solicitadoPor,
+                      signerRole: isCtr ? 'Representante Contratista' : 'Inspector / Solicitado por PDVSA',
+                      signerOrg: isCtr ? form.contratista : form.cliente,
+                      record: signatures[k]!,
+                    };
+                  });
+                void syncBatchToCloud(items).then((count) => {
+                  if (count > 0) {
+                    showToast('success', `${count} firma${count === 1 ? '' : 's'} sincronizada${count === 1 ? '' : 's'} en la nube.`);
+                  }
+                });
+              }}
+            />
+            <ControlledSignatureStrip
+              signatures={controlledSigItems}
+              remoteSyncedIds={remoteSyncedIds}
+              onSignClick={(slot) => {
+                if (slot.id === 'contratista' || slot.id === 'pdvsa') {
+                  openSignModalFor(slot.id);
+                }
+              }}
+              onShareClick={(slot) => {
+                if (slot.id === 'contratista' || slot.id === 'pdvsa') {
+                  openShareModalFor(slot.id);
+                }
+              }}
+              onClearClick={(slot) => {
+                if (slot.id === 'contratista' || slot.id === 'pdvsa') {
+                  clearSignatureSlot(slot.id);
+                }
+              }}
+            />
+          </section>
         </div>
 
         {/* RIGHT COLUMN: Real-Time Exact Sheet Preview */}
@@ -1709,8 +1958,25 @@ export function TestigosValuacionModuleView({
                       {form.partidaDescripcion || '\u00A0'}
                     </td>
                     <td className="border border-black px-1.5 py-1.5 text-center align-middle">
-                      <div className="mb-2 text-[8.5px] font-bold">N° PARTIDA:</div>
-                      <div className="text-[10px]">{form.partidaCodigo || '—'}</div>
+                      <div className="mb-1 text-[8.5px] font-bold">N° PARTIDA:</div>
+                      <div className="hidden text-[10px] font-bold print:block">
+                        {form.partidaCodigo || '—'}
+                      </div>
+                      <select
+                        aria-label="Seleccionar N° de Partida"
+                        value={form.partidaCodigo}
+                        onChange={(e) => {
+                          if (e.target.value) handleSelectPartida(e.target.value);
+                        }}
+                        className="w-full cursor-pointer rounded border border-slate-300 bg-slate-50 px-1 py-0.5 text-center font-mono text-[10px] font-bold text-blue-950 focus:border-blue-800 focus:outline-none print:hidden"
+                      >
+                        <option value="">— Elegir —</option>
+                        {activePartidasCatalog.map((p) => (
+                          <option key={p.codigo} value={p.codigo}>
+                            {p.codigo}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                   </tr>
                 </tbody>
@@ -1775,22 +2041,102 @@ export function TestigosValuacionModuleView({
                     </td>
                   </tr>
                   <tr>
-                    <td className="h-[74px] border-[1.5px] border-black px-2 py-1 align-top">
+                    <td className="h-[88px] border-[1.5px] border-black px-2 py-1 align-top">
                       <div className="flex h-full flex-col justify-between">
-                        <div className="pl-4 pt-0.5 text-[9.5px]">
-                          {form.representanteContratista || '\u00A0'}
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="pl-2 pt-0.5 text-[9.5px]">
+                            {form.representanteContratista || '\u00A0'}
+                          </div>
+                          <div className="flex items-center gap-1 print:hidden">
+                            <button
+                              type="button"
+                              onClick={() => openSignModalFor('contratista')}
+                              className="inline-flex items-center gap-0.5 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-900 hover:bg-blue-50"
+                              title="Firmar Contratista"
+                            >
+                              <PenTool className="h-2.5 w-2.5" />
+                              {signatures.contratista ? 'Cambiar' : 'Firmar'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openShareModalFor('contratista')}
+                              className="inline-flex items-center rounded border border-slate-300 bg-slate-50 p-0.5 text-slate-700 hover:bg-slate-100"
+                              title="Enviar enlace de firma remota"
+                            >
+                              <Share2 className="h-2.5 w-2.5" />
+                            </button>
+                            {signatures.contratista && (
+                              <button
+                                type="button"
+                                onClick={() => clearSignatureSlot('contratista')}
+                                className="inline-flex items-center rounded border border-rose-200 bg-rose-50 p-0.5 text-rose-700 hover:bg-rose-100"
+                                title="Borrar firma"
+                              >
+                                <Trash2 className="h-2.5 w-2.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
+                        {signatures.contratista?.dataUrl && (
+                          <div className="my-0.5 flex items-center justify-center">
+                            <img
+                              src={signatures.contratista.dataUrl}
+                              alt="Firma Contratista"
+                              className="max-h-[40px] max-w-[90%] object-contain"
+                            />
+                          </div>
+                        )}
                         <div className="text-[9px] font-bold">
                           FECHA ENTREGA:{' '}
                           {formatDateDdMmYyyy(form.fechaEntrega)}
                         </div>
                       </div>
                     </td>
-                    <td className="h-[74px] border-[1.5px] border-black px-2 py-1 align-top">
+                    <td className="h-[88px] border-[1.5px] border-black px-2 py-1 align-top">
                       <div className="flex h-full flex-col justify-between">
-                        <div className="pl-16 pt-0.5 text-[9.5px]">
-                          {form.solicitadoPor || '\u00A0'}
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="pl-6 pt-0.5 text-[9.5px]">
+                            {form.solicitadoPor || '\u00A0'}
+                          </div>
+                          <div className="flex items-center gap-1 print:hidden">
+                            <button
+                              type="button"
+                              onClick={() => openSignModalFor('pdvsa')}
+                              className="inline-flex items-center gap-0.5 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-900 hover:bg-blue-50"
+                              title="Firmar PDVSA"
+                            >
+                              <PenTool className="h-2.5 w-2.5" />
+                              {signatures.pdvsa ? 'Cambiar' : 'Firmar'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openShareModalFor('pdvsa')}
+                              className="inline-flex items-center rounded border border-slate-300 bg-slate-50 p-0.5 text-slate-700 hover:bg-slate-100"
+                              title="Enviar enlace de firma remota PDVSA"
+                            >
+                              <Share2 className="h-2.5 w-2.5" />
+                            </button>
+                            {signatures.pdvsa && (
+                              <button
+                                type="button"
+                                onClick={() => clearSignatureSlot('pdvsa')}
+                                className="inline-flex items-center rounded border border-rose-200 bg-rose-50 p-0.5 text-rose-700 hover:bg-rose-100"
+                                title="Borrar firma PDVSA"
+                              >
+                                <Trash2 className="h-2.5 w-2.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
+                        {signatures.pdvsa?.dataUrl && (
+                          <div className="my-0.5 flex items-center justify-center">
+                            <img
+                              src={signatures.pdvsa.dataUrl}
+                              alt="Firma PDVSA"
+                              className="max-h-[40px] max-w-[90%] object-contain"
+                            />
+                          </div>
+                        )}
                         <div className="text-[9px] font-bold">
                           FECHA DE INSPECCION:{' '}
                           {formatDateDdMmYyyy(form.fechaInspeccion)}
@@ -1804,6 +2150,42 @@ export function TestigosValuacionModuleView({
           </div>
         </div>
       </div>
+
+      {/* Digital Signature Pad Modal */}
+      <SignaturePadModal
+        target={sigTarget}
+        onClose={() => setSigTarget(null)}
+        onSave={(sig) => {
+          if (!sigTarget) return;
+          const slotKey = sigTarget.id as 'contratista' | 'pdvsa';
+          const isCtr = slotKey === 'contratista';
+          setSignatures((prev) => ({ ...prev, [slotKey]: sig }));
+          void saveSignatureToCloud({
+            docTitle: `Testigo Fotográfico Partida ${form.partidaCodigo || '—'} · Val. ${form.valuacionNumero} (${form.lugarActividad})`,
+            slotKey,
+            slotKind: 'approval',
+            slotLabel: isCtr ? `Por: ${form.contratista}` : 'Por: PDVSA',
+            signerName: isCtr ? form.representanteContratista : form.solicitadoPor,
+            signerRole: isCtr ? 'Representante Contratista' : 'Inspector / Solicitado por PDVSA',
+            signerOrg: isCtr ? form.contratista : form.cliente,
+            record: sig,
+          });
+          setSigTarget(null);
+          showToast('success', 'Firma digital guardada y sincronizada en la nube.');
+        }}
+        onClear={() => {
+          if (!sigTarget) return;
+          const slotKey = sigTarget.id as 'contratista' | 'pdvsa';
+          clearSignatureSlot(slotKey);
+          setSigTarget(null);
+        }}
+      />
+
+      {/* Remote Share Modal (Link / QR / WhatsApp) */}
+      <RemoteSignShareModal
+        target={shareTarget}
+        onClose={() => setShareTarget(null)}
+      />
     </div>
   );
 }

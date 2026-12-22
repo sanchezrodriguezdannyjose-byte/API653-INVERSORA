@@ -5,6 +5,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -24,10 +25,13 @@ import type { ProcuraActorIdentity } from './firebaseProcuraSync';
 import type { DigitalSignatureRecord } from '../data/cierreT2307Data';
 
 export const REMOTE_SIGNATURES_COLLECTION = 'sgm_remote_signatures';
+export const SIGNATURE_INVITES_COLLECTION = 'sgm_signature_invites';
 export const REMOTE_SIGNATURE_WORKSPACE_ID = 'pd_guatire' as const;
 export const MAX_SIGNATURE_DATA_URL_LENGTH = 250_000;
+const DEFAULT_INVITE_TTL_DAYS = 14;
 
 export type RemoteSignatureSlotKind = 'attendee' | 'approval' | 'conformity';
+export type SignatureInviteStatus = 'pending' | 'signed' | 'revoked';
 
 export interface RemoteSignatureDocRecord {
   workspaceId: typeof REMOTE_SIGNATURE_WORKSPACE_ID;
@@ -49,6 +53,42 @@ export interface RemoteSignatureDocRecord {
   updatedByName: string;
   createdAt?: Timestamp | unknown;
   updatedAt?: Timestamp | unknown;
+}
+
+export interface SignatureInviteDocRecord {
+  workspaceId: typeof REMOTE_SIGNATURE_WORKSPACE_ID;
+  token: string;
+  docKey: string;
+  docTitle: string;
+  slotKey: string;
+  slotKind: RemoteSignatureSlotKind;
+  slotLabel: string;
+  signerName: string;
+  signerRole: string;
+  signerOrg: string;
+  status: SignatureInviteStatus;
+  dataUrl: string;
+  width: number;
+  height: number;
+  inkColor: string;
+  signedAtIso: string;
+  expiresAt: Timestamp;
+  createdByUid: string;
+  createdByName: string;
+  createdAt?: Timestamp | unknown;
+  updatedAt?: Timestamp | unknown;
+}
+
+export interface CreateSignatureInviteInput {
+  docKey: string;
+  docTitle: string;
+  slotKey: string;
+  slotKind: RemoteSignatureSlotKind;
+  slotLabel: string;
+  signerName: string;
+  signerRole: string;
+  signerOrg: string;
+  ttlDays?: number;
 }
 
 export interface UpsertRemoteSignatureInput {
@@ -79,6 +119,24 @@ export function buildRemoteSignatureDocId(docKey: string, slotKey: string): stri
   return `${safeDoc}__${safeSlot}`.slice(0, 128);
 }
 
+export function isValidInviteToken(token: string): boolean {
+  return typeof token === 'string' && /^[a-f0-9]{32,64}$/.test(token);
+}
+
+export function generateInviteToken(): string {
+  const bytes = new Uint8Array(20); // 160-bit unguessable token (40 hex chars)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 function clipText(val: string | undefined, maxLen: number): string {
   return String(val ?? '').trim().slice(0, maxLen);
 }
@@ -102,6 +160,252 @@ export function remoteDocToDigitalSignature(
     signedAt: item.signedAtIso,
     inkColor: item.inkColor || '#1E3A8A',
   };
+}
+
+export function inviteDocToRemoteSignature(
+  inv: SignatureInviteDocRecord
+): RemoteSignatureDocRecord {
+  return {
+    workspaceId: inv.workspaceId,
+    id: buildRemoteSignatureDocId(inv.docKey, inv.slotKey),
+    docKey: inv.docKey,
+    docTitle: inv.docTitle,
+    slotKey: inv.slotKey,
+    slotKind: inv.slotKind,
+    slotLabel: inv.slotLabel,
+    signerName: inv.signerName,
+    signerRole: inv.signerRole,
+    signerOrg: inv.signerOrg,
+    dataUrl: inv.dataUrl,
+    width: inv.width,
+    height: inv.height,
+    inkColor: inv.inkColor || '#1E3A8A',
+    signedAtIso: inv.signedAtIso,
+    updatedByUid: inv.createdByUid,
+    updatedByName: inv.signerName || inv.createdByName || 'Firma QR',
+    createdAt: inv.createdAt,
+    updatedAt: inv.updatedAt,
+  };
+}
+
+export function isInviteExpired(inv: SignatureInviteDocRecord): boolean {
+  const exp = inv.expiresAt;
+  if (!exp) return false;
+  const ms =
+    typeof (exp as Timestamp).toMillis === 'function'
+      ? (exp as Timestamp).toMillis()
+      : new Date(String(exp)).getTime();
+  return Number.isFinite(ms) && ms <= Date.now();
+}
+
+export async function createSignatureInvite(
+  input: CreateSignatureInviteInput,
+  actor: ProcuraActorIdentity
+): Promise<SignatureInviteDocRecord> {
+  const token = generateInviteToken();
+  const ttlDays = Math.max(1, Math.min(29, Math.round(input.ttlDays ?? DEFAULT_INVITE_TTL_DAYS)));
+  const expiresAt = Timestamp.fromMillis(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
+  const path = `${SIGNATURE_INVITES_COLLECTION}/${token}`;
+
+  const payload = {
+    workspaceId: REMOTE_SIGNATURE_WORKSPACE_ID,
+    token,
+    docKey: sanitizeRemoteKey(input.docKey, 80),
+    docTitle: clipText(input.docTitle, 180),
+    slotKey: sanitizeRemoteKey(input.slotKey, 80),
+    slotKind: input.slotKind,
+    slotLabel: clipText(input.slotLabel, 120),
+    signerName: clipText(input.signerName, 120),
+    signerRole: clipText(input.signerRole, 120),
+    signerOrg: clipText(input.signerOrg, 160),
+    status: 'pending' as SignatureInviteStatus,
+    dataUrl: '',
+    width: 0,
+    height: 0,
+    inkColor: '#1E3A8A',
+    signedAtIso: '',
+    expiresAt,
+    createdByUid: actor.uid,
+    createdByName: clipText(actor.name || 'Usuario autorizado', 120) || 'Usuario autorizado',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, SIGNATURE_INVITES_COLLECTION, token), payload);
+    return {
+      ...payload,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    };
+  } catch (err) {
+    if (isTransientFirestoreOfflineError(err)) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function getSignatureInviteByToken(
+  token: string
+): Promise<SignatureInviteDocRecord | null> {
+  if (!isValidInviteToken(token)) return null;
+  const path = `${SIGNATURE_INVITES_COLLECTION}/${token}`;
+  try {
+    const snap = await getDoc(doc(db, SIGNATURE_INVITES_COLLECTION, token));
+    if (!snap.exists()) return null;
+    return snap.data() as SignatureInviteDocRecord;
+  } catch (err) {
+    if (isTransientFirestoreOfflineError(err)) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export function subscribeSignatureInviteByToken(
+  token: string,
+  onUpdate: (invite: SignatureInviteDocRecord | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!isValidInviteToken(token)) {
+    onUpdate(null);
+    return () => {};
+  }
+  const ref = doc(db, SIGNATURE_INVITES_COLLECTION, token);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      onUpdate(snap.exists() ? (snap.data() as SignatureInviteDocRecord) : null);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+/**
+ * Called directly from the signer's phone after scanning the QR code.
+ * Works WITHOUT Google login — protected by the 160-bit single-use token rule.
+ */
+export async function submitSignatureForInvite(
+  token: string,
+  record: DigitalSignatureRecord,
+  signerNameOverride?: string
+): Promise<void> {
+  if (!isValidInviteToken(token)) {
+    throw new Error('El código QR de firma no es válido.');
+  }
+  if (!isValidSignatureDataUrl(record.dataUrl)) {
+    throw new Error(
+      'La imagen de la firma no es válida o excede el tamaño máximo permitido.'
+    );
+  }
+  const width = Math.max(1, Math.min(2000, Math.round(Number(record.width) || 320)));
+  const height = Math.max(1, Math.min(2000, Math.round(Number(record.height) || 120)));
+  const ref = doc(db, SIGNATURE_INVITES_COLLECTION, token);
+  const path = `${SIGNATURE_INVITES_COLLECTION}/${token}`;
+
+  const updatePayload: Record<string, unknown> = {
+    status: 'signed',
+    dataUrl: record.dataUrl,
+    width,
+    height,
+    inkColor: clipText(record.inkColor || '#1E3A8A', 24),
+    signedAtIso: clipText(record.signedAt || new Date().toISOString(), 40),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof signerNameOverride === 'string') {
+    updatePayload.signerName = clipText(signerNameOverride, 120);
+  }
+
+  try {
+    await updateDoc(ref, updatePayload);
+  } catch (err) {
+    if (isTransientFirestoreOfflineError(err)) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function revokeSignatureInvite(token: string): Promise<void> {
+  if (!isValidInviteToken(token)) return;
+  const ref = doc(db, SIGNATURE_INVITES_COLLECTION, token);
+  try {
+    await updateDoc(ref, {
+      status: 'revoked',
+      dataUrl: '',
+      signedAtIso: '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Ignore revoke errors when offline or already deleted
+  }
+}
+
+export function subscribeDocumentSignedInvites(
+  docKey: string,
+  onUpdate: (items: SignatureInviteDocRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeDoc = sanitizeRemoteKey(docKey, 80);
+  const q = query(
+    collection(db, SIGNATURE_INVITES_COLLECTION),
+    where('workspaceId', '==', REMOTE_SIGNATURE_WORKSPACE_ID),
+    where('docKey', '==', safeDoc),
+    limit(60)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: SignatureInviteDocRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as SignatureInviteDocRecord;
+        if (
+          data &&
+          data.status === 'signed' &&
+          data.slotKey &&
+          typeof data.dataUrl === 'string' &&
+          data.dataUrl.length >= 24
+        ) {
+          items.push({ ...data, token: data.token || docSnap.id });
+        }
+      });
+      onUpdate(items);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+async function deleteInvitesForSlot(docKey: string, slotKey: string): Promise<void> {
+  const safeDoc = sanitizeRemoteKey(docKey, 80);
+  const safeSlot = sanitizeRemoteKey(slotKey, 80);
+  try {
+    const q = query(
+      collection(db, SIGNATURE_INVITES_COLLECTION),
+      where('workspaceId', '==', REMOTE_SIGNATURE_WORKSPACE_ID),
+      where('docKey', '==', safeDoc),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    const tasks: Array<Promise<void>> = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as SignatureInviteDocRecord;
+      if (data && data.slotKey === safeSlot) {
+        tasks.push(deleteDoc(doc(db, SIGNATURE_INVITES_COLLECTION, docSnap.id)));
+      }
+    });
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+    }
+  } catch {
+    // Non-fatal cleanup if offline
+  }
 }
 
 export async function upsertRemoteSignature(
@@ -169,6 +473,7 @@ export async function deleteRemoteSignature(docKey: string, slotKey: string): Pr
   const path = `${REMOTE_SIGNATURES_COLLECTION}/${id}`;
   try {
     await deleteDoc(doc(db, REMOTE_SIGNATURES_COLLECTION, id));
+    await deleteInvitesForSlot(safeDoc, safeSlot);
   } catch (err) {
     if (isTransientFirestoreOfflineError(err)) {
       throw err;
@@ -217,33 +522,51 @@ export function subscribeDocumentSignatures(
 }
 
 /**
+ * Returns the best base URL for external phones scanning a QR code.
+ * In AI Studio dev preview (ais-dev-*), maps to the public shared preview host (ais-pre-*)
+ * so external devices can open the signing pad immediately.
+ */
+export function isRunningOnDevPreviewHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.hostname.startsWith('ais-dev-');
+}
+
+export function resolveShareOrigin(preferPublicHost = true): string {
+  if (typeof window === 'undefined') return '';
+  if (preferPublicHost && window.location.hostname.startsWith('ais-dev-')) {
+    return window.location.origin.replace('://ais-dev-', '://ais-pre-');
+  }
+  return window.location.origin;
+}
+
+export function buildQrInviteShareUrl(token: string, preferPublicHost = true): string {
+  const params = new URLSearchParams({ signToken: token });
+  if (typeof window === 'undefined') return `?${params.toString()}`;
+  return `${resolveShareOrigin(preferPublicHost)}/?${params.toString()}`;
+}
+
+export function readQrSignTokenFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const raw = (params.get('signToken') || '').trim().toLowerCase();
+  return isValidInviteToken(raw) ? raw : null;
+}
+
+/**
  * Generates a direct shareable URL for remote signing across any device worldwide.
- * Points to the current origin and includes ?signDoc=&signSlot= (optional) query parameters.
+ * Points to the current (or shared preview) origin and includes ?signDoc=&signSlot= (optional).
  */
 export function buildRemoteSignLink(
   docKey: string,
   slotKey?: string,
-  tank?: string
+  tank?: string,
+  preferPublicHost = true
 ): string {
-  if (typeof window === 'undefined') {
-    const params = new URLSearchParams({ signDoc: sanitizeRemoteKey(docKey, 80) });
-    if (slotKey) params.set('signSlot', sanitizeRemoteKey(slotKey, 80));
-    if (tank) params.set('signTank', tank);
-    return `?${params.toString()}`;
-  }
-  const url = new URL(window.location.href);
-  url.searchParams.delete('signDoc');
-  url.searchParams.delete('signSlot');
-  url.searchParams.delete('signTank');
-  url.searchParams.set('signDoc', sanitizeRemoteKey(docKey, 80));
-  if (slotKey) {
-    url.searchParams.set('signSlot', sanitizeRemoteKey(slotKey, 80));
-  }
-  if (tank) {
-    url.searchParams.set('signTank', tank);
-  }
-  url.hash = '';
-  return url.toString();
+  const params = new URLSearchParams({ signDoc: sanitizeRemoteKey(docKey, 80) });
+  if (slotKey) params.set('signSlot', sanitizeRemoteKey(slotKey, 80));
+  if (tank) params.set('signTank', tank);
+  if (typeof window === 'undefined') return `?${params.toString()}`;
+  return `${resolveShareOrigin(preferPublicHost)}/?${params.toString()}`;
 }
 
 export interface ParsedRemoteSignDeepLink {
@@ -287,8 +610,9 @@ export interface UseRemoteDocumentSignaturesResult {
 
 /**
  * Real-time Firestore hook for a document's digital signatures.
- * Subscribes via onSnapshot whenever the user is authenticated & authorized,
- * and delivers live updates from signers on any device worldwide.
+ * Subscribes to BOTH canonical `sgm_remote_signatures` AND signed `sgm_signature_invites`
+ * so instant QR signatures submitted without Google login appear immediately on the document
+ * and are automatically mirrored permanently into `sgm_remote_signatures`.
  */
 export function useRemoteDocumentSignatures(
   docKey: string,
@@ -303,6 +627,7 @@ export function useRemoteDocumentSignatures(
 
   const onSnapshotRef = useRef(onRemoteSnapshot);
   onSnapshotRef.current = onRemoteSnapshot;
+  const mirroredTokensRef = useRef<Set<string>>(new Set());
 
   const cloudActive = authReady && isAuthorizedOnline;
   const canWriteCloud = cloudActive && canWriteOnline && Boolean(actor);
@@ -319,18 +644,68 @@ export function useRemoteDocumentSignatures(
     setIsLoading(true);
     setLastError(null);
 
-    const unsubscribe = subscribeDocumentSignatures(
+    let canonicalItems: RemoteSignatureDocRecord[] = [];
+    let signedInvites: SignatureInviteDocRecord[] = [];
+
+    const emitMerged = () => {
+      const merged: Record<string, RemoteSignatureDocRecord> = {};
+      for (const item of canonicalItems) {
+        merged[item.slotKey] = item;
+      }
+
+      for (const inv of signedInvites) {
+        const existing = merged[inv.slotKey];
+        const isNewer =
+          !existing || String(inv.signedAtIso || '') > String(existing.signedAtIso || '');
+        if (isNewer) {
+          merged[inv.slotKey] = inviteDocToRemoteSignature(inv);
+
+          // Mirror newly received QR signature into canonical collection so it persists forever
+          if (
+            canWriteCloud &&
+            actor &&
+            !mirroredTokensRef.current.has(inv.token) &&
+            isValidSignatureDataUrl(inv.dataUrl)
+          ) {
+            mirroredTokensRef.current.add(inv.token);
+            void upsertRemoteSignature(
+              {
+                docKey: safeDocKey,
+                docTitle: inv.docTitle,
+                slotKey: inv.slotKey,
+                slotKind: inv.slotKind,
+                slotLabel: inv.slotLabel,
+                signerName: inv.signerName,
+                signerRole: inv.signerRole,
+                signerOrg: inv.signerOrg,
+                record: {
+                  dataUrl: inv.dataUrl,
+                  width: inv.width,
+                  height: inv.height,
+                  inkColor: inv.inkColor || '#1E3A8A',
+                  signedAt: inv.signedAtIso,
+                },
+              },
+              actor
+            ).catch(() => {
+              mirroredTokensRef.current.delete(inv.token);
+            });
+          }
+        }
+      }
+
+      setRemoteBySlot(merged);
+      setIsLoading(false);
+      setLastError(null);
+      setLastSyncedAt(new Date().toISOString());
+      onSnapshotRef.current?.(merged);
+    };
+
+    const unsubCanonical = subscribeDocumentSignatures(
       safeDocKey,
       (items) => {
-        const nextMap: Record<string, RemoteSignatureDocRecord> = {};
-        for (const item of items) {
-          nextMap[item.slotKey] = item;
-        }
-        setRemoteBySlot(nextMap);
-        setIsLoading(false);
-        setLastError(null);
-        setLastSyncedAt(new Date().toISOString());
-        onSnapshotRef.current?.(nextMap);
+        canonicalItems = items;
+        emitMerged();
       },
       (err) => {
         setIsLoading(false);
@@ -342,8 +717,22 @@ export function useRemoteDocumentSignatures(
       }
     );
 
-    return () => unsubscribe();
-  }, [cloudActive, safeDocKey]);
+    const unsubInvites = subscribeDocumentSignedInvites(
+      safeDocKey,
+      (items) => {
+        signedInvites = items;
+        emitMerged();
+      },
+      () => {
+        // Non-fatal: canonical listener keeps working if invites listener fails transiently
+      }
+    );
+
+    return () => {
+      unsubCanonical();
+      unsubInvites();
+    };
+  }, [cloudActive, canWriteCloud, actor, safeDocKey]);
 
   const saveSignatureToCloud = useCallback(
     async (input: Omit<UpsertRemoteSignatureInput, 'docKey'>): Promise<boolean> => {

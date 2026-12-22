@@ -332,7 +332,107 @@ export function suggestTechnicalSummaryForPartida(
   descripcion: string,
   lugar: string
 ): string {
-  return suggestTechnicalSummaryForGtecPartida(codigo, descripcion, lugar);
+  return buildConciseFieldsForPartida(codigo, descripcion, lugar).resumenActividad;
+}
+
+const CONCISE_SERVICIO_BY_CHAPTER: Record<string, string> = {
+  '6.1': 'MOVILIZACIÓN, DESMOVILIZACIÓN E INSTALACIONES PROVISIONALES',
+  '6.2': 'INERTIZACIÓN, DESGASIFICACIÓN Y LIMPIEZA INTERNA',
+  '6.3': 'SUMINISTRO E INSTALACIÓN DE ACCESORIOS Y JUNTAS BRIDADAS',
+  '6.4': 'DESMONTAJE DE VÁLVULAS Y ACCESORIOS',
+  '6.5': 'MANTENIMIENTO DE VÁLVULAS Y ACCESORIOS',
+  '6.6': 'SUMINISTRO E INSTALACIÓN DE DISCO DE RUPTURA',
+  '6.7': 'REINSTALACIÓN DE VÁLVULAS Y ACCESORIOS',
+  '6.8': 'INSPECCIÓN, REPARACIÓN Y PINTURA INTERNA DE CUERPO',
+  '6.9': 'INSPECCIÓN, REPARACIÓN Y PINTURA EXTERNA DE CUERPO',
+  '6.10': 'INSPECCIÓN, REPARACIÓN Y RECUBRIMIENTO DE PISO',
+  '6.11': 'REPARACIÓN, PINTURA Y VENTEOS DE TECHO EXTERNO',
+  '6.12': 'REPARACIÓN Y RECUBRIMIENTO DE TECHO INTERNO',
+  '6.13': 'MANTENIMIENTO Y PINTURA DE ESCALERA Y PLATAFORMA',
+  '6.14': 'MANTENIMIENTO Y PINTURA DE BARANDA PERIMETRAL',
+  '6.15': 'MANTENIMIENTO Y PINTURA DE TUBERÍAS ASOCIADAS',
+  '6.16': 'MANTENIMIENTO DE PLATAFORMA DE MANIOBRA DE VÁLVULAS',
+  '6.17': 'MANTENIMIENTO Y ADECUACIÓN DE SISTEMA CONTRA INCENDIOS',
+  '6.18': 'OBRAS ELÉCTRICAS, ATERRAMIENTO Y ALUMBRADO',
+  '6.19': 'OBRAS CIVILES Y SELLADO PERIMETRAL',
+  '6.20': 'RECERTIFICACIÓN DE TABLAS DE CAPACIDAD',
+};
+
+const CONCISE_ACTION_BY_CHAPTER: Record<string, string> = {
+  '6.1': 'Se ejecutaron labores de movilización/facilidades provisionales',
+  '6.2': 'Se efectuaron actividades de saneamiento, desgasificación o limpieza interna',
+  '6.3': 'Se realizó el suministro e instalación con torque controlado',
+  '6.4': 'Se ejecutó el desmontaje, etiquetado y resguardo',
+  '6.5': 'Se efectuó el mantenimiento mayor y prueba de estanqueidad',
+  '6.6': 'Se instaló y verificó el dispositivo de alivio/ruptura',
+  '6.7': 'Se realizó la reinstalación, alineación y apriete controlado',
+  '6.8': 'Se ejecutó preparación superficial, reparación y recubrimiento interno (Sist. 14B)',
+  '6.9': 'Se ejecutó preparación superficial, reparación y pintura externa (Sist. 9B)',
+  '6.10': 'Se realizó inspección, intervención y/o revestimiento de piso',
+  '6.11': 'Se ejecutaron trabajos de reparación, pintura o venteos en techo externo',
+  '6.12': 'Se realizó intervención estructural y/o recubrimiento de techo interno',
+  '6.13': 'Se ejecutó mantenimiento y pintura de escalera y plataforma (Sist. 9B)',
+  '6.14': 'Se ejecutó mantenimiento y pintura de baranda perimetral (RAL 1003)',
+  '6.15': 'Se ejecutó mantenimiento, pintura e identificación de tuberías asociadas',
+  '6.16': 'Se ejecutó mantenimiento y pintura de plataforma de válvulas (Sist. 9B)',
+  '6.17': 'Se ejecutó mantenimiento/adecuación del sistema contra incendios (RAL 3001)',
+  '6.18': 'Se ejecutaron trabajos eléctricos, aterramiento y/o alumbrado perimetral',
+  '6.19': 'Se ejecutó el sellado elástico perimetral entre plato anular y berma',
+  '6.20': 'Se ejecutaron mediciones para recertificación de tablas de capacidad (API 2550)',
+};
+
+export interface ConcisePartidaFields {
+  servicio: string;
+  partidaDescripcion: string;
+  resumenActividad: string;
+}
+
+function truncateClean(text: string, maxLen: number): string {
+  const clean = text.replace(/\s+/g, ' ').trim().replace(/[.;,:\s]+$/, '');
+  if (clean.length <= maxLen) return clean;
+  const cut = clean.slice(0, maxLen - 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trim()}…`;
+}
+
+export function buildConciseFieldsForPartida(
+  codigo: string,
+  rawDescripcion: string,
+  lugar?: string
+): ConcisePartidaFields {
+  const cleanCode = codigo.trim();
+  const parts = cleanCode.split('.');
+  const chapterKey = parts.length >= 2 ? `${parts[0]}.${parts[1]}` : cleanCode;
+  const area = (lugar?.trim() || 'TANQUE 23-01').toUpperCase();
+
+  // Remove trailing "(123 und.)" catalog suffix if present
+  const strippedDesc = rawDescripcion
+    .replace(/\s*\(\s*[\d.,]+\s+[^)]+\)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\.$/, '');
+
+  const partidaDescripcion = truncateClean(
+    (strippedDesc || `PARTIDA ${cleanCode}`).toUpperCase(),
+    160
+  );
+
+  const chapterServicio = CONCISE_SERVICIO_BY_CHAPTER[chapterKey];
+  const servicio = chapterServicio
+    ? `${chapterServicio} EN ${area}, PD GUATIRE`
+    : `MANTENIMIENTO DE ${area}, PD GUATIRE`;
+
+  const descLowerShort = truncateClean(strippedDesc || `partida ${cleanCode}`, 105).toLowerCase();
+  const actionLead = CONCISE_ACTION_BY_CHAPTER[chapterKey];
+  const resumenActividad = actionLead
+    ? `${actionLead} en ${area} (${cleanCode}: ${descLowerShort}), bajo permiso SI-HO vigente y verificación técnica.`
+    : suggestTechnicalSummaryForGtecPartida(cleanCode, strippedDesc, area);
+
+  return {
+    servicio,
+    partidaDescripcion,
+    resumenActividad,
+  };
 }
 
 export function buildDefaultPdvsaLogoSvgString(): string {

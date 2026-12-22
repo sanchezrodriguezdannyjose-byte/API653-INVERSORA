@@ -16,6 +16,7 @@ import {
   WidthType,
 } from 'docx';
 import { jsPDF } from 'jspdf';
+import type { DigitalSignatureRecord } from '../data/cierreT2307Data';
 import { cleanControlledText } from './controlledDocPdfHeader';
 import {
   TestigoValuacionFormState,
@@ -26,6 +27,11 @@ import {
   formatDateDdMmYyyy,
   rasterizeImageUrlToPngBytes,
 } from './testigosValuacionData';
+
+export interface TestigoDigitalSignatures {
+  contratista?: DigitalSignatureRecord;
+  pdvsa?: DigitalSignatureRecord;
+}
 
 export interface GenerateTestigoDocxParams {
   form: TestigoValuacionFormState;
@@ -38,6 +44,7 @@ export interface GenerateTestigoDocxParams {
     contratistaDataUrl: string;
     pdvsaDataUrl: string | null;
   };
+  signatures?: TestigoDigitalSignatures;
 }
 
 const THIN_BLACK = {
@@ -171,7 +178,7 @@ function uint8ToDataUrlPng(bytes: Uint8Array): string {
 export async function buildTestigoValuacionDocxBlob(
   params: GenerateTestigoDocxParams
 ): Promise<Blob> {
-  const { form, photos, logos } = params;
+  const { form, photos, logos, signatures } = params;
   const isLandscape = form.orientacionDocx === 'landscape';
 
   const portraitWidthTwips = 12240; // 8.5 in
@@ -806,11 +813,11 @@ export async function buildTestigoValuacionDocxBlob(
             width: { size: sigLeftW, type: WidthType.DXA },
             verticalAlign: VerticalAlign.TOP,
             borders: { top: MED_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: MED_BLACK },
-            margins: { top: 65, bottom: 45, left: 85, right: 85 },
+            margins: { top: 55, bottom: 40, left: 85, right: 85 },
             children: [
               new Paragraph({
-                spacing: { before: 0, after: 760 },
-                indent: { left: 260 },
+                spacing: { before: 0, after: signatures?.contratista?.dataUrl ? 30 : 760 },
+                indent: { left: 160 },
                 children: [
                   new TextRun({
                     text: upper(form.representanteContratista) || ' ',
@@ -821,6 +828,26 @@ export async function buildTestigoValuacionDocxBlob(
                   }),
                 ],
               }),
+              ...(signatures?.contratista?.dataUrl
+                ? [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { before: 0, after: 30 },
+                      children: [
+                        new ImageRun({
+                          type: 'png',
+                          data: dataUrlToUint8Array(signatures.contratista.dataUrl),
+                          transformation: fitDimensionsProportionally(
+                            signatures.contratista.width || 240,
+                            signatures.contratista.height || 80,
+                            130,
+                            46
+                          ),
+                        }),
+                      ],
+                    }),
+                  ]
+                : []),
               new Paragraph({
                 spacing: { before: 0, after: 0 },
                 children: [
@@ -839,11 +866,11 @@ export async function buildTestigoValuacionDocxBlob(
             width: { size: sigRightW, type: WidthType.DXA },
             verticalAlign: VerticalAlign.TOP,
             borders: { top: MED_BLACK, bottom: MED_BLACK, left: MED_BLACK, right: MED_BLACK },
-            margins: { top: 65, bottom: 45, left: 85, right: 85 },
+            margins: { top: 55, bottom: 40, left: 85, right: 85 },
             children: [
               new Paragraph({
-                spacing: { before: 0, after: 760 },
-                indent: { left: 1050 },
+                spacing: { before: 0, after: signatures?.pdvsa?.dataUrl ? 30 : 760 },
+                indent: { left: 600 },
                 children: [
                   new TextRun({
                     text: upper(form.solicitadoPor) || ' ',
@@ -854,6 +881,26 @@ export async function buildTestigoValuacionDocxBlob(
                   }),
                 ],
               }),
+              ...(signatures?.pdvsa?.dataUrl
+                ? [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { before: 0, after: 30 },
+                      children: [
+                        new ImageRun({
+                          type: 'png',
+                          data: dataUrlToUint8Array(signatures.pdvsa.dataUrl),
+                          transformation: fitDimensionsProportionally(
+                            signatures.pdvsa.width || 240,
+                            signatures.pdvsa.height || 80,
+                            150,
+                            46
+                          ),
+                        }),
+                      ],
+                    }),
+                  ]
+                : []),
               new Paragraph({
                 spacing: { before: 0, after: 0 },
                 children: [
@@ -923,7 +970,7 @@ export async function buildTestigoValuacionDocxBlob(
 export async function buildTestigoValuacionPdfBlob(
   params: GenerateTestigoDocxParams
 ): Promise<Blob> {
-  const { form, photos, logos } = params;
+  const { form, photos, logos, signatures } = params;
   const isLandscape = form.orientacionDocx === 'landscape';
   const doc = new jsPDF({
     orientation: isLandscape ? 'landscape' : 'portrait',
@@ -1281,6 +1328,48 @@ export async function buildTestigoValuacionPdfBlob(
     marginX + sigLeftW + 17,
     cy + sigHdrH + 3.6
   );
+
+  // Embedded digital signature images (if signed)
+  if (signatures?.contratista?.dataUrl) {
+    try {
+      const fit = fitDimensionsProportionally(
+        signatures.contratista.width || 240,
+        signatures.contratista.height || 80,
+        sigLeftW - 10,
+        sigBodyH - 9.5
+      );
+      doc.addImage(
+        signatures.contratista.dataUrl,
+        'PNG',
+        marginX + (sigLeftW - fit.width) / 2,
+        cy + sigHdrH + 4.5,
+        fit.width,
+        fit.height
+      );
+    } catch {
+      // Skip invalid image safely
+    }
+  }
+  if (signatures?.pdvsa?.dataUrl) {
+    try {
+      const fit = fitDimensionsProportionally(
+        signatures.pdvsa.width || 240,
+        signatures.pdvsa.height || 80,
+        sigRightW - 16,
+        sigBodyH - 9.5
+      );
+      doc.addImage(
+        signatures.pdvsa.dataUrl,
+        'PNG',
+        marginX + sigLeftW + (sigRightW - fit.width) / 2,
+        cy + sigHdrH + 4.5,
+        fit.width,
+        fit.height
+      );
+    } catch {
+      // Skip invalid image safely
+    }
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.4);

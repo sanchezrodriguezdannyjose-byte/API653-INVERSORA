@@ -1748,6 +1748,57 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SgmSignatureInviteDoc": {
+      "title": "SgmSignatureInviteDoc",
+      "description": "Enlace/QR con token único (160 bits) para firma digital instantánea sin inicio de sesión Google, con expiración y bloqueo tras firmar.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "enum": ["pd_guatire"], "maxLength": 32 },
+        "token": { "type": "string", "minLength": 32, "maxLength": 64, "pattern": "^[a-f0-9]+$" },
+        "docKey": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docTitle": { "type": "string", "maxLength": 180 },
+        "slotKey": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotKind": { "type": "string", "enum": ["attendee", "approval", "conformity"], "maxLength": 24 },
+        "slotLabel": { "type": "string", "maxLength": 120 },
+        "signerName": { "type": "string", "maxLength": 120 },
+        "signerRole": { "type": "string", "maxLength": 120 },
+        "signerOrg": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "signed", "revoked"], "maxLength": 16 },
+        "dataUrl": { "type": "string", "maxLength": 260000 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "inkColor": { "type": "string", "maxLength": 24 },
+        "signedAtIso": { "type": "string", "maxLength": 40 },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "token",
+        "docKey",
+        "docTitle",
+        "slotKey",
+        "slotKind",
+        "slotLabel",
+        "signerName",
+        "signerRole",
+        "signerOrg",
+        "status",
+        "dataUrl",
+        "width",
+        "height",
+        "inkColor",
+        "signedAtIso",
+        "expiresAt",
+        "createdByUid",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1902,6 +1953,10 @@
     "/sgm_remote_signatures/{sigId}": {
       "schema": { "$ref": "#/entities/SgmRemoteSignatureDoc" },
       "description": "Firmas digitales manuscritas sincronizadas en tiempo real entre dispositivos para cualquier firmante autorizado."
+    },
+    "/sgm_signature_invites/{tokenId}": {
+      "schema": { "$ref": "#/entities/SgmSignatureInviteDoc" },
+      "description": "Tokens únicos de firma QR instantánea sin login; lectura directa por token y transición única pending -> signed con expiración."
     }
   }
 }

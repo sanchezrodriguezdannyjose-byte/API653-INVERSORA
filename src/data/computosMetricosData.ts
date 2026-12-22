@@ -8,7 +8,7 @@ import {
 } from '../utils/officialLogoAsset';
 
 export const COMPUTOS_METRICOS_PDF_PATH = withBaseUrl(
-  'assets/aistudio/MANTENIMIENTO_CORRECTIVO_DE_TANQUES_8b6327ce.pdf'
+  'assets/aistudio/EETT_TKO1_GTR_1__8b6327ce.pdf'
 );
 
 export interface ComputoMetricItem {

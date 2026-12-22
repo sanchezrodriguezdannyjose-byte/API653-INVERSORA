@@ -71,6 +71,7 @@ export type ModuleId =
   | 'minuta_t2301'
   | 'inicio_api653'
   | 'calibracion_tanques'
+  | 'valuaciones_t2301'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 
@@ -110,6 +111,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'minuta_t2301',
   'inicio_api653',
   'calibracion_tanques',
+  'valuaciones_t2301',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);

@@ -1379,6 +1379,58 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidInviteTokenId(id) {
+      return id is string && id.size() >= 32 && id.size() <= 64 && id.matches('^[a-f0-9]+$');
+    }
+
+    function isValidSgmSignatureInvite(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'token', 'docKey', 'docTitle', 'slotKey', 'slotKind',
+          'slotLabel', 'signerName', 'signerRole', 'signerOrg', 'status',
+          'dataUrl', 'width', 'height', 'inkColor', 'signedAtIso', 'expiresAt',
+          'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'token', 'docKey', 'docTitle', 'slotKey', 'slotKind',
+          'slotLabel', 'signerName', 'signerRole', 'signerOrg', 'status',
+          'dataUrl', 'width', 'height', 'inkColor', 'signedAtIso', 'expiresAt',
+          'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidInviteTokenId(data.token) &&
+        isValidStr(data.docKey, 1, 80) &&
+        data.docKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidStr(data.docTitle, 0, 180) &&
+        isValidStr(data.slotKey, 1, 80) &&
+        data.slotKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.slotKind in ['attendee', 'approval', 'conformity'] &&
+        isValidStr(data.slotLabel, 0, 120) &&
+        isValidStr(data.signerName, 0, 120) &&
+        isValidStr(data.signerRole, 0, 120) &&
+        isValidStr(data.signerOrg, 0, 160) &&
+        data.status in ['pending', 'signed', 'revoked'] &&
+        isValidStr(data.dataUrl, 0, 260000) &&
+        isValidStr(data.signedAtIso, 0, 40) &&
+        (
+          (
+            data.status == 'signed' &&
+            data.dataUrl.size() >= 24 &&
+            data.dataUrl.matches('^data:image/(png|jpeg);base64,.*') &&
+            data.signedAtIso.size() >= 1
+          ) ||
+          (data.status == 'pending' && data.dataUrl == '' && data.signedAtIso == '') ||
+          (data.status == 'revoked' && data.dataUrl == '' && data.signedAtIso == '')
+        ) &&
+        isValidNonNegNum(data.width) && data.width <= 2000 &&
+        isValidNonNegNum(data.height) && data.height <= 2000 &&
+        isValidStr(data.inkColor, 0, 24) &&
+        data.expiresAt is timestamp &&
+        isValidId(data.createdByUid) &&
+        isValidStr(data.createdByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -2361,6 +2413,57 @@ service cloud.firestore {
           'signedAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
       allow delete: if isValidId(sigId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_signature_invites/{tokenId} {
+      // Capability-token lookup: only exact unguessable 160-bit hex token allowed without auth;
+      // list is strictly restricted to authorized workspace readers.
+      allow get: if isValidInviteTokenId(tokenId);
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidInviteTokenId(tokenId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmSignatureInvite(incoming()) &&
+        incoming().token == tokenId &&
+        incoming().status == 'pending' &&
+        incoming().dataUrl == '' &&
+        incoming().signedAtIso == '' &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().expiresAt > request.time &&
+        incoming().expiresAt <= request.time + duration.value(30, 'd');
+      allow update: if isValidInviteTokenId(tokenId) &&
+        isValidSgmSignatureInvite(incoming()) &&
+        incoming().token == existing().token &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().docKey == existing().docKey &&
+        incoming().slotKey == existing().slotKey &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdByName == existing().createdByName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().expiresAt == existing().expiresAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            // Single-use QR bearer submission (no Google sign-in required)
+            existing().status == 'pending' &&
+            request.time < existing().expiresAt &&
+            incoming().status == 'signed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'signerName', 'dataUrl', 'width', 'height',
+              'inkColor', 'signedAtIso', 'updatedAt'
+            ])
+          ) ||
+          (
+            // Authorized workspace writer may revoke or edit invite labels
+            isAuthorizedProcuraWriter() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'signerName', 'slotLabel', 'signerRole', 'signerOrg',
+              'dataUrl', 'signedAtIso', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidInviteTokenId(tokenId) && isAuthorizedProcuraWriter();
     }
   }
 }
