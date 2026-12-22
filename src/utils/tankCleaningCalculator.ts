@@ -478,7 +478,7 @@ export function createTankCleaningPreset(presetId: TankPresetId, todayYmd?: stri
     tankCode: meta.displayCode.replace(/\s+/g, ''),
     tankLabel: `Tanque ${meta.displayCode} · ${meta.planta}`,
     fuelType: meta.fuelType,
-    reviewers: 'Ing. Samuel · Ing. Miranda · Yrania',
+    reviewers: 'Ing. Samuel · Ing. John Miranda · Yrania',
     sheetDate: dateStr,
     notes: isT2301
       ? 'Consolidado de superficies internas limpiadas del Tanque T23-01 para fines de valuación, integrando piso, envolvente cilíndrica interna, 22 parales de soporte de techo y superficie cónica interna del techo.'

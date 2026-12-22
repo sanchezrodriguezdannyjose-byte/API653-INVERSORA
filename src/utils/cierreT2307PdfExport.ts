@@ -1028,13 +1028,12 @@ export function buildMinutaCierreT2307PdfDoc(
   });
   nextSectionNum += 1;
 
-  // CONTROL DE APROBACIÓN Y FIRMAS + FIRMA DE CONFORMIDAD
-  y = ensureSpace(doc, y, 43, ensureHeaderOnCurrentPage);
-  y = drawControlledSectionHeading(doc, y, `${nextSectionNum}. CONTROL DE APROBACIÓN Y FIRMAS`, MARGIN_X, USABLE_W);
-  y = drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignatureSlotsForPdf(minuta.signatures));
+  // FIRMA DE CONFORMIDAD (los participantes ya firman en la Sección 2)
+  y = ensureSpace(doc, y, 36, ensureHeaderOnCurrentPage);
+  y = drawControlledSectionHeading(doc, y, `${nextSectionNum}. FIRMA DE CONFORMIDAD`, MARGIN_X, USABLE_W);
   drawConformitySignatureBlockPdf(
     doc,
-    y + 3.5,
+    y + 1,
     minuta.conformitySignature ?? createDefaultConformitySignature(),
     ensureHeaderOnCurrentPage
   );

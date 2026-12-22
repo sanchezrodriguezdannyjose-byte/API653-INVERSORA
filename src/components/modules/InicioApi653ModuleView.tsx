@@ -1874,9 +1874,14 @@ export function InicioApi653ModuleView({
               </label>
 
               <div className="space-y-2.5">
-                <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
-                  Control de Aprobación y Firmas
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                    Firma de Conformidad
+                  </h4>
+                  <span className="text-[11px] font-semibold text-slate-500 print:hidden">
+                    Los participantes firman en la tabla superior
+                  </span>
+                </div>
                 <RemoteSignaturesBar
                   cloudActive={remoteSigs.cloudActive}
                   canWriteCloud={remoteSigs.canWriteCloud}
@@ -1890,22 +1895,94 @@ export function InicioApi653ModuleView({
                   }
                   onUploadLocalPending={() => void remoteSigs.syncBatchToCloud(localPendingSignatures)}
                 />
-                <ControlledSignatureStrip
-                  signatures={rec.signatures}
-                  remoteSyncedIds={remoteSyncedIds}
-                  onSignClick={(slot) => slot.id && openApprovalSignatureModal(slot.id)}
-                  onClearClick={(slot) => slot.id && handleQuickClearApproval(slot.id)}
-                  onShareClick={(slot) =>
-                    setShareTarget({
-                      docKey: inicioDocKey,
-                      docTitle: inicioDocTitle,
-                      slotKey: slot.id,
-                      slotLabel: slot.label,
-                      signerName: slot.name,
-                      tank: selectedTankId,
-                    })
-                  }
-                />
+                {(() => {
+                  const confSlot =
+                    rec.signatures.find((s) => /PDVSA/i.test(s.label)) ??
+                    rec.signatures[rec.signatures.length - 1];
+                  if (!confSlot) return null;
+                  const hasSig = Boolean(confSlot.signature?.dataUrl);
+                  return (
+                    <div className="rounded border border-slate-300 border-l-4 border-l-[#0F375F] bg-slate-50/80 p-3.5 text-xs">
+                      <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-12">
+                        <div className="space-y-1 sm:col-span-7">
+                          <div className="text-[10.5px] font-extrabold uppercase tracking-wide text-[#0F375F]">
+                            Firma de Conformidad — {confSlot.label}
+                          </div>
+                          <p className="font-bold text-slate-900">{confSlot.name}</p>
+                          <p className="text-[11px] text-slate-600">
+                            {confSlot.role} · {confSlot.organization}
+                          </p>
+                          {hasSig && confSlot.signature?.signedAt && (
+                            <p className="font-mono text-[9.5px] text-emerald-700 print:text-slate-500">
+                              Firmado conforme: {formatSignatureTimestamp(confSlot.signature.signedAt)}
+                            </p>
+                          )}
+                        </div>
+                        <div className="sm:col-span-5">
+                          <div className="flex flex-col items-center rounded border border-slate-300 bg-white px-3 py-2 text-center">
+                            <div className="flex h-16 w-full items-center justify-center">
+                              {hasSig && confSlot.signature ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openApprovalSignatureModal(confSlot.id)}
+                                  title="Ver o actualizar firma de conformidad"
+                                  className="flex h-full w-full cursor-pointer items-center justify-center rounded hover:bg-sky-50/70 print:pointer-events-none"
+                                >
+                                  <img
+                                    src={confSlot.signature.dataUrl}
+                                    alt={`Firma de conformidad de ${confSlot.name}`}
+                                    className="max-h-full max-w-[92%] object-contain mix-blend-multiply"
+                                  />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => openApprovalSignatureModal(confSlot.id)}
+                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-[#0F375F]/50 bg-sky-50/40 px-3 py-1.5 text-[11px] font-semibold text-[#0F375F] hover:border-[#0F375F] hover:bg-sky-50 print:hidden"
+                                >
+                                  <PenTool className="h-3.5 w-3.5" />
+                                  Firmar conformidad
+                                </button>
+                              )}
+                            </div>
+                            <div className="mt-1 flex w-full items-center justify-center gap-1.5 border-t border-slate-400 pt-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-700">
+                                Recibido / Aprobado Conforme
+                              </span>
+                              <button
+                                type="button"
+                                title="Enviar enlace / QR para firma de conformidad remota"
+                                onClick={() =>
+                                  setShareTarget({
+                                    docKey: inicioDocKey,
+                                    docTitle: inicioDocTitle,
+                                    slotKey: confSlot.id,
+                                    slotLabel: 'Firma de Conformidad',
+                                    signerName: confSlot.name,
+                                    tank: selectedTankId,
+                                  })
+                                }
+                                className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-sky-50 hover:text-[#0F375F] print:hidden"
+                              >
+                                <Share2 className="h-3 w-3" />
+                              </button>
+                              {hasSig && (
+                                <button
+                                  type="button"
+                                  title="Borrar firma de conformidad"
+                                  onClick={() => handleQuickClearApproval(confSlot.id)}
+                                  className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 print:hidden"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}

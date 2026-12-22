@@ -218,7 +218,7 @@ export function exportTankCleaningPdf({
   const prefixW = doc.getTextWidth(pdfSafeText(revPrefix));
   doc.setFont('helvetica', 'normal');
   doc.text(
-    pdfSafeText(input.reviewers || 'Ing. Samuel · Ing. Miranda · Yrania'),
+    pdfSafeText(input.reviewers || 'Ing. Samuel · Ing. John Miranda · Yrania'),
     margin + 3.8 + prefixW,
     cursorY + 4.7
   );
@@ -705,7 +705,7 @@ export function exportTankCleaningPdf({
   const signers = [
     { role: 'Ing. Residente / Elaboró', name: preparedBy || 'Ing. Danny Sánchez' },
     { role: 'Revisión Técnica', name: 'Ing. Samuel Gill' },
-    { role: 'Revisión Valuaciones', name: 'Ing. Miranda' },
+    { role: 'Revisión Valuaciones', name: 'Ing. John Miranda' },
     { role: 'Planificación y Control', name: INSTITUTIONAL_META.planificador || 'Ing. Yrania Blanco' },
   ];
   const sigGap = 4.5;

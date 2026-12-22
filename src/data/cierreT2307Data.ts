@@ -1039,7 +1039,7 @@ export const VIDEO_CHAPTERS: VideoChapter[] = [
     startSec: 23.7,
     endSec: 35.6,
     narrationEs:
-      'En el recorrido con el ingeniero Gustavo Fajardo y el ingeniero Miranda se verificó la altura inicial del drenaje de fondo, cercana a dos pulgadas y media desde el sumidero. Se trazó la línea guía y se retiró en frío un anillo de tres pulgadas y media, sin aplicar soldadura.',
+      'En el recorrido con el ingeniero Gustavo Fajardo y el ingeniero John Miranda se verificó la altura inicial del drenaje de fondo, cercana a dos pulgadas y media desde el sumidero. Se trazó la línea guía y se retiró en frío un anillo de tres pulgadas y media, sin aplicar soldadura.',
     keyTags: ['~2-1/2" → corte', 'Anillo ~3-1/2"', 'Sin soldadura'],
     sourceRef: 'FIG-01 · FIG-02 · FIG-03 · FIG-04',
   },
@@ -1299,7 +1299,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         },
         {
           id: 'att-3',
-          name: 'Ing. Miranda',
+          name: 'Ing. John Miranda',
           role: 'Ingeniero de Campo',
           organization: 'Inversora La Experta B.G., C.A.',
           attendance: 'Presencial',
@@ -1336,7 +1336,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         {
           id: 'sec-2',
           title: '2. Inspección conjunta y ajuste del drenaje de fondo Ø 6"',
-          body: 'Durante la inspección realizada junto al Ing. Gustavo Fajardo se revisó el estado integral del interior del Tanque T-23-07 —perímetro bajo el pontón del techo flotante, parches solapados API 653 con imprimante epóxico gris, patas de soporte sobre placas de desgaste, sumidero y limpieza general del fondo (FIG-16 a FIG-20)— así como la tubería vertical interna del drenaje de fondo (Ø 6" NPS) dentro del sumidero circular. La lectura inicial con cinta métrica registró aproximadamente 2-1/2" (63,5 mm) desde el fondo del sumidero hasta el extremo del tubo. Con el fin de cumplir el criterio normativo e hidráulico (h = 1·D, igual al calibre nominal de 6"), se acordó y ejecutó en conjunto con el Ing. Miranda y la cuadrilla mecánica de Inversora La Experta B.G., C.A. el corte en frío de un anillo excedente de aproximadamente 3-1/2" (88,9 mm) mediante disco abrasivo y cinta guía perimetral, sin aplicar soldadura sobre ningún componente a presión. La verificación final confirmó exactamente 6,00" (152,4 mm) desde el fondo del sumidero hasta el extremo del tubo.',
+          body: 'Durante la inspección realizada junto al Ing. Gustavo Fajardo se revisó el estado integral del interior del Tanque T-23-07 —perímetro bajo el pontón del techo flotante, parches solapados API 653 con imprimante epóxico gris, patas de soporte sobre placas de desgaste, sumidero y limpieza general del fondo (FIG-16 a FIG-20)— así como la tubería vertical interna del drenaje de fondo (Ø 6" NPS) dentro del sumidero circular. La lectura inicial con cinta métrica registró aproximadamente 2-1/2" (63,5 mm) desde el fondo del sumidero hasta el extremo del tubo. Con el fin de cumplir el criterio normativo e hidráulico (h = 1·D, igual al calibre nominal de 6"), se acordó y ejecutó en conjunto con el Ing. John Miranda y la cuadrilla mecánica de Inversora La Experta B.G., C.A. el corte en frío de un anillo excedente de aproximadamente 3-1/2" (88,9 mm) mediante disco abrasivo y cinta guía perimetral, sin aplicar soldadura sobre ningún componente a presión. La verificación final confirmó exactamente 6,00" (152,4 mm) desde el fondo del sumidero hasta el extremo del tubo.',
         },
         {
           id: 'sec-3',
@@ -1355,7 +1355,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
           code: 'AC-01',
           description:
             'Ajustar la tubería interna de drenaje de fondo Ø 6" a una altura libre de 6,00" (152,4 mm) desde el fondo del sumidero y retirar el anillo excedente.',
-          responsible: 'Ing. Miranda / Ing. Danny Sánchez',
+          responsible: 'Ing. John Miranda / Ing. Danny Sánchez',
           dueDate: '17/12/2026',
           status: 'Cumplido',
         },
@@ -1373,7 +1373,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
           code: 'AC-03',
           description:
             'Completar el cierre de Manholes N° 1 y N° 2 con empacaduras nuevas CNA y secuencia de apriete 30% / 60% / 100% cruzado más ronda circular correlativa.',
-          responsible: 'Ing. Miranda / Cuadrilla Mecánica',
+          responsible: 'Ing. John Miranda / Cuadrilla Mecánica',
           dueDate: '17/12/2026',
           status: 'Cumplido',
         },
@@ -1418,7 +1418,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         {
           id: 'sig-3',
           label: 'Revisado por:',
-          name: 'Ing. Miranda',
+          name: 'Ing. John Miranda',
           role: 'Ingeniero de Campo',
           organization: 'Inversora La Experta B.G., C.A.',
         },
@@ -1482,7 +1482,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
         criteria: 'Presencia de inspección PDVSA validando condiciones internas antes de cerrar',
         measurement: 'Ing. Gustavo Fajardo',
         status: 'Conforme',
-        notes: 'Inspección realizada en sitio junto al Ing. Danny Sánchez y el Ing. Miranda; documentada en FIG-16 a FIG-20.',
+        notes: 'Inspección realizada en sitio junto al Ing. Danny Sánchez y el Ing. John Miranda; documentada en FIG-16 a FIG-20.',
       },
       {
         id: 'chk-05',
@@ -1622,7 +1622,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
       afterReadingNote:
         'Lectura final en cinta métrica INGCO en vertical: exactamente 6,00" (152,4 mm) desde el fondo del sumidero hasta el extremo inferior cortado.',
       executiveSummary:
-        'Durante la inspección conjunta previa al cierre del Tanque T-23-07 el 17 de diciembre de 2026 en la Planta de Distribución Guatire, se verificó la altura libre entre el fondo del sumidero y el extremo inferior de la tubería interna de drenaje de fondo Ø 6" NPS. La medición inicial registró aproximadamente 2-1/2" (63,5 mm), valor reducido frente a la relación recomendada h = 1·D. Con autorización y verificación conjunta del Ing. Gustavo Fajardo (PDVSA), el Ing. Danny Sánchez y el Ing. Miranda, se ejecutó el corte mecánico en frío de un anillo excedente de ~3-1/2" (88,9 mm), dejando la holgura final exacta en 6,00" (152,4 mm). La intervención no requirió soldadura sobre componentes a presión y elevó el área de captación perimetral (cortina) de 1,67 veces a 4,00 veces el área transversal del tubo.',
+        'Durante la inspección conjunta previa al cierre del Tanque T-23-07 el 17 de diciembre de 2026 en la Planta de Distribución Guatire, se verificó la altura libre entre el fondo del sumidero y el extremo inferior de la tubería interna de drenaje de fondo Ø 6" NPS. La medición inicial registró aproximadamente 2-1/2" (63,5 mm), valor reducido frente a la relación recomendada h = 1·D. Con autorización y verificación conjunta del Ing. Gustavo Fajardo (PDVSA), el Ing. Danny Sánchez y el Ing. John Miranda, se ejecutó el corte mecánico en frío de un anillo excedente de ~3-1/2" (88,9 mm), dejando la holgura final exacta en 6,00" (152,4 mm). La intervención no requirió soldadura sobre componentes a presión y elevó el área de captación perimetral (cortina) de 1,67 veces a 4,00 veces el área transversal del tubo.',
       executionSteps: [
         'Apertura de permisos de trabajo, charla preventiva SIHO y verificación de atmósfera segura y EPP completo para ingreso al sumidero.',
         'Medición inicial con cinta métrica metálica INGCO y registro fotográfico (FIG-01 y FIG-02), confirmando ~2-1/2" (63,5 mm) desde el fondo del sumidero.',
@@ -1642,7 +1642,7 @@ export function createInitialCierreT2307State(): CierreT2307State {
       conclusions:
         'El ajuste de altura del drenaje de fondo Ø 6" del Tanque T-23-07 a 6,00" (152,4 mm) cumple satisfactoriamente el criterio hidráulico h = 1·D y las prácticas aplicables de API 650, API 653 y ASME B31.3. Se redujo la velocidad radial de entrada al 25% de la velocidad interna del tubo (un incremento de +140% en el área de captación respecto a la condición inicial), se preservó la integridad mecánica del tanque y se dejó completamente documentado el estado antes y después previo al cierre definitivo.',
       inspectorName: 'Ing. Gustavo Fajardo',
-      executorName: 'Ing. Miranda',
+      executorName: 'Ing. John Miranda',
       residentName: 'Ing. Danny Sánchez',
       managerName: 'Ing. Samuel Gill',
     },
@@ -1667,13 +1667,15 @@ function migrateLegacyCompanyName(text: string): string {
       'Inversora La Experta B.G., C.A.'
     )
     .replace(
-      /con el equipo del Ing\. Miranda/g,
-      'en conjunto con el Ing. Miranda y la cuadrilla mecánica de Inversora La Experta B.G., C.A.'
-    );
+      /con el equipo del Ing\. (?:John )?Miranda/g,
+      'en conjunto con el Ing. John Miranda y la cuadrilla mecánica de Inversora La Experta B.G., C.A.'
+    )
+    .replace(/\bIng\.\s+Miranda\b/gi, 'Ing. John Miranda')
+    .replace(/\bingeniero\s+Miranda\b/gi, 'ingeniero John Miranda');
 }
 
 function isMirandaEntry(id: string, name: string): boolean {
-  return id === 'att-3' || id === 'sig-3' || /Ing\.\s*Miranda/i.test(name);
+  return id === 'att-3' || id === 'sig-3' || /Ing\.\s*(?:John\s+)?Miranda/i.test(name);
 }
 
 function migrateMinutaToV3(rawMinuta: MinutaData, baseMinuta: MinutaData): MinutaData {
@@ -1692,10 +1694,11 @@ function migrateMinutaToV3(rawMinuta: MinutaData, baseMinuta: MinutaData): Minut
   const attendees = Array.isArray(merged.attendees)
     ? merged.attendees.map((att) => {
         const isMiranda = isMirandaEntry(att.id, att.name);
+        const nextName = isMiranda ? 'Ing. John Miranda' : migrateLegacyCompanyName(att.name);
         const nextOrg = isMiranda ? 'Inversora La Experta B.G., C.A.' : migrateLegacyCompanyName(att.organization);
         const nextRole =
           isMiranda && /Ingeniero\s+Ejecutor/i.test(att.role) ? 'Ingeniero de Campo' : migrateLegacyCompanyName(att.role);
-        return { ...att, role: nextRole, organization: nextOrg };
+        return { ...att, name: nextName, role: nextRole, organization: nextOrg };
       })
     : baseMinuta.attendees;
 
@@ -1708,10 +1711,11 @@ function migrateMinutaToV3(rawMinuta: MinutaData, baseMinuta: MinutaData): Minut
         else if (nextLabel === 'Visto Bueno / Gerencia') nextLabel = 'Aprobado por:';
         else if (nextLabel === 'Por PDVSA / Inspección') nextLabel = 'Por PDVSA / Inspección:';
 
+        const nextName = isMiranda ? 'Ing. John Miranda' : migrateLegacyCompanyName(sig.name);
         const nextOrg = isMiranda ? 'Inversora La Experta B.G., C.A.' : migrateLegacyCompanyName(sig.organization);
         const nextRole =
           isMiranda && /Ingeniero\s+Ejecutor/i.test(sig.role) ? 'Ingeniero de Campo' : migrateLegacyCompanyName(sig.role);
-        return { ...sig, label: nextLabel, role: nextRole, organization: nextOrg };
+        return { ...sig, name: nextName, label: nextLabel, role: nextRole, organization: nextOrg };
       })
     : baseMinuta.signatures;
 
@@ -1859,24 +1863,26 @@ export function loadCierreT2307State(): CierreT2307State {
       version: CIERRE_T2307_SCHEMA_VERSION,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : base.updatedAt,
       minuta: parsed.minuta
-        ? {
-            ...base.minuta,
-            ...parsed.minuta,
-            conformitySignature: parsed.minuta.conformitySignature
-              ? {
-                  ...createDefaultConformitySignature(),
-                  ...parsed.minuta.conformitySignature,
-                  id: CONFORMITY_SIGNATURE_ID,
-                }
-              : createDefaultConformitySignature(),
-          }
+        ? migrateMinutaToV3(parsed.minuta, base.minuta)
         : base.minuta,
       checklist:
         Array.isArray(parsed.checklist) && parsed.checklist.length === base.checklist.length
-          ? parsed.checklist
+          ? parsed.checklist.map((item) => ({
+              ...item,
+              notes: migrateLegacyCompanyName(item.notes),
+            }))
           : base.checklist,
       drainReport: parsed.drainReport
-        ? { ...base.drainReport, ...parsed.drainReport }
+        ? {
+            ...base.drainReport,
+            ...parsed.drainReport,
+            executorName: migrateLegacyCompanyName(
+              parsed.drainReport.executorName ?? base.drainReport.executorName
+            ),
+            executiveSummary: migrateLegacyCompanyName(
+              parsed.drainReport.executiveSummary ?? base.drainReport.executiveSummary
+            ),
+          }
         : base.drainReport,
       checklistPhotos: validUploadedPhotos,
     };

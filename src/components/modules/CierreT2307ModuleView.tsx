@@ -2312,14 +2312,16 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
           </div>
 
-          {/* 9. CONTROL DE APROBACIÓN Y FIRMAS */}
+          {/* 9. FIRMA DE CONFORMIDAD */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-1">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
-                9. CONTROL DE APROBACIÓN Y FIRMAS
+                9. FIRMA DE CONFORMIDAD
               </h4>
               <span className="text-[11px] font-semibold text-slate-500 print:hidden">
-                {approvalSignedCount}/{state.minuta.signatures.length} firmas registradas · Toque cada recuadro para firmar
+                {conformitySignature.signature?.dataUrl
+                  ? 'Conformidad firmada · Los participantes firman en la Sección 2'
+                  : 'Pendiente de firma · Los participantes firman en la Sección 2'}
               </span>
             </div>
             <RemoteSignaturesBar
@@ -2334,23 +2336,6 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 setShareTarget({ docKey: CIERRE_DOC_KEY, docTitle: CIERRE_DOC_TITLE })
               }
               onUploadLocalPending={() => void handleUploadLocalPending()}
-            />
-            <ControlledSignatureStrip
-              signatures={state.minuta.signatures}
-              remoteSyncedIds={remoteSyncedIds}
-              onSignClick={(slot, idx) =>
-                openApprovalSignature(slot, idx, 'Aprobación — Minuta de Cierre T-23-07')
-              }
-              onClearClick={handleQuickClearApproval}
-              onShareClick={(slot) =>
-                setShareTarget({
-                  docKey: CIERRE_DOC_KEY,
-                  docTitle: CIERRE_DOC_TITLE,
-                  slotKey: slot.id,
-                  slotLabel: slot.label,
-                  signerName: slot.name,
-                })
-              }
             />
             {renderConformitySignatureBlock('Firma de Conformidad — Minuta de Cierre T-23-07')}
           </div>

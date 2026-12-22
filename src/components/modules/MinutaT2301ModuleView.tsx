@@ -1420,11 +1420,16 @@ export function MinutaT2301ModuleView({
         </div>
       </section>
 
-      {/* 10. BLOQUE DE FIRMAS CONTROLADO */}
+      {/* 10. FIRMA DE CONFORMIDAD */}
       <section className="space-y-2.5">
-        <h2 className="border-b border-slate-400 pb-1 text-xs font-extrabold uppercase tracking-wide text-slate-900 sm:text-sm">
-          10. Control de Aprobación y Firmas
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-400 pb-1">
+          <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-900 sm:text-sm">
+            10. Firma de Conformidad
+          </h2>
+          <span className="text-[11px] font-semibold text-slate-500 print:hidden">
+            Los participantes firman en la Sección 2
+          </span>
+        </div>
         <RemoteSignaturesBar
           cloudActive={remoteSigs.cloudActive}
           canWriteCloud={remoteSigs.canWriteCloud}
@@ -1438,31 +1443,100 @@ export function MinutaT2301ModuleView({
           }
           onUploadLocalPending={() => void handleUploadLocalPending()}
         />
-        <ControlledSignatureStrip
-          signatures={approvalSlots}
-          remoteSyncedIds={remoteSyncedIds}
-          onSignClick={(slot) => handleOpenApprovalSig(slot)}
-          onShareClick={(slot) =>
-            setShareTarget({
-              docKey: MINUTA_DOC_KEY,
-              docTitle: MINUTA_DOC_TITLE,
-              slotKey: slot.id,
-              slotLabel: slot.label,
-              signerName: slot.name,
-            })
-          }
-          onClearClick={(slot) => {
-            const key = (slot.id || 'elaborado') as 'elaborado' | 'revisado' | 'pdvsa';
-            setState((prev) => {
-              const nextSigs = { ...prev.signatures };
-              delete nextSigs[key];
-              return { ...prev, signatures: nextSigs, updatedAtIso: new Date().toISOString() };
-            });
-            if (remoteSigs.canWriteCloud) {
-              void remoteSigs.removeSignatureFromCloud(key);
-            }
-          }}
-        />
+        {(() => {
+          const pdvsaSlot = approvalSlots.find((s) => s.id === 'pdvsa');
+          if (!pdvsaSlot) return null;
+          const hasSig = Boolean(pdvsaSlot.signature?.dataUrl);
+          return (
+            <div className="rounded border border-slate-300 border-l-4 border-l-[#0F375F] bg-slate-50/80 p-3.5 text-xs">
+              <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-12">
+                <div className="space-y-1 sm:col-span-7">
+                  <div className="text-[10.5px] font-extrabold uppercase tracking-wide text-[#0F375F]">
+                    Firma de Conformidad — {pdvsaSlot.label}
+                  </div>
+                  <p className="font-bold text-slate-900">{pdvsaSlot.name}</p>
+                  <p className="text-[11px] text-slate-600">
+                    {pdvsaSlot.role} · {pdvsaSlot.organization}
+                  </p>
+                  {hasSig && pdvsaSlot.signature?.signedAt && (
+                    <p className="font-mono text-[9.5px] text-emerald-700 print:text-slate-500">
+                      Firmado conforme: {formatSignatureTimestamp(pdvsaSlot.signature.signedAt)}
+                    </p>
+                  )}
+                </div>
+                <div className="sm:col-span-5">
+                  <div className="flex flex-col items-center rounded border border-slate-300 bg-white px-3 py-2 text-center">
+                    <div className="flex h-16 w-full items-center justify-center">
+                      {hasSig && pdvsaSlot.signature ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenApprovalSig(pdvsaSlot)}
+                          title="Ver o actualizar firma de conformidad"
+                          className="flex h-full w-full cursor-pointer items-center justify-center rounded hover:bg-sky-50/70 print:pointer-events-none"
+                        >
+                          <img
+                            src={pdvsaSlot.signature.dataUrl}
+                            alt={`Firma de conformidad de ${pdvsaSlot.name}`}
+                            className="max-h-full max-w-[92%] object-contain mix-blend-multiply"
+                          />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenApprovalSig(pdvsaSlot)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-[#0F375F]/50 bg-sky-50/40 px-3 py-1.5 text-[11px] font-semibold text-[#0F375F] hover:border-[#0F375F] hover:bg-sky-50 print:hidden"
+                        >
+                          <PenTool className="h-3.5 w-3.5" />
+                          Firmar conformidad
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1 flex w-full items-center justify-center gap-1.5 border-t border-slate-400 pt-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-700">
+                        Recibido / Aprobado Conforme
+                      </span>
+                      <button
+                        type="button"
+                        title="Enviar enlace / QR para firma de conformidad remota"
+                        onClick={() =>
+                          setShareTarget({
+                            docKey: MINUTA_DOC_KEY,
+                            docTitle: MINUTA_DOC_TITLE,
+                            slotKey: pdvsaSlot.id,
+                            slotLabel: 'Firma de Conformidad',
+                            signerName: pdvsaSlot.name,
+                          })
+                        }
+                        className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-sky-50 hover:text-[#0F375F] print:hidden"
+                      >
+                        <Share2 className="h-3 w-3" />
+                      </button>
+                      {hasSig && (
+                        <button
+                          type="button"
+                          title="Borrar firma de conformidad"
+                          onClick={() => {
+                            setState((prev) => {
+                              const nextSigs = { ...prev.signatures };
+                              delete nextSigs.pdvsa;
+                              return { ...prev, signatures: nextSigs, updatedAtIso: new Date().toISOString() };
+                            });
+                            if (remoteSigs.canWriteCloud) {
+                              void remoteSigs.removeSignatureFromCloud('pdvsa');
+                            }
+                          }}
+                          className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 print:hidden"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </section>
     </div>
   );

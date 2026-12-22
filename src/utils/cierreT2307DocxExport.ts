@@ -1990,9 +1990,7 @@ export async function buildMinutaCierreT2307DocxBlob(
   nextSec += 1;
 
   children.push(
-    makeSectionHeading(`${nextSec}. Control de Aprobación y Firmas`),
-    buildSignatureStrip(minuta.signatures),
-    new Paragraph({ spacing: { before: 90, after: 0 }, children: [] }),
+    makeSectionHeading(`${nextSec}. Firma de Conformidad`),
     buildConformitySignatureBox(minuta.conformitySignature ?? createDefaultConformitySignature())
   );
 

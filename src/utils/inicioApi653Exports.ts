@@ -375,14 +375,21 @@ export function buildInicioMinutaPdfDoc(rec: InicioTankRecord): jsPDF {
   y = getLastTableY(doc, y) + 6;
 
   y = ensureSpace(doc, y, 46, headerOpts, geom);
-  y = drawControlledSectionHeading(doc, y, '6. OBSERVACIONES Y CONTROL DE APROBACIÓN', MARGIN_X, USABLE_W);
+  y = drawControlledSectionHeading(doc, y, '6. OBSERVACIONES Y FIRMA DE CONFORMIDAD', MARGIN_X, USABLE_W);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(...SLATE_800);
   const remLines = doc.splitTextToSize(cleanControlledText(rec.minuta.generalRemarks), USABLE_W) as string[];
   doc.text(remLines, MARGIN_X, y + 3);
   y += remLines.length * 3.8 + 4;
-  drawControlledSignatureStrip(doc, y, MARGIN_X, USABLE_W, mapSignaturesForPdf(rec.signatures));
+  const confSigs = rec.signatures.filter((s) => /PDVSA/i.test(s.label));
+  drawControlledSignatureStrip(
+    doc,
+    y,
+    MARGIN_X,
+    USABLE_W,
+    mapSignaturesForPdf(confSigs.length > 0 ? confSigs : rec.signatures.slice(-1))
+  );
 
   stampControlledDocPaginationAndFooter(doc, {
     geom,
@@ -1044,8 +1051,13 @@ export async function buildInicioDocxBlob(
             ],
           })
       ),
-      sectionTitle('4. CONTROL DE APROBACIÓN Y FIRMAS'),
-      buildWordSignatureStrip(rec.signatures),
+      sectionTitle('4. FIRMA DE CONFORMIDAD'),
+      buildWordSignatureStrip(
+        (() => {
+          const pdvsaOnly = rec.signatures.filter((s) => /PDVSA/i.test(s.label));
+          return pdvsaOnly.length > 0 ? pdvsaOnly : rec.signatures.slice(-1);
+        })()
+      ),
     ]);
     return Packer.toBlob(doc);
   }

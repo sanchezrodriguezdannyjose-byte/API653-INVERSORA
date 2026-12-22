@@ -1008,16 +1008,25 @@ export function buildMinutaT2301PdfDoc(
       ) + 5;
   }
 
-  // BLOQUE DE FIRMAS CONTROLADO
+  // BLOQUE DE FIRMA DE CONFORMIDAD (los participantes ya firman en la Sección 2)
   y = ensureSpace(doc, y, 42, ensureHeaderOnCurrentPage);
   y = drawControlledSectionHeading(
     doc,
     y,
-    '10. CONTROL DE APROBACIÓN Y FIRMAS',
+    '10. FIRMA DE CONFORMIDAD',
     MARGIN_X_MM,
     USABLE_W_MM
   );
-  drawControlledSignatureStrip(doc, y, MARGIN_X_MM, USABLE_W_MM, buildControlledSignatureSlots(state));
+  const pdvsaOnly = buildControlledSignatureSlots(state).filter((s) =>
+    /PDVSA/i.test(s.label)
+  );
+  drawControlledSignatureStrip(
+    doc,
+    y,
+    MARGIN_X_MM,
+    USABLE_W_MM,
+    pdvsaOnly.length > 0 ? pdvsaOnly : buildControlledSignatureSlots(state).slice(-1)
+  );
 
   stampControlledDocPaginationAndFooter(doc, {
     geom,
@@ -1824,7 +1833,103 @@ export async function buildMinutaT2301DocxBlob(state: MinutaT2301State): Promise
     );
   }
 
-  children.push(makeDocxHeading('10. Control de Aprobación y Firmas'), signatureTable);
+  const conformityDocxTable = new Table({
+    width: { size: USABLE_W_TWIPS, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: [Math.floor(USABLE_W_TWIPS * 0.6), USABLE_W_TWIPS - Math.floor(USABLE_W_TWIPS * 0.6)],
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          makeCell({
+            widthDxa: Math.floor(USABLE_W_TWIPS * 0.6),
+            fillHex: 'F8FAFC',
+            margins: { top: 100, bottom: 100, left: 140, right: 120 },
+            children: [
+              new Paragraph({
+                spacing: { after: 30 },
+                children: [
+                  new TextRun({
+                    text: 'FIRMA DE CONFORMIDAD — POR PDVSA (CLIENTE)',
+                    font: FONT_FAMILY,
+                    size: 13,
+                    bold: true,
+                    color: COLOR_HEAD_SECONDARY,
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { after: 20 },
+                children: [
+                  new TextRun({
+                    text: state.pdvsaRepresentative,
+                    font: FONT_FAMILY,
+                    size: 16,
+                    bold: true,
+                    color: COLOR_SLATE_900,
+                  }),
+                ],
+              }),
+              new Paragraph({
+                spacing: { after: 0 },
+                children: [
+                  new TextRun({
+                    text: 'Inspector / Representante PDVSA · PDVSA — Planta Guatire',
+                    font: FONT_FAMILY,
+                    size: 13,
+                    color: COLOR_SLATE_700,
+                  }),
+                ],
+              }),
+            ],
+          }),
+          makeCell({
+            widthDxa: USABLE_W_TWIPS - Math.floor(USABLE_W_TWIPS * 0.6),
+            fillHex: 'FFFFFF',
+            margins: { top: 80, bottom: 80, left: 120, right: 120 },
+            children: [
+              ...(state.signatures.pdvsa?.dataUrl
+                ? [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { before: 20, after: 20 },
+                      children: [
+                        new ImageRun({
+                          type: 'png',
+                          data: dataUrlToUint8Array(state.signatures.pdvsa.dataUrl),
+                          transformation: fitDims(
+                            state.signatures.pdvsa.width || 320,
+                            state.signatures.pdvsa.height || 120,
+                            145,
+                            42
+                          ),
+                        }),
+                      ],
+                    }),
+                  ]
+                : [new Paragraph({ spacing: { before: 320, after: 0 }, children: [] })]),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                border: { top: { style: BorderStyle.SINGLE, size: 6, color: '64748B', space: 2 } },
+                spacing: { before: 30, after: 0 },
+                children: [
+                  new TextRun({
+                    text: 'RECIBIDO / APROBADO CONFORME',
+                    font: FONT_FAMILY,
+                    size: 12,
+                    bold: true,
+                    color: COLOR_SLATE_700,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+
+  children.push(makeDocxHeading('10. Firma de Conformidad'), conformityDocxTable);
 
   const doc = new Document({
     creator: INSTITUTIONAL_META.empresa.toUpperCase(),
