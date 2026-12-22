@@ -456,6 +456,11 @@ const InicioApi653ModuleView = lazy(() =>
     default: m.InicioApi653ModuleView,
   }))
 );
+const CalibracionTanquesModuleView = lazy(() =>
+  import('./components/modules/CalibracionTanquesModuleView').then((m) => ({
+    default: m.CalibracionTanquesModuleView,
+  }))
+);
 const TpmAuditModuleView = lazy(() =>
   import('./components/modules/TpmAuditModuleView').then((m) => ({
     default: m.TpmAuditModuleView,
@@ -534,6 +539,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'cierre_t2307',
   'minuta_t2301',
   'inicio_api653',
+  'calibracion_tanques',
   'auditoria_tpm',
   'brochure_corporativo',
 ]);
@@ -723,6 +729,8 @@ function AppWorkspace() {
       setActiveModule('minuta_t2301');
     } else if (link.docKey.startsWith('inicio_api653')) {
       setActiveModule('inicio_api653');
+    } else if (link.docKey.startsWith('calibracion_')) {
+      setActiveModule('calibracion_tanques');
     } else if (link.docKey === 'consolidated_traceability') {
       setActiveModule('historial_correctivo');
     }
@@ -2857,6 +2865,17 @@ function AppWorkspace() {
         'Actividades iniciales de mantenimiento preventivo API Std 653 (ceñidas estrictamente al Contrato 4600141942 · GTEC-IM-ET-2023-009 Rev. 4) para los 8 tanques disponibles',
     },
     {
+      id: 'calibracion_tanques',
+      group: 'ingenieria',
+      title: 'Calibración de Tanques',
+      subtitle: 'FO-CT-03(S) · ISO 7507 · Aforo',
+      meta: 'T-23-07 · 9 Hojas · PDF/Word/XLSX',
+      icon: <Calculator className="h-7 w-7" />,
+      windowIcon: <Calculator className="h-5 w-5" />,
+      windowSubtitle:
+        'Calibración metrológica de tanques cilíndricos verticales (FO-CT-03(S) Ed. 02 Rev. 2 · ISO 7507-1/2/3 / API 2A-2C): datos reales T-23-07, 4 estaciones ópticas, accesorios, tabla de aforo y firmas digitales',
+    },
+    {
       id: 'auditoria_tpm',
       group: 'ingenieria',
       title: 'Auditoría TPM · 7 Pruebas',
@@ -4243,6 +4262,10 @@ function AppWorkspace() {
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             onOpenCierreT2307={() => setActiveModule('cierre_t2307')}
           />
+        )}
+
+        {activeModule === 'calibracion_tanques' && (
+          <CalibracionTanquesModuleView onPopupOpenChange={setInnerPopupOpen} />
         )}
 
         {activeModule === 'brochure_corporativo' && (
