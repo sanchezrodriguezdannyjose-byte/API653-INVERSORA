@@ -152,8 +152,17 @@ export function ControlledSignatureStrip({
   onShareClick?: (slot: ControlledSignatureItem, index: number) => void;
   remoteSyncedIds?: Record<string, boolean>;
 }) {
+  const colClass =
+    signatures.length === 1
+      ? 'grid-cols-1'
+      : signatures.length === 2
+        ? 'grid-cols-1 divide-y sm:grid-cols-2 sm:divide-x sm:divide-y-0 print:grid-cols-2 print:divide-x print:divide-y-0'
+        : signatures.length === 3
+          ? 'grid-cols-1 divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0 print:grid-cols-3 print:divide-x print:divide-y-0'
+          : 'grid-cols-1 divide-y sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0 print:grid-cols-4 print:divide-x print:divide-y-0';
+
   return (
-    <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50/70 text-center text-xs sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0 print:grid-cols-4 print:divide-x print:divide-y-0 print:rounded-none">
+    <div className={`grid divide-slate-300 overflow-hidden rounded border border-slate-300 bg-slate-50/70 text-center text-xs print:rounded-none ${colClass}`}>
       {signatures.map((sig, idx) => {
         const hasSig = Boolean(sig.signature?.dataUrl);
         const isCloudSynced = Boolean(sig.id && remoteSyncedIds?.[sig.id]);

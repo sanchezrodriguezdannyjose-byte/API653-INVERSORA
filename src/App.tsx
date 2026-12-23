@@ -18,6 +18,7 @@ import {
   Cpu,
   Database,
   FileText,
+  Flame,
   FolderOpen,
   Gauge,
   GitCompare,
@@ -459,6 +460,16 @@ const MinutaT2301ModuleView = lazy(() =>
     default: m.MinutaT2301ModuleView,
   }))
 );
+const ComunicadoParalizacionModuleView = lazy(() =>
+  import('./components/modules/ComunicadoParalizacionModuleView').then((m) => ({
+    default: m.ComunicadoParalizacionModuleView,
+  }))
+);
+const FirePipingT2301ModuleView = lazy(() =>
+  import('./components/modules/FirePipingT2301ModuleView').then((m) => ({
+    default: m.FirePipingT2301ModuleView,
+  }))
+);
 const InicioApi653ModuleView = lazy(() =>
   import('./components/modules/InicioApi653ModuleView').then((m) => ({
     default: m.InicioApi653ModuleView,
@@ -551,6 +562,8 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'tornilleria_torque',
   'cierre_t2307',
   'minuta_t2301',
+  'comunicado_paralizacion',
+  'red_contraincendios_t2301',
   'inicio_api653',
   'calibracion_tanques',
   'valuaciones_t2301',
@@ -759,6 +772,8 @@ function AppWorkspace() {
       setActiveModule('cierre_t2307');
     } else if (link.docKey === 'minuta_t2301') {
       setActiveModule('minuta_t2301');
+    } else if (link.docKey === 'comunicado_paralizacion') {
+      setActiveModule('comunicado_paralizacion');
     } else if (link.docKey.startsWith('inicio_api653')) {
       setActiveModule('inicio_api653');
     } else if (link.docKey.startsWith('calibracion_')) {
@@ -2888,6 +2903,28 @@ function AppWorkspace() {
         'Minuta Técnica del Tanque T-23-01: brechas contractuales, 6.10.8, UT, 6.11–6.16, esquema prueba de espuma Ø 4" (6.17.1), numeración múltiple 6.18 y solicitud a Gerencia Técnica',
     },
     {
+      id: 'comunicado_paralizacion',
+      group: 'ingenieria',
+      title: 'Comunicado Paralización Provisional',
+      subtitle: 'Ing. Miguel Freites · ≤ 20 días',
+      meta: 'Formato PDVSA · Anexos T23-07 · PDF/Word',
+      icon: <FileText className="h-7 w-7" />,
+      windowIcon: <FileText className="h-5 w-5" />,
+      windowSubtitle:
+        'Comunicado oficial dirigido al Ing. Miguel Freites: Paralización Provisional (≤ 20 días), solicitud del formato oficial PDVSA y entrega de informes de calibración y tablas de capacidad certificadas del Tanque T23-07',
+    },
+    {
+      id: 'red_contraincendios_t2301',
+      group: 'ingenieria',
+      title: 'Contraincendios T23-01 (3D / 2D)',
+      subtitle: 'Modelo 3D Táctil · Planos 2D · BOM',
+      meta: '4 Láminas PDF · 6 Fotos',
+      icon: <Flame className="h-7 w-7" />,
+      windowIcon: <Flame className="h-5 w-5" />,
+      windowSubtitle:
+        'Sistema de tubería contraincendios del Tanque T-23-01 basado en 6 fotos de campo: modelo 3D realista interactivo, 4 planos técnicos 2D exportables a PDF, BOM completo y diagnóstico visual',
+    },
+    {
       id: 'inicio_api653',
       group: 'ingenieria',
       title: 'Inicio Mantto. API 653 (8 Tanques)',
@@ -4302,6 +4339,15 @@ function AppWorkspace() {
             onPopupOpenChange={setInnerPopupOpen}
           />
         )}
+
+        {activeModule === 'comunicado_paralizacion' && (
+          <ComunicadoParalizacionModuleView
+            activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
+            onPopupOpenChange={setInnerPopupOpen}
+          />
+        )}
+
+        {activeModule === 'red_contraincendios_t2301' && <FirePipingT2301ModuleView />}
 
         {activeModule === 'inicio_api653' && (
           <InicioApi653ModuleView

@@ -690,6 +690,8 @@ export function doesOrderBelongToModuleScope(
     case 'tornilleria_torque':
     case 'cierre_t2307':
     case 'minuta_t2301':
+    case 'comunicado_paralizacion':
+    case 'red_contraincendios_t2301':
     case 'inicio_api653':
     case 'calibracion_tanques':
     case 'valuaciones_t2301':
