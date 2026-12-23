@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Cloud,
   CloudOff,
+  Download,
   Loader2,
   LogIn,
+  MessageCircle,
   QrCode,
   RefreshCw,
   ShieldCheck,
@@ -40,6 +42,171 @@ interface RemoteSignShareModalProps {
   onClose: () => void;
 }
 
+function sanitizeFileName(value: string): string {
+  return (
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .toLowerCase()
+      .slice(0, 40) || 'documento'
+  );
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let current = words[0];
+
+  for (let i = 1; i < words.length; i++) {
+    const candidate = `${current} ${words[i]}`;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = words[i];
+      if (lines.length === maxLines - 1) break;
+    }
+  }
+  lines.push(current);
+
+  if (lines.length === maxLines) {
+    const consumedWords = lines.join(' ').split(/\s+/).length;
+    if (consumedWords < words.length) {
+      let last = lines[maxLines - 1];
+      while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+        last = last.slice(0, -1);
+      }
+      lines[maxLines - 1] = `${last.trimEnd()}…`;
+    }
+  }
+  return lines;
+}
+
+async function buildQrShareCardBlob(
+  qrPayloadUrl: string,
+  target: RemoteSignShareTarget
+): Promise<Blob> {
+  const qrCanvas = document.createElement('canvas');
+  await QRCode.toCanvas(qrCanvas, qrPayloadUrl, {
+    width: 520,
+    margin: 2,
+    color: { dark: '#0F375F', light: '#FFFFFF' },
+  });
+
+  const width = 760;
+  const height = 980;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas no disponible');
+
+  // Background
+  ctx.fillStyle = '#F1F5F9';
+  ctx.fillRect(0, 0, width, height);
+
+  // Card
+  const pad = 40;
+  const cardW = width - pad * 2;
+  const cardH = height - pad * 2;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.roundRect(pad, pad, cardW, cardH, 28);
+  ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(pad, pad, cardW, cardH, 28);
+  ctx.clip();
+
+  // Header band
+  ctx.fillStyle = '#0F375F';
+  ctx.fillRect(pad, pad, cardW, 186);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#BAE6FD';
+  ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
+  ctx.fillText('FIRMA DIGITAL VÍA QR', width / 2, pad + 52);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+  const heading = target.signerName
+    ? `Para: ${target.signerName}`
+    : 'Firmar documento';
+  const headingLines = wrapCanvasText(ctx, heading, cardW - 72, 1);
+  ctx.fillText(headingLines[0] || 'Firmar documento', width / 2, pad + 104);
+
+  ctx.fillStyle = '#E0F2FE';
+  ctx.font = '22px system-ui, -apple-system, sans-serif';
+  const subtitle = target.slotLabel
+    ? `${target.docTitle} · ${target.slotLabel}`
+    : target.docTitle;
+  const subtitleLines = wrapCanvasText(ctx, subtitle, cardW - 72, 1);
+  ctx.fillText(subtitleLines[0] || '', width / 2, pad + 148);
+
+  // QR Frame
+  const qrBoxSize = 540;
+  const qrBoxX = (width - qrBoxSize) / 2;
+  const qrBoxY = pad + 224;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 24);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.drawImage(qrCanvas, qrBoxX + 10, qrBoxY + 10, qrBoxSize - 20, qrBoxSize - 20);
+
+  // Footer instructions (no URL anywhere)
+  ctx.fillStyle = '#0F172A';
+  ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
+  ctx.fillText(
+    'Escanea este código QR para firmar al instante',
+    width / 2,
+    qrBoxY + qrBoxSize + 54
+  );
+
+  ctx.fillStyle = '#475569';
+  ctx.font = '20px system-ui, -apple-system, sans-serif';
+  ctx.fillText(
+    'No requiere iniciar sesión · Uso único (14 días)',
+    width / 2,
+    qrBoxY + qrBoxSize + 92
+  );
+
+  ctx.restore();
+
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('No se pudo generar la imagen QR'));
+      },
+      'image/png'
+    );
+  });
+}
+
+function triggerBlobDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalProps) {
   const { authBusy, canWriteOnline, actor, signInWithGoogle } = useProcuraCloud();
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -47,6 +214,8 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const [sharingQr, setSharingQr] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const canGenerateInstantQr = canWriteOnline && Boolean(actor);
 
@@ -55,6 +224,7 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
     setInviteLoading(true);
     setInviteError(null);
     setInvite(null);
+    setShareFeedback(null);
     try {
       const created = await createSignatureInvite(
         {
@@ -86,6 +256,7 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
       setInvite(null);
       setInviteError(null);
       setQrDataUrl(null);
+      setShareFeedback(null);
       return;
     }
     if (canGenerateInstantQr) {
@@ -155,10 +326,89 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
   const handleRevoke = async () => {
     if (!invite?.token) return;
     setRevoking(true);
+    setShareFeedback(null);
     try {
       await revokeSignatureInvite(invite.token);
     } finally {
       setRevoking(false);
+    }
+  };
+
+  const qrFileName = `qr-firma-${sanitizeFileName(target.signerName || target.slotLabel || target.docTitle)}.png`;
+
+  const handleDownloadQrImage = async () => {
+    if (!qrPayloadUrl || isRevoked) return;
+    setSharingQr(true);
+    setShareFeedback(null);
+    try {
+      const blob = await buildQrShareCardBlob(qrPayloadUrl, target);
+      triggerBlobDownload(blob, qrFileName);
+      setShareFeedback('Imagen QR descargada. Ya puedes enviarla por WhatsApp.');
+    } catch {
+      setShareFeedback('No se pudo preparar la imagen QR. Intenta nuevamente.');
+    } finally {
+      setSharingQr(false);
+    }
+  };
+
+  const handleShareQrWhatsApp = async () => {
+    if (!qrPayloadUrl || isRevoked) return;
+    setSharingQr(true);
+    setShareFeedback(null);
+    try {
+      const blob = await buildQrShareCardBlob(qrPayloadUrl, target);
+      const file = new File([blob], qrFileName, { type: 'image/png' });
+      const caption = target.signerName
+        ? `Escanea este código QR para firmar ${target.docTitle} (${target.signerName}).`
+        : `Escanea este código QR para firmar ${target.docTitle}.`;
+
+      const nav = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean;
+      };
+
+      if (
+        typeof nav.share === 'function' &&
+        (typeof nav.canShare !== 'function' || nav.canShare({ files: [file] }))
+      ) {
+        try {
+          await nav.share({
+            files: [file],
+            title: 'Código QR para firma digital',
+            text: caption,
+          });
+          setShareFeedback('Imagen QR lista para enviar por WhatsApp.');
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return;
+          }
+          // Fall through to clipboard + download if share sheet is blocked (e.g. desktop / iframe)
+        }
+      }
+
+      let copiedToClipboard = false;
+      if (
+        typeof navigator.clipboard?.write === 'function' &&
+        typeof ClipboardItem !== 'undefined'
+      ) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          copiedToClipboard = true;
+        } catch {
+          copiedToClipboard = false;
+        }
+      }
+
+      triggerBlobDownload(blob, qrFileName);
+      setShareFeedback(
+        copiedToClipboard
+          ? 'Imagen QR copiada y descargada. Pégala (Ctrl+V) o adjúntala en WhatsApp.'
+          : 'Imagen QR descargada. Adjúntala directamente en WhatsApp para que puedan escanearla.'
+      );
+    } catch {
+      setShareFeedback('No se pudo generar la imagen QR. Intenta nuevamente.');
+    } finally {
+      setSharingQr(false);
     }
   };
 
@@ -270,6 +520,42 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
                 Escanea este código QR con la cámara del celular para firmar al instante. La firma llegará{' '}
                 <strong className="text-slate-900">de inmediato</strong> al documento.
               </p>
+
+              {canGenerateInstantQr && qrDataUrl && !isRevoked && !inviteLoading && (
+                <div className="w-full space-y-2">
+                  <div className="flex w-full items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={sharingQr}
+                      onClick={() => void handleShareQrWhatsApp()}
+                      className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#1FB859] disabled:opacity-60"
+                    >
+                      {sharingQr ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <MessageCircle className="h-4 w-4" />
+                      )}
+                      Enviar QR por WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sharingQr}
+                      onClick={() => void handleDownloadQrImage()}
+                      title="Descargar imagen QR"
+                      aria-label="Descargar imagen QR"
+                      className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60"
+                    >
+                      <Download className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {shareFeedback && (
+                    <p className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-900">
+                      {shareFeedback}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {canGenerateInstantQr ? (
                 <div className="w-full space-y-2">

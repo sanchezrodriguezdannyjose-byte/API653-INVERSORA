@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
-import { Check, Eraser, PenTool, RotateCcw, Trash2, X } from 'lucide-react';
+import type { ChangeEvent, DragEvent, PointerEvent as ReactPointerEvent } from 'react';
+import {
+  Check,
+  Eraser,
+  ImagePlus,
+  Loader2,
+  PenTool,
+  RotateCcw,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { DigitalSignatureRecord, formatSignatureTimestamp } from '../data/cierreT2307Data';
+import { processSignatureImageFile } from '../utils/signatureImageImport';
 
 export interface SignatureModalTarget {
   kind: 'attendee' | 'approval';
@@ -169,12 +180,22 @@ export function SignaturePadModal({
   const strokesRef = useRef<Stroke[]>([]);
   const canvasSizeRef = useRef({ width: 640, height: 220 });
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadedFileRef = useRef<File | null>(null);
+
   const [inkColor, setInkColor] = useState<string>(INK_COLORS[0].hex);
   const [penWidth, setPenWidth] = useState<number>(PEN_WIDTHS[1].value);
   const [strokeCount, setStrokeCount] = useState(0);
   const [isDrawing, setIsDrawing] = useState(false);
   const [syncMatching, setSyncMatching] = useState(true);
   const [editingExisting, setEditingExisting] = useState(false);
+  const [mode, setMode] = useState<'draw' | 'image'>('draw');
+  const [removeWhiteBg, setRemoveWhiteBg] = useState(true);
+  const [uploadedRecord, setUploadedRecord] = useState<DigitalSignatureRecord | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState('');
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -200,16 +221,24 @@ export function SignaturePadModal({
     if (!target) return;
     strokesRef.current = [];
     activeStrokeRef.current = null;
+    uploadedFileRef.current = null;
     setStrokeCount(0);
     setIsDrawing(false);
     setInkColor(target.existing?.inkColor || INK_COLORS[0].hex);
     setSyncMatching(target.matchingCount > 0);
     setEditingExisting(!target.existing);
+    setMode('draw');
+    setRemoveWhiteBg(true);
+    setUploadedRecord(null);
+    setUploadedFileName('');
+    setUploadBusy(false);
+    setUploadError(null);
+    setIsDraggingFile(false);
   }, [target]);
 
   // Keep canvas HiDPI & responsive to modal width changes
   useEffect(() => {
-    if (!target || !editingExisting) return;
+    if (!target || !editingExisting || mode !== 'draw') return;
     const el = containerRef.current;
     const canvas = canvasRef.current;
     if (!el || !canvas) return;
@@ -241,7 +270,7 @@ export function SignaturePadModal({
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [target, editingExisting, redrawCanvas]);
+  }, [target, editingExisting, mode, redrawCanvas]);
 
   // Close with Escape
   useEffect(() => {
@@ -341,7 +370,67 @@ export function SignaturePadModal({
     redrawCanvas();
   };
 
+  const processUploadedFile = useCallback(
+    async (file: File, stripWhite: boolean) => {
+      setUploadBusy(true);
+      setUploadError(null);
+      try {
+        const result = await processSignatureImageFile(file, {
+          removeWhiteBackground: stripWhite,
+          inkColorLabel: inkColor,
+        });
+        uploadedFileRef.current = file;
+        setUploadedRecord(result.record);
+        setUploadedFileName(result.fileName);
+      } catch (err) {
+        setUploadedRecord(null);
+        setUploadError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo cargar la imagen de firma.'
+        );
+      } finally {
+        setUploadBusy(false);
+      }
+    },
+    [inkColor]
+  );
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    void processUploadedFile(file, removeWhiteBg);
+  };
+
+  const handleDropFile = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    void processUploadedFile(file, removeWhiteBg);
+  };
+
+  const handleToggleWhiteBg = (checked: boolean) => {
+    setRemoveWhiteBg(checked);
+    if (uploadedFileRef.current) {
+      void processUploadedFile(uploadedFileRef.current, checked);
+    }
+  };
+
+  const handleClearUploaded = () => {
+    uploadedFileRef.current = null;
+    setUploadedRecord(null);
+    setUploadedFileName('');
+    setUploadError(null);
+  };
+
   const handleConfirm = () => {
+    if (mode === 'image') {
+      if (!uploadedRecord) return;
+      onSave({ ...uploadedRecord, signedAt: new Date().toISOString() }, syncMatching);
+      return;
+    }
     if (strokesRef.current.length === 0) return;
     const record = exportTrimmedSignaturePng(strokesRef.current, inkColor);
     if (!record) return;
@@ -351,6 +440,7 @@ export function SignaturePadModal({
   if (!target) return null;
 
   const hasNewInk = strokeCount > 0;
+  const canConfirm = mode === 'image' ? Boolean(uploadedRecord) && !uploadBusy : hasNewInk;
   const showingExistingPreview = Boolean(target.existing) && !editingExisting;
 
   return (
@@ -409,14 +499,30 @@ export function SignaturePadModal({
                 </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setEditingExisting(true)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F375F] bg-white px-3.5 py-2 font-semibold text-[#0F375F] hover:bg-sky-50"
-                >
-                  <PenTool className="h-3.5 w-3.5" />
-                  Volver a firmar
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('draw');
+                      setEditingExisting(true);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#0F375F] bg-white px-3.5 py-2 font-semibold text-[#0F375F] hover:bg-sky-50"
+                  >
+                    <PenTool className="h-3.5 w-3.5" />
+                    Volver a firmar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('image');
+                      setEditingExisting(true);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    Reemplazar con imagen
+                  </button>
+                </div>
                 {onClear && (
                   <button
                     type="button"
@@ -431,8 +537,38 @@ export function SignaturePadModal({
             </div>
           ) : (
             <>
-              {/* Pen toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              {/* Mode switcher: Draw or Upload Image */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-200 bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setMode('draw')}
+                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-bold transition-colors ${
+                    mode === 'draw'
+                      ? 'bg-white text-[#0F375F] shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  Dibujar firma
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('image')}
+                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-bold transition-colors ${
+                    mode === 'image'
+                      ? 'bg-white text-[#0F375F] shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Subir imagen
+                </button>
+              </div>
+
+              {mode === 'draw' ? (
+                <>
+                  {/* Pen toolbar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[11px] font-semibold text-slate-600">Tinta:</span>
@@ -559,6 +695,127 @@ export function SignaturePadModal({
                   La firma se guarda como imagen PNG transparente y se integra automáticamente en pantalla, impresión, PDF y Word. Cuando estás conectado con Google, también se sincroniza en tiempo real con todos los firmantes en cualquier dispositivo.
                 </p>
               </div>
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/*"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDraggingFile(true);
+                    }}
+                    onDragLeave={() => setIsDraggingFile(false)}
+                    onDrop={handleDropFile}
+                    className={`relative flex min-h-[220px] flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${
+                      isDraggingFile
+                        ? 'border-[#0F375F] bg-sky-50'
+                        : uploadedRecord
+                          ? 'border-emerald-300 bg-[#FCFDFE]'
+                          : 'border-slate-300 bg-[#FCFDFE]'
+                    }`}
+                  >
+                    {uploadBusy ? (
+                      <div className="flex flex-col items-center gap-2 text-slate-600">
+                        <Loader2 className="h-7 w-7 animate-spin text-[#0F375F]" />
+                        <span className="text-xs font-semibold">Procesando imagen de firma...</span>
+                      </div>
+                    ) : uploadedRecord ? (
+                      <div className="flex w-full flex-col items-center gap-3">
+                        <div
+                          className="flex h-32 w-full max-w-md items-center justify-center rounded-lg border border-slate-200 px-4 py-2"
+                          style={{
+                            backgroundImage:
+                              'linear-gradient(45deg, #f1f5f9 25%, transparent 25%), linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f1f5f9 75%), linear-gradient(-45deg, transparent 75%, #f1f5f9 75%)',
+                            backgroundSize: '14px 14px',
+                            backgroundPosition: '0 0, 0 7px, 7px -7px, -7px 0px',
+                          }}
+                        >
+                          <img
+                            src={uploadedRecord.dataUrl}
+                            alt={`Vista previa de firma de ${target.name || target.label}`}
+                            className="max-h-28 max-w-full object-contain mix-blend-multiply"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            Cambiar imagen
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleClearUploaded}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Quitar
+                          </button>
+                        </div>
+                        {uploadedFileName && (
+                          <p className="max-w-full truncate text-[11px] text-slate-500">
+                            Archivo: <span className="font-medium text-slate-700">{uploadedFileName}</span>
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-2.5">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-[#0F375F]">
+                          <ImagePlus className="h-6 w-6" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-sm font-bold text-slate-800">
+                            Inserta tu firma desde una imagen
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            Acepta PNG, JPG o WebP (arrastra el archivo aquí o selecciónalo).
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F375F] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B2947]"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Seleccionar imagen
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={removeWhiteBg}
+                      onChange={(e) => handleToggleWhiteBg(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 accent-[#0F375F]"
+                    />
+                    <span>
+                      <strong className="font-semibold text-slate-900">Quitar fondo blanco automáticamente</strong>{' '}
+                      <span className="text-slate-500">(recomendado para fotos en papel o JPG).</span>
+                    </span>
+                  </label>
+
+                  {uploadError && (
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                      {uploadError}
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-slate-500">
+                    La imagen se recorta y optimiza automáticamente para verse nítida en pantalla, impresión, PDF y Word.
+                  </p>
+                </div>
+              )}
             </>
           )}
 
@@ -605,7 +862,7 @@ export function SignaturePadModal({
           ) : (
             <button
               type="button"
-              disabled={!hasNewInk}
+              disabled={!canConfirm}
               onClick={handleConfirm}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F375F] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B2947] disabled:cursor-not-allowed disabled:opacity-45"
             >

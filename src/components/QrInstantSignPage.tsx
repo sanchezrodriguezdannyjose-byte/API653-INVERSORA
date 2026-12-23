@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
   Eraser,
+  ImagePlus,
   Loader2,
   PenTool,
   RotateCcw,
   Send,
   ShieldCheck,
+  Trash2,
+  Upload,
 } from 'lucide-react';
 import {
   DigitalSignatureRecord,
@@ -21,6 +24,7 @@ import {
   isInviteExpired,
   submitSignatureForInvite,
 } from '../utils/remoteSignatureSync';
+import { processSignatureImageFile } from '../utils/signatureImageImport';
 
 interface StrokePoint {
   x: number;
@@ -164,6 +168,9 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
   const strokesRef = useRef<Stroke[]>([]);
   const canvasSizeRef = useRef({ width: 320, height: 220 });
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadedFileRef = useRef<File | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [invite, setInvite] = useState<SignatureInviteDocRecord | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -171,6 +178,11 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
   const [inkColor, setInkColor] = useState<string>(INK_COLORS[0].hex);
   const [strokeCount, setStrokeCount] = useState(0);
   const [isDrawing, setIsDrawing] = useState(false);
+  const [mode, setMode] = useState<'draw' | 'image'>('draw');
+  const [removeWhiteBg, setRemoveWhiteBg] = useState(true);
+  const [uploadedRecord, setUploadedRecord] = useState<DigitalSignatureRecord | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState('');
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedRecord, setSubmittedRecord] = useState<DigitalSignatureRecord | null>(null);
@@ -230,7 +242,7 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
     !submittedRecord;
 
   useEffect(() => {
-    if (!canSign) return;
+    if (!canSign || mode !== 'draw') return;
     const el = containerRef.current;
     const canvas = canvasRef.current;
     if (!el || !canvas) return;
@@ -259,7 +271,7 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [canSign, redrawCanvas]);
+  }, [canSign, mode, redrawCanvas]);
 
   const getPointerPoint = (e: ReactPointerEvent<HTMLCanvasElement>): StrokePoint => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -330,15 +342,70 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
     redrawCanvas();
   };
 
+  const processUploadedFile = useCallback(
+    async (file: File, stripWhite: boolean) => {
+      setUploadBusy(true);
+      setSubmitError(null);
+      try {
+        const result = await processSignatureImageFile(file, {
+          removeWhiteBackground: stripWhite,
+          inkColorLabel: inkColor,
+        });
+        uploadedFileRef.current = file;
+        setUploadedRecord(result.record);
+        setUploadedFileName(result.fileName);
+      } catch (err) {
+        setUploadedRecord(null);
+        setSubmitError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo cargar la imagen de firma.'
+        );
+      } finally {
+        setUploadBusy(false);
+      }
+    },
+    [inkColor]
+  );
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    void processUploadedFile(file, removeWhiteBg);
+  };
+
+  const handleToggleWhiteBg = (checked: boolean) => {
+    setRemoveWhiteBg(checked);
+    if (uploadedFileRef.current) {
+      void processUploadedFile(uploadedFileRef.current, checked);
+    }
+  };
+
+  const handleClearUploaded = () => {
+    uploadedFileRef.current = null;
+    setUploadedRecord(null);
+    setUploadedFileName('');
+    setSubmitError(null);
+  };
+
+  const canSubmitSignature =
+    mode === 'image' ? Boolean(uploadedRecord) && !uploadBusy : strokeCount > 0;
+
   const handleSubmit = async () => {
-    if (!invite || strokesRef.current.length === 0) return;
+    if (!invite) return;
     const cleanName = signerName.trim();
     if (!cleanName) {
       setSubmitError('Escribe tu nombre antes de enviar la firma.');
       return;
     }
 
-    const record = exportTrimmedSignaturePng(strokesRef.current, inkColor);
+    const record =
+      mode === 'image'
+        ? uploadedRecord
+          ? { ...uploadedRecord, signedAt: new Date().toISOString() }
+          : null
+        : exportTrimmedSignaturePng(strokesRef.current, inkColor);
     if (!record) return;
 
     setSubmitting(true);
@@ -464,7 +531,7 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
           ) : (
             <div className="space-y-4">
               <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs text-emerald-900">
-                <strong>Sin iniciar sesión:</strong> firma con tu dedo abajo y presiona{' '}
+                <strong>Sin iniciar sesión:</strong> firma con tu dedo o sube tu firma en imagen y presiona{' '}
                 <strong>Enviar Firma Ahora</strong>. Llegará al instante al documento.
               </div>
 
@@ -487,86 +554,225 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
                 />
               </div>
 
-              {/* Ink & controls */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-semibold text-slate-600">Tinta:</span>
-                  {INK_COLORS.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      aria-label={c.label}
-                      onClick={() => setInkColor(c.hex)}
-                      className={`h-6 w-6 cursor-pointer rounded-full border-2 ${
-                        inkColor === c.hex
-                          ? 'scale-110 border-sky-500 ring-2 ring-sky-200'
-                          : 'border-white shadow-sm'
-                      }`}
-                      style={{ backgroundColor: c.hex }}
-                    />
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={strokeCount === 0}
-                    onClick={handleUndo}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-40"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Deshacer
-                  </button>
-                  <button
-                    type="button"
-                    disabled={strokeCount === 0}
-                    onClick={handleClear}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-40"
-                  >
-                    <Eraser className="h-3.5 w-3.5" />
-                    Limpiar
-                  </button>
-                </div>
+              {/* Mode switcher: Draw or Upload Image */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-200 bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('draw');
+                    setSubmitError(null);
+                  }}
+                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-bold transition-colors ${
+                    mode === 'draw'
+                      ? 'bg-white text-[#0F375F] shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  Dibujar firma
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('image');
+                    setSubmitError(null);
+                  }}
+                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-bold transition-colors ${
+                    mode === 'image'
+                      ? 'bg-white text-[#0F375F] shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Subir imagen
+                </button>
               </div>
 
-              {/* Signature canvas */}
-              <div
-                ref={containerRef}
-                className={`relative h-[230px] w-full overflow-hidden rounded-xl border-2 bg-[#FCFDFE] ${
-                  isDrawing
-                    ? 'border-[#0F375F] ring-2 ring-sky-200'
-                    : 'border-dashed border-slate-300'
-                }`}
-              >
-                <div className="pointer-events-none absolute bottom-10 left-5 right-5 flex items-end border-b-2 border-slate-300 pb-0.5">
-                  <span className="text-lg font-light leading-none text-slate-400">×</span>
-                </div>
-                <div className="pointer-events-none absolute bottom-3 left-5 right-5 flex items-center justify-between text-[11px] text-slate-500">
-                  <span className="truncate font-semibold text-slate-600">
-                    {signerName || invite.slotLabel}
-                  </span>
-                  <span className="shrink-0 pl-2 font-mono text-[10px]">
-                    {strokeCount > 0 ? `${strokeCount} trazo(s)` : 'Área de firma'}
-                  </span>
-                </div>
-                {strokeCount === 0 && !isDrawing && (
-                  <div className="pointer-events-none absolute inset-x-0 top-14 flex flex-col items-center gap-1 text-slate-400">
-                    <PenTool className="h-5 w-5 opacity-70" />
-                    <span className="text-xs font-medium">
-                      Firme aquí con su dedo o lápiz óptico
-                    </span>
+              {mode === 'draw' ? (
+                <>
+                  {/* Ink & controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-slate-600">Tinta:</span>
+                      {INK_COLORS.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          aria-label={c.label}
+                          onClick={() => setInkColor(c.hex)}
+                          className={`h-6 w-6 cursor-pointer rounded-full border-2 ${
+                            inkColor === c.hex
+                              ? 'scale-110 border-sky-500 ring-2 ring-sky-200'
+                              : 'border-white shadow-sm'
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={strokeCount === 0}
+                        onClick={handleUndo}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-40"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Deshacer
+                      </button>
+                      <button
+                        type="button"
+                        disabled={strokeCount === 0}
+                        onClick={handleClear}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-40"
+                      >
+                        <Eraser className="h-3.5 w-3.5" />
+                        Limpiar
+                      </button>
+                    </div>
                   </div>
-                )}
-                <canvas
-                  ref={canvasRef}
-                  aria-label="Lienzo táctil para firma instantánea"
-                  className="relative z-10 h-full w-full cursor-crosshair touch-none select-none"
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={finalizeStroke}
-                  onPointerCancel={finalizeStroke}
-                />
-              </div>
+
+                  {/* Signature canvas */}
+                  <div
+                    ref={containerRef}
+                    className={`relative h-[230px] w-full overflow-hidden rounded-xl border-2 bg-[#FCFDFE] ${
+                      isDrawing
+                        ? 'border-[#0F375F] ring-2 ring-sky-200'
+                        : 'border-dashed border-slate-300'
+                    }`}
+                  >
+                    <div className="pointer-events-none absolute bottom-10 left-5 right-5 flex items-end border-b-2 border-slate-300 pb-0.5">
+                      <span className="text-lg font-light leading-none text-slate-400">×</span>
+                    </div>
+                    <div className="pointer-events-none absolute bottom-3 left-5 right-5 flex items-center justify-between text-[11px] text-slate-500">
+                      <span className="truncate font-semibold text-slate-600">
+                        {signerName || invite.slotLabel}
+                      </span>
+                      <span className="shrink-0 pl-2 font-mono text-[10px]">
+                        {strokeCount > 0 ? `${strokeCount} trazo(s)` : 'Área de firma'}
+                      </span>
+                    </div>
+                    {strokeCount === 0 && !isDrawing && (
+                      <div className="pointer-events-none absolute inset-x-0 top-14 flex flex-col items-center gap-1 text-slate-400">
+                        <PenTool className="h-5 w-5 opacity-70" />
+                        <span className="text-xs font-medium">
+                          Firme aquí con su dedo o lápiz óptico
+                        </span>
+                      </div>
+                    )}
+                    <canvas
+                      ref={canvasRef}
+                      aria-label="Lienzo táctil para firma instantánea"
+                      className="relative z-10 h-full w-full cursor-crosshair touch-none select-none"
+                      onPointerDown={handlePointerDown}
+                      onPointerMove={handlePointerMove}
+                      onPointerUp={finalizeStroke}
+                      onPointerCancel={finalizeStroke}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/*"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+
+                  <div
+                    className={`relative flex min-h-[230px] flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-6 text-center ${
+                      uploadedRecord
+                        ? 'border-emerald-300 bg-[#FCFDFE]'
+                        : 'border-slate-300 bg-[#FCFDFE]'
+                    }`}
+                  >
+                    {uploadBusy ? (
+                      <div className="flex flex-col items-center gap-2 text-slate-600">
+                        <Loader2 className="h-7 w-7 animate-spin text-[#0F375F]" />
+                        <span className="text-xs font-semibold">Procesando imagen de firma...</span>
+                      </div>
+                    ) : uploadedRecord ? (
+                      <div className="flex w-full flex-col items-center gap-3">
+                        <div
+                          className="flex h-32 w-full items-center justify-center rounded-lg border border-slate-200 px-3 py-2"
+                          style={{
+                            backgroundImage:
+                              'linear-gradient(45deg, #f1f5f9 25%, transparent 25%), linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f1f5f9 75%), linear-gradient(-45deg, transparent 75%, #f1f5f9 75%)',
+                            backgroundSize: '14px 14px',
+                            backgroundPosition: '0 0, 0 7px, 7px -7px, -7px 0px',
+                          }}
+                        >
+                          <img
+                            src={uploadedRecord.dataUrl}
+                            alt={`Vista previa de firma de ${signerName || invite.slotLabel}`}
+                            className="max-h-28 max-w-full object-contain mix-blend-multiply"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            Cambiar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleClearUploaded}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Quitar
+                          </button>
+                        </div>
+                        {uploadedFileName && (
+                          <p className="max-w-full truncate text-[11px] text-slate-500">
+                            {uploadedFileName}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-2.5">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-[#0F375F]">
+                          <ImagePlus className="h-6 w-6" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-sm font-bold text-slate-800">
+                            Inserta tu firma en imagen
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            PNG, JPG o foto de tu firma en papel.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F375F] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B2947]"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Seleccionar imagen
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={removeWhiteBg}
+                      onChange={(e) => handleToggleWhiteBg(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 accent-[#0F375F]"
+                    />
+                    <span>
+                      <strong className="font-semibold text-slate-900">Quitar fondo blanco</strong>{' '}
+                      <span className="text-slate-500">(ideal para fotos en papel).</span>
+                    </span>
+                  </label>
+                </div>
+              )}
 
               {submitError && (
                 <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
@@ -576,7 +782,7 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
 
               <button
                 type="button"
-                disabled={submitting || strokeCount === 0}
+                disabled={submitting || !canSubmitSignature}
                 onClick={() => void handleSubmit()}
                 className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F375F] px-5 py-3.5 text-sm font-bold text-white shadow-md transition-colors hover:bg-[#0B2947] disabled:cursor-not-allowed disabled:opacity-45"
               >
