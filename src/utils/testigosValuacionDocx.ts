@@ -44,6 +44,8 @@ export interface GenerateTestigoDocxParams {
   logos: {
     contratistaDataUrl: string;
     pdvsaDataUrl: string | null;
+    contratistaScale?: number;
+    pdvsaScale?: number;
   };
   signatures?: TestigoDigitalSignatures;
   pages?: TestigoSheetPage[];
@@ -183,9 +185,21 @@ function buildTestigoDocxSection(opts: {
   signatures?: TestigoDigitalSignatures;
   contratistaLogoBin: { bytes: Uint8Array; width: number; height: number } | null;
   pdvsaLogoBin: { bytes: Uint8Array; width: number; height: number } | null;
+  contratistaScale?: number;
+  pdvsaScale?: number;
 }) {
-  const { form, photos, signatures, contratistaLogoBin, pdvsaLogoBin } = opts;
+  const {
+    form,
+    photos,
+    signatures,
+    contratistaLogoBin,
+    pdvsaLogoBin,
+    contratistaScale,
+    pdvsaScale,
+  } = opts;
   const isLandscape = form.orientacionDocx === 'landscape';
+  const cScale = Math.max(0.5, Math.min(2, (contratistaScale ?? 100) / 100));
+  const pScale = Math.max(0.5, Math.min(2, (pdvsaScale ?? 100) / 100));
 
   const portraitWidthTwips = 12240; // 8.5 in
   const portraitHeightTwips = 15840; // 11 in
@@ -195,10 +209,20 @@ function buildTestigoDocxSection(opts: {
   const contentWidthPx = Math.round(contentWidthTwips / 15);
 
   const leftLogoFit = contratistaLogoBin
-    ? fitDimensionsProportionally(contratistaLogoBin.width, contratistaLogoBin.height, 145, 58)
+    ? fitDimensionsProportionally(
+        contratistaLogoBin.width,
+        contratistaLogoBin.height,
+        Math.round(145 * cScale),
+        Math.round(58 * cScale)
+      )
     : null;
   const pdvsaLogoFit = pdvsaLogoBin
-    ? fitDimensionsProportionally(pdvsaLogoBin.width, pdvsaLogoBin.height, 195, 62)
+    ? fitDimensionsProportionally(
+        pdvsaLogoBin.width,
+        pdvsaLogoBin.height,
+        Math.round(195 * pScale),
+        Math.round(62 * pScale)
+      )
     : null;
 
   // 1. Top Header (no outer border around logos, unbordered labels + bordered white value box on right)
@@ -987,6 +1011,8 @@ export async function buildTestigoValuacionDocxBlob(
       signatures: p.signatures,
       contratistaLogoBin,
       pdvsaLogoBin,
+      contratistaScale: logos.contratistaScale,
+      pdvsaScale: logos.pdvsaScale,
     })
   );
 
@@ -1011,9 +1037,22 @@ function drawTestigoPdfPage(opts: {
   signatures?: TestigoDigitalSignatures;
   contratistaLogoBin: { bytes: Uint8Array; width: number; height: number } | null;
   pdvsaLogoBin: { bytes: Uint8Array; width: number; height: number } | null;
+  contratistaScale?: number;
+  pdvsaScale?: number;
 }): void {
-  const { doc, form, photos, signatures, contratistaLogoBin, pdvsaLogoBin } = opts;
+  const {
+    doc,
+    form,
+    photos,
+    signatures,
+    contratistaLogoBin,
+    pdvsaLogoBin,
+    contratistaScale,
+    pdvsaScale,
+  } = opts;
   const isLandscape = form.orientacionDocx === 'landscape';
+  const cScale = Math.max(0.5, Math.min(2, (contratistaScale ?? 100) / 100));
+  const pScale = Math.max(0.5, Math.min(2, (pdvsaScale ?? 100) / 100));
   const pageW = doc.internal.pageSize.getWidth();
   const marginX = 6.5;
   const usableW = pageW - marginX * 2;
@@ -1023,11 +1062,12 @@ function drawTestigoPdfPage(opts: {
   const ctrlValW = 19;
   const ctrlX = marginX + usableW - (ctrlLabelW + ctrlValW);
   const rowH = 4.6;
+  const estTblY = topY + 4.5 + rowH * 3 + 3.6 + 1.2 + rowH * 2;
 
   // Contractor logo (left)
   if (contratistaLogoBin) {
-    const maxW = 28;
-    const maxH = 16;
+    const maxW = 28 * cScale;
+    const maxH = 16 * cScale;
     const ratio = contratistaLogoBin.width / Math.max(1, contratistaLogoBin.height);
     let dw = maxW;
     let dh = dw / ratio;
@@ -1035,8 +1075,9 @@ function drawTestigoPdfPage(opts: {
       dh = maxH;
       dw = dh * ratio;
     }
+    const logoY = Math.max(3, Math.min(estTblY - dh - 1.5, topY + 2));
     try {
-      doc.addImage(uint8ToDataUrlPng(contratistaLogoBin.bytes), 'PNG', marginX + 1, topY + 2, dw, dh);
+      doc.addImage(uint8ToDataUrlPng(contratistaLogoBin.bytes), 'PNG', marginX + 1, logoY, dw, dh);
     } catch {
       // ignore invalid logo
     }
@@ -1044,8 +1085,8 @@ function drawTestigoPdfPage(opts: {
 
   // PDVSA logo (center)
   if (pdvsaLogoBin) {
-    const maxW = 39;
-    const maxH = 14;
+    const maxW = 39 * pScale;
+    const maxH = 14 * pScale;
     const ratio = pdvsaLogoBin.width / Math.max(1, pdvsaLogoBin.height);
     let dw = maxW;
     let dh = dw / ratio;
@@ -1053,12 +1094,13 @@ function drawTestigoPdfPage(opts: {
       dh = maxH;
       dw = dh * ratio;
     }
+    const logoY = Math.max(3, Math.min(estTblY - dh - 1.5, topY + 1));
     try {
       doc.addImage(
         uint8ToDataUrlPng(pdvsaLogoBin.bytes),
         'PNG',
         pageW / 2 - dw / 2 - 4,
-        topY + 1,
+        logoY,
         dw,
         dh
       );
@@ -1460,6 +1502,8 @@ export async function buildTestigoValuacionPdfBlob(
       signatures: p.signatures,
       contratistaLogoBin,
       pdvsaLogoBin,
+      contratistaScale: logos.contratistaScale,
+      pdvsaScale: logos.pdvsaScale,
     });
   });
 

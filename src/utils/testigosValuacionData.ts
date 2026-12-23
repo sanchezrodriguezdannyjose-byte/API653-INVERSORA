@@ -282,6 +282,17 @@ export const PARTIDA_BY_CODE: Record<string, string> =
 
 export const TESTIGO_LOGO_CONTRATISTA_KEY = 'sgm_testigo_logo_contratista_v1';
 export const TESTIGO_LOGO_PDVSA_KEY = 'sgm_testigo_logo_pdvsa_v1';
+export const TESTIGO_LOGO_CONTRATISTA_SCALE_KEY = 'sgm_testigo_logo_contratista_scale_v1';
+export const TESTIGO_LOGO_PDVSA_SCALE_KEY = 'sgm_testigo_logo_pdvsa_scale_v1';
+
+export const TESTIGO_LOGO_SCALE_MIN = 50;
+export const TESTIGO_LOGO_SCALE_MAX = 200;
+
+export function clampLogoScale(raw: number | string | null | undefined): number {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(num)) return 100;
+  return Math.max(TESTIGO_LOGO_SCALE_MIN, Math.min(TESTIGO_LOGO_SCALE_MAX, Math.round(num)));
+}
 
 export const DEFAULT_CONTRATISTA_LOGO_DATA_URL = `data:image/png;base64,${OFFICIAL_LOGO_PNG_BASE64}`;
 

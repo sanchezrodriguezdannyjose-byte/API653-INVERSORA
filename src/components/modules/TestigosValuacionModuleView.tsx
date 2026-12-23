@@ -48,13 +48,18 @@ import {
   PARTIDAS_CATALOGO_PDVSA,
   PARTIDA_BY_CODE,
   TESTIGO_LOGO_CONTRATISTA_KEY,
+  TESTIGO_LOGO_CONTRATISTA_SCALE_KEY,
   TESTIGO_LOGO_PDVSA_KEY,
+  TESTIGO_LOGO_PDVSA_SCALE_KEY,
+  TESTIGO_LOGO_SCALE_MAX,
+  TESTIGO_LOGO_SCALE_MIN,
   TestigoSheetPage,
   TestigoValuacionFormState,
   UploadedPhotoSlot,
   buildDefaultPdvsaLogoSvgString,
   buildConciseFieldsForPartida,
   buildTestigoMultiPageFilename,
+  clampLogoScale,
   countTestigoPagePhotos,
   createFollowUpTestigoPage,
   createInitialTestigoPage,
@@ -221,6 +226,23 @@ export function TestigosValuacionModuleView({
   const [customPdvsaLogo, setCustomPdvsaLogo] = useState<string | null>(() =>
     loadStoredLogo(TESTIGO_LOGO_PDVSA_KEY)
   );
+  const [contratistaLogoScale, setContratistaLogoScale] = useState<number>(() =>
+    clampLogoScale(loadStoredLogo(TESTIGO_LOGO_CONTRATISTA_SCALE_KEY))
+  );
+  const [pdvsaLogoScale, setPdvsaLogoScale] = useState<number>(() =>
+    clampLogoScale(loadStoredLogo(TESTIGO_LOGO_PDVSA_SCALE_KEY))
+  );
+
+  const updateLogoScale = (target: 'contratista' | 'pdvsa', nextRaw: number) => {
+    const clamped = clampLogoScale(nextRaw);
+    if (target === 'contratista') {
+      setContratistaLogoScale(clamped);
+      saveStoredLogo(TESTIGO_LOGO_CONTRATISTA_SCALE_KEY, String(clamped));
+    } else {
+      setPdvsaLogoScale(clamped);
+      saveStoredLogo(TESTIGO_LOGO_PDVSA_SCALE_KEY, String(clamped));
+    }
+  };
 
   // Searchable Partida Combobox state (defaults to Rev. 4 109 partidas 6.1–6.20)
   const [partidaCatalogSource, setPartidaCatalogSource] = useState<'valuacion17' | 'computos'>('computos');
@@ -860,6 +882,8 @@ export function TestigosValuacionModuleView({
         logos: {
           contratistaDataUrl: activeContratistaLogoUrl,
           pdvsaDataUrl: customPdvsaLogo,
+          contratistaScale: contratistaLogoScale,
+          pdvsaScale: pdvsaLogoScale,
         },
         signatures,
       });
@@ -897,6 +921,8 @@ export function TestigosValuacionModuleView({
         logos: {
           contratistaDataUrl: activeContratistaLogoUrl,
           pdvsaDataUrl: customPdvsaLogo,
+          contratistaScale: contratistaLogoScale,
+          pdvsaScale: pdvsaLogoScale,
         },
         signatures,
       });
@@ -1853,7 +1879,7 @@ export function TestigosValuacionModuleView({
               })}
             </div>
 
-            {/* Optional Custom Logos saved in localStorage */}
+            {/* Optional Custom Logos & Size Controls saved in localStorage */}
             <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
               <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5">
                 <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -1892,6 +1918,53 @@ export function TestigosValuacionModuleView({
                       }}
                     />
                   </label>
+                </div>
+                <div className="mt-2.5 border-t border-slate-200/80 pt-2">
+                  <div className="mb-1 flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-semibold text-slate-600">Tamaño</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-slate-800 tabular-nums">
+                        {contratistaLogoScale}%
+                      </span>
+                      {contratistaLogoScale !== 100 && (
+                        <button
+                          type="button"
+                          onClick={() => updateLogoScale('contratista', 100)}
+                          className="font-semibold text-blue-900 hover:underline"
+                        >
+                          100%
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="Reducir tamaño logo contratista"
+                      onClick={() => updateLogoScale('contratista', contratistaLogoScale - 10)}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="range"
+                      aria-label="Escala logo contratista"
+                      min={TESTIGO_LOGO_SCALE_MIN}
+                      max={TESTIGO_LOGO_SCALE_MAX}
+                      step={5}
+                      value={contratistaLogoScale}
+                      onChange={(e) => updateLogoScale('contratista', Number(e.target.value))}
+                      className="h-1.5 w-full cursor-pointer accent-blue-900"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Ampliar tamaño logo contratista"
+                      onClick={() => updateLogoScale('contratista', contratistaLogoScale + 10)}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1932,6 +2005,53 @@ export function TestigosValuacionModuleView({
                       }}
                     />
                   </label>
+                </div>
+                <div className="mt-2.5 border-t border-slate-200/80 pt-2">
+                  <div className="mb-1 flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-semibold text-slate-600">Tamaño</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-slate-800 tabular-nums">
+                        {pdvsaLogoScale}%
+                      </span>
+                      {pdvsaLogoScale !== 100 && (
+                        <button
+                          type="button"
+                          onClick={() => updateLogoScale('pdvsa', 100)}
+                          className="font-semibold text-blue-900 hover:underline"
+                        >
+                          100%
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="Reducir tamaño logo PDVSA"
+                      onClick={() => updateLogoScale('pdvsa', pdvsaLogoScale - 10)}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="range"
+                      aria-label="Escala logo PDVSA"
+                      min={TESTIGO_LOGO_SCALE_MIN}
+                      max={TESTIGO_LOGO_SCALE_MAX}
+                      step={5}
+                      value={pdvsaLogoScale}
+                      onChange={(e) => updateLogoScale('pdvsa', Number(e.target.value))}
+                      className="h-1.5 w-full cursor-pointer accent-blue-900"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Ampliar tamaño logo PDVSA"
+                      onClick={() => updateLogoScale('pdvsa', pdvsaLogoScale + 10)}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2151,14 +2271,22 @@ export function TestigosValuacionModuleView({
                         <img
                           src={activeContratistaLogoUrl}
                           alt={pForm.contratista}
-                          className="h-14 w-auto max-w-[140px] object-contain"
+                          style={{
+                            height: `${Math.round((56 * contratistaLogoScale) / 100)}px`,
+                            maxWidth: `${Math.round((140 * contratistaLogoScale) / 100)}px`,
+                          }}
+                          className="w-auto object-contain"
                         />
                       </div>
                       <div className="col-span-5 flex items-start justify-center self-start pt-1">
                         <img
                           src={activePdvsaLogoUrl}
                           alt="PDVSA"
-                          className="h-12 w-auto max-w-[190px] object-contain"
+                          style={{
+                            height: `${Math.round((48 * pdvsaLogoScale) / 100)}px`,
+                            maxWidth: `${Math.round((190 * pdvsaLogoScale) / 100)}px`,
+                          }}
+                          className="w-auto object-contain"
                         />
                       </div>
                       <div className="col-span-4">
