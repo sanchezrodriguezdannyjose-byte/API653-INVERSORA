@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Camera,
@@ -39,9 +39,20 @@ export const FirePipingT2301ModuleView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ModuleTab>('3d');
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [showDisclaimer, setShowDisclaimer] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ComponentCategory | 'todas'>('todas');
   const [zoomPhotoSrc, setZoomPhotoSrc] = useState<{ src: string; title: string; notes: string } | null>(null);
+
+  useEffect(() => {
+    if (!zoomPhotoSrc) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomPhotoSrc(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomPhotoSrc]);
 
   const filteredComponents = FIRE_PIPING_COMPONENTS.filter((c) => {
     if (categoryFilter !== 'todas' && c.category !== categoryFilter) return false;
@@ -59,6 +70,7 @@ export const FirePipingT2301ModuleView: React.FC = () => {
   const handleExportPdf = async () => {
     if (exportingPdf) return;
     setExportingPdf(true);
+    setPdfError(null);
     try {
       const snap =
         activeTab === '3d'
@@ -66,6 +78,11 @@ export const FirePipingT2301ModuleView: React.FC = () => {
           : null;
       await exportFirePipingT2301Pdf({ snapshot3DDataUrl: snap });
     } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el PDF de los planos. Intente nuevamente.';
+      setPdfError(msg);
       console.error('Error exportando PDF de planos T-23-01:', err);
     } finally {
       setExportingPdf(false);
@@ -148,11 +165,40 @@ export const FirePipingT2301ModuleView: React.FC = () => {
         </div>
       </div>
 
-      {/* Engineering Disclaimer Banner */}
-      <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-        <p>{FIRE_PIPING_SYSTEM_META.measurementDisclaimer}</p>
-      </div>
+      {/* PDF Error Notice (dismissible) */}
+      {pdfError && (
+        <div className="flex items-start justify-between gap-2 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs text-red-900">
+          <p>
+            <strong>Error al exportar PDF:</strong> {pdfError}
+          </p>
+          <button
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setPdfError(null)}
+            className="shrink-0 rounded p-0.5 text-red-700 hover:bg-red-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Engineering Disclaimer Banner (dismissible) */}
+      {showDisclaimer && (
+        <div className="flex items-start justify-between gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+          <div className="flex items-start gap-2">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <p>{FIRE_PIPING_SYSTEM_META.measurementDisclaimer}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar nota técnica"
+            onClick={() => setShowDisclaimer(false)}
+            className="shrink-0 rounded p-0.5 text-amber-800 hover:bg-amber-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* TAB 1 — Interactive 3D Touch Viewer */}
       {activeTab === '3d' && (
@@ -182,7 +228,6 @@ export const FirePipingT2301ModuleView: React.FC = () => {
                         : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
                     }`}
                   >
-                    <span className="font-extrabold">{comp.callout}.</span>
                     <span>{comp.tag}</span>
                   </button>
                 );

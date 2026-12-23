@@ -77,6 +77,7 @@ export const FirePiping3DViewer = forwardRef<
   const [showFlow, setShowFlow] = useState<boolean>(true);
   const [xrayMode, setXrayMode] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [showHeaderBadge, setShowHeaderBadge] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [selectedSpec, setSelectedSpec] =
     useState<FirePipingComponentSpec | null>(null);
@@ -155,8 +156,21 @@ export const FirePiping3DViewer = forwardRef<
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedSpec(null);
+        selectedIdRef.current = null;
+        onSelectRef.current?.(null);
+        updateHighlightRef.current?.(null);
+        triggerRenderRef.current?.();
+      }
+    };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -1559,6 +1573,13 @@ export const FirePiping3DViewer = forwardRef<
           updateHighlightRef.current?.(id);
           requestRender();
         }
+      } else {
+        // Tap on empty space closes the spec card
+        selectedIdRef.current = null;
+        setSelectedSpec(null);
+        onSelectRef.current?.(null);
+        updateHighlightRef.current?.(null);
+        requestRender();
       }
     };
 
@@ -1842,244 +1863,270 @@ export const FirePiping3DViewer = forwardRef<
     );
   }
 
-  return (
-    <div
-      ref={containerRef}
-      className={`relative w-full overflow-hidden rounded-xl border border-slate-300 bg-[#b6cce0] select-none ${
-        isFullscreen
-          ? 'h-screen rounded-none'
-          : 'h-[48vh] min-h-[290px] sm:h-[56vh] sm:min-h-[380px] max-h-[660px]'
-      } ${className}`}
-    >
-      {/* Dedicated WebGL Mount Container (isolated from React HUD overlays) */}
-      <div ref={mountRef} className="h-full w-full" />
+  const clearSelection = () => {
+    setSelectedSpec(null);
+    selectedIdRef.current = null;
+    onSelectRef.current?.(null);
+    updateHighlightRef.current?.(null);
+    triggerRenderRef.current?.();
+  };
 
-      {/* Top-Left Minimal Spec Badge (Solid surface — zero backdrop-filter over WebGL) */}
-      <div className="pointer-events-none absolute top-2 left-2 z-10 max-w-[78%] rounded-lg border border-slate-300 bg-white/92 px-2.5 py-1 shadow-sm sm:top-3 sm:left-3 sm:px-3 sm:py-1.5">
-        <p className="text-[9px] font-bold tracking-wider text-red-700 uppercase sm:text-[10px]">
-          Modelo 3D · T-23-01
-        </p>
-        <p className="text-[11px] font-semibold text-slate-900 sm:text-xs">
-          Sistema Contraincendios
-        </p>
-        <p className="hidden text-[10px] text-slate-600 sm:block">
-          Arrastre para rotar · Pellizque para zoom · Toque una pieza para ver detalle
-        </p>
-      </div>
-
-      {/* Top-Right Fullscreen Button */}
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
+  const specCardContent = selectedSpec ? (
+    <div>
+      <div className="mb-1.5 flex items-start justify-between gap-2">
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-extrabold text-slate-900">
+              {selectedSpec.tag}
+            </span>
+            <span
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${SEVERITY_META[selectedSpec.severity].badgeClass}`}
+            >
+              {SEVERITY_META[selectedSpec.severity].label}
+            </span>
+          </div>
+          <p className="mt-0.5 text-sm font-bold text-slate-900">
+            {selectedSpec.name}
+          </p>
+        </div>
         <button
           type="button"
-          onClick={handleToggleFullscreen}
-          title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white/95 text-slate-800 shadow-sm hover:bg-slate-100"
+          onClick={clearSelection}
+          aria-label="Cerrar especificaciones"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-900"
         >
-          {isFullscreen ? (
-            <Minimize2 className="h-4 w-4" />
-          ) : (
-            <Maximize2 className="h-4 w-4" />
-          )}
+          <X className="h-4 w-4" />
         </button>
       </div>
-
-      {/* Projected Callout Hotspot Pins (Clickable, crisp solid style) */}
-      {showLabels && (
-        <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-          {labelPositions.map((lp) => {
-            if (!lp.visible) return null;
-            const isSel = selectedSpec?.id === lp.id;
-            const bg = isSel
-              ? 'bg-sky-600 text-white border-sky-200 scale-110'
-              : lp.severity === 'alta'
-                ? 'bg-red-700/95 text-white border-white/90'
-                : lp.severity === 'media'
-                  ? 'bg-amber-600/95 text-white border-white/90'
-                  : 'bg-slate-800/90 text-white border-white/90';
-            return (
-              <button
-                key={lp.id}
-                type="button"
-                onClick={() => {
-                  const found =
-                    FIRE_PIPING_COMPONENTS.find((c) => c.id === lp.id) ?? null;
-                  selectedIdRef.current = lp.id;
-                  setSelectedSpec(found);
-                  onSelectRef.current?.(found);
-                  updateHighlightRef.current?.(lp.id);
-                  triggerRenderRef.current?.();
-                }}
-                style={{
-                  transform: `translate3d(${lp.x}px, ${lp.y}px, 0) translate(-50%, -50%)`,
-                }}
-                className={`pointer-events-auto absolute flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold shadow-md transition-transform hover:scale-110 ${bg}`}
-                title={lp.tag}
-              >
-                <span>{lp.callout}</span>
-                <span className="hidden sm:inline">{lp.tag}</span>
-              </button>
-            );
-          })}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-y border-slate-200 py-2 text-[11px]">
+        <div>
+          <span className="font-semibold text-slate-500">Tipo: </span>
+          <span className="text-slate-800">
+            {CATEGORY_LABELS[selectedSpec.category]}
+          </span>
         </div>
-      )}
+        <div>
+          <span className="font-semibold text-slate-500">Ø / Dim. Ref.: </span>
+          <span className="text-slate-800">{selectedSpec.nominalSizeRef}</span>
+        </div>
+        <div className="col-span-2">
+          <span className="font-semibold text-slate-500">Material / Marca: </span>
+          <span className="text-slate-800">
+            {selectedSpec.material} · {selectedSpec.brandOrStamp}
+          </span>
+        </div>
+        <div className="col-span-2">
+          <span className="font-semibold text-slate-500">Norma: </span>
+          <span className="text-slate-800">{selectedSpec.normRef}</span>
+        </div>
+      </div>
+      <p className="mt-2 text-[11px] leading-snug text-slate-700">
+        <strong className="text-slate-900">Condición observada: </strong>
+        {selectedSpec.observedCondition}
+      </p>
+      <p className="mt-1 text-[11px] leading-snug text-slate-700">
+        <strong className="text-red-700">Acción recomendada: </strong>
+        {selectedSpec.recommendedAction}
+      </p>
+    </div>
+  ) : null;
 
-      {/* Selected Component Detail Card (compact bottom-left above dock, never occludes center) */}
-      {selectedSpec && (
-        <div className="absolute right-3 bottom-24 left-3 z-20 mx-auto max-w-md rounded-xl border border-slate-300 bg-white p-3.5 shadow-xl sm:bottom-24 sm:left-3 sm:right-auto">
-          <div className="mb-1.5 flex items-start justify-between gap-2">
+  return (
+    <div className="space-y-2.5">
+      <div
+        ref={containerRef}
+        className={`relative w-full overflow-hidden rounded-xl border border-slate-300 bg-[#b6cce0] select-none ${
+          isFullscreen
+            ? 'h-screen rounded-none'
+            : 'h-[52vh] min-h-[320px] sm:h-[58vh] sm:min-h-[400px] max-h-[680px]'
+        } ${className}`}
+      >
+        {/* Dedicated WebGL Mount Container (isolated from React HUD overlays) */}
+        <div ref={mountRef} className="h-full w-full" />
+
+        {/* Top-Left Dismissible Minimal Spec Badge */}
+        {showHeaderBadge && (
+          <div className="absolute top-2 left-2 z-10 flex max-w-[78%] items-start gap-2 rounded-lg border border-slate-300 bg-white/95 px-2.5 py-1 shadow-sm sm:top-3 sm:left-3 sm:px-3 sm:py-1.5">
             <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white">
-                  {selectedSpec.callout}
-                </span>
-                <span className="text-xs font-extrabold text-slate-900">
-                  {selectedSpec.tag}
-                </span>
-                <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${SEVERITY_META[selectedSpec.severity].badgeClass}`}
-                >
-                  {SEVERITY_META[selectedSpec.severity].label}
-                </span>
-              </div>
-              <p className="mt-0.5 text-sm font-bold text-slate-900">
-                {selectedSpec.name}
+              <p className="text-[9px] font-bold tracking-wider text-red-700 uppercase sm:text-[10px]">
+                Modelo 3D · T-23-01
+              </p>
+              <p className="text-[11px] font-semibold text-slate-900 sm:text-xs">
+                Sistema Contraincendios
+              </p>
+              <p className="hidden text-[10px] text-slate-600 sm:block">
+                Arrastre para rotar · Pellizque para zoom · Toque un punto para ver detalle
               </p>
             </div>
             <button
               type="button"
-              onClick={() => {
-                setSelectedSpec(null);
-                selectedIdRef.current = null;
-                onSelectRef.current?.(null);
-                updateHighlightRef.current?.(null);
-                triggerRenderRef.current?.();
-              }}
-              className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              aria-label="Cerrar título"
+              onClick={() => setShowHeaderBadge(false)}
+              className="mt-0.5 rounded p-0.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-y border-slate-200 py-2 text-[11px]">
-            <div>
-              <span className="font-semibold text-slate-500">Tipo: </span>
-              <span className="text-slate-800">{CATEGORY_LABELS[selectedSpec.category]}</span>
-            </div>
-            <div>
-              <span className="font-semibold text-slate-500">Ø / Dim. Ref.: </span>
-              <span className="text-slate-800">{selectedSpec.nominalSizeRef}</span>
-            </div>
-            <div className="col-span-2">
-              <span className="font-semibold text-slate-500">Material / Marca: </span>
-              <span className="text-slate-800">
-                {selectedSpec.material} · {selectedSpec.brandOrStamp}
-              </span>
-            </div>
-            <div className="col-span-2">
-              <span className="font-semibold text-slate-500">Norma: </span>
-              <span className="text-slate-800">{selectedSpec.normRef}</span>
-            </div>
-          </div>
-          <p className="mt-2 text-[11px] leading-snug text-slate-700">
-            <strong className="text-slate-900">Condición observada: </strong>
-            {selectedSpec.observedCondition}
-          </p>
-          <p className="mt-1 text-[11px] leading-snug text-slate-700">
-            <strong className="text-red-700">Acción recomendada: </strong>
-            {selectedSpec.recommendedAction}
-          </p>
+        )}
+
+        {/* Top-Right Fullscreen Button */}
+        <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5 sm:top-3 sm:right-3">
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white/95 text-slate-800 shadow-sm hover:bg-slate-100"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-4 w-4" />
+            ) : (
+              <Maximize2 className="h-4 w-4" />
+            )}
+          </button>
         </div>
-      )}
 
-      {/* Unified Collapsible Bottom Control Dock */}
-      <div className="absolute right-2 bottom-2 left-2 z-20 flex flex-col items-center">
-        <button
-          type="button"
-          onClick={() => setDockCollapsed((v) => !v)}
-          className="mb-1 inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white/95 px-2.5 py-0.5 text-[10px] font-bold text-slate-700 shadow-sm hover:bg-slate-100"
-        >
-          {dockCollapsed ? (
-            <>
-              <ChevronUp className="h-3 w-3" /> Mostrar controles 3D
-            </>
-          ) : (
-            <>
-              <ChevronDown className="h-3 w-3" /> Ocultar controles
-            </>
-          )}
-        </button>
-
-        {!dockCollapsed && (
-          <div className="w-full max-w-[960px] rounded-xl border border-slate-300 bg-white/96 p-1.5 shadow-lg sm:p-2">
-            <div className="flex flex-nowrap items-center justify-between gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
-              {/* Camera Presets */}
-              <div className="flex shrink-0 items-center gap-1">
-                <span className="mr-0.5 hidden items-center gap-1 text-[10px] font-bold text-slate-500 uppercase sm:inline-flex">
-                  <Camera className="h-3 w-3" /> Vistas:
-                </span>
-                {CAMERA_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => flyToPresetRef.current?.(p.id)}
-                    className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors sm:text-[11px] ${
-                      activePreset === p.id
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Layer Toggles */}
-              <div className="flex shrink-0 items-center gap-1">
+        {/* Subtle number-free touch points (tap any point or 3D part to inspect specs) */}
+        {showLabels && (
+          <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+            {labelPositions.map((lp) => {
+              if (!lp.visible) return null;
+              const isSel = selectedSpec?.id === lp.id;
+              const dotBg = isSel
+                ? 'bg-sky-500 ring-2 ring-white scale-125'
+                : lp.severity === 'alta'
+                  ? 'bg-red-600/85 ring-1 ring-white/90'
+                  : lp.severity === 'media'
+                    ? 'bg-amber-500/85 ring-1 ring-white/90'
+                    : 'bg-slate-800/80 ring-1 ring-white/90';
+              return (
                 <button
+                  key={lp.id}
                   type="button"
-                  onClick={() => setShowLabels((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                    showLabels
-                      ? 'border-red-700 bg-red-50 text-red-800'
-                      : 'border-slate-200 bg-white text-slate-600'
-                  }`}
-                >
-                  <Tag className="h-3 w-3" /> Etiquetas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowFlow((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                    showFlow
-                      ? 'border-sky-600 bg-sky-50 text-sky-800'
-                      : 'border-slate-200 bg-white text-slate-600'
-                  }`}
-                >
-                  <Droplets className="h-3 w-3" /> Flujo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setXrayMode((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                    xrayMode
-                      ? 'border-amber-600 bg-amber-50 text-amber-800'
-                      : 'border-slate-200 bg-white text-slate-600'
-                  }`}
-                >
-                  <Eye className="h-3 w-3" /> Transparencia
-                </button>
-                <button
-                  type="button"
-                  onClick={() => flyToPresetRef.current?.('general')}
-                  title="Reiniciar cámara"
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                </button>
-              </div>
-            </div>
+                  aria-label={`Ver especificaciones de ${lp.tag}`}
+                  onClick={() => {
+                    const found =
+                      FIRE_PIPING_COMPONENTS.find((c) => c.id === lp.id) ?? null;
+                    selectedIdRef.current = lp.id;
+                    setSelectedSpec(found);
+                    onSelectRef.current?.(found);
+                    updateHighlightRef.current?.(lp.id);
+                    triggerRenderRef.current?.();
+                  }}
+                  style={{
+                    transform: `translate3d(${lp.x}px, ${lp.y}px, 0) translate(-50%, -50%)`,
+                  }}
+                  className={`pointer-events-auto absolute h-3.5 w-3.5 rounded-full shadow-md transition-transform hover:scale-125 ${dotBg}`}
+                />
+              );
+            })}
           </div>
         )}
+
+        {/* Only float the spec card inside the viewport when in fullscreen mode */}
+        {isFullscreen && selectedSpec && (
+          <div className="absolute right-3 bottom-20 left-3 z-20 mx-auto max-h-[42vh] max-w-md overflow-y-auto rounded-xl border border-slate-300 bg-white p-3.5 shadow-xl sm:right-auto sm:left-3">
+            {specCardContent}
+          </div>
+        )}
+
+        {/* Unified Collapsible Bottom Control Dock */}
+        <div className="absolute right-2 bottom-2 left-2 z-20 flex flex-col items-center">
+          <button
+            type="button"
+            onClick={() => setDockCollapsed((v) => !v)}
+            className="mb-1 inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white/95 px-3 py-1 text-[10px] font-bold text-slate-800 shadow-sm hover:bg-slate-100"
+          >
+            {dockCollapsed ? (
+              <>
+                <ChevronUp className="h-3.5 w-3.5" /> Mostrar controles
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-3.5 w-3.5" /> Cerrar controles
+              </>
+            )}
+          </button>
+
+          {!dockCollapsed && (
+            <div className="w-full max-w-[960px] rounded-xl border border-slate-300 bg-white/96 p-1.5 shadow-lg sm:p-2">
+              <div className="flex flex-nowrap items-center justify-between gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
+                {/* Camera Presets */}
+                <div className="flex shrink-0 items-center gap-1">
+                  <span className="mr-0.5 hidden items-center gap-1 text-[10px] font-bold text-slate-500 uppercase sm:inline-flex">
+                    <Camera className="h-3 w-3" /> Vistas:
+                  </span>
+                  {CAMERA_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => flyToPresetRef.current?.(p.id)}
+                      className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors sm:text-[11px] ${
+                        activePreset === p.id
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Layer Toggles */}
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowLabels((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
+                      showLabels
+                        ? 'border-red-700 bg-red-50 text-red-800'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    <Tag className="h-3 w-3" /> Puntos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFlow((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
+                      showFlow
+                        ? 'border-sky-600 bg-sky-50 text-sky-800'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    <Droplets className="h-3 w-3" /> Flujo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setXrayMode((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
+                      xrayMode
+                        ? 'border-amber-600 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    <Eye className="h-3 w-3" /> Transparencia
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => flyToPresetRef.current?.('general')}
+                    title="Reiniciar cámara"
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Selected Component Specifications Card rendered cleanly BELOW the 3D scene (never covers the model!) */}
+      {!isFullscreen && selectedSpec && (
+        <div className="rounded-xl border border-slate-300 bg-white p-3.5 shadow-sm">
+          {specCardContent}
+        </div>
+      )}
     </div>
   );
 });

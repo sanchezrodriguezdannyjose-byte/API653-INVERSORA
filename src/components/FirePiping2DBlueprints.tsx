@@ -89,14 +89,23 @@ function svgDefs(): string {
   `;
 }
 
+function escapeXml(value: string | number): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 function calloutBubble(cx: number, cy: number, num: number | string, label?: string, color = '#b91c1c'): string {
   return `
     <g>
       <circle cx="${cx}" cy="${cy}" r="11" fill="${color}" stroke="#ffffff" stroke-width="1.5"/>
-      <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#ffffff">${num}</text>
+      <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" fill="#ffffff">${escapeXml(num)}</text>
       ${
         label
-          ? `<text x="${cx}" y="${cy + 22}" text-anchor="middle" font-family="Arial, sans-serif" font-size="8.5" font-weight="bold" fill="#0f172a">${label}</text>`
+          ? `<text x="${cx}" y="${cy + 22}" text-anchor="middle" font-family="Arial, sans-serif" font-size="8.5" font-weight="bold" fill="#0f172a">${escapeXml(label)}</text>`
           : ''
       }
     </g>
@@ -111,7 +120,7 @@ function dimLineH(x1: number, x2: number, y: number, text: string): string {
       <line x1="${x1}" y1="${y - 6}" x2="${x1}" y2="${y + 6}" stroke="#334155" stroke-width="0.8"/>
       <line x1="${x2}" y1="${y - 6}" x2="${x2}" y2="${y + 6}" stroke="#334155" stroke-width="0.8"/>
       <rect x="${mid - 42}" y="${y - 8}" width="84" height="14" fill="#ffffff" opacity="0.92"/>
-      <text x="${mid}" y="${y + 3}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" font-weight="bold" fill="#1e293b">${text}</text>
+      <text x="${mid}" y="${y + 3}" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" font-weight="bold" fill="#1e293b">${escapeXml(text)}</text>
     </g>
   `;
 }
@@ -125,7 +134,7 @@ function dimLineV(x: number, y1: number, y2: number, text: string): string {
       <line x1="${x - 6}" y1="${y2}" x2="${x + 6}" y2="${y2}" stroke="#334155" stroke-width="0.8"/>
       <g transform="translate(${x}, ${mid}) rotate(-90)">
         <rect x="-38" y="-8" width="76" height="14" fill="#ffffff" opacity="0.92"/>
-        <text x="0" y="3" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" font-weight="bold" fill="#1e293b">${text}</text>
+        <text x="0" y="3" text-anchor="middle" font-family="Arial, sans-serif" font-size="9" font-weight="bold" fill="#1e293b">${escapeXml(text)}</text>
       </g>
     </g>
   `;
@@ -160,29 +169,29 @@ function svgFrameAndTitleBlock(meta: BlueprintSheetMeta): string {
       <line x1="295" y1="24" x2="295" y2="98" stroke="#0f172a" stroke-width="1"/>
       <line x1="406" y1="62" x2="406" y2="98" stroke="#0f172a" stroke-width="1"/>
 
-      <text x="8" y="16" font-family="Arial" font-size="10.5" font-weight="bold" fill="#b91c1c">${FIRE_PIPING_SYSTEM_META.company.toUpperCase()}  |  ${FIRE_PIPING_SYSTEM_META.rif}</text>
+      <text x="8" y="16" font-family="Arial" font-size="10.5" font-weight="bold" fill="#b91c1c">${escapeXml(FIRE_PIPING_SYSTEM_META.company.toUpperCase())}  |  ${escapeXml(FIRE_PIPING_SYSTEM_META.rif)}</text>
       <text x="506" y="16" text-anchor="end" font-family="Arial" font-size="9" font-weight="bold" fill="#334155">CONTRATO 4600141942</text>
 
       <text x="8" y="39" font-family="Arial" font-size="9" font-weight="bold" fill="#64748b">PLANO / DESCRIPCIÓN:</text>
-      <text x="8" y="53" font-family="Arial" font-size="9.5" font-weight="bold" fill="#0f172a">${meta.title}</text>
+      <text x="8" y="53" font-family="Arial" font-size="9.5" font-weight="bold" fill="#0f172a">${escapeXml(meta.title)}</text>
 
       <text x="303" y="39" font-family="Arial" font-size="8.5" font-weight="bold" fill="#64748b">PLANTA / EQUIPO:</text>
       <text x="303" y="52" font-family="Arial" font-size="9.5" font-weight="bold" fill="#0f172a">Guatire · Tanque T-23-01</text>
 
       <text x="8" y="75" font-family="Arial" font-size="8" font-weight="bold" fill="#64748b">CÓDIGO:</text>
-      <text x="8" y="89" font-family="Arial" font-size="9.5" font-weight="bold" fill="#0f172a">${FIRE_PIPING_DOC_CODE}</text>
+      <text x="8" y="89" font-family="Arial" font-size="9.5" font-weight="bold" fill="#0f172a">${escapeXml(FIRE_PIPING_DOC_CODE)}</text>
 
       <text x="190" y="75" font-family="Arial" font-size="8" font-weight="bold" fill="#64748b">REV.:</text>
-      <text x="190" y="89" font-family="Arial" font-size="9.5" font-weight="bold" fill="#0f172a">${FIRE_PIPING_REVISION}</text>
+      <text x="190" y="89" font-family="Arial" font-size="9.5" font-weight="bold" fill="#0f172a">${escapeXml(FIRE_PIPING_REVISION)}</text>
 
       <text x="242" y="75" font-family="Arial" font-size="8" font-weight="bold" fill="#64748b">EMISIÓN:</text>
-      <text x="242" y="89" font-family="Arial" font-size="8.5" font-weight="bold" fill="#0f172a">${FIRE_PIPING_ISSUE_DATE}</text>
+      <text x="242" y="89" font-family="Arial" font-size="8.5" font-weight="bold" fill="#0f172a">${escapeXml(FIRE_PIPING_ISSUE_DATE)}</text>
 
       <text x="303" y="75" font-family="Arial" font-size="8" font-weight="bold" fill="#64748b">ESCALA:</text>
-      <text x="303" y="89" font-family="Arial" font-size="8.5" font-weight="bold" fill="#0f172a">${meta.scaleLabel}</text>
+      <text x="303" y="89" font-family="Arial" font-size="8.5" font-weight="bold" fill="#0f172a">${escapeXml(meta.scaleLabel)}</text>
 
       <text x="414" y="75" font-family="Arial" font-size="8" font-weight="bold" fill="#64748b">LÁMINA:</text>
-      <text x="414" y="89" font-family="Arial" font-size="10.5" font-weight="bold" fill="#b91c1c">${meta.code}</text>
+      <text x="414" y="89" font-family="Arial" font-size="10.5" font-weight="bold" fill="#b91c1c">${escapeXml(meta.code)}</text>
     </g>
 
     <!-- Engineering disclaimer box bottom-left -->
@@ -667,7 +676,8 @@ export async function rasterizeBlueprintToPngDataUrl(
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const i = new Image();
       i.onload = () => resolve(i);
-      i.onerror = (err) => reject(err);
+      i.onerror = () =>
+        reject(new Error(`No se pudo renderizar la lámina SVG "${sheetId}".`));
       i.src = url;
     });
     const canvas = document.createElement('canvas');
