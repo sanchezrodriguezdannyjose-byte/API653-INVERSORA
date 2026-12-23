@@ -1,4 +1,5 @@
 import { suggestTechnicalSummaryForGtecPartida } from '../data/gtecCorrectiveIntegration';
+import type { DigitalSignatureRecord } from '../data/cierreT2307Data';
 import { OFFICIAL_LOGO_PNG_BASE64 } from './officialLogoBase64';
 
 export interface PartidaCatalogItem {
@@ -570,3 +571,156 @@ export function dataUrlToUint8Array(dataUrl: string): Uint8Array {
   }
   return bytes;
 }
+
+export interface TestigoPagePhotos {
+  antes: UploadedPhotoSlot | null;
+  durante: UploadedPhotoSlot | null;
+  despues: UploadedPhotoSlot | null;
+}
+
+export interface TestigoPageSignatures {
+  contratista?: DigitalSignatureRecord;
+  pdvsa?: DigitalSignatureRecord;
+}
+
+export interface TestigoSheetPage {
+  id: string;
+  form: TestigoValuacionFormState;
+  photos: TestigoPagePhotos;
+  signatures: TestigoPageSignatures;
+}
+
+export function generateTestigoPageId(): string {
+  return `tpage_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function createInitialTestigoPage(): TestigoSheetPage {
+  return {
+    id: generateTestigoPageId(),
+    form: createInitialTestigoFormState(),
+    photos: { antes: null, durante: null, despues: null },
+    signatures: {},
+  };
+}
+
+/**
+ * Creates a fresh identical follow-up sheet inheriting fixed header/contract/client metadata
+ * while resetting activity-specific fields (partida, resumen, photos, signatures).
+ */
+export function createFollowUpTestigoPage(
+  source: TestigoValuacionFormState
+): TestigoSheetPage {
+  return {
+    id: generateTestigoPageId(),
+    form: {
+      ...source,
+      partidaCodigo: '',
+      partidaDescripcion: '',
+      resumenActividad: '',
+      editarDescripcionManual: false,
+    },
+    photos: { antes: null, durante: null, despues: null },
+    signatures: {},
+  };
+}
+
+/**
+ * A Testigo Fotográfico sheet is considered "filled/completed" once all 3 photos
+ * (ANTES, DURANTE, DESPUÉS) are uploaded and the key fields (partida & resumen) are filled.
+ */
+export function isTestigoPageComplete(page: TestigoSheetPage): boolean {
+  const hasAllPhotos = Boolean(
+    page.photos.antes && page.photos.durante && page.photos.despues
+  );
+  const hasPartida = page.form.partidaCodigo.trim().length > 0;
+  const hasResumen = page.form.resumenActividad.trim().length > 0;
+  const hasLugar = page.form.lugarActividad.trim().length > 0;
+  return hasAllPhotos && hasPartida && hasResumen && hasLugar;
+}
+
+export function countTestigoPagePhotos(page: TestigoSheetPage): number {
+  return [page.photos.antes, page.photos.durante, page.photos.despues].filter(Boolean)
+    .length;
+}
+
+export function buildTestigoMultiPageFilename(
+  pagesCount: number,
+  valuacionNumero: string,
+  ext: 'docx' | 'pdf',
+  singlePartida?: string,
+  singleLugar?: string
+): string {
+  if (pagesCount <= 1) {
+    const base = buildTestigoDocxFilename(
+      singlePartida || 'SN',
+      singleLugar || 'TANQUE',
+      valuacionNumero
+    );
+    return ext === 'pdf' ? base.replace(/\.docx$/i, '.pdf') : base;
+  }
+  const cleanVal = (valuacionNumero || '0')
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-zA-Z0-9_-]/g, '');
+  return `Testigos_Val${cleanVal}_${pagesCount}Paginas.${ext}`;
+}
+
+const TESTIGOS_PAGES_DB_NAME = 'sgm_testigos_pages_db';
+const TESTIGOS_PAGES_STORE = 'pages_bundle';
+const TESTIGOS_PAGES_KEY = 'current_dossier_v1';
+
+function openTestigosPagesDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !window.indexedDB) {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = window.indexedDB.open(TESTIGOS_PAGES_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(TESTIGOS_PAGES_STORE)) {
+        db.createObjectStore(TESTIGOS_PAGES_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('Open IDB failed'));
+  });
+}
+
+export async function saveTestigoPagesToDb(pages: TestigoSheetPage[]): Promise<void> {
+  try {
+    const db = await openTestigosPagesDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(TESTIGOS_PAGES_STORE, 'readwrite');
+      const store = tx.objectStore(TESTIGOS_PAGES_STORE);
+      const req = store.put(pages, TESTIGOS_PAGES_KEY);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    // Ignore storage quota or private-mode restrictions safely
+  }
+}
+
+export async function loadTestigoPagesFromDb(): Promise<TestigoSheetPage[] | null> {
+  try {
+    const db = await openTestigosPagesDb();
+    return await new Promise<TestigoSheetPage[] | null>((resolve) => {
+      const tx = db.transaction(TESTIGOS_PAGES_STORE, 'readonly');
+      const store = tx.objectStore(TESTIGOS_PAGES_STORE);
+      const req = store.get(TESTIGOS_PAGES_KEY);
+      req.onsuccess = () => {
+        const res = req.result;
+        if (Array.isArray(res) && res.length > 0) {
+          resolve(res as TestigoSheetPage[]);
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+

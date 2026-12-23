@@ -1,4 +1,4 @@
-import { DragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dispatch, DragEvent, FormEvent, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -12,6 +12,7 @@ import {
   Loader2,
   Lock,
   PenTool,
+  Plus,
   Printer,
   RotateCcw,
   Search,
@@ -48,16 +49,21 @@ import {
   PARTIDA_BY_CODE,
   TESTIGO_LOGO_CONTRATISTA_KEY,
   TESTIGO_LOGO_PDVSA_KEY,
+  TestigoSheetPage,
   TestigoValuacionFormState,
   UploadedPhotoSlot,
   buildDefaultPdvsaLogoSvgString,
   buildConciseFieldsForPartida,
-  buildTestigoDocxFilename,
-  buildTestigoPdfFilename,
-  createInitialTestigoFormState,
+  buildTestigoMultiPageFilename,
+  countTestigoPagePhotos,
+  createFollowUpTestigoPage,
+  createInitialTestigoPage,
   formatDateDdMmYy,
   formatDateDdMmYyyy,
+  isTestigoPageComplete,
+  loadTestigoPagesFromDb,
   normalizeImageFileToSlot,
+  saveTestigoPagesToDb,
 } from '../../utils/testigosValuacionData';
 import {
   buildTestigoValuacionDocxBlob,
@@ -125,15 +131,89 @@ export function TestigosValuacionModuleView({
   initialPartidaTarget?: GtecTestigoLaunchTarget | null;
   onConsumePartidaTarget?: () => void;
 } = {}) {
-  const [form, setForm] = useState<TestigoValuacionFormState>(() =>
-    createInitialTestigoFormState()
+  const [pages, setPages] = useState<TestigoSheetPage[]>(() => [
+    createInitialTestigoPage(),
+  ]);
+  const [activePageIndex, setActivePageIndex] = useState(0);
+  const hydratedPagesRef = useRef(false);
+  const suppressAutoAppendForIdRef = useRef<Set<string>>(new Set());
+
+  const safeActiveIndex = Math.min(activePageIndex, Math.max(0, pages.length - 1));
+  const activePage = pages[safeActiveIndex] ?? pages[0];
+  const form = activePage.form;
+  const photos = activePage.photos;
+  const signatures = activePage.signatures;
+
+  const setForm: Dispatch<SetStateAction<TestigoValuacionFormState>> = useCallback(
+    (updater) => {
+      setPages((prev) =>
+        prev.map((page, idx) => {
+          if (idx !== safeActiveIndex) return page;
+          const nextForm =
+            typeof updater === 'function' ? updater(page.form) : updater;
+          return { ...page, form: nextForm };
+        })
+      );
+    },
+    [safeActiveIndex]
   );
 
-  const [photos, setPhotos] = useState<Record<PhotoSlotKey, UploadedPhotoSlot | null>>({
-    antes: null,
-    durante: null,
-    despues: null,
-  });
+  const setPhotos: Dispatch<
+    SetStateAction<Record<PhotoSlotKey, UploadedPhotoSlot | null>>
+  > = useCallback(
+    (updater) => {
+      setPages((prev) =>
+        prev.map((page, idx) => {
+          if (idx !== safeActiveIndex) return page;
+          const nextPhotos =
+            typeof updater === 'function' ? updater(page.photos) : updater;
+          return { ...page, photos: nextPhotos };
+        })
+      );
+    },
+    [safeActiveIndex]
+  );
+
+  const setSignatures: Dispatch<
+    SetStateAction<{
+      contratista?: DigitalSignatureRecord;
+      pdvsa?: DigitalSignatureRecord;
+    }>
+  > = useCallback(
+    (updater) => {
+      setPages((prev) =>
+        prev.map((page, idx) => {
+          if (idx !== safeActiveIndex) return page;
+          const nextSignatures =
+            typeof updater === 'function' ? updater(page.signatures) : updater;
+          return { ...page, signatures: nextSignatures };
+        })
+      );
+    },
+    [safeActiveIndex]
+  );
+
+  // Hydrate multi-page dossier from IndexedDB on mount
+  useEffect(() => {
+    let cancelled = false;
+    void loadTestigoPagesFromDb().then((saved) => {
+      if (cancelled) return;
+      if (saved && saved.length > 0) {
+        setPages(saved);
+        setActivePageIndex(saved.length - 1);
+      }
+      hydratedPagesRef.current = true;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist multi-page dossier to IndexedDB whenever pages change
+  useEffect(() => {
+    if (!hydratedPagesRef.current) return;
+    void saveTestigoPagesToDb(pages);
+  }, [pages]);
 
   const [customContratistaLogo, setCustomContratistaLogo] = useState<string | null>(() =>
     loadStoredLogo(TESTIGO_LOGO_CONTRATISTA_KEY)
@@ -169,11 +249,7 @@ export function TestigosValuacionModuleView({
     text: string;
   } | null>(null);
 
-  // Digital signatures (Contratista + PDVSA) with worldwide Firestore sync
-  const [signatures, setSignatures] = useState<{
-    contratista?: DigitalSignatureRecord;
-    pdvsa?: DigitalSignatureRecord;
-  }>({});
+  // Digital signatures (Contratista + PDVSA) per active page with worldwide Firestore sync
   const [sigTarget, setSigTarget] = useState<SignatureModalTarget | null>(null);
   const [shareTarget, setShareTarget] = useState<RemoteSignShareTarget | null>(null);
   const [deepLinkDocKey] = useState<string | null>(() => {
@@ -185,9 +261,9 @@ export function TestigosValuacionModuleView({
     if (deepLinkDocKey) return deepLinkDocKey;
     const valKey = sanitizeRemoteKey(form.valuacionNumero || '0');
     const tankKey = sanitizeRemoteKey(form.lugarActividad || 'TANQUE');
-    const partKey = sanitizeRemoteKey(form.partidaCodigo || 'SN');
+    const partKey = sanitizeRemoteKey(form.partidaCodigo || activePage.id);
     return `testigo_v${valKey}_${tankKey}_${partKey}`;
-  }, [deepLinkDocKey, form.valuacionNumero, form.lugarActividad, form.partidaCodigo]);
+  }, [deepLinkDocKey, form.valuacionNumero, form.lugarActividad, form.partidaCodigo, activePage.id]);
 
   const {
     remoteBySlot,
@@ -201,17 +277,20 @@ export function TestigosValuacionModuleView({
     syncBatchToCloud,
   } = useRemoteDocumentSignatures(
     remoteDocKey,
-    useCallback((bySlot: Record<string, RemoteSignatureDocRecord>) => {
-      if (Object.keys(bySlot).length === 0) return;
-      setSignatures((prev) => ({
-        contratista: bySlot.contratista
-          ? remoteDocToDigitalSignature(bySlot.contratista)
-          : prev.contratista,
-        pdvsa: bySlot.pdvsa
-          ? remoteDocToDigitalSignature(bySlot.pdvsa)
-          : prev.pdvsa,
-      }));
-    }, [])
+    useCallback(
+      (bySlot: Record<string, RemoteSignatureDocRecord>) => {
+        if (Object.keys(bySlot).length === 0) return;
+        setSignatures((prev) => ({
+          contratista: bySlot.contratista
+            ? remoteDocToDigitalSignature(bySlot.contratista)
+            : prev.contratista,
+          pdvsa: bySlot.pdvsa
+            ? remoteDocToDigitalSignature(bySlot.pdvsa)
+            : prev.pdvsa,
+        }));
+      },
+      [setSignatures]
+    )
   );
 
   // Auto-open signature pad if entering from a remote link (?signDoc=testigo_...&signSlot=...)
@@ -281,47 +360,69 @@ export function TestigosValuacionModuleView({
     [form.contratista, form.representanteContratista, form.solicitadoPor, form.cliente, signatures]
   );
 
-  const openSignModalFor = (slotKey: 'contratista' | 'pdvsa') => {
+  const openSignModalFor = (slotKey: 'contratista' | 'pdvsa', pageIdx?: number) => {
+    const targetIdx = pageIdx ?? safeActiveIndex;
+    const targetPage = pages[targetIdx] ?? activePage;
+    if (targetIdx !== safeActiveIndex) setActivePageIndex(targetIdx);
+    const tf = targetPage.form;
+    const ts = targetPage.signatures;
     const isCtr = slotKey === 'contratista';
     setSigTarget({
       kind: 'approval',
       id: slotKey,
-      label: isCtr ? `Por: ${form.contratista || 'CONTRATISTA'}` : 'Por: PDVSA',
-      contextTitle: `Testigo Fotográfico Partida ${form.partidaCodigo || '—'} · ${form.lugarActividad}`,
-      name: isCtr ? form.representanteContratista : form.solicitadoPor,
+      label: isCtr ? `Por: ${tf.contratista || 'CONTRATISTA'}` : 'Por: PDVSA',
+      contextTitle: `Testigo Fotográfico Partida ${tf.partidaCodigo || '—'} · ${tf.lugarActividad} (Pág. ${targetIdx + 1})`,
+      name: isCtr ? tf.representanteContratista : tf.solicitadoPor,
       role: isCtr ? 'Representante Contratista' : 'Inspector / Solicitado por PDVSA',
-      organization: isCtr ? form.contratista : form.cliente,
-      existing: isCtr ? signatures.contratista : signatures.pdvsa,
+      organization: isCtr ? tf.contratista : tf.cliente,
+      existing: isCtr ? ts.contratista : ts.pdvsa,
       matchingCount: 0,
     });
   };
 
-  const openShareModalFor = (slotKey?: 'contratista' | 'pdvsa') => {
+  const openShareModalFor = (slotKey?: 'contratista' | 'pdvsa', pageIdx?: number) => {
+    const targetIdx = pageIdx ?? safeActiveIndex;
+    const targetPage = pages[targetIdx] ?? activePage;
+    if (targetIdx !== safeActiveIndex) setActivePageIndex(targetIdx);
+    const tf = targetPage.form;
+    const valKey = sanitizeRemoteKey(tf.valuacionNumero || '0');
+    const tankKey = sanitizeRemoteKey(tf.lugarActividad || 'TANQUE');
+    const partKey = sanitizeRemoteKey(tf.partidaCodigo || targetPage.id);
+    const targetDocKey = deepLinkDocKey ?? `testigo_v${valKey}_${tankKey}_${partKey}`;
     const isCtr = slotKey === 'contratista';
     setShareTarget({
-      docKey: remoteDocKey,
-      docTitle: `Testigo Fotográfico Partida ${form.partidaCodigo || '—'} · Val. ${form.valuacionNumero} (${form.lugarActividad})`,
+      docKey: targetDocKey,
+      docTitle: `Testigo Fotográfico Partida ${tf.partidaCodigo || '—'} · Val. ${tf.valuacionNumero} (${tf.lugarActividad})`,
       slotKey,
       slotKind: 'approval',
-      slotLabel: slotKey ? (isCtr ? `Por: ${form.contratista}` : 'Por: PDVSA') : undefined,
+      slotLabel: slotKey ? (isCtr ? `Por: ${tf.contratista}` : 'Por: PDVSA') : undefined,
       signerName: slotKey
         ? isCtr
-          ? form.representanteContratista
-          : form.solicitadoPor
+          ? tf.representanteContratista
+          : tf.solicitadoPor
         : undefined,
       signerRole: slotKey
         ? isCtr
           ? 'Representante Contratista'
           : 'Inspector / Solicitado por PDVSA'
         : undefined,
-      signerOrg: slotKey ? (isCtr ? form.contratista : form.cliente) : undefined,
-      tank: form.lugarActividad,
+      signerOrg: slotKey ? (isCtr ? tf.contratista : tf.cliente) : undefined,
+      tank: tf.lugarActividad,
     });
   };
 
-  const clearSignatureSlot = (slotKey: 'contratista' | 'pdvsa') => {
-    setSignatures((prev) => ({ ...prev, [slotKey]: undefined }));
-    void removeSignatureFromCloud(slotKey);
+  const clearSignatureSlot = (slotKey: 'contratista' | 'pdvsa', pageIdx?: number) => {
+    const targetIdx = pageIdx ?? safeActiveIndex;
+    setPages((prev) =>
+      prev.map((p, idx) =>
+        idx === targetIdx
+          ? { ...p, signatures: { ...p.signatures, [slotKey]: undefined } }
+          : p
+      )
+    );
+    if (targetIdx === safeActiveIndex) {
+      void removeSignatureFromCloud(slotKey);
+    }
   };
 
   const loadAuthStatus = useCallback(async () => {
@@ -474,12 +575,14 @@ export function TestigosValuacionModuleView({
 
   const generatedFilename = useMemo(
     () =>
-      buildTestigoDocxFilename(
+      buildTestigoMultiPageFilename(
+        pages.length,
+        form.valuacionNumero,
+        'docx',
         form.partidaCodigo,
-        form.lugarActividad,
-        form.valuacionNumero
+        form.lugarActividad
       ),
-    [form.partidaCodigo, form.lugarActividad, form.valuacionNumero]
+    [pages.length, form.valuacionNumero, form.partidaCodigo, form.lugarActividad]
   );
 
   const activePartidasCatalog = useMemo(() => {
@@ -568,23 +671,98 @@ export function TestigosValuacionModuleView({
     }, 4000);
   };
 
-  const handleSelectPartida = (codigo: string) => {
+  // Automatically enable a fresh identical follow-up page whenever the last page is filled out
+  useEffect(() => {
+    if (pages.length === 0) return;
+    const lastPage = pages[pages.length - 1];
+    if (!isTestigoPageComplete(lastPage)) return;
+    if (suppressAutoAppendForIdRef.current.has(lastPage.id)) return;
+
+    const nextPageNumber = pages.length + 1;
+    const prevPageNumber = pages.length;
+    setPages((prev) => {
+      if (prev.length === 0) return prev;
+      const currentLast = prev[prev.length - 1];
+      if (
+        !isTestigoPageComplete(currentLast) ||
+        suppressAutoAppendForIdRef.current.has(currentLast.id)
+      ) {
+        return prev;
+      }
+      return [...prev, createFollowUpTestigoPage(currentLast.form)];
+    });
+    const text = `Página ${prevPageNumber} completada. Se habilitó automáticamente la Página ${nextPageNumber} igual para seguir registrando.`;
+    setFeedbackMessage({ type: 'success', text });
+    window.setTimeout(() => {
+      setFeedbackMessage((curr) => (curr?.text === text ? null : curr));
+    }, 6000);
+  }, [pages]);
+
+  const handleAddManualPage = () => {
+    const sourceForm = pages[pages.length - 1]?.form ?? form;
+    const lastId = pages[pages.length - 1]?.id;
+    if (lastId) suppressAutoAppendForIdRef.current.delete(lastId);
+    const nextPage = createFollowUpTestigoPage(sourceForm);
+    setPages((prev) => [...prev, nextPage]);
+    setActivePageIndex(pages.length);
+    setPartidaSearch('');
+    showToast(
+      'success',
+      `Se habilitó la Página ${pages.length + 1} con los datos fijos conservados.`
+    );
+  };
+
+  const handleDeletePage = (idxToDelete: number) => {
+    if (pages.length <= 1) return;
+    const isDeletingLast = idxToDelete === pages.length - 1;
+    if (isDeletingLast && idxToDelete > 0) {
+      suppressAutoAppendForIdRef.current.add(pages[idxToDelete - 1].id);
+    }
+    setPages((prev) => prev.filter((_, idx) => idx !== idxToDelete));
+    setActivePageIndex((prevIdx) => {
+      if (prevIdx > idxToDelete) return prevIdx - 1;
+      if (prevIdx === idxToDelete) return Math.max(0, idxToDelete - 1);
+      return prevIdx;
+    });
+    showToast('success', `Página ${idxToDelete + 1} eliminada del registro.`);
+  };
+
+  const handleSelectPartida = (codigo: string, targetPageIdx?: number) => {
+    const idx = targetPageIdx ?? safeActiveIndex;
+    const targetPage = pages[idx] ?? activePage;
     const rawDesc =
       activePartidaDescriptionMap[codigo] ??
       ALL_COMPUTOS_METRICOS_ITEMS.find((i) => i.codigo === codigo)?.descripcion ??
       PARTIDA_BY_CODE[codigo] ??
       '';
-    const concise = buildConciseFieldsForPartida(codigo, rawDesc, form.lugarActividad);
-    setForm((prev) => ({
-      ...prev,
-      partidaCodigo: codigo,
-      servicio: concise.servicio,
-      partidaDescripcion: concise.partidaDescripcion,
-      resumenActividad: concise.resumenActividad,
-    }));
+    const concise = buildConciseFieldsForPartida(
+      codigo,
+      rawDesc,
+      targetPage.form.lugarActividad
+    );
+    setPages((prev) =>
+      prev.map((p, i) =>
+        i === idx
+          ? {
+              ...p,
+              form: {
+                ...p.form,
+                partidaCodigo: codigo,
+                servicio: concise.servicio,
+                partidaDescripcion: concise.partidaDescripcion,
+                resumenActividad: concise.resumenActividad,
+              },
+            }
+          : p
+      )
+    );
+    if (idx !== safeActiveIndex) setActivePageIndex(idx);
     setPartidaDropdownOpen(false);
     setPartidaSearch('');
-    showToast('success', `Partida ${codigo} cargada: Servicio, Resumen y Descripción actualizados.`);
+    showToast(
+      'success',
+      `Partida ${codigo} cargada en Página ${idx + 1}: Servicio, Resumen y Descripción actualizados.`
+    );
   };
 
   const handleSuggestSummary = () => {
@@ -668,7 +846,7 @@ export function TestigosValuacionModuleView({
     setPartidaSearch('');
     showToast(
       'success',
-      'Partida, resumen y fotos limpiados. Datos fijos y logos conservados.'
+      `Página ${safeActiveIndex + 1}: partida, resumen y fotos limpiados. Datos fijos y logos conservados.`
     );
   };
 
@@ -678,6 +856,7 @@ export function TestigosValuacionModuleView({
       const blob = await buildTestigoValuacionDocxBlob({
         form,
         photos,
+        pages,
         logos: {
           contratistaDataUrl: activeContratistaLogoUrl,
           pdvsaDataUrl: customPdvsaLogo,
@@ -685,7 +864,10 @@ export function TestigosValuacionModuleView({
         signatures,
       });
       triggerBlobDownload(blob, generatedFilename);
-      showToast('success', `Word generado y descargado: ${generatedFilename}`);
+      showToast(
+        'success',
+        `Word generado (${pages.length} ${pages.length === 1 ? 'página' : 'páginas'}): ${generatedFilename}`
+      );
     } catch (err) {
       showToast(
         'error',
@@ -701,14 +883,17 @@ export function TestigosValuacionModuleView({
   const handleGeneratePdf = async () => {
     setIsGeneratingPdf(true);
     try {
-      const pdfName = buildTestigoPdfFilename(
+      const pdfName = buildTestigoMultiPageFilename(
+        pages.length,
+        form.valuacionNumero,
+        'pdf',
         form.partidaCodigo,
-        form.lugarActividad,
-        form.valuacionNumero
+        form.lugarActividad
       );
       const blob = await buildTestigoValuacionPdfBlob({
         form,
         photos,
+        pages,
         logos: {
           contratistaDataUrl: activeContratistaLogoUrl,
           pdvsaDataUrl: customPdvsaLogo,
@@ -716,7 +901,10 @@ export function TestigosValuacionModuleView({
         signatures,
       });
       triggerBlobDownload(blob, pdfName);
-      showToast('success', `PDF exacto generado y descargado: ${pdfName}`);
+      showToast(
+        'success',
+        `PDF exacto generado (${pages.length} ${pages.length === 1 ? 'página' : 'páginas'}): ${pdfName}`
+      );
     } catch (err) {
       showToast(
         'error',
@@ -729,9 +917,11 @@ export function TestigosValuacionModuleView({
     }
   };
 
-  const uploadedPhotoCount = [photos.antes, photos.durante, photos.despues].filter(
-    Boolean
-  ).length;
+  const uploadedPhotoCount = countTestigoPagePhotos(activePage);
+  const completedPagesCount = useMemo(
+    () => pages.filter(isTestigoPageComplete).length,
+    [pages]
+  );
 
   if (!accessToken && !deepLinkDocKey) {
     return (
@@ -911,7 +1101,7 @@ export function TestigosValuacionModuleView({
             <p className="truncate text-xs text-slate-500">
               Normativa PDVSA / ISO 9001:2015 · Formato Estándar Hoja 6.2.4 ·{' '}
               <span className="font-mono font-semibold text-slate-700 tabular-nums">
-                {uploadedPhotoCount}/3 fotos · {generatedFilename}
+                {pages.length} {pages.length === 1 ? 'pág.' : 'págs.'} ({completedPagesCount} listas) · {uploadedPhotoCount}/3 fotos · {generatedFilename}
               </span>
             </p>
           </div>
@@ -993,6 +1183,80 @@ export function TestigosValuacionModuleView({
           </button>
         </div>
       )}
+
+      {/* Multi-Page Dossier Navigation Strip */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-bold text-slate-700">
+            Hojas ({pages.length}):
+          </span>
+          {pages.map((p, idx) => {
+            const isActive = idx === safeActiveIndex;
+            const complete = isTestigoPageComplete(p);
+            const pCount = countTestigoPagePhotos(p);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setActivePageIndex(idx)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  isActive
+                    ? 'border-blue-900 bg-blue-900 text-white'
+                    : complete
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                      : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span>Pág. {idx + 1}</span>
+                {complete ? (
+                  <Check
+                    className={`h-3 w-3 ${isActive ? 'text-emerald-300' : 'text-emerald-700'}`}
+                  />
+                ) : (
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      isActive ? 'text-blue-200' : 'text-slate-500'
+                    }`}
+                  >
+                    {pCount}/3
+                  </span>
+                )}
+                {p.form.partidaCodigo && (
+                  <span
+                    className={`hidden font-mono text-[10px] sm:inline ${
+                      isActive ? 'text-blue-100' : 'text-slate-500'
+                    }`}
+                  >
+                    · {p.form.partidaCodigo}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleAddManualPage}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-300 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-900 transition-colors hover:bg-blue-100"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Nueva página</span>
+          </button>
+          {pages.length > 1 && (
+            <button
+              type="button"
+              onClick={() => handleDeletePage(safeActiveIndex)}
+              title={`Eliminar Página ${safeActiveIndex + 1}`}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-800 transition-colors hover:bg-rose-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Eliminar Pág. {safeActiveIndex + 1}</span>
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Split Workspace: Left Form (5 cols) + Right Real-Time Sheet Preview (7 cols) */}
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12 print:block">
@@ -1793,11 +2057,12 @@ export function TestigosValuacionModuleView({
           </section>
         </div>
 
-        {/* RIGHT COLUMN: Real-Time Exact Sheet Preview */}
+        {/* RIGHT COLUMN: Real-Time Exact Sheet Preview (All Pages) */}
         <div className="xl:sticky xl:top-4 xl:col-span-7 print:static print:w-full">
-          <div className="no-print mb-2 flex items-center justify-between text-xs text-slate-600">
+          <div className="no-print mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-600">
             <span className="font-bold text-slate-800">
-              Vista Previa en Tiempo Real (Hoja Exacta 1 Página)
+              Vista Previa en Tiempo Real ({pages.length}{' '}
+              {pages.length === 1 ? 'Página' : 'Páginas'})
             </span>
             <span className="font-mono text-[11px] tabular-nums">
               {form.orientacionDocx === 'landscape'
@@ -1806,347 +2071,434 @@ export function TestigosValuacionModuleView({
             </span>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-slate-300 bg-slate-200/70 p-3 sm:p-4 print:overflow-visible print:border-0 print:bg-white print:p-0">
-            <article
-              style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
-              className={`mx-auto bg-white px-3 py-4 text-black uppercase shadow-sm print:min-w-0 print:max-w-none print:p-0 print:shadow-none ${
-                form.orientacionDocx === 'landscape'
-                  ? 'min-w-[740px] max-w-[980px]'
-                  : 'min-w-[600px] max-w-[760px]'
-              }`}
-            >
-              {/* 1. Top Header (Logos + Unbordered Right Labels with Bordered White Value Boxes) */}
-              <div className="grid grid-cols-12 items-end gap-2">
-                <div className="col-span-3 flex items-center justify-start pb-2">
-                  <img
-                    src={activeContratistaLogoUrl}
-                    alt={form.contratista}
-                    className="h-14 w-auto max-w-[140px] object-contain"
-                  />
-                </div>
-                <div className="col-span-5 flex items-start justify-center self-start pt-1">
-                  <img
-                    src={activePdvsaLogoUrl}
-                    alt="PDVSA"
-                    className="h-12 w-auto max-w-[190px] object-contain"
-                  />
-                </div>
-                <div className="col-span-4">
-                  <table className="w-full border-collapse text-[9.5px] leading-tight">
-                    <tbody>
-                      <tr>
-                        <td className="w-[52%] pr-1.5 py-[2px] text-right font-bold">
-                          FECHA:
-                        </td>
-                        <td className="w-[48%] border-[1.5px] border-b border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
-                          {formatDateDdMmYyyy(form.fechaDocumento) || '\u00A0'}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="pr-1.5 py-[2px] text-right font-bold">
-                          VALUACIÓN N°:
-                        </td>
-                        <td className="border-x-[1.5px] border-y border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
-                          {form.valuacionNumero || '\u00A0'}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="pr-1.5 py-[2px] text-right font-bold">
-                          CONTRATO N°:
-                        </td>
-                        <td className="border-x-[1.5px] border-t border-b-[1.5px] border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
-                          {form.contratoNumero || '\u00A0'}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td
-                          colSpan={2}
-                          className="pt-2 pb-0.5 text-center text-[9px] font-bold tracking-tight"
+          <div className="space-y-4 overflow-x-auto rounded-lg border border-slate-300 bg-slate-200/70 p-3 sm:p-4 print:space-y-0 print:overflow-visible print:border-0 print:bg-white print:p-0">
+            {pages.map((pageItem, pageIdx) => {
+              const pForm = pageItem.form;
+              const pPhotos = pageItem.photos;
+              const pSigs = pageItem.signatures;
+              const isPageActive = pageIdx === safeActiveIndex;
+              const isPageComplete = isTestigoPageComplete(pageItem);
+              const isNotLast = pageIdx < pages.length - 1;
+
+              return (
+                <div
+                  key={pageItem.id}
+                  className={isNotLast ? 'print:break-after-page' : ''}
+                >
+                  <div className="no-print mb-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2 font-semibold text-slate-700">
+                      <span className="font-mono font-bold text-slate-900">
+                        PÁGINA {pageIdx + 1} DE {pages.length}
+                      </span>
+                      {pForm.partidaCodigo && (
+                        <span className="font-mono text-slate-600">
+                          · Partida {pForm.partidaCodigo}
+                        </span>
+                      )}
+                      {isPageComplete ? (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
+                          <Check className="h-3 w-3" /> Completa
+                        </span>
+                      ) : (
+                        <span className="font-mono text-slate-500 tabular-nums">
+                          · {countTestigoPagePhotos(pageItem)}/3 fotos
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {!isPageActive ? (
+                        <button
+                          type="button"
+                          onClick={() => setActivePageIndex(pageIdx)}
+                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-blue-900 hover:bg-blue-50"
                         >
-                          PERIODO DE VALUACIÓN
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border-l-[1.5px] border-t-[1.5px] border-r border-b border-black bg-white px-1 py-[2px] text-center font-bold">
-                          DESDE:
-                        </td>
-                        <td className="border-r-[1.5px] border-t-[1.5px] border-b border-black bg-white px-1 py-[2px] text-center tabular-nums">
-                          {formatDateDdMmYy(form.periodoDesde) || '\u00A0'}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="border-l-[1.5px] border-r border-t border-black bg-white px-1 py-[2px] text-center font-bold">
-                          HASTA:
-                        </td>
-                        <td className="border-r-[1.5px] border-t border-black bg-white px-1 py-[2px] text-center tabular-nums">
-                          {formatDateDdMmYy(form.periodoHasta) || '\u00A0'}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* 2. Main Metadata Table (Pure White, Thick Outer Black Border, Flush with DESDE/HASTA) */}
-              <table className="w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[9.5px] leading-snug">
-                <colgroup>
-                  <col style={{ width: '13%' }} />
-                  <col style={{ width: '34%' }} />
-                  <col style={{ width: '25%' }} />
-                  <col style={{ width: '14%' }} />
-                  <col style={{ width: '14%' }} />
-                </colgroup>
-                <tbody>
-                  <tr>
-                    <td className="border border-black px-1.5 py-[3px] text-right font-bold">
-                      CONTRATISTA:
-                    </td>
-                    <td className="border border-black px-1.5 py-[3px] text-center font-bold">
-                      {form.contratista}
-                    </td>
-                    <td
-                      colSpan={3}
-                      className="border border-black px-1.5 py-[3px] text-center font-bold"
-                    >
-                      RIF: {form.rifContratista}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="border border-black px-1.5 py-[3px] text-right font-bold">
-                      CLIENTE:
-                    </td>
-                    <td className="border border-black px-1.5 py-[3px] text-center font-bold">
-                      {form.cliente}
-                    </td>
-                    <td className="border border-black px-1.5 py-[3px] text-center font-bold">
-                      RIF.: {form.rifCliente}
-                    </td>
-                    <td className="border border-black px-1.5 py-[3px] text-right text-[8.5px] font-bold">
-                      SOLICITADO POR:
-                    </td>
-                    <td className="border border-black px-1.5 py-[3px] font-bold">
-                      {form.solicitadoPor}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="border border-black px-1.5 py-1.5 text-right font-bold">
-                      SERVICIO:
-                    </td>
-                    <td colSpan={2} className="border border-black px-1.5 py-1.5 text-[8.5px] leading-tight">
-                      &ldquo;{String(form.servicio || '').replace(/^"+|"+$/g, '')}&rdquo;
-                    </td>
-                    <td className="border border-black px-1.5 py-1.5 text-[8.5px] font-bold leading-tight">
-                      LUGAR DONDE SE EJECUTÓ LA ACTIVIDAD:
-                    </td>
-                    <td className="border border-black px-1.5 py-1.5 text-center text-[9.5px]">
-                      {form.lugarActividad}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="border border-black px-1.5 py-2 text-right text-[8.5px] font-bold leading-tight">
-                      RESUMEN DE LA ACTIVIDAD EJECUTADA:
-                    </td>
-                    <td colSpan={4} className="border border-black px-2 py-2 text-[9px]">
-                      {form.resumenActividad || '\u00A0'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="border border-black px-1.5 py-2 text-right text-[8.5px] font-bold leading-tight">
-                      DESCRIPCION DE PARTIDA:
-                    </td>
-                    <td colSpan={3} className="border border-black px-2 py-2 text-center text-[9px]">
-                      {form.partidaDescripcion || '\u00A0'}
-                    </td>
-                    <td className="border border-black px-1.5 py-1.5 text-center align-middle">
-                      <div className="mb-1 text-[8.5px] font-bold">N° PARTIDA:</div>
-                      <div className="hidden text-[10px] font-bold print:block">
-                        {form.partidaCodigo || '—'}
-                      </div>
-                      <select
-                        aria-label="Seleccionar N° de Partida"
-                        value={form.partidaCodigo}
-                        onChange={(e) => {
-                          if (e.target.value) handleSelectPartida(e.target.value);
-                        }}
-                        className="w-full cursor-pointer rounded border border-slate-300 bg-slate-50 px-1 py-0.5 text-center font-mono text-[10px] font-bold text-blue-950 focus:border-blue-800 focus:outline-none print:hidden"
-                      >
-                        <option value="">— Elegir —</option>
-                        {activePartidasCatalog.map((p) => (
-                          <option key={p.codigo} value={p.codigo}>
-                            {p.codigo}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-
-              {/* 3. Plain Centered Heading + 3-Column Framed Photo Grid */}
-              <div className="pt-1.5 pb-0.5 text-center text-[10.5px] font-bold tracking-wide">
-                MEMORIA FOTOGRAFICA
-              </div>
-              <table className="mb-2.5 w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[10px]">
-                <tbody>
-                  <tr>
-                    <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
-                      ANTES
-                    </td>
-                    <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
-                      DURANTE
-                    </td>
-                    <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
-                      DESPUES
-                    </td>
-                  </tr>
-                  <tr>
-                    {(['antes', 'durante', 'despues'] as PhotoSlotKey[]).map((slot) => {
-                      const img = photos[slot];
-                      return (
-                        <td
-                          key={slot}
-                          className="h-[250px] border border-black bg-white p-2 text-center align-middle"
+                          Editar esta página
+                        </button>
+                      ) : (
+                        <span className="text-[10px] font-bold text-blue-900 uppercase">
+                          Editando ahora
+                        </span>
+                      )}
+                      {pages.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePage(pageIdx)}
+                          title={`Eliminar Página ${pageIdx + 1}`}
+                          className="rounded border border-rose-200 bg-white p-0.5 text-rose-700 hover:bg-rose-50"
                         >
-                          {img ? (
-                            <img
-                              src={img.dataUrl}
-                              alt={slot}
-                              className="mx-auto max-h-[234px] max-w-full border border-black object-contain"
-                            />
-                          ) : (
-                            <span className="text-[9.5px] text-slate-300">
-                              SIN FOTO
-                            </span>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                </tbody>
-              </table>
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
-              {/* 4. Full-Width Bottom Signatures Block (37.5% Contractor / 62.5% PDVSA) */}
-              <table className="w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[9.5px]">
-                <colgroup>
-                  <col style={{ width: '37.5%' }} />
-                  <col style={{ width: '62.5%' }} />
-                </colgroup>
-                <tbody>
-                  <tr>
-                    <td className="border-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
-                      Por: {form.contratista}
-                    </td>
-                    <td className="border-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
-                      Por: PDVSA
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="h-[88px] border-[1.5px] border-black px-2 py-1 align-top">
-                      <div className="flex h-full flex-col justify-between">
-                        <div className="flex items-center justify-between gap-1">
-                          <div className="pl-2 pt-0.5 text-[9.5px]">
-                            {form.representanteContratista || '\u00A0'}
-                          </div>
-                          <div className="flex items-center gap-1 print:hidden">
-                            <button
-                              type="button"
-                              onClick={() => openSignModalFor('contratista')}
-                              className="inline-flex items-center gap-0.5 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-900 hover:bg-blue-50"
-                              title="Firmar Contratista"
-                            >
-                              <PenTool className="h-2.5 w-2.5" />
-                              {signatures.contratista ? 'Cambiar' : 'Firmar'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openShareModalFor('contratista')}
-                              className="inline-flex items-center rounded border border-slate-300 bg-slate-50 p-0.5 text-slate-700 hover:bg-slate-100"
-                              title="Mostrar código QR para firma"
-                            >
-                              <Share2 className="h-2.5 w-2.5" />
-                            </button>
-                            {signatures.contratista && (
-                              <button
-                                type="button"
-                                onClick={() => clearSignatureSlot('contratista')}
-                                className="inline-flex items-center rounded border border-rose-200 bg-rose-50 p-0.5 text-rose-700 hover:bg-rose-100"
-                                title="Borrar firma"
-                              >
-                                <Trash2 className="h-2.5 w-2.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        {signatures.contratista?.dataUrl && (
-                          <div className="my-0.5 flex items-center justify-center">
-                            <img
-                              src={signatures.contratista.dataUrl}
-                              alt="Firma Contratista"
-                              className="max-h-[40px] max-w-[90%] object-contain"
-                            />
-                          </div>
-                        )}
-                        <div className="text-[9px] font-bold">
-                          FECHA ENTREGA:{' '}
-                          {formatDateDdMmYyyy(form.fechaEntrega)}
-                        </div>
+                  <article
+                    onClick={() => {
+                      if (!isPageActive) setActivePageIndex(pageIdx);
+                    }}
+                    style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+                    className={`mx-auto bg-white px-3 py-4 text-black uppercase shadow-sm transition-shadow print:min-w-0 print:max-w-none print:p-0 print:shadow-none print:ring-0 ${
+                      isPageActive ? 'ring-2 ring-blue-700/70' : 'cursor-pointer opacity-95 hover:opacity-100'
+                    } ${
+                      pForm.orientacionDocx === 'landscape'
+                        ? 'min-w-[740px] max-w-[980px]'
+                        : 'min-w-[600px] max-w-[760px]'
+                    }`}
+                  >
+                    {/* 1. Top Header (Logos + Unbordered Right Labels with Bordered White Value Boxes) */}
+                    <div className="grid grid-cols-12 items-end gap-2">
+                      <div className="col-span-3 flex items-center justify-start pb-2">
+                        <img
+                          src={activeContratistaLogoUrl}
+                          alt={pForm.contratista}
+                          className="h-14 w-auto max-w-[140px] object-contain"
+                        />
                       </div>
-                    </td>
-                    <td className="h-[88px] border-[1.5px] border-black px-2 py-1 align-top">
-                      <div className="flex h-full flex-col justify-between">
-                        <div className="flex items-center justify-between gap-1">
-                          <div className="pl-6 pt-0.5 text-[9.5px]">
-                            {form.solicitadoPor || '\u00A0'}
-                          </div>
-                          <div className="flex items-center gap-1 print:hidden">
-                            <button
-                              type="button"
-                              onClick={() => openSignModalFor('pdvsa')}
-                              className="inline-flex items-center gap-0.5 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-900 hover:bg-blue-50"
-                              title="Firmar PDVSA"
-                            >
-                              <PenTool className="h-2.5 w-2.5" />
-                              {signatures.pdvsa ? 'Cambiar' : 'Firmar'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openShareModalFor('pdvsa')}
-                              className="inline-flex items-center rounded border border-slate-300 bg-slate-50 p-0.5 text-slate-700 hover:bg-slate-100"
-                              title="Mostrar código QR para firma PDVSA"
-                            >
-                              <Share2 className="h-2.5 w-2.5" />
-                            </button>
-                            {signatures.pdvsa && (
-                              <button
-                                type="button"
-                                onClick={() => clearSignatureSlot('pdvsa')}
-                                className="inline-flex items-center rounded border border-rose-200 bg-rose-50 p-0.5 text-rose-700 hover:bg-rose-100"
-                                title="Borrar firma PDVSA"
-                              >
-                                <Trash2 className="h-2.5 w-2.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        {signatures.pdvsa?.dataUrl && (
-                          <div className="my-0.5 flex items-center justify-center">
-                            <img
-                              src={signatures.pdvsa.dataUrl}
-                              alt="Firma PDVSA"
-                              className="max-h-[40px] max-w-[90%] object-contain"
-                            />
-                          </div>
-                        )}
-                        <div className="text-[9px] font-bold">
-                          FECHA DE INSPECCION:{' '}
-                          {formatDateDdMmYyyy(form.fechaInspeccion)}
-                        </div>
+                      <div className="col-span-5 flex items-start justify-center self-start pt-1">
+                        <img
+                          src={activePdvsaLogoUrl}
+                          alt="PDVSA"
+                          className="h-12 w-auto max-w-[190px] object-contain"
+                        />
                       </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </article>
+                      <div className="col-span-4">
+                        <table className="w-full border-collapse text-[9.5px] leading-tight">
+                          <tbody>
+                            <tr>
+                              <td className="w-[52%] pr-1.5 py-[2px] text-right font-bold">
+                                FECHA:
+                              </td>
+                              <td className="w-[48%] border-[1.5px] border-b border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
+                                {formatDateDdMmYyyy(pForm.fechaDocumento) || '\u00A0'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="pr-1.5 py-[2px] text-right font-bold">
+                                VALUACIÓN N°:
+                              </td>
+                              <td className="border-x-[1.5px] border-y border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
+                                {pForm.valuacionNumero || '\u00A0'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="pr-1.5 py-[2px] text-right font-bold">
+                                CONTRATO N°:
+                              </td>
+                              <td className="border-x-[1.5px] border-t border-b-[1.5px] border-black bg-white px-1.5 py-[2px] text-center font-bold tabular-nums">
+                                {pForm.contratoNumero || '\u00A0'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td
+                                colSpan={2}
+                                className="pt-2 pb-0.5 text-center text-[9px] font-bold tracking-tight"
+                              >
+                                PERIODO DE VALUACIÓN
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="border-l-[1.5px] border-t-[1.5px] border-r border-b border-black bg-white px-1 py-[2px] text-center font-bold">
+                                DESDE:
+                              </td>
+                              <td className="border-r-[1.5px] border-t-[1.5px] border-b border-black bg-white px-1 py-[2px] text-center tabular-nums">
+                                {formatDateDdMmYy(pForm.periodoDesde) || '\u00A0'}
+                              </td>
+                            </tr>
+                            <tr>
+                              <td className="border-l-[1.5px] border-r border-t border-black bg-white px-1 py-[2px] text-center font-bold">
+                                HASTA:
+                              </td>
+                              <td className="border-r-[1.5px] border-t border-black bg-white px-1 py-[2px] text-center tabular-nums">
+                                {formatDateDdMmYy(pForm.periodoHasta) || '\u00A0'}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* 2. Main Metadata Table (Pure White, Thick Outer Black Border, Flush with DESDE/HASTA) */}
+                    <table className="w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[9.5px] leading-snug">
+                      <colgroup>
+                        <col style={{ width: '13%' }} />
+                        <col style={{ width: '34%' }} />
+                        <col style={{ width: '25%' }} />
+                        <col style={{ width: '14%' }} />
+                        <col style={{ width: '14%' }} />
+                      </colgroup>
+                      <tbody>
+                        <tr>
+                          <td className="border border-black px-1.5 py-[3px] text-right font-bold">
+                            CONTRATISTA:
+                          </td>
+                          <td className="border border-black px-1.5 py-[3px] text-center font-bold">
+                            {pForm.contratista}
+                          </td>
+                          <td
+                            colSpan={3}
+                            className="border border-black px-1.5 py-[3px] text-center font-bold"
+                          >
+                            RIF: {pForm.rifContratista}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="border border-black px-1.5 py-[3px] text-right font-bold">
+                            CLIENTE:
+                          </td>
+                          <td className="border border-black px-1.5 py-[3px] text-center font-bold">
+                            {pForm.cliente}
+                          </td>
+                          <td className="border border-black px-1.5 py-[3px] text-center font-bold">
+                            RIF.: {pForm.rifCliente}
+                          </td>
+                          <td className="border border-black px-1.5 py-[3px] text-right text-[8.5px] font-bold">
+                            SOLICITADO POR:
+                          </td>
+                          <td className="border border-black px-1.5 py-[3px] font-bold">
+                            {pForm.solicitadoPor}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="border border-black px-1.5 py-1.5 text-right font-bold">
+                            SERVICIO:
+                          </td>
+                          <td colSpan={2} className="border border-black px-1.5 py-1.5 text-[8.5px] leading-tight">
+                            &ldquo;{String(pForm.servicio || '').replace(/^"+|"+$/g, '')}&rdquo;
+                          </td>
+                          <td className="border border-black px-1.5 py-1.5 text-[8.5px] font-bold leading-tight">
+                            LUGAR DONDE SE EJECUTÓ LA ACTIVIDAD:
+                          </td>
+                          <td className="border border-black px-1.5 py-1.5 text-center text-[9.5px]">
+                            {pForm.lugarActividad}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="border border-black px-1.5 py-2 text-right text-[8.5px] font-bold leading-tight">
+                            RESUMEN DE LA ACTIVIDAD EJECUTADA:
+                          </td>
+                          <td colSpan={4} className="border border-black px-2 py-2 text-[9px]">
+                            {pForm.resumenActividad || '\u00A0'}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="border border-black px-1.5 py-2 text-right text-[8.5px] font-bold leading-tight">
+                            DESCRIPCION DE PARTIDA:
+                          </td>
+                          <td colSpan={3} className="border border-black px-2 py-2 text-center text-[9px]">
+                            {pForm.partidaDescripcion || '\u00A0'}
+                          </td>
+                          <td className="border border-black px-1.5 py-1.5 text-center align-middle">
+                            <div className="mb-1 text-[8.5px] font-bold">N° PARTIDA:</div>
+                            <div className="hidden text-[10px] font-bold print:block">
+                              {pForm.partidaCodigo || '—'}
+                            </div>
+                            <select
+                              aria-label="Seleccionar N° de Partida"
+                              value={pForm.partidaCodigo}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                if (e.target.value) handleSelectPartida(e.target.value, pageIdx);
+                              }}
+                              className="w-full cursor-pointer rounded border border-slate-300 bg-slate-50 px-1 py-0.5 text-center font-mono text-[10px] font-bold text-blue-950 focus:border-blue-800 focus:outline-none print:hidden"
+                            >
+                              <option value="">— Elegir —</option>
+                              {activePartidasCatalog.map((p) => (
+                                <option key={p.codigo} value={p.codigo}>
+                                  {p.codigo}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+
+                    {/* 3. Plain Centered Heading + 3-Column Framed Photo Grid */}
+                    <div className="pt-1.5 pb-0.5 text-center text-[10.5px] font-bold tracking-wide">
+                      MEMORIA FOTOGRAFICA
+                    </div>
+                    <table className="mb-2.5 w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[10px]">
+                      <tbody>
+                        <tr>
+                          <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
+                            ANTES
+                          </td>
+                          <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
+                            DURANTE
+                          </td>
+                          <td className="w-1/3 border border-b-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
+                            DESPUES
+                          </td>
+                        </tr>
+                        <tr>
+                          {(['antes', 'durante', 'despues'] as PhotoSlotKey[]).map((slot) => {
+                            const img = pPhotos[slot];
+                            return (
+                              <td
+                                key={slot}
+                                className="h-[250px] border border-black bg-white p-2 text-center align-middle"
+                              >
+                                {img ? (
+                                  <img
+                                    src={img.dataUrl}
+                                    alt={slot}
+                                    className="mx-auto max-h-[234px] max-w-full border border-black object-contain"
+                                  />
+                                ) : (
+                                  <span className="text-[9.5px] text-slate-300">
+                                    SIN FOTO
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      </tbody>
+                    </table>
+
+                    {/* 4. Full-Width Bottom Signatures Block (37.5% Contractor / 62.5% PDVSA) */}
+                    <table className="w-full table-fixed border-collapse border-[1.5px] border-black bg-white text-[9.5px]">
+                      <colgroup>
+                        <col style={{ width: '37.5%' }} />
+                        <col style={{ width: '62.5%' }} />
+                      </colgroup>
+                      <tbody>
+                        <tr>
+                          <td className="border-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
+                            Por: {pForm.contratista}
+                          </td>
+                          <td className="border-[1.5px] border-black bg-white px-2 py-[2px] text-center font-bold">
+                            Por: PDVSA
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="h-[88px] border-[1.5px] border-black px-2 py-1 align-top">
+                            <div className="flex h-full flex-col justify-between">
+                              <div className="flex items-center justify-between gap-1">
+                                <div className="pl-2 pt-0.5 text-[9.5px]">
+                                  {pForm.representanteContratista || '\u00A0'}
+                                </div>
+                                <div className="flex items-center gap-1 print:hidden">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openSignModalFor('contratista', pageIdx);
+                                    }}
+                                    className="inline-flex items-center gap-0.5 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-900 hover:bg-blue-50"
+                                    title="Firmar Contratista"
+                                  >
+                                    <PenTool className="h-2.5 w-2.5" />
+                                    {pSigs.contratista ? 'Cambiar' : 'Firmar'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openShareModalFor('contratista', pageIdx);
+                                    }}
+                                    className="inline-flex items-center rounded border border-slate-300 bg-slate-50 p-0.5 text-slate-700 hover:bg-slate-100"
+                                    title="Mostrar código QR para firma"
+                                  >
+                                    <Share2 className="h-2.5 w-2.5" />
+                                  </button>
+                                  {pSigs.contratista && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        clearSignatureSlot('contratista', pageIdx);
+                                      }}
+                                      className="inline-flex items-center rounded border border-rose-200 bg-rose-50 p-0.5 text-rose-700 hover:bg-rose-100"
+                                      title="Borrar firma"
+                                    >
+                                      <Trash2 className="h-2.5 w-2.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              {pSigs.contratista?.dataUrl && (
+                                <div className="my-0.5 flex items-center justify-center">
+                                  <img
+                                    src={pSigs.contratista.dataUrl}
+                                    alt="Firma Contratista"
+                                    className="max-h-[40px] max-w-[90%] object-contain"
+                                  />
+                                </div>
+                              )}
+                              <div className="text-[9px] font-bold">
+                                FECHA ENTREGA:{' '}
+                                {formatDateDdMmYyyy(pForm.fechaEntrega)}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="h-[88px] border-[1.5px] border-black px-2 py-1 align-top">
+                            <div className="flex h-full flex-col justify-between">
+                              <div className="flex items-center justify-between gap-1">
+                                <div className="pl-6 pt-0.5 text-[9.5px]">
+                                  {pForm.solicitadoPor || '\u00A0'}
+                                </div>
+                                <div className="flex items-center gap-1 print:hidden">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openSignModalFor('pdvsa', pageIdx);
+                                    }}
+                                    className="inline-flex items-center gap-0.5 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-900 hover:bg-blue-50"
+                                    title="Firmar PDVSA"
+                                  >
+                                    <PenTool className="h-2.5 w-2.5" />
+                                    {pSigs.pdvsa ? 'Cambiar' : 'Firmar'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openShareModalFor('pdvsa', pageIdx);
+                                    }}
+                                    className="inline-flex items-center rounded border border-slate-300 bg-slate-50 p-0.5 text-slate-700 hover:bg-slate-100"
+                                    title="Mostrar código QR para firma PDVSA"
+                                  >
+                                    <Share2 className="h-2.5 w-2.5" />
+                                  </button>
+                                  {pSigs.pdvsa && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        clearSignatureSlot('pdvsa', pageIdx);
+                                      }}
+                                      className="inline-flex items-center rounded border border-rose-200 bg-rose-50 p-0.5 text-rose-700 hover:bg-rose-100"
+                                      title="Borrar firma PDVSA"
+                                    >
+                                      <Trash2 className="h-2.5 w-2.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              {pSigs.pdvsa?.dataUrl && (
+                                <div className="my-0.5 flex items-center justify-center">
+                                  <img
+                                    src={pSigs.pdvsa.dataUrl}
+                                    alt="Firma PDVSA"
+                                    className="max-h-[40px] max-w-[90%] object-contain"
+                                  />
+                                </div>
+                              )}
+                              <div className="text-[9px] font-bold">
+                                FECHA DE INSPECCION:{' '}
+                                {formatDateDdMmYyyy(pForm.fechaInspeccion)}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </article>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

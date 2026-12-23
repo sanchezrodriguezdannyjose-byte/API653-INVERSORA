@@ -19,6 +19,7 @@ import { jsPDF } from 'jspdf';
 import type { DigitalSignatureRecord } from '../data/cierreT2307Data';
 import { cleanControlledText } from './controlledDocPdfHeader';
 import {
+  TestigoSheetPage,
   TestigoValuacionFormState,
   UploadedPhotoSlot,
   buildDefaultPdvsaLogoSvgString,
@@ -45,6 +46,7 @@ export interface GenerateTestigoDocxParams {
     pdvsaDataUrl: string | null;
   };
   signatures?: TestigoDigitalSignatures;
+  pages?: TestigoSheetPage[];
 }
 
 const THIN_BLACK = {
@@ -175,10 +177,14 @@ function uint8ToDataUrlPng(bytes: Uint8Array): string {
  * Generates a Word (.docx) valuation photo sheet 100% identical in structure
  * to the official PDF Testigos_Valuacion_17_7be95176.pdf.
  */
-export async function buildTestigoValuacionDocxBlob(
-  params: GenerateTestigoDocxParams
-): Promise<Blob> {
-  const { form, photos, logos, signatures } = params;
+function buildTestigoDocxSection(opts: {
+  form: TestigoValuacionFormState;
+  photos: GenerateTestigoDocxParams['photos'];
+  signatures?: TestigoDigitalSignatures;
+  contratistaLogoBin: { bytes: Uint8Array; width: number; height: number } | null;
+  pdvsaLogoBin: { bytes: Uint8Array; width: number; height: number } | null;
+}) {
+  const { form, photos, signatures, contratistaLogoBin, pdvsaLogoBin } = opts;
   const isLandscape = form.orientacionDocx === 'landscape';
 
   const portraitWidthTwips = 12240; // 8.5 in
@@ -187,11 +193,6 @@ export async function buildTestigoValuacionDocxBlob(
   const contentWidthTwips =
     (isLandscape ? portraitHeightTwips : portraitWidthTwips) - marginSide * 2;
   const contentWidthPx = Math.round(contentWidthTwips / 15);
-
-  const [contratistaLogoBin, pdvsaLogoBin] = await Promise.all([
-    resolveLogoBinary(logos.contratistaDataUrl),
-    resolveLogoBinary(logos.pdvsaDataUrl, buildDefaultPdvsaLogoSvgString()),
-  ]);
 
   const leftLogoFit = contratistaLogoBin
     ? fitDimensionsProportionally(contratistaLogoBin.width, contratistaLogoBin.height, 145, 58)
@@ -925,67 +926,97 @@ export async function buildTestigoValuacionDocxBlob(
     children: [],
   });
 
-  const doc = new Document({
-    creator: upper(form.contratista),
-    title: `Testigo Fotográfico - Partida ${upper(form.partidaCodigo)} - Valuación ${upper(form.valuacionNumero)}`,
-    description: `Memoria fotográfica Valuación ${upper(form.valuacionNumero)} Contrato ${upper(form.contratoNumero)}`,
-    sections: [
-      {
-        properties: {
-          page: {
-            size: {
-              width: portraitWidthTwips,
-              height: portraitHeightTwips,
-              orientation: isLandscape
-                ? PageOrientation.LANDSCAPE
-                : PageOrientation.PORTRAIT,
-            },
-            margin: {
-              top: 520,
-              bottom: 360,
-              left: marginSide,
-              right: marginSide,
-            },
-          },
+  return {
+    properties: {
+      page: {
+        size: {
+          width: portraitWidthTwips,
+          height: portraitHeightTwips,
+          orientation: isLandscape
+            ? PageOrientation.LANDSCAPE
+            : PageOrientation.PORTRAIT,
         },
-        children: [
-          headerLayoutTable,
-          generalDataTable,
-          memoriaHeading,
-          photoTable,
-          thinGap,
-          signaturesTable,
-        ],
+        margin: {
+          top: 520,
+          bottom: 360,
+          left: marginSide,
+          right: marginSide,
+        },
       },
+    },
+    children: [
+      headerLayoutTable,
+      generalDataTable,
+      memoriaHeading,
+      photoTable,
+      thinGap,
+      signaturesTable,
     ],
-  });
-
-  return Packer.toBlob(doc);
+  };
 }
 
 /**
- * Generates a vector PDF valuation photo sheet 100% identical in layout
- * and proportions to the official PDF Testigos_Valuacion_17_7be95176.pdf.
+ * Generates a single- or multi-page Word (.docx) valuation photo dossier
+ * 100% identical in structure to the official PDF Testigos_Valuacion_17_7be95176.pdf.
  */
-export async function buildTestigoValuacionPdfBlob(
+export async function buildTestigoValuacionDocxBlob(
   params: GenerateTestigoDocxParams
 ): Promise<Blob> {
-  const { form, photos, logos, signatures } = params;
-  const isLandscape = form.orientacionDocx === 'landscape';
-  const doc = new jsPDF({
-    orientation: isLandscape ? 'landscape' : 'portrait',
-    unit: 'mm',
-    format: 'letter',
-  });
-
-  const pageW = doc.internal.pageSize.getWidth();
-  const marginX = 6.5;
-  const usableW = pageW - marginX * 2;
+  const { logos } = params;
+  const effectivePages: TestigoSheetPage[] =
+    params.pages && params.pages.length > 0
+      ? params.pages
+      : [
+          {
+            id: 'single',
+            form: params.form,
+            photos: params.photos,
+            signatures: params.signatures ?? {},
+          },
+        ];
 
   const [contratistaLogoBin, pdvsaLogoBin] = await Promise.all([
     resolveLogoBinary(logos.contratistaDataUrl),
     resolveLogoBinary(logos.pdvsaDataUrl, buildDefaultPdvsaLogoSvgString()),
   ]);
+
+  const sections = effectivePages.map((p) =>
+    buildTestigoDocxSection({
+      form: p.form,
+      photos: p.photos,
+      signatures: p.signatures,
+      contratistaLogoBin,
+      pdvsaLogoBin,
+    })
+  );
+
+  const firstForm = effectivePages[0].form;
+  const doc = new Document({
+    creator: upper(firstForm.contratista),
+    title:
+      effectivePages.length > 1
+        ? `Testigos Fotográficos - Valuación ${upper(firstForm.valuacionNumero)} (${effectivePages.length} páginas)`
+        : `Testigo Fotográfico - Partida ${upper(firstForm.partidaCodigo)} - Valuación ${upper(firstForm.valuacionNumero)}`,
+    description: `Memoria fotográfica Valuación ${upper(firstForm.valuacionNumero)} Contrato ${upper(firstForm.contratoNumero)}`,
+    sections,
+  });
+
+  return Packer.toBlob(doc);
+}
+
+function drawTestigoPdfPage(opts: {
+  doc: jsPDF;
+  form: TestigoValuacionFormState;
+  photos: GenerateTestigoDocxParams['photos'];
+  signatures?: TestigoDigitalSignatures;
+  contratistaLogoBin: { bytes: Uint8Array; width: number; height: number } | null;
+  pdvsaLogoBin: { bytes: Uint8Array; width: number; height: number } | null;
+}): void {
+  const { doc, form, photos, signatures, contratistaLogoBin, pdvsaLogoBin } = opts;
+  const isLandscape = form.orientacionDocx === 'landscape';
+  const pageW = doc.internal.pageSize.getWidth();
+  const marginX = 6.5;
+  const usableW = pageW - marginX * 2;
 
   const topY = isLandscape ? 12 : 42;
   const ctrlLabelW = 22;
@@ -1383,6 +1414,54 @@ export async function buildTestigoValuacionPdfBlob(
     marginX + sigLeftW + 1.5,
     cy + sigHdrH + sigBodyH - 1.8
   );
+}
+
+/**
+ * Generates a single- or multi-page vector PDF valuation photo dossier
+ * 100% identical in layout and proportions to the official PDF Testigos_Valuacion_17_7be95176.pdf.
+ */
+export async function buildTestigoValuacionPdfBlob(
+  params: GenerateTestigoDocxParams
+): Promise<Blob> {
+  const { logos } = params;
+  const effectivePages: TestigoSheetPage[] =
+    params.pages && params.pages.length > 0
+      ? params.pages
+      : [
+          {
+            id: 'single',
+            form: params.form,
+            photos: params.photos,
+            signatures: params.signatures ?? {},
+          },
+        ];
+
+  const firstOrient = effectivePages[0].form.orientacionDocx === 'landscape' ? 'landscape' : 'portrait';
+  const doc = new jsPDF({
+    orientation: firstOrient,
+    unit: 'mm',
+    format: 'letter',
+  });
+
+  const [contratistaLogoBin, pdvsaLogoBin] = await Promise.all([
+    resolveLogoBinary(logos.contratistaDataUrl),
+    resolveLogoBinary(logos.pdvsaDataUrl, buildDefaultPdvsaLogoSvgString()),
+  ]);
+
+  effectivePages.forEach((p, idx) => {
+    const pageOrient = p.form.orientacionDocx === 'landscape' ? 'landscape' : 'portrait';
+    if (idx > 0) {
+      doc.addPage('letter', pageOrient);
+    }
+    drawTestigoPdfPage({
+      doc,
+      form: p.form,
+      photos: p.photos,
+      signatures: p.signatures,
+      contratistaLogoBin,
+      pdvsaLogoBin,
+    });
+  });
 
   return doc.output('blob');
 }
