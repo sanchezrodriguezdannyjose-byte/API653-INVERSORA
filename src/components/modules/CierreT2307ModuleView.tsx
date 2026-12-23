@@ -1117,7 +1117,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                 </p>
                 <button
                   type="button"
-                  title="Enviar enlace / QR para firma de conformidad remota"
+                  title="Mostrar código QR para firma de conformidad"
                   onClick={() =>
                     setShareTarget({
                       docKey: CIERRE_DOC_KEY,
@@ -1803,8 +1803,8 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                         <div className="flex items-center justify-center gap-0.5">
                           <button
                             type="button"
-                            title="Enviar enlace / QR para firma remota"
-                            aria-label={`Compartir enlace de firma para ${att.name || 'participante'}`}
+                            title="Mostrar código QR para firma remota"
+                            aria-label={`Mostrar QR de firma para ${att.name || 'participante'}`}
                             onClick={() =>
                               setShareTarget({
                                 docKey: CIERRE_DOC_KEY,

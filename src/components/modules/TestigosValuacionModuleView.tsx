@@ -2061,7 +2061,7 @@ export function TestigosValuacionModuleView({
                               type="button"
                               onClick={() => openShareModalFor('contratista')}
                               className="inline-flex items-center rounded border border-slate-300 bg-slate-50 p-0.5 text-slate-700 hover:bg-slate-100"
-                              title="Enviar enlace de firma remota"
+                              title="Mostrar código QR para firma"
                             >
                               <Share2 className="h-2.5 w-2.5" />
                             </button>
@@ -2112,7 +2112,7 @@ export function TestigosValuacionModuleView({
                               type="button"
                               onClick={() => openShareModalFor('pdvsa')}
                               className="inline-flex items-center rounded border border-slate-300 bg-slate-50 p-0.5 text-slate-700 hover:bg-slate-100"
-                              title="Enviar enlace de firma remota PDVSA"
+                              title="Mostrar código QR para firma PDVSA"
                             >
                               <Share2 className="h-2.5 w-2.5" />
                             </button>

@@ -176,8 +176,8 @@ export function ControlledSignatureStrip({
               {onShareClick && (
                 <button
                   type="button"
-                  title="Enviar enlace / QR para firma remota"
-                  aria-label={`Compartir enlace de firma para ${sig.name || sig.label}`}
+                  title="Mostrar código QR para firma remota"
+                  aria-label={`Mostrar QR de firma para ${sig.name || sig.label}`}
                   onClick={() => onShareClick(sig, idx)}
                   className="cursor-pointer rounded p-0.5 text-slate-400 opacity-75 transition-colors hover:bg-sky-50 hover:text-[#0F375F] hover:opacity-100 print:hidden"
                 >

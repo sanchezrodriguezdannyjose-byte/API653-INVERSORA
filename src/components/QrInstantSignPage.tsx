@@ -448,7 +448,7 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
                 Código QR cancelado
               </h2>
               <p className="text-xs leading-relaxed text-amber-800">
-                Este enlace de firma fue anulado por el remitente. Solicita un nuevo código QR.
+                Este código QR fue anulado por el remitente. Solicita un nuevo código QR.
               </p>
             </div>
           ) : isInviteExpired(invite) ? (
@@ -458,7 +458,7 @@ export function QrInstantSignPage({ token }: QrInstantSignPageProps) {
                 Código QR vencido
               </h2>
               <p className="text-xs leading-relaxed text-amber-800">
-                Este enlace de firma ya expiró. Solicita que te compartan un nuevo código QR.
+                Este código QR ya expiró. Solicita que te muestren un nuevo código QR.
               </p>
             </div>
           ) : (

@@ -1019,8 +1019,8 @@ export function MinutaT2301ModuleView({
                       )}
                       <button
                         type="button"
-                        title="Enviar enlace / QR para firma remota"
-                        aria-label={`Compartir enlace de firma para ${att.name}`}
+                        title="Mostrar código QR para firma remota"
+                        aria-label={`Mostrar QR de firma para ${att.name}`}
                         onClick={() =>
                           setShareTarget({
                             docKey: MINUTA_DOC_KEY,
@@ -1497,7 +1497,7 @@ export function MinutaT2301ModuleView({
                       </span>
                       <button
                         type="button"
-                        title="Enviar enlace / QR para firma de conformidad remota"
+                        title="Mostrar código QR para firma de conformidad"
                         onClick={() =>
                           setShareTarget({
                             docKey: MINUTA_DOC_KEY,

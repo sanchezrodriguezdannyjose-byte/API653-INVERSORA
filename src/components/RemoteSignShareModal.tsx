@@ -2,19 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Ban,
-  Check,
   CheckCircle2,
   Cloud,
   CloudOff,
-  Copy,
-  Globe,
-  Link2,
   Loader2,
   LogIn,
-  MessageCircle,
   QrCode,
   RefreshCw,
-  Share2,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -24,9 +18,7 @@ import {
   RemoteSignatureSlotKind,
   SignatureInviteDocRecord,
   buildQrInviteShareUrl,
-  buildRemoteSignLink,
   createSignatureInvite,
-  isRunningOnDevPreviewHost,
   revokeSignatureInvite,
   subscribeSignatureInviteByToken,
 } from '../utils/remoteSignatureSync';
@@ -50,15 +42,12 @@ interface RemoteSignShareModalProps {
 
 export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalProps) {
   const { authBusy, canWriteOnline, actor, signInWithGoogle } = useProcuraCloud();
-  const [copied, setCopied] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [invite, setInvite] = useState<SignatureInviteDocRecord | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
-  const [preferPublicHost, setPreferPublicHost] = useState(true);
   const [revoking, setRevoking] = useState(false);
 
-  const isDevHost = isRunningOnDevPreviewHost();
   const canGenerateInstantQr = canWriteOnline && Boolean(actor);
 
   const generateInvite = useCallback(async () => {
@@ -84,7 +73,7 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
       setInvite(created);
     } catch {
       setInviteError(
-        'No se pudo generar el código QR instantáneo. Verifica tu conexión a internet e intenta nuevamente.'
+        'No se pudo generar el código QR. Verifica tu conexión a internet e intenta nuevamente.'
       );
     } finally {
       setInviteLoading(false);
@@ -99,7 +88,6 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
       setQrDataUrl(null);
       return;
     }
-    setCopied(false);
     if (canGenerateInstantQr) {
       void generateInvite();
     } else {
@@ -125,21 +113,17 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
     return () => unsubscribe();
   }, [invite?.token]);
 
-  const shareUrl = target
-    ? invite?.token
-      ? buildQrInviteShareUrl(invite.token, preferPublicHost)
-      : buildRemoteSignLink(target.docKey, target.slotKey, target.tank, preferPublicHost)
-    : '';
+  // Always encode the public shared host URL inside the QR image only (never displayed as text link)
+  const qrPayloadUrl = invite?.token ? buildQrInviteShareUrl(invite.token, true) : '';
 
   useEffect(() => {
-    if (!target || !shareUrl || (canGenerateInstantQr && inviteLoading && !invite)) {
+    if (!target || !qrPayloadUrl || inviteLoading) {
       setQrDataUrl(null);
       return;
     }
     let cancelled = false;
-    setCopied(false);
-    void QRCode.toDataURL(shareUrl, {
-      width: 260,
+    void QRCode.toDataURL(qrPayloadUrl, {
+      width: 300,
       margin: 1,
       color: { dark: '#0F375F', light: '#FFFFFF' },
     })
@@ -152,7 +136,7 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
     return () => {
       cancelled = true;
     };
-  }, [target, shareUrl, canGenerateInstantQr, inviteLoading, invite]);
+  }, [target, qrPayloadUrl, inviteLoading]);
 
   useEffect(() => {
     if (!target) return;
@@ -168,22 +152,6 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
   const isSigned = invite?.status === 'signed' && Boolean(invite.dataUrl);
   const isRevoked = invite?.status === 'revoked';
 
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2600);
-    } catch {
-      const input = document.getElementById('remote-sign-share-url') as HTMLInputElement | null;
-      if (input) {
-        input.select();
-        document.execCommand('copy');
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2600);
-      }
-    }
-  };
-
   const handleRevoke = async () => {
     if (!invite?.token) return;
     setRevoking(true);
@@ -194,34 +162,26 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
     }
   };
 
-  const whatsappMessage = target.signerName
-    ? `Hola ${target.signerName}, escanea o abre este enlace para firmar de inmediato (sin iniciar sesión) en "${target.docTitle}"${target.slotLabel ? ` (${target.slotLabel})` : ''}: ${shareUrl}`
-    : `Enlace directo para firmar de inmediato (sin iniciar sesión) en "${target.docTitle}": ${shareUrl}`;
-
-  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`;
-
   return (
     <div
       className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-[2px] sm:p-5 print:hidden"
       role="dialog"
       aria-modal="true"
-      aria-label="Compartir código QR de firma digital instantánea"
+      aria-label="Código QR de firma digital"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+        className="w-full max-w-sm overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 bg-[#0F375F] px-5 py-3.5 text-white">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-200">
-              <Globe className="h-3.5 w-3.5" />
-              Firma digital instantánea por QR
+              <QrCode className="h-3.5 w-3.5" />
+              Firma digital vía QR
             </div>
             <h3 className="mt-0.5 truncate text-base font-bold">
-              {target.signerName
-                ? `Enviar QR a ${target.signerName}`
-                : 'Compartir documento para firma QR'}
+              {target.signerName ? `QR para ${target.signerName}` : 'Firmar documento vía QR'}
             </h3>
             <p className="truncate text-xs text-sky-100/90">
               {target.docTitle}
@@ -267,171 +227,97 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  Generar nuevo QR
+                  Nuevo QR
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
                   className="cursor-pointer rounded-lg bg-[#0F375F] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#0B2947]"
                 >
-                  Listo, ver documento
+                  Listo
                 </button>
               </div>
             </div>
           ) : (
-            <>
-              <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
-                <div className="relative flex h-40 w-40 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white p-2 shadow-inner">
-                  {inviteLoading ? (
-                    <div className="flex flex-col items-center gap-2 text-center text-slate-500">
-                      <Loader2 className="h-7 w-7 animate-spin text-[#0F375F]" />
-                      <span className="text-[10px] font-medium">Generando QR...</span>
-                    </div>
-                  ) : qrDataUrl && !isRevoked ? (
-                    <img
-                      src={qrDataUrl}
-                      alt="Código QR para firma instantánea"
-                      className="h-full w-full object-contain"
-                    />
-                  ) : (
-                    <QrCode className="h-10 w-10 text-slate-300" />
-                  )}
-                </div>
-
-                <div className="min-w-0 flex-1 space-y-2 text-xs text-slate-600">
-                  <p className="leading-relaxed">
-                    El firmante solo debe{' '}
-                    <strong className="text-slate-900">escanear este código QR</strong>{' '}
-                    con su cámara (o abrir el enlace). Su firma llegará{' '}
-                    <strong className="text-slate-900">de inmediato</strong> al documento y quedará guardada.
-                  </p>
-
-                  {canGenerateInstantQr ? (
-                    <div className="space-y-2">
-                      <p className="flex items-start gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[11px] leading-snug text-emerald-900">
-                        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                        <span>
-                          <strong>Sin inicio de sesión:</strong> solo con el QR puede firmar al instante. El enlace es de un solo uso y vence en 14 días.
-                        </span>
-                      </p>
-
-                      {invite?.status === 'pending' && (
-                        <div className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-900">
-                          <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" />
-                          Esperando firma en vivo...
-                        </div>
-                      )}
-
-                      {isRevoked && (
-                        <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
-                          Este QR fue anulado. Genera uno nuevo para firmar.
-                        </div>
-                      )}
-
-                      {inviteError && (
-                        <div className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-800">
-                          {inviteError}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-snug text-amber-900">
-                      <p>
-                        <strong>Conecta este equipo con Google</strong> para emitir un código QR directo (la persona que firme NO necesitará iniciar sesión).
-                      </p>
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={() => void signInWithGoogle()}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0F375F] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#0B2947] disabled:opacity-60"
-                      >
-                        <LogIn className="h-3 w-3" />
-                        {authBusy ? 'Conectando...' : 'Conectar con Google'}
-                      </button>
-                    </div>
-                  )}
-                </div>
+            <div className="flex flex-col items-center space-y-3 text-center">
+              <div className="relative flex h-56 w-56 items-center justify-center rounded-xl border-2 border-slate-200 bg-white p-3 shadow-inner">
+                {inviteLoading ? (
+                  <div className="flex flex-col items-center gap-2 text-slate-500">
+                    <Loader2 className="h-8 w-8 animate-spin text-[#0F375F]" />
+                    <span className="text-xs font-medium">Generando QR...</span>
+                  </div>
+                ) : qrDataUrl && !isRevoked ? (
+                  <img
+                    src={qrDataUrl}
+                    alt="Código QR para firma digital"
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-2 px-4 text-slate-400">
+                    <QrCode className="h-12 w-12" />
+                    <span className="text-[11px] font-medium">
+                      {isRevoked
+                        ? 'QR anulado'
+                        : canGenerateInstantQr
+                          ? 'QR no disponible'
+                          : 'Conecta Google para generar el QR'}
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {isDevHost && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-600">
-                  <span>Destino del enlace QR:</span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setPreferPublicHost(true)}
-                      className={`cursor-pointer rounded px-2 py-0.5 font-semibold ${
-                        preferPublicHost
-                          ? 'bg-[#0F375F] text-white'
-                          : 'bg-white text-slate-600 border border-slate-300'
-                      }`}
-                    >
-                      Público (celular)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPreferPublicHost(false)}
-                      className={`cursor-pointer rounded px-2 py-0.5 font-semibold ${
-                        !preferPublicHost
-                          ? 'bg-[#0F375F] text-white'
-                          : 'bg-white text-slate-600 border border-slate-300'
-                      }`}
-                    >
-                      Vista previa dev
-                    </button>
-                  </div>
+              <p className="text-xs leading-relaxed text-slate-600">
+                Escanea este código QR con la cámara del celular para firmar al instante. La firma llegará{' '}
+                <strong className="text-slate-900">de inmediato</strong> al documento.
+              </p>
+
+              {canGenerateInstantQr ? (
+                <div className="w-full space-y-2">
+                  <p className="flex items-start justify-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-left text-[11px] leading-snug text-emerald-900">
+                    <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span>
+                      <strong>Solo vía QR:</strong> el firmante no necesita iniciar sesión. Un solo uso, vigencia de 14 días.
+                    </span>
+                  </p>
+
+                  {invite?.status === 'pending' && (
+                    <div className="flex items-center justify-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-900">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" />
+                      Esperando firma en vivo...
+                    </div>
+                  )}
+
+                  {isRevoked && (
+                    <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                      Este QR fue anulado. Genera uno nuevo para firmar.
+                    </div>
+                  )}
+
+                  {inviteError && (
+                    <div className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-800">
+                      {inviteError}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="w-full space-y-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-snug text-amber-900">
+                  <p>
+                    <strong>Conecta este equipo con Google</strong> para generar el código QR (quien firme NO necesitará iniciar sesión).
+                  </p>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void signInWithGoogle()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0F375F] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0B2947] disabled:opacity-60"
+                  >
+                    <LogIn className="h-3 w-3" />
+                    {authBusy ? 'Conectando...' : 'Conectar con Google'}
+                  </button>
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="remote-sign-share-url"
-                  className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-600"
-                >
-                  <Link2 className="h-3.5 w-3.5" />
-                  Enlace directo de firma QR
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="remote-sign-share-url"
-                    type="text"
-                    readOnly
-                    value={inviteLoading ? 'Generando enlace seguro...' : shareUrl}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-800 focus:border-[#0F375F] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={inviteLoading || isRevoked}
-                    onClick={handleCopy}
-                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-50 ${
-                      copied
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-[#0F375F] text-white hover:bg-[#0B2947]'
-                    }`}
-                  >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copied ? 'Copiado' : 'Copiar'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={isRevoked || inviteLoading ? undefined : whatsappHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold text-white transition-colors ${
-                      isRevoked || inviteLoading
-                        ? 'pointer-events-none bg-slate-300'
-                        : 'bg-[#16A34A] hover:bg-[#15803D]'
-                    }`}
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Enviar por WhatsApp
-                  </a>
-
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-2">
                   {canGenerateInstantQr && (
                     <button
                       type="button"
@@ -466,7 +352,7 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
                   Cerrar
                 </button>
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -572,8 +458,8 @@ export function RemoteSignaturesBar({
           onClick={onShareDocument}
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0F375F] px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#0B2947]"
         >
-          <Share2 className="h-3 w-3" />
-          Compartir enlace / QR
+          <QrCode className="h-3 w-3" />
+          Firmar vía QR
         </button>
       </div>
     </div>
