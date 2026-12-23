@@ -5,7 +5,6 @@ import {
   ClipboardList,
   Download,
   FileSpreadsheet,
-  Info,
   Layers,
   Loader2,
   Printer,
@@ -40,7 +39,6 @@ export const FirePipingT2301ModuleView: React.FC = () => {
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
-  const [showDisclaimer, setShowDisclaimer] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ComponentCategory | 'todas'>('todas');
   const [zoomPhotoSrc, setZoomPhotoSrc] = useState<{ src: string; title: string; notes: string } | null>(null);
@@ -176,24 +174,6 @@ export const FirePipingT2301ModuleView: React.FC = () => {
             aria-label="Cerrar aviso"
             onClick={() => setPdfError(null)}
             className="shrink-0 rounded p-0.5 text-red-700 hover:bg-red-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Engineering Disclaimer Banner (dismissible) */}
-      {showDisclaimer && (
-        <div className="flex items-start justify-between gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
-          <div className="flex items-start gap-2">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-            <p>{FIRE_PIPING_SYSTEM_META.measurementDisclaimer}</p>
-          </div>
-          <button
-            type="button"
-            aria-label="Cerrar nota técnica"
-            onClick={() => setShowDisclaimer(false)}
-            className="shrink-0 rounded p-0.5 text-amber-800 hover:bg-amber-100"
           >
             <X className="h-4 w-4" />
           </button>
