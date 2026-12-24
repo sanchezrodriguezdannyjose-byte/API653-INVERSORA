@@ -1,3 +1,5 @@
+import { withExternalMediaUrl } from './activitiesData';
+
 export type ChecklistStatus = 'Conforme' | 'Pendiente' | 'No conforme' | 'No aplica';
 export type CommitmentStatus = 'Cumplido' | 'En seguimiento' | 'Pendiente';
 
@@ -288,7 +290,7 @@ export function normalizeSignerName(name: string): string {
 }
 
 export const REPORTAJE_VIDEO_META = {
-  fileUrl: '/assets/aistudio/cierre-t2307/reportaje_cierre_t2307_2026-12-17.mp4',
+  fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/reportaje_cierre_t2307_2026-12-17.mp4'),
   posterUrl: '/assets/aistudio/cierre-t2307/reportaje_poster.jpg',
   downloadName: 'Reportaje_Cierre_T23-07_2026-12-17.mp4',
   resolution: '1280 × 720 (HD 720p)',
@@ -1101,7 +1103,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     phase: 'Fase 1 · 30%',
     originalWaRef: 'VID-20261217-WA0232 (HD)',
     durationSec: 7.09,
-    fileUrl: '/assets/aistudio/cierre-t2307/clip_01_fase1_30.mp4',
+    fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/clip_01_fase1_30.mp4'),
     posterUrl: '/assets/aistudio/cierre-t2307/clip_01_poster.jpg',
     downloadName: 'T23-07_Clip01_Fase1_30pct.mp4',
     description:
@@ -1114,7 +1116,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     phase: 'Fase 2 · 60%',
     originalWaRef: 'VID-20261217-WA0254 (HD · dup. WA0253 omitido)',
     durationSec: 14.08,
-    fileUrl: '/assets/aistudio/cierre-t2307/clip_02_fase2_60.mp4',
+    fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/clip_02_fase2_60.mp4'),
     posterUrl: '/assets/aistudio/cierre-t2307/clip_02_poster.jpg',
     downloadName: 'T23-07_Clip02_Fase2_60pct.mp4',
     description:
@@ -1127,7 +1129,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     phase: 'Fase 3 · 100%',
     originalWaRef: 'VID-20261217-WA0261 (HD · dup. WA0260 omitido)',
     durationSec: 6.21,
-    fileUrl: '/assets/aistudio/cierre-t2307/clip_03_fase3_100.mp4',
+    fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/clip_03_fase3_100.mp4'),
     posterUrl: '/assets/aistudio/cierre-t2307/clip_03_poster.jpg',
     downloadName: 'T23-07_Clip03_Fase3_100pct.mp4',
     description:
@@ -1140,7 +1142,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     phase: 'Fase 4 · Circular',
     originalWaRef: 'VID-20261217-WA0265 (HD · dup. WA0264 omitido)',
     durationSec: 12.29,
-    fileUrl: '/assets/aistudio/cierre-t2307/clip_04_fase4_circular.mp4',
+    fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/clip_04_fase4_circular.mp4'),
     posterUrl: '/assets/aistudio/cierre-t2307/clip_04_poster.jpg',
     downloadName: 'T23-07_Clip04_Fase4_Circular_100pct.mp4',
     description:

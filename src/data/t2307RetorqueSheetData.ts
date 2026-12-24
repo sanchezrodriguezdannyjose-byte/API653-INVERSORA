@@ -1,3 +1,5 @@
+import { withExternalMediaUrl } from './activitiesData';
+
 export type FindingSeverity = 'ok' | 'verificar' | 'atencion' | 'critico';
 export type JointExecutionStatus = 'Pendiente' | 'Corregir antes' | 'Conforme' | 'No aplica';
 
@@ -149,7 +151,7 @@ export const T2307_PHOTO_EVIDENCE: T2307PhotoEvidence[] = [
     timestampLabel: '16/12/2026 · 15:52',
     sourceType: 'video',
     imageUrl: '/assets/aistudio/t2307_cnv_150_still.jpg',
-    videoUrl: '/assets/aistudio/VID_20261216_155230_1fda2430.mp4',
+    videoUrl: withExternalMediaUrl('assets/aistudio/VID_20261216_155230_1fda2430.mp4'),
     severity: 'atencion',
     severityLabel: 'Atención · Óxido / Volante',
     castingRead: 'Cuerpo: CNV · A7 · 150 · Borde brida: 150 A105 B16-5 · Nota campo: 14"',
@@ -208,7 +210,7 @@ export const T2307_PHOTO_EVIDENCE: T2307PhotoEvidence[] = [
     timestampLabel: '16/12/2026 · 15:53',
     sourceType: 'video',
     imageUrl: '/assets/aistudio/t2307_compuerta_aux_still.jpg',
-    videoUrl: '/assets/aistudio/VID_20261216_155342_b8032972.mp4',
+    videoUrl: withExternalMediaUrl('assets/aistudio/VID_20261216_155342_b8032972.mp4'),
     severity: 'verificar',
     severityLabel: 'Verificar Ø · Aparente OK',
     castingRead: 'OS&Y Cl. 150 · 4 pernos por cara · Audio video: espesor brida ≈ 21 mm',

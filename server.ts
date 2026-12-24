@@ -1822,6 +1822,9 @@ async function startServer(): Promise<void> {
   const areaSyncWss = new WebSocketServer({ noServer: true });
 
   httpServer.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {
+      // Prevent unhandled socket errors during upgrade teardown
+    });
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       if (url.pathname === '/ws/comm-hub') {
@@ -4827,13 +4830,12 @@ self.addEventListener('fetch', (event) => {
     });
 
     const { createServer: createViteServer } = await import('vite');
+    const hmrEnabled = process.env.DISABLE_HMR !== 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
-        ws: {
-          server: httpServer,
-        },
+        hmr: hmrEnabled,
+        ...(hmrEnabled ? { ws: { server: httpServer } } : {}),
       },
       appType: 'spa',
     });
@@ -4876,6 +4878,10 @@ self.addEventListener('fetch', (event) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  httpServer.on('error', (err) => {
+    console.error('SGM API 653 HTTP server error:', err);
+  });
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`SGM API 653 server listening on port ${PORT}`);

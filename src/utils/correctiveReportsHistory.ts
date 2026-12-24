@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { INSTITUTIONAL_META, withBaseUrl } from '../data/activitiesData';
+import { INSTITUTIONAL_META, withBaseUrl, withExternalMediaUrl } from '../data/activitiesData';
 import {
   drawControlledDocHeader,
   formatControlledDateSlash,
@@ -10,15 +10,15 @@ import { emitLocalStoreChanged } from './cloudSyncBus';
 
 export const CORRECTIVE_REPORTS_STORAGE_KEY = 'sgm_api653_corrective_reports_history_v1';
 
-export const OFFICIAL_CORRECTIVE_REPORT_PDF_PATH = withBaseUrl(
+export const OFFICIAL_CORRECTIVE_REPORT_PDF_PATH = withExternalMediaUrl(
   'assets/aistudio/Reporte_Diario_de_Mantenimiento_y_Movimiento_de_Lodos_-_Tanque_23-01_5944223e.pdf'
 );
 
-export const OFFICIAL_DAILY_ACTIVITIES_PDF_PATH = withBaseUrl(
+export const OFFICIAL_DAILY_ACTIVITIES_PDF_PATH = withExternalMediaUrl(
   'assets/aistudio/REPORTE_DIARIO_DE_ACTIVIDADES__c2ce25a9.pdf'
 );
 
-export const OFFICIAL_DAILY_ACTIVITIES_2026_12_10_PDF_PATH = withBaseUrl(
+export const OFFICIAL_DAILY_ACTIVITIES_2026_12_10_PDF_PATH = withExternalMediaUrl(
   'assets/aistudio/REPORTE_DIARIO_ACTIVIDADES_10_12_2026__1__2287e739.pdf'
 );
 
@@ -1125,7 +1125,7 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
         capturedAt: '18/12/2026 · 08:02 a. m.',
         description:
           'Registro en video de la cuadrilla con protección respiratoria coordinando el montacargas para la carga de los Big-Bags llenos de fibra de vidrio hacia el camión plataforma.',
-        fileUrl: withBaseUrl('assets/aistudio/VID-20261218-WA0044_b47a9ffa.mp4'),
+        fileUrl: withExternalMediaUrl('assets/aistudio/VID-20261218-WA0044_b47a9ffa.mp4'),
       },
     ],
     pdfFilename: 'REPORTE_DIARIO_ACTIVIDADES_18_12_2026_SGM.pdf',

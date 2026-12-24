@@ -173,6 +173,26 @@ export function withBaseUrl(relativePath: string): string {
   return `${normalizedBase}${relativePath.replace(/^\/+/, '')}`;
 }
 
+export function withExternalMediaUrl(relativePath: string): string {
+  const cleanPath = relativePath.replace(/^\/+/, '');
+  const rawExternalBase =
+    (typeof import.meta !== 'undefined' &&
+      (
+        import.meta as unknown as {
+          env?: { VITE_EXTERNAL_MEDIA_BASE_URL?: string };
+        }
+      ).env?.VITE_EXTERNAL_MEDIA_BASE_URL) ||
+    '';
+  const externalBase = rawExternalBase.trim().replace(/\/+$/, '');
+  if (!externalBase) {
+    return withBaseUrl(cleanPath);
+  }
+  if (/firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o$/i.test(externalBase)) {
+    return `${externalBase}/${encodeURIComponent(cleanPath)}?alt=media`;
+  }
+  return `${externalBase}/${cleanPath}`;
+}
+
 export const PLANT_GUATIRE_NAME =
   'Planta de Distribución y Llenado Guatire, Estado Miranda';
 
@@ -214,22 +234,22 @@ export const INSTITUTIONAL_META = {
   hhPermObraTanqueBase: 912,
   hhTotalTanqueBase: 3536,
   hhProyeccionCampanaEdt: 28288,
-  pdfOrdenesPath: withBaseUrl(
+  pdfOrdenesPath: withExternalMediaUrl(
     'assets/aistudio/Ordenes_Programadas_Normativas_T2303_T2208_T2209_2026-11-10__1__d0f143c1.pdf'
   ),
-  pdfEdtPath: withBaseUrl(
+  pdfEdtPath: withExternalMediaUrl(
     'assets/aistudio/EDT_Cronograma_Especificaciones_Tanques_API653_beb550c3.pdf'
   ),
-  pdfManualMaestroPath: withBaseUrl(
+  pdfManualMaestroPath: withExternalMediaUrl(
     'assets/aistudio/Manual_Maestro_de_Mantenimiento_Preventivo_y_Predictivo__Sector_Petrolero__86cc6c3e.pdf'
   ),
-  pdfComputosMetricosPath: withBaseUrl(
+  pdfComputosMetricosPath: withExternalMediaUrl(
     'assets/aistudio/EETT_TKO1_GTR_1__8b6327ce.pdf'
   ),
-  pdfMedidasTanquesPath: withBaseUrl(
+  pdfMedidasTanquesPath: withExternalMediaUrl(
     'assets/aistudio/MEDIDAS_TANQUES_ac42261e.pdf'
   ),
-  pdfPtsHidrostaticaT2307Path: withBaseUrl(
+  pdfPtsHidrostaticaT2307Path: withExternalMediaUrl(
     'assets/aistudio/Copia_de_PTS_Prueba_Hidrostatica_Tanque_T23-07_7ed543b7.pdf'
   ),
   imgOrganigramaPath: withBaseUrl('assets/aistudio/IMG_20261205_123110_765_21c3fcf9.jpg'),

@@ -1,13 +1,13 @@
 import ExcelJS from 'exceljs';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { INSTITUTIONAL_META, withBaseUrl } from './activitiesData';
+import { INSTITUTIONAL_META, withExternalMediaUrl } from './activitiesData';
 import {
   addOfficialLogoToExcelWorksheet,
   drawOfficialLogoInPdf,
 } from '../utils/officialLogoAsset';
 
-export const COMPUTOS_METRICOS_PDF_PATH = withBaseUrl(
+export const COMPUTOS_METRICOS_PDF_PATH = withExternalMediaUrl(
   'assets/aistudio/EETT_TKO1_GTR_1__8b6327ce.pdf'
 );
 
