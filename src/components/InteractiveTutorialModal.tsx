@@ -10,7 +10,6 @@ import {
   Layers,
   Maximize2,
   MessageSquare,
-  Search,
   ShieldCheck,
   Sparkles,
   X,
@@ -70,19 +69,6 @@ const TUTORIAL_STEPS: TutorialStep[] = [
       'Abra "Respaldo y Push" para precargar los PDFs oficiales en caché antes de ir a campo.',
     ],
     icon: Sparkles,
-  },
-  {
-    id: 'global_search',
-    targetTourId: 'tour-global-search',
-    phaseLabel: 'Paso 2 · Búsqueda Instantánea',
-    title: 'Buscador Global de Órdenes, Normas y Sistemas MM-001',
-    summary:
-      'Localice cualquier Orden de Trabajo al instante escribiendo su código, tanque, norma API/ASME, permiso SIAHO o sistema del Manual Maestro (ej. Sistema 100, SCI-01 o LOTO).',
-    checklist: [
-      'Escriba cualquier palabra clave para ver coincidencias en tiempo real.',
-      'Haga clic en un resultado para abrir directamente su ficha técnica y lista de chequeo.',
-    ],
-    icon: Search,
   },
   {
     id: 'tank_progress',

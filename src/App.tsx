@@ -35,7 +35,6 @@ import {
   QrCode,
   RotateCcw,
   Ruler,
-  Search,
   ShieldCheck,
   SlidersHorizontal,
   TrendingUp,
@@ -97,7 +96,6 @@ import {
   saveProcurementState,
 } from './utils/workspaceLocalStorageHelpers';
 import { MenuSettingsModal } from './components/MenuSettingsModal';
-import { GlobalOrderSearchBar } from './components/GlobalOrderSearchBar';
 import { DesignerCredit } from './components/DesignerCredit';
 import { ModuleDynamicStatusBar, PushToastStack } from './components/PushNotificationOverlay';
 import type { ProgramStartState } from './components/ProgramStartModal';
@@ -2600,18 +2598,6 @@ function AppWorkspace() {
         'Panel de Gestión Mayor — Planta Guatire (T-23-01 a T-23-08): KPIs en vivo, estado API 653, ritmo de ejecución y navegación rápida',
     },
     {
-      id: 'buscador_global',
-      group: 'mando',
-      title: 'Buscador Global OT',
-      subtitle: 'Código, Tanque, Fase o Estatus',
-      meta: `${allWorkOrders.length} OT Indexadas · Ctrl+K`,
-      tourId: 'tour-global-search',
-      icon: <Search className="h-7 w-7" />,
-      windowIcon: <Search className="h-5 w-5" />,
-      windowSubtitle:
-        'Búsqueda instantánea transversal por código OT, tanque (T-23-01 a T-23-08), código MM-001, fase EDT o normativa',
-    },
-    {
       id: 'usuario_notificaciones',
       group: 'mando',
       title: 'Usuario Activo y Alertas',
@@ -3920,37 +3906,6 @@ function AppWorkspace() {
             }}
             onOpenProgramStart={() => openSimpleModal('program_start')}
           />
-        )}
-
-        {activeModule === 'buscador_global' && (
-          <div className="min-h-[420px] space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Búsqueda Global de Órdenes de Trabajo ({allWorkOrders.length} OT)
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Filtre por código OT, tanque (T-23-01 a T-23-08), código MM-001, norma o descripción.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveModule('ordenes_trabajo')}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-sky-600 hover:text-sky-700"
-              >
-                <span>Ver Cronograma Completo</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <GlobalOrderSearchBar
-              workOrders={allWorkOrders}
-              archetypes={allArchetypes}
-              fieldStateMap={fieldStateMap}
-              isProgramStarted={programStartState.isStarted}
-              onSelectWorkOrder={handleOpenWorkOrder}
-              onOpenScheduleWithFilter={() => setActiveModule('ordenes_trabajo')}
-            />
-          </div>
         )}
 
         {activeModule === 'usuario_notificaciones' && (

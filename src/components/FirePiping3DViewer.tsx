@@ -188,7 +188,7 @@ export const FirePiping3DViewer = forwardRef<
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 0.98;
     renderer.setPixelRatio(
       isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
     );
@@ -203,14 +203,15 @@ export const FirePiping3DViewer = forwardRef<
     rendererRef.current = renderer;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#a8c4e0');
-    scene.fog = new THREE.Fog('#c8d9e6', 38, 128);
+    scene.background = new THREE.Color('#b0cae2');
+    scene.fog = new THREE.Fog('#d0dee9', 46, 140);
     sceneRef.current = scene;
 
-    // Studio environment map for crisp metallic, glass & weathered paint reflections
+    // Studio environment map scaled gently for natural outdoor matte paint & steel
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
+    scene.environmentIntensity = 0.55;
     pmremGenerator.dispose();
 
     const width = mount.clientWidth || 640;
@@ -227,7 +228,7 @@ export const FirePiping3DViewer = forwardRef<
     controls.enableZoom = true;
     controls.enableRotate = true;
     controls.minDistance = 0.9;
-    controls.maxDistance = 46;
+    controls.maxDistance = 48;
     controls.maxPolarAngle = Math.PI * 0.495;
     controls.touches = {
       ONE: THREE.TOUCH.ROTATE,
@@ -237,27 +238,27 @@ export const FirePiping3DViewer = forwardRef<
     controlsRef.current = controls;
 
     // === 3-Point Tropical Outdoor Sunlight Rig ===
-    const hemiLight = new THREE.HemisphereLight('#cde4ff', '#7d7158', 0.88);
+    const hemiLight = new THREE.HemisphereLight('#d6e8ff', '#877860', 0.78);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight('#fff2d6', 2.25);
-    sunLight.position.set(16, 24, 15);
+    const sunLight = new THREE.DirectionalLight('#fff0cf', 2.2);
+    sunLight.position.set(20, 22, 16);
     if (!isSoftwareGl) {
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 2;
-      sunLight.shadow.camera.far = 75;
-      sunLight.shadow.camera.left = -20;
-      sunLight.shadow.camera.right = 20;
-      sunLight.shadow.camera.top = 18;
-      sunLight.shadow.camera.bottom = -18;
+      sunLight.shadow.camera.far = 85;
+      sunLight.shadow.camera.left = -26;
+      sunLight.shadow.camera.right = 24;
+      sunLight.shadow.camera.top = 20;
+      sunLight.shadow.camera.bottom = -24;
       sunLight.shadow.bias = -0.0004;
       sunLight.shadow.normalBias = 0.025;
     }
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight('#bad7f5', 0.58);
-    rimLight.position.set(-16, 9, -14);
+    const rimLight = new THREE.DirectionalLight('#c2dcf6', 0.45);
+    rimLight.position.set(-18, 10, -16);
     scene.add(rimLight);
 
     // === Procedural PBR Texture Pack ===
@@ -283,10 +284,10 @@ export const FirePiping3DViewer = forwardRef<
       new THREE.MeshStandardMaterial({
         map: tex.pipeRustColor,
         bumpMap: tex.pipeRustBump,
-        bumpScale: 0.026,
+        bumpScale: 0.036,
         roughnessMap: tex.pipeRustRough,
-        roughness: 0.88,
-        metalness: 0.28,
+        roughness: 0.94,
+        metalness: 0.16,
       })
     );
 
@@ -294,10 +295,10 @@ export const FirePiping3DViewer = forwardRef<
       new THREE.MeshStandardMaterial({
         map: tex.pipeRustColor,
         bumpMap: tex.pipeRustBump,
-        bumpScale: 0.03,
-        roughness: 0.92,
-        metalness: 0.32,
-        color: new THREE.Color('#9c6b58'),
+        bumpScale: 0.038,
+        roughness: 0.96,
+        metalness: 0.2,
+        color: new THREE.Color('#8a5e4e'),
       })
     );
 
@@ -305,18 +306,18 @@ export const FirePiping3DViewer = forwardRef<
       new THREE.MeshStandardMaterial({
         map: tex.pipeRustColor,
         bumpMap: tex.pipeRustBump,
-        bumpScale: 0.026,
-        roughness: 0.86,
-        metalness: 0.36,
-        color: new THREE.Color('#c99a86'),
+        bumpScale: 0.032,
+        roughness: 0.9,
+        metalness: 0.24,
+        color: new THREE.Color('#b88d7c'),
       })
     );
 
     const gasketMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#232220',
-        roughness: 0.95,
-        metalness: 0.05,
+        color: '#201f1d',
+        roughness: 0.96,
+        metalness: 0.04,
       })
     );
 
@@ -324,9 +325,9 @@ export const FirePiping3DViewer = forwardRef<
       new THREE.MeshStandardMaterial({
         map: tex.valveCreamColor,
         bumpMap: tex.valveCreamBump,
-        bumpScale: 0.015,
-        roughness: 0.64,
-        metalness: 0.14,
+        bumpScale: 0.02,
+        roughness: 0.78,
+        metalness: 0.08,
       })
     );
 
@@ -383,10 +384,10 @@ export const FirePiping3DViewer = forwardRef<
       new THREE.MeshStandardMaterial({
         map: tex.concreteColor,
         bumpMap: tex.concreteBump,
-        bumpScale: 0.032,
+        bumpScale: 0.042,
         roughnessMap: tex.concreteRough,
-        roughness: 0.94,
-        metalness: 0.04,
+        roughness: 0.96,
+        metalness: 0.02,
       })
     );
 
@@ -394,8 +395,8 @@ export const FirePiping3DViewer = forwardRef<
       new THREE.MeshStandardMaterial({
         map: tex.dikeFloorColor,
         bumpMap: tex.dikeFloorBump,
-        bumpScale: 0.025,
-        roughness: 0.96,
+        bumpScale: 0.024,
+        roughness: 0.97,
         metalness: 0.0,
       })
     );
@@ -403,7 +404,7 @@ export const FirePiping3DViewer = forwardRef<
     const grassMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: tex.grassBermsColor,
-        roughness: 0.94,
+        roughness: 0.95,
         metalness: 0.0,
       })
     );
@@ -412,8 +413,8 @@ export const FirePiping3DViewer = forwardRef<
       new THREE.MeshStandardMaterial({
         map: tex.asphaltColor,
         bumpMap: tex.asphaltBump,
-        bumpScale: 0.015,
-        roughness: 0.92,
+        bumpScale: 0.016,
+        roughness: 0.94,
         metalness: 0.02,
       })
     );
@@ -422,10 +423,10 @@ export const FirePiping3DViewer = forwardRef<
       new THREE.MeshStandardMaterial({
         map: tex.tankShellColor,
         bumpMap: tex.tankShellBump,
-        bumpScale: 0.028,
+        bumpScale: 0.032,
         roughnessMap: tex.tankShellRough,
-        roughness: 0.82,
-        metalness: 0.24,
+        roughness: 0.88,
+        metalness: 0.18,
       })
     );
 
@@ -915,13 +916,38 @@ export const FirePiping3DViewer = forwardRef<
       bonnetDome.position.set(0, 0, 0.24 * scale);
       yoke.add(bonnetDome);
 
-      // Packing gland follower flange + 2 gland bolts
+      // Packing gland follower flange + 2 gland studs/nuts
       const gland = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.15 * scale, 0.068 * scale, 0.03 * scale)),
+        trackGeo(new THREE.BoxGeometry(0.155 * scale, 0.068 * scale, 0.032 * scale)),
         bodyMat
       );
       gland.position.set(0, 0, 0.33 * scale);
       yoke.add(gland);
+
+      [-0.056 * scale, 0.056 * scale].forEach((gx) => {
+        const gStud = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.008 * scale, 0.008 * scale, 0.095 * scale, 8)),
+          boltSteelMat
+        );
+        gStud.rotation.x = Math.PI / 2;
+        gStud.position.set(gx, 0, 0.32 * scale);
+        yoke.add(gStud);
+        const gNut = new THREE.Mesh(nutGeo, boltSteelMat);
+        gNut.scale.setScalar(0.55 * scale);
+        gNut.rotation.x = Math.PI / 2;
+        gNut.position.set(gx, 0, 0.355 * scale);
+        yoke.add(gNut);
+      });
+
+      // Dark gasket seam under oval bonnet flange
+      const bonnetGasket = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.141 * scale, 0.141 * scale, 0.012 * scale, 18)),
+        gasketMat
+      );
+      bonnetGasket.scale.set(0.84, 1, 1.24);
+      bonnetGasket.rotation.x = Math.PI / 2;
+      bonnetGasket.position.set(0, 0, 0.11 * scale);
+      yoke.add(bonnetGasket);
 
       // Twin sculpted yoke arms
       const armGeo = trackGeo(
@@ -938,12 +964,21 @@ export const FirePiping3DViewer = forwardRef<
       yoke.add(armBot);
 
       const yokeCollar = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.068 * scale, 0.08 * scale, 0.095 * scale, 16)),
+        trackGeo(new THREE.CylinderGeometry(0.068 * scale, 0.08 * scale, 0.095 * scale, 18)),
         bodyMat
       );
       yokeCollar.rotation.x = Math.PI / 2;
       yokeCollar.position.set(0, 0, 0.61 * scale);
       yoke.add(yokeCollar);
+
+      // Brass/steel yoke sleeve bushing nut
+      const bushingNut = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.042 * scale, 0.046 * scale, 0.036 * scale, 6)),
+        bronzeValveMat
+      );
+      bushingNut.rotation.x = Math.PI / 2;
+      bushingNut.position.set(0, 0, 0.66 * scale);
+      yoke.add(bushingNut);
 
       // Rising threaded metallic stem
       const stem = new THREE.Mesh(
@@ -1007,6 +1042,14 @@ export const FirePiping3DViewer = forwardRef<
       neckTop.position.set(0, 0.19 * scale, 0);
       g.add(neckTop);
 
+      // Dark crevice shadow band right below heavy bolted bonnet flange
+      const neckBand = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.205 * scale, 0.205 * scale, 0.022 * scale, 22)),
+        gasketMat
+      );
+      neckBand.position.set(0, 0.255 * scale, 0);
+      g.add(neckBand);
+
       addPairedFlange(g, 0.248 * scale, 0.036 * scale, 10, [0, 0.295 * scale, 0], [0, 0, 0]);
 
       const capDome = new THREE.Mesh(
@@ -1017,6 +1060,15 @@ export const FirePiping3DViewer = forwardRef<
       );
       capDome.position.set(0, 0.355 * scale, 0);
       g.add(capDome);
+
+      // Subtle forged reinforcing cross ribs on top bonnet cap
+      const ribGeo = trackGeo(new THREE.BoxGeometry(0.28 * scale, 0.022 * scale, 0.028 * scale));
+      const rib1 = new THREE.Mesh(ribGeo, pipeRustDarkMat);
+      rib1.position.set(0, 0.365 * scale, 0);
+      g.add(rib1);
+      const rib2 = rib1.clone();
+      rib2.rotation.y = Math.PI / 2;
+      g.add(rib2);
 
       // Top lifting lug boss
       const lug = new THREE.Mesh(
@@ -1055,22 +1107,30 @@ export const FirePiping3DViewer = forwardRef<
       withYellowTape = false
     ): THREE.Group {
       const g = new THREE.Group();
-      const bodyMat = withYellowTape ? bronzeValveMat : bronzeValveMat;
+      const bodyMat = bronzeValveMat;
       const body = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.068 * scale, 0.078 * scale, 0.17 * scale, 14)),
+        trackGeo(new THREE.CylinderGeometry(0.068 * scale, 0.078 * scale, 0.17 * scale, 24)),
         bodyMat
       );
       g.add(body);
 
+      const waistBand = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.072 * scale, 0.012 * scale, 10, 24)),
+        bodyMat
+      );
+      waistBand.rotation.x = Math.PI / 2;
+      waistBand.position.y = 0.045 * scale;
+      g.add(waistBand);
+
       const bonnetNut = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.045 * scale, 0.055 * scale, 0.055 * scale, 6)),
+        trackGeo(new THREE.CylinderGeometry(0.048 * scale, 0.056 * scale, 0.052 * scale, 6)),
         bodyMat
       );
       bonnetNut.position.set(0, 0.105 * scale, 0);
       g.add(bonnetNut);
 
       const stem = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.015 * scale, 0.015 * scale, 0.18 * scale, 8)),
+        trackGeo(new THREE.CylinderGeometry(0.015 * scale, 0.015 * scale, 0.18 * scale, 12)),
         threadedStemMat
       );
       stem.position.set(0, 0.18 * scale, 0);
@@ -1083,42 +1143,53 @@ export const FirePiping3DViewer = forwardRef<
 
       // Lateral threaded outlet nozzle (hollow dark bore)
       const outlet = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.046 * scale, 0.046 * scale, 0.13 * scale, 14)),
+        trackGeo(new THREE.CylinderGeometry(0.046 * scale, 0.048 * scale, 0.135 * scale, 20)),
         bodyMat
       );
       outlet.rotation.x = Math.PI / 2;
       outlet.position.set(0, -0.02 * scale, 0.08 * scale);
       g.add(outlet);
 
+      const outletLip = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.043 * scale, 0.008 * scale, 8, 20)),
+        bodyMat
+      );
+      outletLip.position.set(0, -0.02 * scale, 0.145 * scale);
+      g.add(outletLip);
+
       const bore = new THREE.Mesh(
-        trackGeo(new THREE.CircleGeometry(0.032 * scale, 12)),
+        trackGeo(new THREE.CircleGeometry(0.032 * scale, 18)),
         gasketMat
       );
-      bore.position.set(0, -0.02 * scale, 0.146 * scale);
+      bore.position.set(0, -0.02 * scale, 0.149 * scale);
       g.add(bore);
 
       // Multi-strip knotted yellow caution tape wrapping around valve V-03 (exact close-up look!)
       if (withYellowTape) {
         for (let i = 0; i < 3; i++) {
           const wrap = new THREE.Mesh(
-            trackGeo(new THREE.TorusGeometry((0.082 + i * 0.008) * scale, 0.018 * scale, 8, 18)),
+            trackGeo(new THREE.TorusGeometry((0.08 + i * 0.007) * scale, 0.015 * scale, 8, 22)),
             yellowTapeMat
           );
-          wrap.rotation.x = Math.PI / 2 + (i - 1) * 0.22;
-          wrap.rotation.y = i * 0.4;
-          wrap.position.y = (-0.01 + i * 0.03) * scale;
+          wrap.rotation.x = Math.PI / 2 + (i - 1) * 0.26;
+          wrap.rotation.y = i * 0.45;
+          wrap.position.y = (-0.015 + i * 0.028) * scale;
           g.add(wrap);
         }
-        // Dangling knotted tape tails
-        const tailGeo = trackGeo(new THREE.PlaneGeometry(0.055 * scale, 0.2 * scale));
+        const tailGeo = trackGeo(new THREE.PlaneGeometry(0.048 * scale, 0.19 * scale));
         const t1 = new THREE.Mesh(tailGeo, yellowTapeMat);
-        t1.position.set(-0.075 * scale, -0.1 * scale, 0.05 * scale);
-        t1.rotation.set(0.25, 0.4, 0.32);
+        t1.position.set(-0.072 * scale, -0.105 * scale, 0.045 * scale);
+        t1.rotation.set(0.22, 0.36, 0.28);
         g.add(t1);
         const t2 = new THREE.Mesh(tailGeo, yellowTapeMat);
-        t2.position.set(0.07 * scale, -0.12 * scale, 0.03 * scale);
-        t2.rotation.set(-0.18, -0.35, -0.28);
+        t2.position.set(0.068 * scale, -0.125 * scale, 0.032 * scale);
+        t2.rotation.set(-0.18, -0.35, -0.24);
         g.add(t2);
+        const t3 = new THREE.Mesh(tailGeo, yellowTapeMat);
+        t3.scale.set(0.72, 0.78, 1);
+        t3.position.set(-0.015 * scale, -0.135 * scale, 0.055 * scale);
+        t3.rotation.set(0.32, 0.12, -0.16);
+        g.add(t3);
       }
 
       return g;
@@ -1143,7 +1214,7 @@ export const FirePiping3DViewer = forwardRef<
       cShadow.position.set(0, 0.01, 0);
       g.add(cShadow);
 
-      // Concrete footing pedestal sitting flush on crest
+      // Concrete footing pedestal sitting flush on crest with chamfered top collar
       const pedH = 0.38;
       const ped = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(0.58, pedH, 0.58)),
@@ -1152,13 +1223,30 @@ export const FirePiping3DViewer = forwardRef<
       ped.position.set(0, pedH / 2 - 0.04, 0);
       g.add(ped);
 
-      // Steel baseplate
+      const pedCap = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.54, 0.03, 0.54)),
+        concreteMat
+      );
+      pedCap.position.set(0, pedH - 0.045, 0);
+      g.add(pedCap);
+
+      // Steel baseplate + weld stiffener gussets
       const bp = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(0.38, 0.026, 0.38)),
         galvMat
       );
       bp.position.set(0, pedH - 0.026, 0);
       g.add(bp);
+
+      const gussetGeo = trackGeo(new THREE.BoxGeometry(0.06, 0.08, 0.016));
+      [
+        [0.055, 0.064],
+        [0.055, -0.064],
+      ].forEach(([gx, gz]) => {
+        const gus = new THREE.Mesh(gussetGeo, galvMat);
+        gus.position.set(gx, pedH + 0.022, gz);
+        g.add(gus);
+      });
 
       // 4 anchor bolts + washers + protruding threaded studs
       const anchors: Array<[number, number]> = [
@@ -1295,21 +1383,21 @@ export const FirePiping3DViewer = forwardRef<
       glass.position.set(0, 0.02, 0.254);
       g.add(glass);
 
-      // Welded support post + square/angled ID tag plate on top of spool
+      // Slender welded riser stem + thin steel ID tag plate clear of the gauge
       const post = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.042, 0.12, 0.042)),
+        trackGeo(new THREE.BoxGeometry(0.022, 0.135, 0.022)),
         pipeRustDarkMat
       );
-      post.position.set(0.04, 0.135, 0);
+      post.position.set(0.11, 0.135, -0.02);
       g.add(post);
 
       const plate = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.24, 0.22, 0.018)),
+        trackGeo(new THREE.BoxGeometry(0.2, 0.18, 0.01)),
         tagPlateMat
       );
-      plate.position.set(0.05, 0.265, 0);
+      plate.position.set(0.11, 0.285, -0.02);
       if (isAngledTag) {
-        plate.rotation.y = Math.PI * 0.42;
+        plate.rotation.y = Math.PI * 0.36;
         plate.scale.set(0.92, 0.84, 1);
       }
       g.add(plate);
@@ -1359,141 +1447,317 @@ export const FirePiping3DViewer = forwardRef<
       return tg;
     }
 
-    // === 1. ENVIRONMENT: Sky Dome, Ground, Asphalt, Dike Slope, Floor, Foliage, Mountains ===
+    // === 1. ENVIRONMENT: Sky Dome, Watertight 4-Sided Sloped Concrete Dike, Terrain, Mountains, Foliage ===
     const envGroup = new THREE.Group();
+
+    // Exact shared coordinates for the 4-sided trapezoidal concrete containment dike
+    const floorY = -3.2;
+    const CREST_X_MIN = -22.6;
+    const CREST_X_MAX = 15.8;
+    const CREST_Z_MAX = -1.65; // Front crest lip (just behind manifold centerline z=0)
+    const CREST_Z_MIN = -34.8; // Rear crest lip (in front of distant spheres)
+    const SLOPE_RUN = 3.8; // ~40° authentic API 650 concrete dike talud angle
+    const TOE_X_MIN = CREST_X_MIN + SLOPE_RUN; // -18.8
+    const TOE_X_MAX = CREST_X_MAX - SLOPE_RUN; //  12.0
+    const TOE_Z_MAX = CREST_Z_MAX - SLOPE_RUN; //  -5.45
+    const TOE_Z_MIN = CREST_Z_MIN + SLOPE_RUN; // -31.0
+
+    const frontSlopeZ = (y: number) => {
+      const t = Math.max(0, Math.min(1, -y / Math.abs(floorY)));
+      return CREST_Z_MAX - t * SLOPE_RUN;
+    };
+    const frontSlopeY = (z: number) => {
+      const t = Math.max(0, Math.min(1, (CREST_Z_MAX - z) / SLOPE_RUN));
+      return -t * Math.abs(floorY);
+    };
+
+    // Helper: watertight mitered trapezoidal concrete wall quad with upright UVs (v=1 crest, v=0 mossy toe)
+    const buildSlopedWall = (
+      cA: [number, number, number],
+      cB: [number, number, number],
+      tB: [number, number, number],
+      tA: [number, number, number]
+    ) => {
+      const g = new THREE.BufferGeometry();
+      const positions = new Float32Array([
+        ...cA, ...cB, ...tB,
+        ...cA, ...tB, ...tA,
+      ]);
+      const uvs = new Float32Array([
+        0, 1,  1, 1,  0.9, 0,
+        0, 1,  0.9, 0,  0.1, 0,
+      ]);
+      g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      g.computeVertexNormals();
+      const mesh = new THREE.Mesh(trackGeo(g), concreteMat);
+      mesh.receiveShadow = true;
+      return mesh;
+    };
 
     // Sunlit tropical sky dome with soft cumulus clouds
     const skyDome = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(125, 32, 20)),
+      trackGeo(new THREE.SphereGeometry(130, 32, 20)),
       skyMat
     );
     envGroup.add(skyDome);
 
-    // Exterior asphalt walkway (+Z side)
+    // Exterior ground plane with exact rectangular cutout matching dike crest opening (zero clipping!)
+    const terrainShape = new THREE.Shape();
+    terrainShape.moveTo(-115, -110);
+    terrainShape.lineTo(115, -110);
+    terrainShape.lineTo(115, 110);
+    terrainShape.lineTo(-115, 110);
+    terrainShape.closePath();
+
+    // Hole in local shape XY (rotateX(-PI/2) maps local y -> world -z)
+    const dikeHole = new THREE.Path();
+    dikeHole.moveTo(CREST_X_MIN, -CREST_Z_MAX);
+    dikeHole.lineTo(CREST_X_MAX, -CREST_Z_MAX);
+    dikeHole.lineTo(CREST_X_MAX, -CREST_Z_MIN);
+    dikeHole.lineTo(CREST_X_MIN, -CREST_Z_MIN);
+    dikeHole.closePath();
+    terrainShape.holes.push(dikeHole);
+
+    const outerGroundGeo = trackGeo(new THREE.ShapeGeometry(terrainShape, 1));
+    outerGroundGeo.rotateX(-Math.PI / 2);
+    // Tile grass texture evenly across world meters
+    const posAttr = outerGroundGeo.getAttribute('position');
+    const uvAttr = outerGroundGeo.getAttribute('uv');
+    for (let i = 0; i < posAttr.count; i++) {
+      uvAttr.setXY(i, posAttr.getX(i) / 14, posAttr.getZ(i) / 14);
+    }
+    uvAttr.needsUpdate = true;
+    const outerGround = new THREE.Mesh(outerGroundGeo, grassMat);
+    outerGround.position.y = -0.04;
+    outerGround.receiveShadow = true;
+    envGroup.add(outerGround);
+
+    // Exterior asphalt service road (+Z side)
     const road = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(88, 13)),
+      trackGeo(new THREE.PlaneGeometry(92, 12.5)),
       asphaltMat
     );
     road.rotation.x = -Math.PI / 2;
-    road.position.set(0, -0.02, 8.1);
+    road.position.set(0, -0.015, 8.2);
     road.receiveShadow = true;
     envGroup.add(road);
 
-    // Lush grass strip along dike crest where piping stands
+    // Lush manicured grass strip along front dike crest where piping manifold sits
     const crestGrass = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(88, 0.2, 3.8)),
+      trackGeo(new THREE.PlaneGeometry(92, 3.65)),
       grassMat
     );
-    crestGrass.position.set(0, -0.1, 0.2);
+    crestGrass.rotation.x = -Math.PI / 2;
+    crestGrass.position.set(0, -0.008, 0.16);
     crestGrass.receiveShadow = true;
     envGroup.add(crestGrass);
 
-    // Sloped concrete containment dike wall (front crest → dike floor)
-    const dikeSlope = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(88, 4.95, 0.34)),
+    // All 4 mitered sloped concrete dike walls (exact watertight trapezoidal containment basin!)
+    envGroup.add(
+      buildSlopedWall(
+        [CREST_X_MIN, 0, CREST_Z_MAX],
+        [CREST_X_MAX, 0, CREST_Z_MAX],
+        [TOE_X_MAX, floorY, TOE_Z_MAX],
+        [TOE_X_MIN, floorY, TOE_Z_MAX]
+      )
+    );
+    envGroup.add(
+      buildSlopedWall(
+        [CREST_X_MAX, 0, CREST_Z_MIN],
+        [CREST_X_MIN, 0, CREST_Z_MIN],
+        [TOE_X_MIN, floorY, TOE_Z_MIN],
+        [TOE_X_MAX, floorY, TOE_Z_MIN]
+      )
+    );
+    envGroup.add(
+      buildSlopedWall(
+        [CREST_X_MAX, 0, CREST_Z_MAX],
+        [CREST_X_MAX, 0, CREST_Z_MIN],
+        [TOE_X_MAX, floorY, TOE_Z_MIN],
+        [TOE_X_MAX, floorY, TOE_Z_MAX]
+      )
+    );
+    envGroup.add(
+      buildSlopedWall(
+        [CREST_X_MIN, 0, CREST_Z_MIN],
+        [CREST_X_MIN, 0, CREST_Z_MAX],
+        [TOE_X_MIN, floorY, TOE_Z_MAX],
+        [TOE_X_MIN, floorY, TOE_Z_MIN]
+      )
+    );
+
+    // Concrete crest coping curbs around all 4 top edges (clean architectural transition)
+    const curbW = 0.42;
+    const curbH = 0.09;
+    const basinW = CREST_X_MAX - CREST_X_MIN + curbW * 2;
+    const basinD = CREST_Z_MAX - CREST_Z_MIN;
+    const frontCurb = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(basinW, curbH, curbW)),
       concreteMat
     );
-    dikeSlope.position.set(0, -1.65, -3.55);
-    dikeSlope.rotation.x = 0.82;
-    dikeSlope.receiveShadow = true;
-    envGroup.add(dikeSlope);
+    frontCurb.position.set((CREST_X_MIN + CREST_X_MAX) / 2, -0.015, CREST_Z_MAX + curbW / 2 - 0.04);
+    frontCurb.receiveShadow = true;
+    envGroup.add(frontCurb);
 
-    // Dike containment floor (sandy earth + patchy grass at Y = -3.2)
-    const floorY = -3.2;
+    const rearCurb = frontCurb.clone();
+    rearCurb.position.z = CREST_Z_MIN - curbW / 2 + 0.04;
+    envGroup.add(rearCurb);
+
+    const sideCurbGeo = trackGeo(new THREE.BoxGeometry(curbW, curbH, basinD));
+    const rightCurb = new THREE.Mesh(sideCurbGeo, concreteMat);
+    rightCurb.position.set(CREST_X_MAX + curbW / 2 - 0.04, -0.015, (CREST_Z_MIN + CREST_Z_MAX) / 2);
+    rightCurb.receiveShadow = true;
+    envGroup.add(rightCurb);
+
+    const leftCurb = rightCurb.clone();
+    leftCurb.position.x = CREST_X_MIN - curbW / 2 + 0.04;
+    envGroup.add(leftCurb);
+
+    // Flat sandy/patchy-grass containment floor seated cleanly inside the 4 sloped concrete walls
+    const floorW = TOE_X_MAX - TOE_X_MIN + 0.6;
+    const floorD = TOE_Z_MAX - TOE_Z_MIN + 0.6;
     const dikeFloor = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(88, 58)),
+      trackGeo(new THREE.PlaneGeometry(floorW, floorD)),
       dikeFloorMat
     );
     dikeFloor.rotation.x = -Math.PI / 2;
-    dikeFloor.position.set(0, floorY, -24);
+    dikeFloor.position.set(
+      (TOE_X_MIN + TOE_X_MAX) / 2,
+      floorY,
+      (TOE_Z_MIN + TOE_Z_MAX) / 2
+    );
     dikeFloor.receiveShadow = true;
     envGroup.add(dikeFloor);
 
-    // Rear & side dike concrete walls (enclosing containment basin)
-    const rearSlope = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(88, 4.95, 0.34)),
-      concreteMat
-    );
-    rearSlope.position.set(0, -1.65, -36);
-    rearSlope.rotation.x = -0.82;
-    rearSlope.receiveShadow = true;
-    envGroup.add(rearSlope);
-
-    const rightSlope = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.34, 4.95, 36)),
-      concreteMat
-    );
-    rightSlope.position.set(17.5, -1.65, -18.5);
-    rightSlope.rotation.z = -0.82;
-    rightSlope.receiveShadow = true;
-    envGroup.add(rightSlope);
-
-    // Far terrain ground outside rear dike (no floating void)
-    const farGround = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(210, 150)),
-      grassMat
-    );
-    farGround.rotation.x = -Math.PI / 2;
-    farGround.position.set(0, -0.15, -75);
-    farGround.receiveShadow = true;
-    envGroup.add(farGround);
-
-    // Soft layered El Ávila mountain range silhouettes fading into horizon haze
-    const ridgeMatFar = trackMat(
+    // Thin mossy grass strips along the inner concrete toe where wall meets basin floor (visible in field photos!)
+    const toeGrassStripMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: '#5a7268',
-        roughness: 1,
+        map: tex.grassBermsColor,
+        roughness: 0.96,
+        metalness: 0.0,
+      })
+    );
+    const frontToeStrip = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(floorW - 0.2, 1.35)),
+      toeGrassStripMat
+    );
+    frontToeStrip.rotation.x = -Math.PI / 2;
+    frontToeStrip.position.set((TOE_X_MIN + TOE_X_MAX) / 2, floorY + 0.012, TOE_Z_MAX - 0.62);
+    frontToeStrip.receiveShadow = true;
+    envGroup.add(frontToeStrip);
+
+    const rearToeStrip = frontToeStrip.clone();
+    rearToeStrip.position.z = TOE_Z_MIN + 0.62;
+    envGroup.add(rearToeStrip);
+
+    const sideToeStripGeo = trackGeo(new THREE.PlaneGeometry(1.45, floorD - 0.2));
+    const rightToeStrip = new THREE.Mesh(sideToeStripGeo, toeGrassStripMat);
+    rightToeStrip.rotation.x = -Math.PI / 2;
+    rightToeStrip.position.set(TOE_X_MAX - 0.68, floorY + 0.012, (TOE_Z_MIN + TOE_Z_MAX) / 2);
+    rightToeStrip.receiveShadow = true;
+    envGroup.add(rightToeStrip);
+
+    const leftToeStrip = rightToeStrip.clone();
+    leftToeStrip.position.x = TOE_X_MIN + 0.68;
+    envGroup.add(leftToeStrip);
+
+    // Multi-layered natural rolling mountain ridges (Guatire / El Ávila horizon, zero cone/dome look!)
+    const buildMountainRidge = (
+      zCenter: number,
+      widthSpan: number,
+      baseHeight: number,
+      seedPhase: number,
+      colorHex: string,
+      depthThickness: number
+    ) => {
+      const segsX = 68;
+      const g = new THREE.PlaneGeometry(widthSpan, depthThickness, segsX, 4);
+      g.rotateX(-Math.PI / 2);
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const vx = p.getX(i);
+        const vz = p.getZ(i);
+        // Bell curve profile from front to back
+        const rowT = 1 - Math.abs(vz) / (depthThickness * 0.5);
+        const crestFalloff = Math.max(0, Math.sin(rowT * Math.PI * 0.5));
+        const h =
+          baseHeight *
+          (0.58 +
+            0.28 * Math.sin(vx * 0.042 + seedPhase) +
+            0.16 * Math.sin(vx * 0.11 + seedPhase * 1.9) +
+            0.09 * Math.cos(vx * 0.21 + seedPhase * 0.7));
+        p.setY(i, Math.max(0, h * crestFalloff));
+      }
+      g.computeVertexNormals();
+      const mat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: colorHex,
+          roughness: 1,
+          metalness: 0,
+        })
+      );
+      const mesh = new THREE.Mesh(trackGeo(g), mat);
+      mesh.position.set(0, -0.3, zCenter);
+      return mesh;
+    };
+    envGroup.add(buildMountainRidge(-92, 230, 14.5, 0.4, '#6d8388', 36));
+    envGroup.add(buildMountainRidge(-74, 200, 7.8, 2.2, '#5a7262', 26));
+
+    // Distant village rooftops tucked on right foothills (exact backdrop cue from field screenshots!)
+    const houseRng = seededRand(8881);
+    const houseCount = 34;
+    const houseGeo = trackGeo(new THREE.BoxGeometry(1.4, 0.75, 1.0));
+    const houseMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        roughness: 0.92,
         metalness: 0,
       })
     );
-    const ridgeMatNear = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#4e6c54',
-        roughness: 1,
-        metalness: 0,
-      })
-    );
-    const ridgeGeo = trackGeo(new THREE.SphereGeometry(28, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2));
-    const peaks: Array<[number, number, number, number, number, boolean]> = [
-      [-48, -1.0, -88, 1.85, 0.68, false],
-      [-14, -1.0, -96, 2.25, 0.85, false],
-      [26, -1.0, -92, 1.95, 0.72, false],
-      [62, -1.0, -85, 1.65, 0.62, false],
-      [-32, -0.5, -68, 1.35, 0.36, true],
-      [12, -0.5, -72, 1.55, 0.4, true],
-      [44, -0.5, -66, 1.28, 0.34, true],
-    ];
-    peaks.forEach(([px, py, pz, sx, sy, near]) => {
-      const pk = new THREE.Mesh(ridgeGeo, near ? ridgeMatNear : ridgeMatFar);
-      pk.position.set(px, py, pz);
-      pk.scale.set(sx, sy, 0.78);
-      envGroup.add(pk);
-    });
+    const village = new THREE.InstancedMesh(houseGeo, houseMat, houseCount);
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    for (let i = 0; i < houseCount; i++) {
+      const hx = 22 + houseRng() * 44;
+      const hz = -52 - houseRng() * 14;
+      const hy = 0.25 + houseRng() * 0.9;
+      dummy.position.set(hx, hy, hz);
+      dummy.scale.set(0.75 + houseRng() * 0.95, 0.65 + houseRng() * 0.85, 0.7 + houseRng() * 0.7);
+      dummy.rotation.set(0, houseRng() * Math.PI, 0);
+      dummy.updateMatrix();
+      village.setMatrixAt(i, dummy.matrix);
+      const isRoof = houseRng() > 0.55;
+      tint.set(isRoof ? '#9e624c' : '#dedbd2');
+      village.setColorAt(i, tint);
+    }
+    village.instanceMatrix.needsUpdate = true;
+    if (village.instanceColor) village.instanceColor.needsUpdate = true;
+    village.computeBoundingSphere();
+    envGroup.add(village);
 
-    // Instanced tropical trees behind rear dike
+    // Denser instanced tropical tree line behind rear dike
     const treeRng = seededRand(4242);
-    const treeCount = 46;
+    const treeCount = 72;
     const crownGeo = trackGeo(new THREE.IcosahedronGeometry(1.9, 1));
     const crownMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: '#ffffff',
-        roughness: 0.92,
+        roughness: 0.94,
         metalness: 0.0,
       })
     );
     const treeCrowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
-    const dummy = new THREE.Object3D();
-    const tint = new THREE.Color();
     for (let i = 0; i < treeCount; i++) {
-      const tx = -42 + treeRng() * 88;
-      const tz = -46 - treeRng() * 20;
-      const sc = 0.75 + treeRng() * 0.95;
-      dummy.position.set(tx, 1.6 * sc, tz);
-      dummy.scale.set(sc * 1.15, sc * (0.72 + treeRng() * 0.25), sc);
+      const tx = -48 + treeRng() * 102;
+      const tz = -42 - treeRng() * 24;
+      const sc = 0.72 + treeRng() * 1.1;
+      dummy.position.set(tx, 1.45 * sc, tz);
+      dummy.scale.set(sc * 1.18, sc * (0.68 + treeRng() * 0.26), sc);
       dummy.rotation.set(0, treeRng() * Math.PI * 2, 0);
       dummy.updateMatrix();
       treeCrowns.setMatrixAt(i, dummy.matrix);
-      tint.setHSL(0.26 + (treeRng() - 0.5) * 0.05, 0.34 + treeRng() * 0.14, 0.26 + treeRng() * 0.1);
+      tint.setHSL(0.26 + (treeRng() - 0.5) * 0.05, 0.3 + treeRng() * 0.14, 0.24 + treeRng() * 0.11);
       treeCrowns.setColorAt(i, tint);
     }
     treeCrowns.instanceMatrix.needsUpdate = true;
@@ -1501,39 +1765,50 @@ export const FirePiping3DViewer = forwardRef<
     treeCrowns.computeBoundingSphere();
     envGroup.add(treeCrowns);
 
-    // Instanced grass tufts & creeping weeds along crest asphalt edge and pedestals (super crisp close-up!)
+    // Instanced grass tufts & creeping weeds along front crest curb, pedestals & inner dike toe
     const tuftRng = seededRand(7777);
-    const tuftCount = 135;
+    const tuftCount = 210;
     const tuftGeo = trackGeo(new THREE.ConeGeometry(0.08, 0.16, 4));
     const tuftMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: '#ffffff',
-        roughness: 0.95,
+        roughness: 0.96,
         metalness: 0.0,
       })
     );
     const grassTufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
     for (let i = 0; i < tuftCount; i++) {
       let gx: number;
+      let gy = 0;
       let gz: number;
       if (i < 95) {
-        // Along asphalt crest edge & around riser
+        // Along asphalt crest edge, front curb & manifold
         gx = -8.5 + tuftRng() * 19;
-        gz = -1.6 + tuftRng() * 3.45;
-      } else {
+        gz = CREST_Z_MAX + 0.08 + tuftRng() * 3.45;
+      } else if (i < 135) {
         // Clustered around SOP-01 and SOP-02 concrete footings
         const aroundRight = i % 2 === 0;
         const cx = aroundRight ? 3.2 : -2.42;
         gx = cx + (tuftRng() - 0.5) * 1.15;
         gz = (tuftRng() - 0.5) * 1.15;
+      } else {
+        // Along the inner concrete toe of the front & right sloped dike walls!
+        gy = floorY;
+        if (i % 2 === 0) {
+          gx = -16 + tuftRng() * 27.5;
+          gz = TOE_Z_MAX - 0.18 - tuftRng() * 1.25;
+        } else {
+          gx = TOE_X_MAX - 0.18 - tuftRng() * 1.35;
+          gz = TOE_Z_MIN + 1 + tuftRng() * (TOE_Z_MAX - TOE_Z_MIN - 2);
+        }
       }
-      const sc = 0.7 + tuftRng() * 0.95;
-      dummy.position.set(gx, 0.04 * sc, gz);
+      const sc = 0.68 + tuftRng() * 0.92;
+      dummy.position.set(gx, gy + 0.04 * sc, gz);
       dummy.scale.set(sc * (0.8 + tuftRng() * 0.5), sc, sc * 0.8);
       dummy.rotation.set((tuftRng() - 0.5) * 0.28, tuftRng() * Math.PI * 2, (tuftRng() - 0.5) * 0.28);
       dummy.updateMatrix();
       grassTufts.setMatrixAt(i, dummy.matrix);
-      tint.setHSL(0.24 + (tuftRng() - 0.5) * 0.05, 0.42 + tuftRng() * 0.14, 0.28 + tuftRng() * 0.11);
+      tint.setHSL(0.24 + (tuftRng() - 0.5) * 0.05, 0.38 + tuftRng() * 0.14, 0.26 + tuftRng() * 0.11);
       grassTufts.setColorAt(i, tint);
     }
     grassTufts.instanceMatrix.needsUpdate = true;
@@ -1643,6 +1918,58 @@ export const FirePiping3DViewer = forwardRef<
     drum.position.set(14.8, 0.46, -34.2);
     envGroup.add(drum);
 
+    // Subtle galvanized industrial perimeter fence posts & top rail behind rear dike
+    const fenceZ = -36.8;
+    const fenceRail = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(58, 0.045, 0.045)),
+      galvMat
+    );
+    fenceRail.position.set(2, 1.85, fenceZ);
+    envGroup.add(fenceRail);
+    const fenceMidRail = fenceRail.clone();
+    fenceMidRail.position.y = 0.95;
+    envGroup.add(fenceMidRail);
+    for (let fx = -26; fx <= 30; fx += 4.0) {
+      const fPost = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.032, 0.035, 1.92, 8)),
+        galvMat
+      );
+      fPost.position.set(fx, 0.92, fenceZ);
+      envGroup.add(fPost);
+    }
+
+    // Scattered crushed limestone pebbles around SOP-01, SOP-02, front dike curb & tank apron
+    const stoneRng = seededRand(9921);
+    const stoneCount = 110;
+    const stoneGeo = trackGeo(new THREE.DodecahedronGeometry(0.042, 0));
+    const stones = new THREE.InstancedMesh(stoneGeo, rockMat, stoneCount);
+    for (let i = 0; i < stoneCount; i++) {
+      let sx: number;
+      let sy = 0.015;
+      let sz: number;
+      if (i < 55) {
+        // Around concrete footings & crest curb
+        sx = -5.5 + stoneRng() * 12.5;
+        sz = CREST_Z_MAX + 0.08 + stoneRng() * 2.2;
+      } else {
+        // Around Tank T23-01 ringwall perimeter on sandy floor
+        const ang = stoneRng() * Math.PI * 2;
+        const dist = 10.25 + stoneRng() * 2.2;
+        sx = -7.0 + Math.cos(ang) * dist;
+        sz = -18.2 + Math.sin(ang) * dist;
+        sy = floorY + 0.015;
+      }
+      const sc = 0.6 + stoneRng() * 1.1;
+      dummy.position.set(sx, sy, sz);
+      dummy.scale.set(sc * 1.25, sc * 0.55, sc * 0.9);
+      dummy.rotation.set(stoneRng() * Math.PI, stoneRng() * Math.PI, stoneRng() * Math.PI);
+      dummy.updateMatrix();
+      stones.setMatrixAt(i, dummy.matrix);
+    }
+    stones.instanceMatrix.needsUpdate = true;
+    stones.computeBoundingSphere();
+    envGroup.add(stones);
+
     scene.add(envGroup);
 
     // === 2. TANK T-23-01 (Detailed shell, ringwall, blue bottom band, spiral stair, handrail, manway, blind cover, bin) ===
@@ -1670,22 +1997,49 @@ export const FirePiping3DViewer = forwardRef<
     ringPad.position.set(0, 0.09, 0);
     tankGroup.add(ringPad);
 
-    // Cylindrical steel shell with vertical rust + weld courses + blue bottom band
+    // Cylindrical steel shell with vertical rust + weld courses + blue bottom band + T23-01 stencil facing camera
     const shell = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(tankR, tankR, tankH, 64, 1, false)),
       tankShellMat
     );
     shell.position.set(0, tankH / 2 + 0.12, 0);
-    shell.rotation.y = 0.25;
+    shell.rotation.y = 0.0;
     tankGroup.add(shell);
 
-    // Conical roof
+    // Conical roof + top shell wind-girder stiffening ring + roof vents
+    const windGirder = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(tankR + 0.07, 0.065, 8, 64)),
+      pipeRustDarkMat
+    );
+    windGirder.rotation.x = Math.PI / 2;
+    windGirder.position.set(0, tankH - 0.12, 0);
+    tankGroup.add(windGirder);
+
     const roof = new THREE.Mesh(
       trackGeo(new THREE.ConeGeometry(tankR + 0.1, 1.38, 56)),
       tankShellMat
     );
     roof.position.set(0, tankH + 0.78, 0);
     tankGroup.add(roof);
+
+    // Conical roof gooseneck vent & gauge hatch
+    [
+      [3.4, 2.2],
+      [-2.8, 3.6],
+    ].forEach(([vx, vz]) => {
+      const ventStem = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 0.55, 14)),
+        galvMat
+      );
+      ventStem.position.set(vx, tankH + 1.05, vz);
+      tankGroup.add(ventStem);
+      const ventCap = new THREE.Mesh(
+        trackGeo(new THREE.ConeGeometry(0.28, 0.18, 16)),
+        galvMat
+      );
+      ventCap.position.set(vx, tankH + 1.38, vz);
+      tankGroup.add(ventCap);
+    });
 
     // Blue top perimeter guardrail + toe board
     const railTop = new THREE.Mesh(
@@ -1784,7 +2138,21 @@ export const FirePiping3DViewer = forwardRef<
     baseBox.position.set(2.2, 0.48, tankR + 0.18);
     tankGroup.add(baseBox);
 
-    // Lower shell manway (dark cavity + cream bolted collar)
+    // Concrete landing pad at foot of spiral staircase
+    const stairBaseAng = Math.PI * 0.94;
+    const stairPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.15, 0.22, 1.15)),
+      concreteMat
+    );
+    stairPad.position.set(
+      Math.cos(stairBaseAng) * (tankR + 0.52),
+      0.11,
+      Math.sin(stairBaseAng) * (tankR + 0.52)
+    );
+    stairPad.rotation.y = -stairBaseAng;
+    tankGroup.add(stairPad);
+
+    // Lower shell manway (dark cavity + cream bolted collar + 16 hex flange bolts)
     const manway = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 0.65, 24)),
       darkPlasticMat
@@ -1799,6 +2167,19 @@ export const FirePiping3DViewer = forwardRef<
     );
     manwayCollar.position.set(-0.6, 0.95, tankR + 0.44);
     tankGroup.add(manwayCollar);
+
+    for (let b = 0; b < 16; b++) {
+      const ang = (b / 16) * Math.PI * 2;
+      const mb = new THREE.Mesh(nutGeo, boltSteelMat);
+      mb.scale.setScalar(0.9);
+      mb.rotation.x = Math.PI / 2;
+      mb.position.set(
+        -0.6 + Math.cos(ang) * 0.48,
+        0.95 + Math.sin(ang) * 0.48,
+        tankR + 0.51
+      );
+      tankGroup.add(mb);
+    }
 
     // Leaning circular blind cover plate beside manway (literally visible in Photo 6!)
     const blindCover = new THREE.Mesh(
@@ -1817,15 +2198,93 @@ export const FirePiping3DViewer = forwardRef<
     bin.position.set(-tankR - 0.12, 0.62, 1.5);
     tankGroup.add(bin);
 
-    // Lower flanged fire-water inlet stub on right tank base
-    const baseLine = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.145, 0.145, 2.2, 18)),
+    // Lower flanged fire-water inlet emerging vertically from buried floor with UPRIGHT OS&Y gate valve (llave de compuerta)
+    const inletLocalZ = 3.2;
+    const shellLocalX = Math.sqrt(tankR * tankR - inletLocalZ * inletLocalZ); // flush with curved shell
+    const inletLocalY = 0.44;
+    const riserLocalX = shellLocalX + 1.58; // ~10.20
+
+    // Curved API 650 reinforcing pad (repad) welded to tank shell around nozzle
+    const repad = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 24)),
+      pipeRustDarkMat
+    );
+    repad.rotation.z = Math.PI / 2;
+    repad.position.set(shellLocalX - 0.01, inletLocalY, inletLocalZ);
+    tankGroup.add(repad);
+
+    // Nozzle stub welded flush into lower blue band of tank shell + weld bead
+    const baseStub = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.118, 0.118, 0.56, 22)),
       pipeRustMat
     );
-    baseLine.rotation.z = Math.PI / 2;
-    baseLine.position.set(tankR + 0.8, 0.42, 3.2);
-    tankGroup.add(baseLine);
-    addFlange(tankGroup, 0.24, 0.04, 8, [tankR + 0.12, 0.42, 3.2], [0, 0, Math.PI / 2]);
+    baseStub.rotation.z = Math.PI / 2;
+    baseStub.position.set(shellLocalX + 0.24, inletLocalY, inletLocalZ);
+    tankGroup.add(baseStub);
+    addFlange(
+      tankGroup,
+      0.22,
+      0.04,
+      8,
+      [shellLocalX + 0.06, inletLocalY, inletLocalZ],
+      [0, 0, Math.PI / 2]
+    );
+    addFlange(
+      tankGroup,
+      0.215,
+      0.036,
+      8,
+      [shellLocalX + 0.5, inletLocalY, inletLocalZ],
+      [0, 0, Math.PI / 2],
+      flangeMat,
+      false
+    );
+
+    // Flanged OS&Y Gate Valve (llave de compuerta) standing STRAIGHT UPRIGHT (handwheel on top +Y)
+    const tankGateValve = buildGateValve(0.95, valveCreamMat, false);
+    tankGateValve.position.set(shellLocalX + 0.74, inletLocalY, inletLocalZ);
+    tankGateValve.rotation.x = -Math.PI / 2; // straight upright: bonnet, stem & handwheel point +Y
+    tankGroup.add(tankGateValve);
+
+    // Paired bolted flange on outlet side of gate valve
+    addFlange(
+      tankGroup,
+      0.215,
+      0.036,
+      8,
+      [shellLocalX + 0.98, inletLocalY, inletLocalZ],
+      [0, 0, Math.PI / 2],
+      flangeMat,
+      false
+    );
+
+    // Curved 90° elbow rising straight out of buried containment floor into gate valve
+    const tankRiserCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(riserLocalX, -0.38, inletLocalZ),
+      new THREE.Vector3(riserLocalX, 0.18, inletLocalZ),
+      new THREE.Vector3(riserLocalX - 0.16, inletLocalY - 0.02, inletLocalZ),
+      new THREE.Vector3(shellLocalX + 0.98, inletLocalY, inletLocalZ),
+    ]);
+    const tankRiserPipe = new THREE.Mesh(
+      trackGeo(new THREE.TubeGeometry(tankRiserCurve, 28, 0.118, 22, false)),
+      pipeRustMat
+    );
+    tankGroup.add(tankRiserPipe);
+
+    // Concrete collar where buried fire line emerges at tank apron + small saddle block under valve
+    const tankFloorCollar = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 0.08, 20)),
+      concreteMat
+    );
+    tankFloorCollar.position.set(riserLocalX, 0.04, inletLocalZ);
+    tankGroup.add(tankFloorCollar);
+
+    const valveSupportBlock = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.32, 0.24, 0.34)),
+      concreteMat
+    );
+    valveSupportBlock.position.set(shellLocalX + 0.74, 0.12, inletLocalZ);
+    tankGroup.add(valveSupportBlock);
 
     registerComponent('tank-t2301', tankGroup);
 
@@ -1837,7 +2296,7 @@ export const FirePiping3DViewer = forwardRef<
     const leftHeaderX = -1.1;
     const rightHeaderX = 2.25;
 
-    // 3.1 Acometida Vertical Principal (Riser) + rear sloped auxiliary pipe
+    // 3.1 Acometida Vertical Principal (Riser)
     const riserGroup = new THREE.Group();
     const riserPipe = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.165, 0.165, 0.88, 28)),
@@ -1852,23 +2311,17 @@ export const FirePiping3DViewer = forwardRef<
     );
     riserCollar.position.set(inletX, 0.02, 0);
     riserGroup.add(riserCollar);
-    // Sloped auxiliary pipe behind riser (visible in Photo 1)
-    const auxSloped = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 3.6, 16)),
-      pipeRustMat
-    );
-    auxSloped.position.set(inletX - 0.18, 0.16, -0.92);
-    auxSloped.rotation.x = 0.08;
-    auxSloped.rotation.z = 1.38;
-    riserGroup.add(auxSloped);
     registerComponent('riser-inlet', riserGroup);
 
-    // 3.2 Main White/Cream Gate Valve (V-01) mounted vertically on inlet riser, wheel facing +Z
+    // 3.2 Main White/Cream Gate Valve (V-01) mounted vertically on inlet riser, angled ~30° toward the right (+X)
     const v01Group = new THREE.Group();
+    const v01Pivot = new THREE.Group();
+    v01Pivot.position.set(inletX, 1.0, 0);
+    v01Pivot.rotation.y = Math.PI / 6; // +30° toward right side of manifold
     const v01 = buildGateValve(1.18, valveCreamMat, true);
     v01.rotation.z = Math.PI / 2;
-    v01.position.set(inletX, 1.0, 0);
-    v01Group.add(v01);
+    v01Pivot.add(v01);
+    v01Group.add(v01Pivot);
     registerComponent('valve-main-gate', v01Group);
 
     // 3.3 Inlet Flanged Tee + Horizontal spool toward left header
@@ -1926,25 +2379,34 @@ export const FirePiping3DViewer = forwardRef<
 
     addPairedFlange(v86Group, 0.182, 0.036, 8, [inletX - 0.94, mainPipeY, 0], [0, 0, Math.PI / 2]);
 
+    // Short bronze inlet neck connecting paired flange seamlessly to V-86 body
+    const v86Neck = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.062, 0.068, 0.22, 20)),
+      bronzeValveMat
+    );
+    v86Neck.rotation.z = Math.PI / 2;
+    v86Neck.position.set(inletX - 1.06, mainPipeY, 0);
+    v86Group.add(v86Neck);
+
+    // Upright orientation: black handwheel pointing straight UP (+Y), outlet cap & chain pointing LEFT (-X)
     const v86Body = buildSmallDrainValve(1.22, false);
     v86Body.position.set(inletX - 1.18, mainPipeY, 0);
-    v86Body.rotation.z = Math.PI / 2;
-    v86Body.rotation.y = Math.PI / 2;
+    v86Body.rotation.set(0, -Math.PI / 2, 0);
     v86Group.add(v86Body);
 
-    // End cap + hanging chain arc
+    // End cap + hanging chain arc on outer left tip (-X)
     const endCap = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.065, 16)),
+      trackGeo(new THREE.CylinderGeometry(0.066, 0.066, 0.06, 18)),
       bronzeValveMat
     );
     endCap.rotation.z = Math.PI / 2;
-    endCap.position.set(inletX - 1.34, mainPipeY, 0);
+    endCap.position.set(inletX - 1.36, mainPipeY - 0.024, 0);
     v86Group.add(endCap);
 
     const chainCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(inletX - 1.34, mainPipeY - 0.055, 0),
-      new THREE.Vector3(inletX - 1.25, mainPipeY - 0.2, 0.025),
-      new THREE.Vector3(inletX - 1.16, mainPipeY - 0.085, 0),
+      new THREE.Vector3(inletX - 1.36, mainPipeY - 0.075, 0),
+      new THREE.Vector3(inletX - 1.27, mainPipeY - 0.21, 0.02),
+      new THREE.Vector3(inletX - 1.18, mainPipeY - 0.1, 0),
     ]);
     const chain = new THREE.Mesh(
       trackGeo(new THREE.TubeGeometry(chainCurve, 14, 0.008, 6, false)),
@@ -2130,30 +2592,39 @@ export const FirePiping3DViewer = forwardRef<
     const sop2 = buildPipeSupport(3.2, mainPipeY - 0.148, 0.15, true);
     registerComponent('support-right', sop2);
 
-    // 3.10 Outgoing Horizontal Run + Exact U-Bend Drop Loop down the Concrete Slope toward Tank T-23-01
+    // 3.10 Outgoing Horizontal Run + U-Bend Drop Loop parallel to front sloped concrete wall, diving underground at the dike toe
     const elbowGroup = new THREE.Group();
     const outRunCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(rightHeaderX + 0.57, mainPipeY, 0),
       new THREE.Vector3(3.6, mainPipeY, 0),
       new THREE.Vector3(4.92, mainPipeY, 0),
-      new THREE.Vector3(5.48, mainPipeY - 0.18, -0.05),
-      new THREE.Vector3(5.58, mainPipeY - 0.72, -0.22),
-      new THREE.Vector3(5.16, mainPipeY - 1.08, -0.45),
-      new THREE.Vector3(4.65, mainPipeY - 1.48, -1.65),
-      new THREE.Vector3(3.85, -0.75, -3.55),
-      new THREE.Vector3(2.95, floorY + 0.28, -5.8),
-      new THREE.Vector3(2.35, floorY + 0.28, -11.5),
-      new THREE.Vector3(tankX + tankR + 0.4, floorY + 0.42, tankZ + 3.2),
+      new THREE.Vector3(5.46, mainPipeY - 0.14, -0.06),
+      new THREE.Vector3(5.62, mainPipeY - 0.66, -0.3),
+      new THREE.Vector3(5.32, 0.44, -0.78),
+      new THREE.Vector3(4.82, 0.24, CREST_Z_MAX + 0.12),
+      new THREE.Vector3(4.44, -0.58, frontSlopeZ(-0.58) + 0.14),
+      new THREE.Vector3(3.98, -1.78, frontSlopeZ(-1.78) + 0.14),
+      new THREE.Vector3(3.58, -2.78, frontSlopeZ(-2.78) + 0.14),
+      new THREE.Vector3(3.42, floorY + 0.08, TOE_Z_MAX - 0.22),
+      new THREE.Vector3(3.38, floorY - 0.45, TOE_Z_MAX - 0.58),
     ]);
 
     const outPipe = new THREE.Mesh(
-      trackGeo(new THREE.TubeGeometry(outRunCurve, 84, 0.148, 22, false)),
+      trackGeo(new THREE.TubeGeometry(outRunCurve, 84, 0.148, 24, false)),
       pipeRustMat
     );
     elbowGroup.add(outPipe);
 
+    // Concrete collar where the outgoing line buries underground at the dike inner toe
+    const toeEntryCollar = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 0.09, 20)),
+      concreteMat
+    );
+    toeEntryCollar.position.set(3.41, floorY + 0.02, TOE_Z_MAX - 0.28);
+    elbowGroup.add(toeEntryCollar);
+
     // Butt-weld seam collars along curved elbow & slope matching field close-up
-    const weldT = [0.16, 0.27, 0.34, 0.41, 0.51];
+    const weldT = [0.19, 0.28, 0.36, 0.45, 0.62, 0.78];
     weldT.forEach((t) => {
       const p = outRunCurve.getPointAt(t);
       const tan = outRunCurve.getTangentAt(t);
@@ -2166,27 +2637,184 @@ export const FirePiping3DViewer = forwardRef<
       elbowGroup.add(collar);
     });
 
-    // Two thin rusty steel rebar vertical support props wedged under the U-bend curve onto the dike slope
-    const rebarT = [0.37, 0.43];
-    rebarT.forEach((t) => {
+    // Two thin rusty vertical rebar support rods wedged under crest U-bend right onto concrete curb
+    const curbRebarT = [0.41, 0.46];
+    curbRebarT.forEach((t) => {
       const p = outRunCurve.getPointAt(t);
-      const rodH = Math.max(0.55, Math.abs(p.y - (-0.8 - Math.abs(p.z) * 0.4)));
+      const baseY = p.z <= CREST_Z_MAX ? frontSlopeY(p.z) : 0;
+      const rodH = Math.max(0.22, p.y - 0.12 - baseY);
       const rod = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.016, 0.016, rodH, 8)),
+        trackGeo(new THREE.CylinderGeometry(0.015, 0.015, rodH, 8)),
         rebarMat
       );
-      rod.position.set(p.x, p.y - rodH / 2 - 0.11, p.z);
+      rod.position.set(p.x, baseY + rodH / 2, p.z);
       elbowGroup.add(rod);
+    });
+
+    // Steel cradle support shoes anchoring the sloped drop flush onto the concrete talud
+    const slopeSupportT = [0.64, 0.8];
+    slopeSupportT.forEach((t) => {
+      const p = outRunCurve.getPointAt(t);
+      const groundY = Math.max(floorY, frontSlopeY(p.z));
+      const propH = Math.max(0.16, p.y - 0.11 - groundY);
+      const post = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.08, propH, 0.12)),
+        pipeRustDarkMat
+      );
+      post.position.set(p.x, groundY + propH / 2, p.z);
+      elbowGroup.add(post);
+      const foot = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.22, 0.06, 0.24)),
+        concreteMat
+      );
+      foot.position.set(p.x, groundY + 0.02, p.z);
+      elbowGroup.add(foot);
     });
     registerComponent('elbow-dike-drop', elbowGroup);
 
-    // 3.11 Auxiliary Yellow-Taped Vent/Sample Gate Valve (V-03) mounted at ~35° on front side before 90° bend
+    // 3.11 Professional Upright Vent/Sample Gate Valve (V-03) — straight vertical, forged threadolet & hex nipple, no tape
     const v03Group = new THREE.Group();
-    const v03 = buildSmallDrainValve(1.06, true);
-    v03.position.set(4.82, mainPipeY + 0.06, 0.185);
-    v03.rotation.x = 0.28;
+    const v03Boss = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.056, 0.068, 0.075, 18)),
+      pipeRustDarkMat
+    );
+    v03Boss.rotation.x = Math.PI / 2;
+    v03Boss.position.set(4.82, mainPipeY, 0.138);
+    v03Group.add(v03Boss);
+
+    // Machined hex union nipple connecting threadolet squarely into bronze valve body
+    const v03Nipple = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.038, 0.038, 0.085, 6)),
+      bronzeValveMat
+    );
+    v03Nipple.rotation.x = Math.PI / 2;
+    v03Nipple.position.set(4.82, mainPipeY, 0.185);
+    v03Group.add(v03Nipple);
+
+    const v03 = buildSmallDrainValve(1.06, false);
+    v03.position.set(4.82, mainPipeY + 0.02, 0.255);
+    v03.rotation.set(0, 0, 0); // strictly straight upright: handwheel horizontal on top (+Y)
     v03Group.add(v03);
+
+    // Clean machined brass hex safety plug collar on front outlet nozzle
+    const v03PlugRim = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.028, 6)),
+      bronzeValveMat
+    );
+    v03PlugRim.rotation.x = Math.PI / 2;
+    v03PlugRim.position.set(4.82, mainPipeY - 0.002, 0.422);
+    v03Group.add(v03PlugRim);
     registerComponent('valve-vent-yellow', v03Group);
+
+    // 3.12 Underground Buried Pipeline Dashed Route Indicator on Dike Floor (toe entry -> tank riser)
+    const buriedGroup = new THREE.Group();
+    const buriedStart = new THREE.Vector3(3.41, floorY + 0.026, TOE_Z_MAX - 0.28);
+    const buriedEnd = new THREE.Vector3(
+      tankX + riserLocalX,
+      floorY + 0.026,
+      tankZ + inletLocalZ
+    );
+    const buriedDir = buriedEnd.clone().sub(buriedStart);
+    const buriedLen = buriedDir.length();
+    const buriedUnit = buriedDir.clone().normalize();
+    const buriedYaw = Math.atan2(buriedUnit.x, buriedUnit.z);
+
+    const dashRedMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#b91c1c',
+      })
+    );
+    const dashWhiteMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#f8fafc',
+      })
+    );
+
+    const dashLen = 0.56;
+    const gapLen = 0.36;
+    const stride = dashLen + gapLen;
+    const dashRedGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.012, dashLen));
+    const dashBorderGeo = trackGeo(new THREE.BoxGeometry(0.17, 0.008, dashLen + 0.04));
+
+    for (let dist = 0.42; dist < buriedLen - 0.38; dist += stride) {
+      const segLen = Math.min(dashLen, buriedLen - 0.35 - dist);
+      if (segLen < 0.18) break;
+      const centerDist = dist + segLen / 2;
+      const p = buriedStart.clone().addScaledVector(buriedUnit, centerDist);
+
+      const border = new THREE.Mesh(dashBorderGeo, dashWhiteMat);
+      border.position.set(p.x, floorY + 0.022, p.z);
+      border.rotation.y = buriedYaw;
+      border.scale.z = segLen / dashLen;
+      buriedGroup.add(border);
+
+      const dash = new THREE.Mesh(dashRedGeo, dashRedMat);
+      dash.position.set(p.x, floorY + 0.028, p.z);
+      dash.rotation.y = buriedYaw;
+      dash.scale.z = segLen / dashLen;
+      buriedGroup.add(dash);
+    }
+
+    // Small ground warning plates at start and end of buried corridor
+    const markerPlateGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.022, 0.28));
+    [buriedStart.clone().addScaledVector(buriedUnit, 0.35), buriedEnd.clone().addScaledVector(buriedUnit, -0.35)].forEach(
+      (mp) => {
+        const plate = new THREE.Mesh(markerPlateGeo, dashWhiteMat);
+        plate.position.set(mp.x, floorY + 0.018, mp.z);
+        plate.rotation.y = buriedYaw;
+        buriedGroup.add(plate);
+        const dot = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.028, 16)),
+          dashRedMat
+        );
+        dot.position.set(mp.x, floorY + 0.022, mp.z);
+        buriedGroup.add(dot);
+      }
+    );
+
+    // Crisp floor stencil label decal: "TUBERÍA ENTERRADA · SCI"
+    const labelCanvas = document.createElement('canvas');
+    labelCanvas.width = 512;
+    labelCanvas.height = 128;
+    const lCtx = labelCanvas.getContext('2d')!;
+    lCtx.fillStyle = 'rgba(248,250,252,0.92)';
+    lCtx.fillRect(4, 4, 504, 120);
+    lCtx.strokeStyle = '#b91c1c';
+    lCtx.lineWidth = 10;
+    lCtx.setLineDash([28, 18]);
+    lCtx.strokeRect(10, 10, 492, 108);
+    lCtx.setLineDash([]);
+    lCtx.font = 'bold 34px Arial, sans-serif';
+    lCtx.fillStyle = '#991b1b';
+    lCtx.textAlign = 'center';
+    lCtx.textBaseline = 'middle';
+    lCtx.fillText('TUBERÍA ENTERRADA', 256, 48);
+    lCtx.font = 'bold 24px Arial, sans-serif';
+    lCtx.fillStyle = '#1e293b';
+    lCtx.fillText('RED CONTRAINCENDIOS · SCI', 256, 86);
+
+    const buriedLabelTex = new THREE.CanvasTexture(labelCanvas);
+    buriedLabelTex.colorSpace = THREE.SRGBColorSpace;
+    buriedLabelTex.anisotropy = maxAniso;
+    buriedLabelTex.needsUpdate = true;
+    const buriedLabelMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: buriedLabelTex,
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    const buriedMid = buriedStart.clone().addScaledVector(buriedUnit, buriedLen * 0.5);
+    const buriedLabel = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(2.4, 0.6)),
+      buriedLabelMat
+    );
+    buriedLabel.rotation.x = -Math.PI / 2;
+    buriedLabel.position.set(buriedMid.x + 1.45, floorY + 0.032, buriedMid.z);
+    buriedGroup.add(buriedLabel);
+
+    buriedGroup.userData.componentId = 'elbow-dike-drop';
+    scene.add(buriedGroup);
 
     // === 4. OPTIONAL HYDRAULIC FLOW ARROWS (default OFF for pure realism) ===
     const flowGroup = new THREE.Group();
@@ -2226,10 +2854,17 @@ export const FirePiping3DViewer = forwardRef<
       }
     };
 
+    const tankInletFlowCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(tankX + riserLocalX, floorY + 0.04, tankZ + inletLocalZ),
+      new THREE.Vector3(tankX + riserLocalX, floorY + inletLocalY, tankZ + inletLocalZ),
+      new THREE.Vector3(tankX + shellLocalX + 0.06, floorY + inletLocalY, tankZ + inletLocalZ),
+    ]);
+
     spawnArrows(inletCurve, 5, 0.34);
     spawnArrows(upperCurve, 5, 0.32);
     spawnArrows(lowerCurve, 5, 0.32);
-    spawnArrows(outRunCurve, 11, 0.16);
+    spawnArrows(outRunCurve, 9, 0.22);
+    spawnArrows(tankInletFlowCurve, 3, 0.45);
     flowGroup.visible = showFlowRef.current;
     scene.add(flowGroup);
 
@@ -2485,6 +3120,7 @@ export const FirePiping3DViewer = forwardRef<
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.dispose();
       envTex.dispose();
+      buriedLabelTex.dispose();
       tex.disposeAll();
       allGeometries.forEach((g) => g.dispose());
       allMaterials.forEach((m) => m.dispose());
@@ -2604,7 +3240,7 @@ export const FirePiping3DViewer = forwardRef<
           <div className="absolute top-2 left-2 z-10 flex max-w-[78%] items-start gap-2 rounded-lg border border-slate-300 bg-white/95 px-2.5 py-1 shadow-sm sm:top-3 sm:left-3 sm:px-3 sm:py-1.5">
             <div>
               <p className="text-[9px] font-bold tracking-wider text-red-700 uppercase sm:text-[10px]">
-                Modelo 3D · T-23-01
+                Modelo 3D · T23-01
               </p>
               <p className="text-[11px] font-semibold text-slate-900 sm:text-xs">
                 Sistema Contraincendios
