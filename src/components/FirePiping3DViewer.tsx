@@ -1592,16 +1592,33 @@ export const FirePiping3DViewer = forwardRef<
     const curbH = 0.09;
     const basinW = CREST_X_MAX - CREST_X_MIN + curbW * 2;
     const basinD = CREST_Z_MAX - CREST_Z_MIN;
-    const frontCurb = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(basinW, curbH, curbW)),
+    // Leave open driveway mouth between -20.52 and -17.08 for the curved asphalt access ramp
+    const rampMouthLeft = -20.52;
+    const rampMouthRight = -17.08;
+    const frontCurbLeftStart = CREST_X_MIN - curbW;
+    const frontCurbLeft = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(rampMouthLeft - frontCurbLeftStart, curbH, curbW)),
       concreteMat
     );
-    frontCurb.position.set((CREST_X_MIN + CREST_X_MAX) / 2, -0.015, CREST_Z_MAX + curbW / 2 - 0.04);
+    frontCurbLeft.position.set((frontCurbLeftStart + rampMouthLeft) / 2, -0.015, CREST_Z_MAX + curbW / 2 - 0.04);
+    frontCurbLeft.receiveShadow = true;
+    envGroup.add(frontCurbLeft);
+
+    const frontCurbEnd = CREST_X_MAX + curbW;
+    const frontCurb = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(frontCurbEnd - rampMouthRight, curbH, curbW)),
+      concreteMat
+    );
+    frontCurb.position.set((rampMouthRight + frontCurbEnd) / 2, -0.015, CREST_Z_MAX + curbW / 2 - 0.04);
     frontCurb.receiveShadow = true;
     envGroup.add(frontCurb);
 
-    const rearCurb = frontCurb.clone();
-    rearCurb.position.z = CREST_Z_MIN - curbW / 2 + 0.04;
+    const rearCurb = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(basinW, curbH, curbW)),
+      concreteMat
+    );
+    rearCurb.position.set((CREST_X_MIN + CREST_X_MAX) / 2, -0.015, CREST_Z_MIN - curbW / 2 + 0.04);
+    rearCurb.receiveShadow = true;
     envGroup.add(rearCurb);
 
     const sideCurbGeo = trackGeo(new THREE.BoxGeometry(curbW, curbH, basinD));
@@ -1638,17 +1655,24 @@ export const FirePiping3DViewer = forwardRef<
         metalness: 0.0,
       })
     );
+    const frontStripStartX = -13.2; // Keep clear of the compact curved dirt ramp landing on the floor
+    const frontStripEndX = TOE_X_MAX + 0.2;
     const frontToeStrip = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(floorW - 0.2, 1.35)),
+      trackGeo(new THREE.PlaneGeometry(frontStripEndX - frontStripStartX, 1.35)),
       toeGrassStripMat
     );
     frontToeStrip.rotation.x = -Math.PI / 2;
-    frontToeStrip.position.set((TOE_X_MIN + TOE_X_MAX) / 2, floorY + 0.012, TOE_Z_MAX - 0.62);
+    frontToeStrip.position.set((frontStripStartX + frontStripEndX) / 2, floorY + 0.012, TOE_Z_MAX - 0.62);
     frontToeStrip.receiveShadow = true;
     envGroup.add(frontToeStrip);
 
-    const rearToeStrip = frontToeStrip.clone();
-    rearToeStrip.position.z = TOE_Z_MIN + 0.62;
+    const rearToeStrip = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(floorW - 0.2, 1.35)),
+      toeGrassStripMat
+    );
+    rearToeStrip.rotation.x = -Math.PI / 2;
+    rearToeStrip.position.set((TOE_X_MIN + TOE_X_MAX) / 2, floorY + 0.012, TOE_Z_MIN + 0.62);
+    rearToeStrip.receiveShadow = true;
     envGroup.add(rearToeStrip);
 
     const sideToeStripGeo = trackGeo(new THREE.PlaneGeometry(1.45, floorD - 0.2));
@@ -1658,6 +1682,7 @@ export const FirePiping3DViewer = forwardRef<
     rightToeStrip.receiveShadow = true;
     envGroup.add(rightToeStrip);
 
+    // Full left toe grass strip now remains completely untouched because the curved road stays clear of the left dike wall
     const leftToeStrip = rightToeStrip.clone();
     leftToeStrip.position.x = TOE_X_MIN + 0.68;
     envGroup.add(leftToeStrip);
@@ -2816,6 +2841,629 @@ export const FirePiping3DViewer = forwardRef<
     buriedGroup.userData.componentId = 'elbow-dike-drop';
     scene.add(buriedGroup);
 
+    // === 3.13 COMPACT CURVED DIRT VEHICLE ACCESS RAMP (Clear of Left Dike Wall & Tank Ringwall) & TWO WAVING FLAGS ===
+    const rampGroup = new THREE.Group();
+    const rampW = 3.2; // Heavy tanker single-lane width
+    const rampHalfW = rampW / 2;
+    const rampCenterX = -18.8; // Centered 3.8 m inside left crest (-22.6) -> completely clear of left sloped dike wall!
+    const rampXMin = rampCenterX - rampHalfW; // -20.4
+    const rampXMax = rampCenterX + rampHalfW; // -17.2
+    const rampZTop = CREST_Z_MAX; // -1.65 (meets front road apron seamlessly)
+
+    // Procedural compacted dirt / granzon road texture (warm earth, pebbles, subtle tire ruts, dusty edges — no asphalt or paint!)
+    const rampCanvas = document.createElement('canvas');
+    rampCanvas.width = 512;
+    rampCanvas.height = 512;
+    const rCtx = rampCanvas.getContext('2d');
+    if (rCtx) {
+      rCtx.fillStyle = '#a58a66';
+      rCtx.fillRect(0, 0, 512, 512);
+
+      // Soft organic dry/damp earth blotches
+      for (let i = 0; i < 65; i++) {
+        const bx = Math.random() * 512;
+        const by = Math.random() * 512;
+        const br = 24 + Math.random() * 58;
+        const isLight = Math.random() > 0.45;
+        const bg = rCtx.createRadialGradient(bx, by, 2, bx, by, br);
+        bg.addColorStop(0, isLight ? 'rgba(202,178,142,0.22)' : 'rgba(116,92,64,0.22)');
+        bg.addColorStop(1, 'rgba(165,138,102,0)');
+        rCtx.fillStyle = bg;
+        rCtx.fillRect(bx - br, by - br, br * 2, br * 2);
+      }
+
+      // Subtle compacted twin wheel ruts (realistic earth tracks from tanker traffic)
+      const trackGradL = rCtx.createLinearGradient(104, 0, 206, 0);
+      trackGradL.addColorStop(0, 'rgba(104,80,52,0)');
+      trackGradL.addColorStop(0.5, 'rgba(98,74,48,0.34)');
+      trackGradL.addColorStop(1, 'rgba(104,80,52,0)');
+      rCtx.fillStyle = trackGradL;
+      rCtx.fillRect(104, 0, 102, 512);
+
+      const trackGradR = rCtx.createLinearGradient(306, 0, 408, 0);
+      trackGradR.addColorStop(0, 'rgba(104,80,52,0)');
+      trackGradR.addColorStop(0.5, 'rgba(98,74,48,0.34)');
+      trackGradR.addColorStop(1, 'rgba(104,80,52,0)');
+      rCtx.fillStyle = trackGradR;
+      rCtx.fillRect(306, 0, 102, 512);
+
+      // Slightly lighter dusty center crown between wheel tracks
+      const crownGrad = rCtx.createLinearGradient(206, 0, 306, 0);
+      crownGrad.addColorStop(0, 'rgba(210,188,154,0)');
+      crownGrad.addColorStop(0.5, 'rgba(210,188,154,0.20)');
+      crownGrad.addColorStop(1, 'rgba(210,188,154,0)');
+      rCtx.fillStyle = crownGrad;
+      rCtx.fillRect(206, 0, 100, 512);
+
+      // Subtle loose-dirt/slightly darker graded shoulders along both edges
+      const edgeL = rCtx.createLinearGradient(0, 0, 56, 0);
+      edgeL.addColorStop(0, 'rgba(110,88,60,0.42)');
+      edgeL.addColorStop(1, 'rgba(110,88,60,0)');
+      rCtx.fillStyle = edgeL;
+      rCtx.fillRect(0, 0, 56, 512);
+
+      const edgeR = rCtx.createLinearGradient(456, 0, 512, 0);
+      edgeR.addColorStop(0, 'rgba(110,88,60,0)');
+      edgeR.addColorStop(1, 'rgba(110,88,60,0.42)');
+      rCtx.fillStyle = edgeR;
+      rCtx.fillRect(456, 0, 56, 512);
+
+      // Fine granzon, sand grit & scattered pebbles
+      for (let i = 0; i < 9000; i++) {
+        const px = Math.random() * 512;
+        const py = Math.random() * 512;
+        const tone = Math.random();
+        if (tone < 0.35) {
+          rCtx.fillStyle = `rgba(92,72,48,${0.25 + Math.random() * 0.25})`;
+        } else if (tone < 0.72) {
+          rCtx.fillStyle = `rgba(188,162,126,${0.24 + Math.random() * 0.25})`;
+        } else {
+          rCtx.fillStyle = `rgba(216,198,168,${0.22 + Math.random() * 0.22})`;
+        }
+        const sz = 1.2 + Math.random() * 2.8;
+        rCtx.fillRect(px, py, sz, sz);
+      }
+
+      // Sparse small stones along the edges & center crown
+      for (let i = 0; i < 260; i++) {
+        const sx = Math.random() * 512;
+        const sy = Math.random() * 512;
+        const sr = 1.5 + Math.random() * 2.6;
+        const sv = 132 + Math.floor(Math.random() * 55);
+        rCtx.fillStyle = `rgba(${sv + 12},${sv},${sv - 18},0.65)`;
+        rCtx.beginPath();
+        rCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+        rCtx.fill();
+      }
+    }
+    const rampTex = new THREE.CanvasTexture(rampCanvas);
+    rampTex.colorSpace = THREE.SRGBColorSpace;
+    rampTex.wrapS = THREE.ClampToEdgeWrapping;
+    rampTex.wrapT = THREE.RepeatWrapping;
+    rampTex.anisotropy = Math.min(8, maxAniso);
+    const rampDeckMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: rampTex,
+        roughness: 0.96,
+        metalness: 0.0,
+      })
+    );
+    const rampEmbankMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#8c7354',
+        roughness: 0.97,
+        metalness: 0.0,
+      })
+    );
+
+    // Exterior compacted dirt approach apron connecting service road (+Z) seamlessly to ramp mouth
+    const apronLenZ = 3.9; // From z=+2.25 to z=-1.65
+    const apronTex = rampTex.clone();
+    apronTex.needsUpdate = true;
+    apronTex.repeat.set(1, 0.9);
+    const apronMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: apronTex,
+        roughness: 0.96,
+        metalness: 0.0,
+      })
+    );
+    const apronDeck = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(rampW, 0.08, apronLenZ)),
+      apronMat
+    );
+    apronDeck.position.set(rampCenterX, -0.02, rampZTop + apronLenZ / 2);
+    apronDeck.receiveShadow = true;
+    rampGroup.add(apronDeck);
+
+    // Slightly flared road-side shoulder triangles at z = +2.25 for realistic truck turning radius
+    const flareShapeL = new THREE.Shape();
+    flareShapeL.moveTo(0, 0);
+    flareShapeL.lineTo(0, 1.35);
+    flareShapeL.lineTo(-1.2, 0);
+    flareShapeL.closePath();
+    const flareGeoL = trackGeo(new THREE.ShapeGeometry(flareShapeL));
+    flareGeoL.rotateX(-Math.PI / 2);
+    const flareL = new THREE.Mesh(flareGeoL, rampEmbankMat);
+    flareL.position.set(rampXMin, 0.015, rampZTop + apronLenZ - 0.02);
+    flareL.receiveShadow = true;
+    rampGroup.add(flareL);
+
+    const flareShapeR = new THREE.Shape();
+    flareShapeR.moveTo(0, 0);
+    flareShapeR.lineTo(1.2, 0);
+    flareShapeR.lineTo(0, 1.35);
+    flareShapeR.closePath();
+    const flareGeoR = trackGeo(new THREE.ShapeGeometry(flareShapeR));
+    flareGeoR.rotateX(-Math.PI / 2);
+    const flareR = new THREE.Mesh(flareGeoR, rampEmbankMat);
+    flareR.position.set(rampXMax, 0.015, rampZTop + apronLenZ - 0.02);
+    flareR.receiveShadow = true;
+    rampGroup.add(flareR);
+
+    // Compact curved dirt centerline: descends smoothly, makes a short curve RIGHT (+X) clear of left dike wall, front slope & Tank T23-01
+    const rampCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-18.8,   0.02, -1.65),
+      new THREE.Vector3(-18.72, -0.58, -3.15),
+      new THREE.Vector3(-17.85, -1.68, -5.35),
+      new THREE.Vector3(-16.15, -2.90, -7.05),
+      new THREE.Vector3(-14.95, -3.17, -7.15),
+    ]);
+
+    const segs = 48;
+    const totalLen = rampCurve.getLength();
+    rampTex.repeat.set(1, Math.max(2, totalLen / 4.2));
+
+    // Build continuous curved COMPACTED DIRT road surface (top deck) + solid earthen side embankments down to floorY
+    const topPos: number[] = [];
+    const topUv: number[] = [];
+    const topIdx: number[] = [];
+    const skirtPos: number[] = [];
+    const skirtIdx: number[] = [];
+
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const pt = new THREE.Vector3();
+    const tan = new THREE.Vector3();
+    const rightVec = new THREE.Vector3();
+
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      rampCurve.getPointAt(t, pt);
+      rampCurve.getTangentAt(t, tan);
+      // Horizontal right vector keeps road deck cross-section level (zero awkward banking/roll!)
+      rightVec.crossVectors(tan, upAxis).normalize();
+
+      const lx = pt.x - rightVec.x * rampHalfW;
+      const ly = pt.y;
+      const lz = pt.z - rightVec.z * rampHalfW;
+      const rx = pt.x + rightVec.x * rampHalfW;
+      const ry = pt.y;
+      const rz = pt.z + rightVec.z * rampHalfW;
+
+      topPos.push(lx, ly, lz, rx, ry, rz);
+      topUv.push(0, t, 1, t);
+
+      if (i < segs) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        topIdx.push(a, b, c, b, d, c);
+      }
+
+      // Skirt vertices: outer-left (4 per ring: leftTop, leftBot, rightTop, rightBot) grounded down to floorY
+      const dropY = floorY - 0.02;
+      skirtPos.push(
+        lx, ly, lz,
+        lx - rightVec.x * 0.25, dropY, lz - rightVec.z * 0.25,
+        rx, ry, rz,
+        rx + rightVec.x * 0.25, dropY, rz + rightVec.z * 0.25
+      );
+      if (i < segs) {
+        const s0 = i * 4;
+        const s1 = s0 + 4;
+        // Left (outer) side face (-X normal)
+        skirtIdx.push(s0, s1 + 1, s0 + 1, s0, s1, s1 + 1);
+        // Right (inner) side face (+X normal)
+        skirtIdx.push(s0 + 2, s0 + 3, s1 + 3, s0 + 2, s1 + 3, s1 + 2);
+      }
+    }
+
+    const curvedDeckGeo = new THREE.BufferGeometry();
+    curvedDeckGeo.setAttribute('position', new THREE.Float32BufferAttribute(topPos, 3));
+    curvedDeckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(topUv, 2));
+    curvedDeckGeo.setIndex(topIdx);
+    curvedDeckGeo.computeVertexNormals();
+    const curvedDeckMesh = new THREE.Mesh(trackGeo(curvedDeckGeo), rampDeckMat);
+    curvedDeckMesh.receiveShadow = true;
+    curvedDeckMesh.castShadow = true;
+    rampGroup.add(curvedDeckMesh);
+
+    const skirtGeo = new THREE.BufferGeometry();
+    skirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(skirtPos, 3));
+    skirtGeo.setIndex(skirtIdx);
+    skirtGeo.computeVertexNormals();
+    const skirtMesh = new THREE.Mesh(trackGeo(skirtGeo), rampEmbankMat);
+    skirtMesh.receiveShadow = true;
+    skirtMesh.castShadow = true;
+    rampGroup.add(skirtMesh);
+
+    // Feathered dirt landing apron where curved ramp blends naturally into sandy tank floor
+    const landingCanvas = document.createElement('canvas');
+    landingCanvas.width = 256;
+    landingCanvas.height = 256;
+    const landCtx = landingCanvas.getContext('2d');
+    if (landCtx) {
+      const lGrad = landCtx.createRadialGradient(128, 128, 28, 128, 128, 126);
+      lGrad.addColorStop(0, 'rgba(165,138,102,0.92)');
+      lGrad.addColorStop(0.65, 'rgba(165,138,102,0.68)');
+      lGrad.addColorStop(1, 'rgba(165,138,102,0)');
+      landCtx.fillStyle = lGrad;
+      landCtx.fillRect(0, 0, 256, 256);
+    }
+    const landingTex = new THREE.CanvasTexture(landingCanvas);
+    landingTex.colorSpace = THREE.SRGBColorSpace;
+    const landingMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: landingTex,
+        transparent: true,
+        roughness: 0.97,
+        metalness: 0.0,
+        depthWrite: false,
+      })
+    );
+    const endPt = rampCurve.getPointAt(1);
+    const landingGeo = trackGeo(new THREE.CircleGeometry(rampHalfW + 0.55, 24));
+    landingGeo.rotateX(-Math.PI / 2);
+    const landingPad = new THREE.Mesh(landingGeo, landingMat);
+    landingPad.position.set(endPt.x, floorY + 0.022, endPt.z);
+    landingPad.receiveShadow = true;
+    rampGroup.add(landingPad);
+
+    // Industrial safety bollards with reflective yellow bands framing driveway entrance & outer curve edge only
+    const bollardSteelMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.42, metalness: 0.52 })
+    );
+    const bollardBandMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#fef08a', roughness: 0.32, metalness: 0.25 })
+    );
+    const bollardBodyGeo = trackGeo(new THREE.CylinderGeometry(0.068, 0.072, 0.88, 12));
+    const bollardCapGeo = trackGeo(new THREE.SphereGeometry(0.068, 12, 8));
+    const bollardBandGeo = trackGeo(new THREE.CylinderGeometry(0.074, 0.074, 0.14, 12));
+    const addBollard = (bx: number, by: number, bz: number) => {
+      const b = new THREE.Group();
+      const post = new THREE.Mesh(bollardBodyGeo, bollardSteelMat);
+      post.position.y = 0.44;
+      post.castShadow = true;
+      b.add(post);
+      const cap = new THREE.Mesh(bollardCapGeo, bollardSteelMat);
+      cap.position.y = 0.88;
+      b.add(cap);
+      const band = new THREE.Mesh(bollardBandGeo, bollardBandMat);
+      band.position.y = 0.68;
+      b.add(band);
+      b.position.set(bx, by, bz);
+      rampGroup.add(b);
+    };
+    // Entrance bollards framing the driveway mouth at the road junction
+    addBollard(rampXMin - 0.12, 0, rampZTop + 3.5);
+    addBollard(rampXMax + 0.12, 0, rampZTop + 3.5);
+    // Guide bollards along outer-left edge of curve only (inner/right side completely open!)
+    for (const t of [0.22, 0.44, 0.66]) {
+      rampCurve.getPointAt(t, pt);
+      rampCurve.getTangentAt(t, tan);
+      rightVec.crossVectors(tan, upAxis).normalize();
+      addBollard(
+        pt.x - rightVec.x * (rampHalfW - 0.08),
+        pt.y,
+        pt.z - rightVec.z * (rampHalfW - 0.08)
+      );
+    }
+
+    // --- Two Elegant Architectural Flagpoles & Animated Waving Flags ---
+    interface WavingFlagHandle {
+      geo: THREE.PlaneGeometry;
+      basePositions: Float32Array;
+      width: number;
+      phase: number;
+      amp: number;
+    }
+    const wavingFlags: WavingFlagHandle[] = [];
+
+    // Procedural Venezuelan Flag Texture (authentic yellow / blue / red + 8-star upward arc)
+    const venCanvas = document.createElement('canvas');
+    venCanvas.width = 768;
+    venCanvas.height = 490;
+    const vCtx = venCanvas.getContext('2d');
+    if (vCtx) {
+      const h3 = venCanvas.height / 3;
+      vCtx.fillStyle = '#F7C600';
+      vCtx.fillRect(0, 0, 768, h3);
+      vCtx.fillStyle = '#00338D';
+      vCtx.fillRect(0, h3, 768, h3);
+      vCtx.fillStyle = '#CE1126';
+      vCtx.fillRect(0, h3 * 2, 768, venCanvas.height - h3 * 2);
+
+      // Subtle woven fabric grain so it reads like real stitched nylon/polyester cloth
+      vCtx.fillStyle = 'rgba(255,255,255,0.035)';
+      for (let gx = 0; gx < 768; gx += 4) vCtx.fillRect(gx, 0, 1, 490);
+      vCtx.fillStyle = 'rgba(0,0,0,0.035)';
+      for (let gy = 0; gy < 490; gy += 4) vCtx.fillRect(0, gy, 768, 1);
+
+      // 8 crisp white 5-pointed stars in official upward arc centered in blue stripe
+      const drawStar = (cx: number, cy: number, outerR: number, innerR: number, rotOffset: number) => {
+        vCtx.save();
+        vCtx.translate(cx, cy);
+        vCtx.rotate(rotOffset);
+        vCtx.beginPath();
+        for (let s = 0; s < 10; s++) {
+          const r = s % 2 === 0 ? outerR : innerR;
+          const a = (s * Math.PI) / 5 - Math.PI / 2;
+          const sx = Math.cos(a) * r;
+          const sy = Math.sin(a) * r;
+          if (s === 0) vCtx.moveTo(sx, sy);
+          else vCtx.lineTo(sx, sy);
+        }
+        vCtx.closePath();
+        vCtx.fillStyle = '#ffffff';
+        vCtx.fill();
+        vCtx.restore();
+      };
+      const arcCx = 384;
+      const arcCy = h3 * 1.98;
+      const arcR = 112;
+      for (let i = 0; i < 8; i++) {
+        // Symmetric arc spanning -150 deg to -30 deg
+        const ang = ((-150 + (i * 120) / 7) * Math.PI) / 180;
+        const sx = arcCx + Math.cos(ang) * arcR;
+        const sy = arcCy + Math.sin(ang) * arcR;
+        drawStar(sx, sy, 20, 8, ang + Math.PI / 2);
+      }
+
+      // Reinforced stitched hoist canvas edge on left (pole side)
+      vCtx.fillStyle = 'rgba(248,250,252,0.88)';
+      vCtx.fillRect(0, 0, 16, 490);
+      vCtx.fillStyle = '#64748b';
+      for (const gy of [28, 245, 462]) {
+        vCtx.beginPath();
+        vCtx.arc(8, gy, 4.5, 0, Math.PI * 2);
+        vCtx.fill();
+      }
+    }
+    const venFlagTex = new THREE.CanvasTexture(venCanvas);
+    venFlagTex.colorSpace = THREE.SRGBColorSpace;
+    venFlagTex.anisotropy = Math.min(8, maxAniso);
+
+    // Company Logo Flag Texture (Inversora La Experta B.G., C.A. — uses exact uploaded logo asset!)
+    const compCanvas = document.createElement('canvas');
+    compCanvas.width = 768;
+    compCanvas.height = 490;
+    const cCtx = compCanvas.getContext('2d');
+    const paintCompanyFlagBase = (logoImg?: HTMLImageElement) => {
+      if (!cCtx) return;
+      cCtx.fillStyle = '#f9fafb';
+      cCtx.fillRect(0, 0, 768, 490);
+
+      // Subtle ceremonial double crimson border trim
+      cCtx.strokeStyle = '#991b1b';
+      cCtx.lineWidth = 14;
+      cCtx.strokeRect(18, 16, 732, 458);
+      cCtx.strokeStyle = '#1e293b';
+      cCtx.lineWidth = 2.5;
+      cCtx.strokeRect(32, 30, 704, 430);
+
+      // Subtle woven white satin texture
+      cCtx.fillStyle = 'rgba(15,23,42,0.02)';
+      for (let gx = 0; gx < 768; gx += 4) cCtx.fillRect(gx, 0, 1, 490);
+      for (let gy = 0; gy < 490; gy += 4) cCtx.fillRect(0, gy, 768, 1);
+
+      if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+        const aspect = logoImg.naturalWidth / logoImg.naturalHeight;
+        const maxW = 600;
+        const maxH = 385;
+        let dw = maxW;
+        let dh = dw / aspect;
+        if (dh > maxH) {
+          dh = maxH;
+          dw = dh * aspect;
+        }
+        const dx = (768 - dw) / 2 + 6;
+        const dy = (490 - dh) / 2;
+        cCtx.save();
+        cCtx.globalCompositeOperation = 'multiply';
+        cCtx.drawImage(logoImg, dx, dy, dw, dh);
+        cCtx.restore();
+      } else {
+        // Crisp pre-load typographic emblem while logo image loads
+        cCtx.fillStyle = '#991b1b';
+        cCtx.font = 'bold 42px Arial, sans-serif';
+        cCtx.textAlign = 'center';
+        cCtx.fillText('INVERSORA LA EXPERTA B.G, C.A', 390, 240);
+        cCtx.font = 'bold 30px Arial, sans-serif';
+        cCtx.fillText('RIF J-410856882', 390, 290);
+      }
+
+      // Reinforced hoist canvas sleeve with brass grommets
+      cCtx.fillStyle = '#f1f5f9';
+      cCtx.fillRect(0, 0, 18, 490);
+      cCtx.strokeStyle = '#cbd5e1';
+      cCtx.lineWidth = 2;
+      cCtx.beginPath();
+      cCtx.moveTo(18, 0);
+      cCtx.lineTo(18, 490);
+      cCtx.stroke();
+      cCtx.fillStyle = '#ca8a04';
+      for (const gy of [30, 245, 460]) {
+        cCtx.beginPath();
+        cCtx.arc(9, gy, 5, 0, Math.PI * 2);
+        cCtx.fill();
+      }
+    };
+    paintCompanyFlagBase();
+    const companyFlagTex = new THREE.CanvasTexture(compCanvas);
+    companyFlagTex.colorSpace = THREE.SRGBColorSpace;
+    companyFlagTex.anisotropy = Math.min(8, maxAniso);
+
+    // Load exact user-provided company logo cleanly onto the flag texture
+    const logoLoaderImg = new Image();
+    logoLoaderImg.crossOrigin = 'anonymous';
+    logoLoaderImg.onload = () => {
+      if (disposed) return;
+      paintCompanyFlagBase(logoLoaderImg);
+      companyFlagTex.needsUpdate = true;
+      triggerRenderRef.current?.();
+    };
+    logoLoaderImg.src = '/assets/aistudio/IMG-20261205-WA0095_1__9d73f947_9d73f947.jpg';
+
+    // Shared elegant metallic flagpole materials
+    const poleMetalMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#dde3ea', roughness: 0.24, metalness: 0.88 })
+    );
+    const poleGoldMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.22, metalness: 0.92 })
+    );
+    const poleRopeMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.9, metalness: 0.0 })
+    );
+    const polePlateMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.44, metalness: 0.72 })
+    );
+
+    const buildFlagpole = (
+      x: number,
+      y: number,
+      z: number,
+      flagTex: THREE.CanvasTexture,
+      phase: number,
+      yawOffset: number
+    ) => {
+      const fp = new THREE.Group();
+      fp.position.set(x, y, z);
+
+      // Chamfered octagonal concrete pedestal plinth
+      const plinth = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.36, 0.46, 0.42, 8)),
+        concreteMat
+      );
+      plinth.position.y = 0.21;
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      fp.add(plinth);
+
+      // Pedestal chamfer cap collar
+      const plinthCap = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.30, 0.36, 0.08, 8)),
+        concreteMat
+      );
+      plinthCap.position.y = 0.45;
+      plinthCap.receiveShadow = true;
+      fp.add(plinthCap);
+
+      // Heavy steel anchor baseplate + 6 stainless bolts
+      const basePlate = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.22, 0.24, 0.04, 16)),
+        polePlateMat
+      );
+      basePlate.position.y = 0.51;
+      fp.add(basePlate);
+      const boltGeo = trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.045, 6));
+      for (let b = 0; b < 6; b++) {
+        const ba = (b * Math.PI * 2) / 6;
+        const bolt = new THREE.Mesh(boltGeo, poleMetalMat);
+        bolt.position.set(Math.cos(ba) * 0.175, 0.54, Math.sin(ba) * 0.175);
+        fp.add(bolt);
+      }
+
+      // Elegant decorative collar skirt at base of shaft
+      const collar = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.088, 0.135, 0.22, 16)),
+        poleMetalMat
+      );
+      collar.position.y = 0.62;
+      collar.castShadow = true;
+      fp.add(collar);
+
+      // Tall tapered brushed aluminum shaft (7.2 m total height)
+      const poleH = 7.2;
+      const shaft = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.036, 0.072, poleH, 16)),
+        poleMetalMat
+      );
+      shaft.position.y = 0.52 + poleH / 2;
+      shaft.castShadow = true;
+      fp.add(shaft);
+
+      // Gold decorative neck rings + gleaming sphere finial at summit
+      const neckRing = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.046, 0.012, 8, 18)),
+        poleGoldMat
+      );
+      neckRing.rotation.x = Math.PI / 2;
+      neckRing.position.y = 0.52 + poleH - 0.05;
+      fp.add(neckRing);
+
+      const finial = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.125, 18, 14)),
+        poleGoldMat
+      );
+      finial.position.y = 0.52 + poleH + 0.11;
+      finial.castShadow = true;
+      fp.add(finial);
+
+      // Taut external halyard rope + tie-off cleat
+      const rope = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.008, 0.008, poleH - 0.9, 6)),
+        poleRopeMat
+      );
+      rope.position.set(0.075, 0.52 + poleH / 2 - 0.35, 0);
+      fp.add(rope);
+      const cleat = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.025, 0.18, 0.045)),
+        polePlateMat
+      );
+      cleat.position.set(0.088, 1.55, 0);
+      fp.add(cleat);
+
+      // Animated double-sided cloth flag pinned cleanly along hoist edge (x = 0)
+      const flagW = 2.9;
+      const flagH = 1.85;
+      const flagGeo = trackGeo(new THREE.PlaneGeometry(flagW, flagH, 28, 16));
+      flagGeo.translate(flagW / 2, 0, 0);
+      const basePositions = new Float32Array(
+        (flagGeo.getAttribute('position') as THREE.BufferAttribute).array
+      );
+      const flagMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: flagTex,
+          side: THREE.DoubleSide,
+          roughness: 0.78,
+          metalness: 0.02,
+        })
+      );
+      const flagMesh = new THREE.Mesh(flagGeo, flagMat);
+      flagMesh.position.set(0.045, 0.52 + poleH - flagH / 2 - 0.12, 0);
+      flagMesh.rotation.y = yawOffset;
+      flagMesh.castShadow = true;
+      fp.add(flagMesh);
+
+      wavingFlags.push({
+        geo: flagGeo,
+        basePositions,
+        width: flagW,
+        phase,
+        amp: 0.24,
+      });
+
+      rampGroup.add(fp);
+    };
+
+    // Flag 1: Bandera de Venezuela (left edge of vehicle ramp entrance)
+    buildFlagpole(rampXMin - 0.85, 0, rampZTop + 0.82, venFlagTex, 0.0, 0.14);
+    // Flag 2: Bandera Corporativa Inversora La Experta B.G., C.A. (right edge of vehicle ramp entrance)
+    buildFlagpole(rampXMax + 0.92, 0, rampZTop + 0.82, companyFlagTex, 1.9, 0.10);
+
+    scene.add(rampGroup);
+
     // === 4. OPTIONAL HYDRAULIC FLOW ARROWS (default OFF for pure realism) ===
     const flowGroup = new THREE.Group();
     const inletCurve = new THREE.CatmullRomCurve3([
@@ -2977,6 +3625,7 @@ export const FirePiping3DViewer = forwardRef<
     let disposed = false;
     let lastTime = performance.now();
     let flowClock = 0;
+    let flagClock = 0;
     let renderBusy = false;
     let renderDirty = false;
 
@@ -3064,6 +3713,29 @@ export const FirePiping3DViewer = forwardRef<
         });
       }
 
+      // Continuous smooth breeze animation for both waving flags (zero GC)
+      flagClock += dt;
+      const gust = 0.82 + 0.24 * Math.sin(flagClock * 0.85);
+      for (let f = 0; f < wavingFlags.length; f++) {
+        const wf = wavingFlags[f];
+        const attr = wf.geo.getAttribute('position') as THREE.BufferAttribute;
+        const arr = attr.array as Float32Array;
+        const base = wf.basePositions;
+        for (let i = 0; i < arr.length; i += 3) {
+          const bx = base[i];
+          const by = base[i + 1];
+          const u = bx / wf.width; // 0 at pole hoist, 1 at flying edge
+          const pin = Math.pow(u, 1.18);
+          const wave1 = Math.sin(u * 5.6 - flagClock * 3.8 + wf.phase + by * 0.55);
+          const wave2 = Math.sin(u * 10.4 - flagClock * 6.2 + wf.phase * 1.7 - by * 1.1);
+          arr[i] = bx - Math.abs(wave1) * 0.045 * pin;
+          arr[i + 1] = by + wave2 * 0.028 * pin;
+          arr[i + 2] = (wave1 * wf.amp + wave2 * wf.amp * 0.28) * pin * gust;
+        }
+        attr.needsUpdate = true;
+        wf.geo.computeVertexNormals();
+      }
+
       if (highlightRing.visible) {
         highlightRing.quaternion.copy(camera.quaternion);
       }
@@ -3071,7 +3743,7 @@ export const FirePiping3DViewer = forwardRef<
       controls.update();
       renderer.render(scene, camera);
 
-      const keepRunning = showFlowRef.current || Boolean(camTransition);
+      const keepRunning = wavingFlags.length > 0 || showFlowRef.current || Boolean(camTransition);
       const done = () => {
         renderBusy = false;
         if (disposed) return;
@@ -3121,6 +3793,11 @@ export const FirePiping3DViewer = forwardRef<
       controls.dispose();
       envTex.dispose();
       buriedLabelTex.dispose();
+      rampTex.dispose();
+      apronTex.dispose();
+      landingTex.dispose();
+      venFlagTex.dispose();
+      companyFlagTex.dispose();
       tex.disposeAll();
       allGeometries.forEach((g) => g.dispose());
       allMaterials.forEach((m) => m.dispose());
