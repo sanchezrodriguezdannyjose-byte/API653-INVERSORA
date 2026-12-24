@@ -6,7 +6,6 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import zlib from 'zlib';
-import { GoogleGenAI, Type } from '@google/genai';
 import express, { type Request, type Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -4493,15 +4492,6 @@ async function startServer(): Promise<void> {
     const recordsSlice = Array.isArray(body.records) ? body.records.slice(0, 40) : [];
 
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-
       const prompt = [
         `Eres el Ingeniero Especialista API 653 / API 650 de Inversora La Experta B.G., C.A. (RIF J-410856882).`,
         `Analiza la campaña de remoción mecánica/térmica controlada de recubrimiento de fibra de vidrio epóxica (FRP 6.03 mm sobre piso ASTM A36), inspección NDT, saneamiento y restitución para los tanques atmosféricos T-2303, T-2208 y T-2209.`,
@@ -4511,72 +4501,108 @@ async function startServer(): Promise<void> {
         `Genera un informe técnico ejecutivo en español y entre 4 y 6 recomendaciones de órdenes de trabajo (Preventivo y Correctivo) accionables con códigos EDT válidos (ej. 1.2, 2.1, 3.3, 4.1, 5.2), fases (Fase I a Fase V), tanque objetivo (T-2303, T-2208 o T-2209), horas-hombre estimadas, cuadrilla sugerida, materiales y controles SIAHO (API 2015/2016).`,
       ].join('\n\n');
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction:
-            'Responde estrictamente en JSON válido en español técnico de ingeniería de tanques API 653 y seguridad SIAHO API 2015. No inventes datos de sensores externos ni omitas controles atmosféricos.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              executiveSummary: { type: Type.STRING },
-              riskLevel: { type: Type.STRING },
-              hhForecast6Months: { type: Type.NUMBER },
-              keyFindings: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              recommendations: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    tankId: { type: Type.STRING },
-                    edtCode: { type: Type.STRING },
-                    phase: { type: Type.STRING },
-                    maintenanceType: { type: Type.STRING },
-                    priority: { type: Type.STRING },
-                    title: { type: Type.STRING },
-                    component: { type: Type.STRING },
-                    specialty: { type: Type.STRING },
-                    plannedHh: { type: Type.NUMBER },
-                    headcount: { type: Type.NUMBER },
-                    justification: { type: Type.STRING },
-                    materials: { type: Type.STRING },
-                    equipment: { type: Type.STRING },
-                  },
-                  required: [
-                    'tankId',
-                    'edtCode',
-                    'phase',
-                    'maintenanceType',
-                    'priority',
-                    'title',
-                    'component',
-                    'specialty',
-                    'plannedHh',
-                    'headcount',
-                    'justification',
-                    'materials',
-                    'equipment',
-                  ],
+      const geminiRes = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+            'User-Agent': 'aistudio-build',
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [
+                {
+                  text: 'Responde estrictamente en JSON válido en español técnico de ingeniería de tanques API 653 y seguridad SIAHO API 2015. No inventes datos de sensores externos ni omitas controles atmosféricos.',
                 },
+              ],
+            },
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: prompt }],
+              },
+            ],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: 'OBJECT',
+                properties: {
+                  executiveSummary: { type: 'STRING' },
+                  riskLevel: { type: 'STRING' },
+                  hhForecast6Months: { type: 'NUMBER' },
+                  keyFindings: {
+                    type: 'ARRAY',
+                    items: { type: 'STRING' },
+                  },
+                  recommendations: {
+                    type: 'ARRAY',
+                    items: {
+                      type: 'OBJECT',
+                      properties: {
+                        tankId: { type: 'STRING' },
+                        edtCode: { type: 'STRING' },
+                        phase: { type: 'STRING' },
+                        maintenanceType: { type: 'STRING' },
+                        priority: { type: 'STRING' },
+                        title: { type: 'STRING' },
+                        component: { type: 'STRING' },
+                        specialty: { type: 'STRING' },
+                        plannedHh: { type: 'NUMBER' },
+                        headcount: { type: 'NUMBER' },
+                        justification: { type: 'STRING' },
+                        materials: { type: 'STRING' },
+                        equipment: { type: 'STRING' },
+                      },
+                      required: [
+                        'tankId',
+                        'edtCode',
+                        'phase',
+                        'maintenanceType',
+                        'priority',
+                        'title',
+                        'component',
+                        'specialty',
+                        'plannedHh',
+                        'headcount',
+                        'justification',
+                        'materials',
+                        'equipment',
+                      ],
+                    },
+                  },
+                },
+                required: [
+                  'executiveSummary',
+                  'riskLevel',
+                  'hhForecast6Months',
+                  'keyFindings',
+                  'recommendations',
+                ],
               },
             },
-            required: [
-              'executiveSummary',
-              'riskLevel',
-              'hhForecast6Months',
-              'keyFindings',
-              'recommendations',
-            ],
-          },
-        },
-      });
+          }),
+        }
+      );
 
-      const rawText = (response.text || '').trim();
+      if (!geminiRes.ok) {
+        const errBody = await geminiRes.text().catch(() => '');
+        throw new Error(
+          `Gemini API HTTP ${geminiRes.status}: ${errBody.slice(0, 240) || geminiRes.statusText}`
+        );
+      }
+
+      const data = (await geminiRes.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{ text?: string }>;
+          };
+        }>;
+      };
+      const rawText = (
+        data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || ''
+      ).trim();
       if (!rawText) {
         res.status(502).json({
           ok: false,
