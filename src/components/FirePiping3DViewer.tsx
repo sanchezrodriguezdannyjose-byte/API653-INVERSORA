@@ -27,6 +27,7 @@ import {
   SEVERITY_META,
 } from '../data/firePipingT2301Data';
 import { createFirePipingTextures } from '../utils/firePipingTextures';
+import { withBaseUrl } from '../data/activitiesData';
 
 export interface FirePiping3DViewerHandle {
   captureSnapshotDataUrl: () => string | null;
@@ -3234,77 +3235,64 @@ export const FirePiping3DViewer = forwardRef<
     venFlagTex.colorSpace = THREE.SRGBColorSpace;
     venFlagTex.anisotropy = Math.min(8, maxAniso);
 
-    // Company Logo Flag Texture (Inversora La Experta B.G., C.A. — uses exact uploaded logo asset!)
+    // Company Logo Flag Texture (Inversora La Experta B.G., C.A. — high-res 1536x980 canvas using crisp official_logo_hd.png)
     const compCanvas = document.createElement('canvas');
-    compCanvas.width = 768;
-    compCanvas.height = 490;
+    compCanvas.width = 1536;
+    compCanvas.height = 980;
     const cCtx = compCanvas.getContext('2d');
     const paintCompanyFlagBase = (logoImg?: HTMLImageElement) => {
       if (!cCtx) return;
-      cCtx.fillStyle = '#f9fafb';
-      cCtx.fillRect(0, 0, 768, 490);
+      cCtx.imageSmoothingEnabled = true;
+      cCtx.imageSmoothingQuality = 'high';
 
-      // Subtle ceremonial double crimson border trim
+      // Bright crisp pure white satin background for maximum logo contrast
+      cCtx.fillStyle = '#ffffff';
+      cCtx.fillRect(0, 0, 1536, 980);
+
+      // Symmetric ceremonial double crimson & slate border (looks balanced from both front and back!)
       cCtx.strokeStyle = '#991b1b';
-      cCtx.lineWidth = 14;
-      cCtx.strokeRect(18, 16, 732, 458);
+      cCtx.lineWidth = 24;
+      cCtx.strokeRect(30, 28, 1476, 924);
       cCtx.strokeStyle = '#1e293b';
-      cCtx.lineWidth = 2.5;
-      cCtx.strokeRect(32, 30, 704, 430);
-
-      // Subtle woven white satin texture
-      cCtx.fillStyle = 'rgba(15,23,42,0.02)';
-      for (let gx = 0; gx < 768; gx += 4) cCtx.fillRect(gx, 0, 1, 490);
-      for (let gy = 0; gy < 490; gy += 4) cCtx.fillRect(0, gy, 768, 1);
+      cCtx.lineWidth = 5;
+      cCtx.strokeRect(58, 56, 1420, 868);
 
       if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
         const aspect = logoImg.naturalWidth / logoImg.naturalHeight;
-        const maxW = 600;
-        const maxH = 385;
+        // Generous inner safe area so 100% of logo, antenna tips, company name & RIF stay uncropped and sharp
+        const maxW = 1240;
+        const maxH = 770;
         let dw = maxW;
         let dh = dw / aspect;
         if (dh > maxH) {
           dh = maxH;
           dw = dh * aspect;
         }
-        const dx = (768 - dw) / 2 + 6;
-        const dy = (490 - dh) / 2;
+        const dx = (1536 - dw) / 2;
+        const dy = (980 - dh) / 2;
         cCtx.save();
         cCtx.globalCompositeOperation = 'multiply';
         cCtx.drawImage(logoImg, dx, dy, dw, dh);
         cCtx.restore();
       } else {
-        // Crisp pre-load typographic emblem while logo image loads
+        // Crisp pre-load typographic emblem while HD logo PNG loads
         cCtx.fillStyle = '#991b1b';
-        cCtx.font = 'bold 42px Arial, sans-serif';
+        cCtx.font = 'bold 80px Arial, sans-serif';
         cCtx.textAlign = 'center';
-        cCtx.fillText('INVERSORA LA EXPERTA B.G, C.A', 390, 240);
-        cCtx.font = 'bold 30px Arial, sans-serif';
-        cCtx.fillText('RIF J-410856882', 390, 290);
-      }
-
-      // Reinforced hoist canvas sleeve with brass grommets
-      cCtx.fillStyle = '#f1f5f9';
-      cCtx.fillRect(0, 0, 18, 490);
-      cCtx.strokeStyle = '#cbd5e1';
-      cCtx.lineWidth = 2;
-      cCtx.beginPath();
-      cCtx.moveTo(18, 0);
-      cCtx.lineTo(18, 490);
-      cCtx.stroke();
-      cCtx.fillStyle = '#ca8a04';
-      for (const gy of [30, 245, 460]) {
-        cCtx.beginPath();
-        cCtx.arc(9, gy, 5, 0, Math.PI * 2);
-        cCtx.fill();
+        cCtx.fillText('INVERSORA LA EXPERTA B.G, C.A', 768, 470);
+        cCtx.font = 'bold 58px Arial, sans-serif';
+        cCtx.fillText('RIF J-410856882', 768, 570);
       }
     };
     paintCompanyFlagBase();
     const companyFlagTex = new THREE.CanvasTexture(compCanvas);
     companyFlagTex.colorSpace = THREE.SRGBColorSpace;
-    companyFlagTex.anisotropy = Math.min(8, maxAniso);
+    companyFlagTex.generateMipmaps = true;
+    companyFlagTex.minFilter = THREE.LinearMipmapLinearFilter;
+    companyFlagTex.magFilter = THREE.LinearFilter;
+    companyFlagTex.anisotropy = Math.min(16, maxAniso);
 
-    // Load exact user-provided company logo cleanly onto the flag texture
+    // Load crisp high-resolution PNG company logo (677x462, zero JPEG compression blur!)
     const logoLoaderImg = new Image();
     logoLoaderImg.crossOrigin = 'anonymous';
     logoLoaderImg.onload = () => {
@@ -3313,7 +3301,7 @@ export const FirePiping3DViewer = forwardRef<
       companyFlagTex.needsUpdate = true;
       triggerRenderRef.current?.();
     };
-    logoLoaderImg.src = '/assets/aistudio/IMG-20261205-WA0095_1__9d73f947_9d73f947.jpg';
+    logoLoaderImg.src = withBaseUrl('assets/aistudio/official_logo_hd.png');
 
     // Shared elegant metallic flagpole materials
     const poleMetalMat = trackMat(
@@ -3335,7 +3323,8 @@ export const FirePiping3DViewer = forwardRef<
       z: number,
       flagTex: THREE.CanvasTexture,
       phase: number,
-      yawOffset: number
+      yawOffset: number,
+      opts?: { unmirroredBack?: boolean; waveAmp?: number; flagW?: number; flagH?: number }
     ) => {
       const fp = new THREE.Group();
       fp.position.set(x, y, z);
@@ -3424,20 +3413,22 @@ export const FirePiping3DViewer = forwardRef<
       cleat.position.set(0.088, 1.55, 0);
       fp.add(cleat);
 
-      // Animated double-sided cloth flag pinned cleanly along hoist edge (x = 0)
-      const flagW = 2.9;
-      const flagH = 1.85;
+      // Animated cloth flag pinned cleanly along hoist edge (x = 0)
+      const flagW = opts?.flagW ?? 2.9;
+      const flagH = opts?.flagH ?? 1.85;
       const flagGeo = trackGeo(new THREE.PlaneGeometry(flagW, flagH, 28, 16));
       flagGeo.translate(flagW / 2, 0, 0);
       const basePositions = new Float32Array(
         (flagGeo.getAttribute('position') as THREE.BufferAttribute).array
       );
+
+      const useUnmirroredBack = Boolean(opts?.unmirroredBack);
       const flagMat = trackMat(
         new THREE.MeshStandardMaterial({
           map: flagTex,
-          side: THREE.DoubleSide,
-          roughness: 0.78,
-          metalness: 0.02,
+          side: useUnmirroredBack ? THREE.FrontSide : THREE.DoubleSide,
+          roughness: useUnmirroredBack ? 0.84 : 0.78,
+          metalness: 0.01,
         })
       );
       const flagMesh = new THREE.Mesh(flagGeo, flagMat);
@@ -3446,12 +3437,37 @@ export const FirePiping3DViewer = forwardRef<
       flagMesh.castShadow = true;
       fp.add(flagMesh);
 
+      // True unmirrored reverse face sharing exact position/normal attributes so text reads left-to-right from behind!
+      if (useUnmirroredBack) {
+        const backGeo = trackGeo(new THREE.PlaneGeometry(flagW, flagH, 28, 16));
+        const backUv = backGeo.getAttribute('uv') as THREE.BufferAttribute;
+        for (let ui = 0; ui < backUv.count; ui++) {
+          backUv.setX(ui, 1 - backUv.getX(ui));
+        }
+        backUv.needsUpdate = true;
+        backGeo.setAttribute('position', flagGeo.getAttribute('position'));
+        backGeo.setAttribute('normal', flagGeo.getAttribute('normal'));
+        const backMat = trackMat(
+          new THREE.MeshStandardMaterial({
+            map: flagTex,
+            side: THREE.BackSide,
+            roughness: 0.84,
+            metalness: 0.01,
+          })
+        );
+        const backMesh = new THREE.Mesh(backGeo, backMat);
+        backMesh.position.copy(flagMesh.position);
+        backMesh.rotation.copy(flagMesh.rotation);
+        backMesh.castShadow = false;
+        fp.add(backMesh);
+      }
+
       wavingFlags.push({
         geo: flagGeo,
         basePositions,
         width: flagW,
         phase,
-        amp: 0.24,
+        amp: opts?.waveAmp ?? 0.24,
       });
 
       rampGroup.add(fp);
@@ -3459,8 +3475,13 @@ export const FirePiping3DViewer = forwardRef<
 
     // Flag 1: Bandera de Venezuela (left edge of vehicle ramp entrance)
     buildFlagpole(rampXMin - 0.85, 0, rampZTop + 0.82, venFlagTex, 0.0, 0.14);
-    // Flag 2: Bandera Corporativa Inversora La Experta B.G., C.A. (right edge of vehicle ramp entrance)
-    buildFlagpole(rampXMax + 0.92, 0, rampZTop + 0.82, companyFlagTex, 1.9, 0.10);
+    // Flag 2: Bandera Corporativa Inversora La Experta B.G., C.A. (crisp unmirrored two-sided, gentle readable breeze)
+    buildFlagpole(rampXMax + 0.92, 0, rampZTop + 0.82, companyFlagTex, 1.9, 0.10, {
+      unmirroredBack: true,
+      waveAmp: 0.085,
+      flagW: 3.1,
+      flagH: 1.98,
+    });
 
     scene.add(rampGroup);
 
