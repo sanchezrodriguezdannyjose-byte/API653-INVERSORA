@@ -3594,6 +3594,16 @@ function AppWorkspace() {
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  {procuraCloudAuthError?.includes('no está autorizado en Firebase') && (
+                    <a
+                      href="https://console.firebase.google.com/project/elated-grove-bwpgt/authentication/settings"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                    >
+                      Autorizar dominio
+                    </a>
+                  )}
                   {procuraCloudUser && (
                     <>
                       <button

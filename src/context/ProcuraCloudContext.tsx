@@ -98,6 +98,14 @@ export function ProcuraCloudProvider({ children }: { children: ReactNode }) {
         setAuthError(
           'El navegador bloqueó la ventana emergente de Google. Permite ventanas emergentes e intenta nuevamente.'
         );
+      } else if (code === 'auth/unauthorized-domain') {
+        const host =
+          typeof window !== 'undefined' && window.location.hostname
+            ? window.location.hostname
+            : 'este dominio';
+        setAuthError(
+          `El dominio "${host}" no está autorizado en Firebase Authentication. Agrégalo en Authentication → Settings → Authorized domains.`
+        );
       } else {
         setAuthError(
           err instanceof Error
