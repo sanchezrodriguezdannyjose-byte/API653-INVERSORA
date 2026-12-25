@@ -246,21 +246,198 @@ export async function createSignatureInvite(
   }
 }
 
+export const SERVER_SIGNATURE_EVENT = 'sgm-server-signature-signed';
+
+interface RawServerSignInvite {
+  workspaceId: 'pd_guatire';
+  token: string;
+  docKey: string;
+  docTitle: string;
+  slotKey: string;
+  slotKind: RemoteSignatureSlotKind;
+  slotLabel: string;
+  signerName: string;
+  signerRole: string;
+  signerOrg: string;
+  status: SignatureInviteStatus;
+  dataUrl: string;
+  width: number;
+  height: number;
+  inkColor: string;
+  signedAtIso: string;
+  expiresAtMs: number;
+  createdByUid: string;
+  createdByName: string;
+  createdAtIso?: string;
+  updatedAtIso?: string;
+}
+
+function rawServerInviteToDocRecord(raw: RawServerSignInvite): SignatureInviteDocRecord {
+  return {
+    workspaceId: REMOTE_SIGNATURE_WORKSPACE_ID,
+    token: raw.token,
+    docKey: raw.docKey,
+    docTitle: raw.docTitle,
+    slotKey: raw.slotKey,
+    slotKind: raw.slotKind,
+    slotLabel: raw.slotLabel,
+    signerName: raw.signerName,
+    signerRole: raw.signerRole,
+    signerOrg: raw.signerOrg,
+    status: raw.status,
+    dataUrl: raw.dataUrl || '',
+    width: raw.width || 0,
+    height: raw.height || 0,
+    inkColor: raw.inkColor || '#1E3A8A',
+    signedAtIso: raw.signedAtIso || '',
+    expiresAt: Timestamp.fromMillis(raw.expiresAtMs || Date.now() + DEFAULT_INVITE_TTL_DAYS * 86400000),
+    createdByUid: raw.createdByUid || 'local_operator',
+    createdByName: raw.createdByName || 'Operador SGM',
+    createdAt: raw.createdAtIso ? Timestamp.fromDate(new Date(raw.createdAtIso)) : Timestamp.now(),
+    updatedAt: raw.updatedAtIso ? Timestamp.fromDate(new Date(raw.updatedAtIso)) : Timestamp.now(),
+  };
+}
+
+export function dispatchServerSignatureSigned(invite: SignatureInviteDocRecord): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent(SERVER_SIGNATURE_EVENT, {
+      detail: { docKey: invite.docKey, invite },
+    })
+  );
+}
+
+export async function createServerSignatureInvite(
+  input: CreateSignatureInviteInput,
+  actor?: ProcuraActorIdentity | null
+): Promise<SignatureInviteDocRecord> {
+  const res = await fetch('/api/signature-invites', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...input,
+      createdByUid: actor?.uid || 'local_operator',
+      createdByName: actor?.name || 'Operador SGM',
+    }),
+  });
+  if (!res.ok) {
+    throw new Error('No se pudo crear la invitación QR en el servidor.');
+  }
+  const data = (await res.json()) as { ok: boolean; invite?: RawServerSignInvite };
+  if (!data.ok || !data.invite) {
+    throw new Error('Respuesta inválida del servidor al crear QR.');
+  }
+  return rawServerInviteToDocRecord(data.invite);
+}
+
+export async function getServerSignatureInviteByToken(
+  token: string
+): Promise<SignatureInviteDocRecord | null> {
+  if (!isValidInviteToken(token)) return null;
+  const res = await fetch(`/api/signature-invites/${encodeURIComponent(token)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Error al consultar QR en el servidor.');
+  const data = (await res.json()) as { ok: boolean; invite?: RawServerSignInvite };
+  return data.ok && data.invite ? rawServerInviteToDocRecord(data.invite) : null;
+}
+
+export async function submitServerSignatureForInvite(
+  token: string,
+  record: DigitalSignatureRecord,
+  signerNameOverride?: string
+): Promise<void> {
+  const res = await fetch(`/api/signature-invites/${encodeURIComponent(token)}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      dataUrl: record.dataUrl,
+      width: record.width,
+      height: record.height,
+      inkColor: record.inkColor || '#1E3A8A',
+      signedAtIso: record.signedAt || new Date().toISOString(),
+      signerName: signerNameOverride,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error('No se pudo registrar la firma en el servidor.');
+  }
+}
+
+export async function revokeServerSignatureInvite(token: string): Promise<void> {
+  if (!isValidInviteToken(token)) return;
+  try {
+    await fetch(`/api/signature-invites/${encodeURIComponent(token)}/revoke`, {
+      method: 'POST',
+    });
+  } catch {
+    // Ignore revoke errors
+  }
+}
+
+export async function getServerSignedInvitesForDoc(
+  docKey: string
+): Promise<SignatureInviteDocRecord[]> {
+  const safeDoc = sanitizeRemoteKey(docKey, 80);
+  try {
+    const res = await fetch(`/api/signature-invites/doc/${encodeURIComponent(safeDoc)}`);
+    if (!res.ok) return [];
+    const data = (await res.json()) as { ok: boolean; invites?: RawServerSignInvite[] };
+    if (!data.ok || !Array.isArray(data.invites)) return [];
+    return data.invites.map(rawServerInviteToDocRecord);
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeServerSignatureInviteByToken(
+  token: string,
+  onUpdate: (invite: SignatureInviteDocRecord | null) => void
+): () => void {
+  if (!isValidInviteToken(token)) {
+    onUpdate(null);
+    return () => {};
+  }
+  let stopped = false;
+  let timerId: number | null = null;
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const updated = await getServerSignatureInviteByToken(token);
+      if (!stopped) {
+        onUpdate(updated);
+        if (updated?.status === 'signed' || updated?.status === 'revoked') {
+          return;
+        }
+      }
+    } catch {
+      // Keep polling gently on transient hiccups
+    }
+    if (!stopped) {
+      timerId = window.setTimeout(() => {
+        void poll();
+      }, 2000);
+    }
+  };
+  void poll();
+  return () => {
+    stopped = true;
+    if (timerId !== null) window.clearTimeout(timerId);
+  };
+}
+
 export async function getSignatureInviteByToken(
   token: string
 ): Promise<SignatureInviteDocRecord | null> {
   if (!isValidInviteToken(token)) return null;
-  const path = `${SIGNATURE_INVITES_COLLECTION}/${token}`;
   try {
     const snap = await getDoc(doc(db, SIGNATURE_INVITES_COLLECTION, token));
-    if (!snap.exists()) return null;
-    return snap.data() as SignatureInviteDocRecord;
-  } catch (err) {
-    if (isTransientFirestoreOfflineError(err)) {
-      throw err;
+    if (snap.exists()) {
+      return snap.data() as SignatureInviteDocRecord;
     }
-    handleFirestoreError(err, OperationType.GET, path);
+  } catch {
+    // Fall back to Express server invite store when Firestore is unreachable/unauthorized
   }
+  return getServerSignatureInviteByToken(token);
 }
 
 export function subscribeSignatureInviteByToken(
@@ -322,11 +499,9 @@ export async function submitSignatureForInvite(
 
   try {
     await updateDoc(ref, updatePayload);
-  } catch (err) {
-    if (isTransientFirestoreOfflineError(err)) {
-      throw err;
-    }
-    handleFirestoreError(err, OperationType.UPDATE, path);
+  } catch {
+    // Automatically submit to server-backed QR store when invite lives on the Express backend
+    await submitServerSignatureForInvite(token, record, signerNameOverride);
   }
 }
 
@@ -341,8 +516,9 @@ export async function revokeSignatureInvite(token: string): Promise<void> {
       updatedAt: serverTimestamp(),
     });
   } catch {
-    // Ignore revoke errors when offline or already deleted
+    // Ignore Firestore errors and revoke on Express backend
   }
+  await revokeServerSignatureInvite(token);
 }
 
 export function subscribeDocumentSignedInvites(
@@ -635,10 +811,46 @@ export function useRemoteDocumentSignatures(
 
   useEffect(() => {
     if (!cloudActive) {
-      setRemoteBySlot({});
-      setIsLoading(false);
-      setLastError(null);
-      return;
+      let cancelled = false;
+      const serverMerged: Record<string, RemoteSignatureDocRecord> = {};
+
+      const applyServerInvite = (inv: SignatureInviteDocRecord) => {
+        if (inv.docKey !== safeDocKey || inv.status !== 'signed' || !inv.dataUrl) return;
+        const existing = serverMerged[inv.slotKey];
+        if (!existing || String(inv.signedAtIso || '') >= String(existing.signedAtIso || '')) {
+          serverMerged[inv.slotKey] = inviteDocToRemoteSignature(inv);
+        }
+      };
+
+      void getServerSignedInvitesForDoc(safeDocKey).then((items) => {
+        if (cancelled) return;
+        items.forEach(applyServerInvite);
+        if (Object.keys(serverMerged).length > 0) {
+          const snapshot = { ...serverMerged };
+          setRemoteBySlot(snapshot);
+          setLastSyncedAt(new Date().toISOString());
+          onSnapshotRef.current?.(snapshot);
+        } else {
+          setRemoteBySlot({});
+        }
+        setIsLoading(false);
+        setLastError(null);
+      });
+
+      const handleServerSigned = (ev: Event) => {
+        const detail = (ev as CustomEvent<{ docKey?: string; invite?: SignatureInviteDocRecord }>).detail;
+        if (!detail?.invite || detail.docKey !== safeDocKey) return;
+        applyServerInvite(detail.invite);
+        const snapshot = { ...serverMerged };
+        setRemoteBySlot(snapshot);
+        setLastSyncedAt(new Date().toISOString());
+        onSnapshotRef.current?.(snapshot);
+      };
+      window.addEventListener(SERVER_SIGNATURE_EVENT, handleServerSigned);
+      return () => {
+        cancelled = true;
+        window.removeEventListener(SERVER_SIGNATURE_EVENT, handleServerSigned);
+      };
     }
 
     setIsLoading(true);

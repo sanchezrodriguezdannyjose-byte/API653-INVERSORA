@@ -20,8 +20,12 @@ import {
   RemoteSignatureSlotKind,
   SignatureInviteDocRecord,
   buildQrInviteShareUrl,
+  createServerSignatureInvite,
   createSignatureInvite,
+  dispatchServerSignatureSigned,
+  revokeServerSignatureInvite,
   revokeSignatureInvite,
+  subscribeServerSignatureInviteByToken,
   subscribeSignatureInviteByToken,
 } from '../utils/remoteSignatureSync';
 
@@ -208,8 +212,9 @@ function triggerBlobDownload(blob: Blob, fileName: string): void {
 }
 
 export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalProps) {
-  const { authBusy, canWriteOnline, actor, signInWithGoogle } = useProcuraCloud();
+  const { authBusy, authError, canWriteOnline, actor, signInWithGoogle } = useProcuraCloud();
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [inviteSource, setInviteSource] = useState<'cloud' | 'server' | null>(null);
   const [invite, setInvite] = useState<SignatureInviteDocRecord | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -217,75 +222,98 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
   const [sharingQr, setSharingQr] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
-  const canGenerateInstantQr = canWriteOnline && Boolean(actor);
+  const canUseCloudInvite = canWriteOnline && Boolean(actor);
+  // Instant QR is ALWAYS active: uses Firestore when signed into Google, otherwise falls back to Express server invites!
+  const canGenerateInstantQr = true;
 
   const generateInvite = useCallback(async () => {
-    if (!target || !actor || !canWriteOnline) return;
+    if (!target) return;
     setInviteLoading(true);
     setInviteError(null);
     setInvite(null);
+    setInviteSource(null);
     setShareFeedback(null);
+
+    const payload = {
+      docKey: target.docKey,
+      docTitle: target.docTitle,
+      slotKey: target.slotKey || 'firma_qr',
+      slotKind: target.slotKind || 'approval',
+      slotLabel: target.slotLabel || 'Firma digital QR',
+      signerName: target.signerName || '',
+      signerRole: target.signerRole || '',
+      signerOrg: target.signerOrg || '',
+      ttlDays: 14,
+    };
+
     try {
-      const created = await createSignatureInvite(
-        {
-          docKey: target.docKey,
-          docTitle: target.docTitle,
-          slotKey: target.slotKey || 'firma_qr',
-          slotKind: target.slotKind || 'approval',
-          slotLabel: target.slotLabel || 'Firma digital QR',
-          signerName: target.signerName || '',
-          signerRole: target.signerRole || '',
-          signerOrg: target.signerOrg || '',
-          ttlDays: 14,
-        },
-        actor
-      );
+      if (canUseCloudInvite && actor) {
+        const created = await createSignatureInvite(payload, actor);
+        setInvite(created);
+        setInviteSource('cloud');
+        return;
+      }
+      const created = await createServerSignatureInvite(payload, actor);
       setInvite(created);
+      setInviteSource('server');
     } catch {
-      setInviteError(
-        'No se pudo generar el código QR. Verifica tu conexión a internet e intenta nuevamente.'
-      );
+      // Fallback transparently to server-backed QR if Firestore call fails
+      try {
+        const created = await createServerSignatureInvite(payload, actor);
+        setInvite(created);
+        setInviteSource('server');
+      } catch {
+        setInviteError(
+          'No se pudo generar el código QR. Verifica tu conexión e intenta nuevamente.'
+        );
+      }
     } finally {
       setInviteLoading(false);
     }
-  }, [target, actor, canWriteOnline]);
+  }, [target, actor, canUseCloudInvite]);
 
   // Reset & auto-create a single-use QR capability token whenever modal opens
   useEffect(() => {
     if (!target) {
       setInvite(null);
+      setInviteSource(null);
       setInviteError(null);
       setQrDataUrl(null);
       setShareFeedback(null);
       return;
     }
-    if (canGenerateInstantQr) {
-      void generateInvite();
-    } else {
-      setInvite(null);
-      setInviteError(null);
-    }
+    void generateInvite();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     target?.docKey,
     target?.slotKey,
     target?.signerName,
-    canGenerateInstantQr,
+    canUseCloudInvite,
   ]);
 
-  // Real-time listener for instant feedback the second the phone submits the signature
+  // Real-time listener (Firestore or 2s server polling) for instant feedback when the phone submits the signature
   useEffect(() => {
-    if (!invite?.token) return;
-    const unsubscribe = subscribeSignatureInviteByToken(invite.token, (updated) => {
+    if (!invite?.token || !inviteSource) return;
+    if (inviteSource === 'server') {
+      return subscribeServerSignatureInviteByToken(invite.token, (updated) => {
+        if (!updated) return;
+        setInvite(updated);
+        if (updated.status === 'signed' && updated.dataUrl) {
+          dispatchServerSignatureSigned(updated);
+        }
+      });
+    }
+    return subscribeSignatureInviteByToken(invite.token, (updated) => {
       if (updated) {
         setInvite(updated);
       }
     });
-    return () => unsubscribe();
-  }, [invite?.token]);
+  }, [invite?.token, inviteSource]);
 
-  // Always encode the public shared host URL inside the QR image only (never displayed as text link)
-  const qrPayloadUrl = invite?.token ? buildQrInviteShareUrl(invite.token, true) : '';
+  // For cloud invites prefer ais-pre shared host; for server invites encode current server origin
+  const qrPayloadUrl = invite?.token
+    ? buildQrInviteShareUrl(invite.token, inviteSource !== 'server')
+    : '';
 
   useEffect(() => {
     if (!target || !qrPayloadUrl || inviteLoading) {
@@ -328,7 +356,12 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
     setRevoking(true);
     setShareFeedback(null);
     try {
-      await revokeSignatureInvite(invite.token);
+      if (inviteSource === 'server') {
+        await revokeServerSignatureInvite(invite.token);
+        setInvite((prev) => (prev ? { ...prev, status: 'revoked', dataUrl: '' } : prev));
+      } else {
+        await revokeSignatureInvite(invite.token);
+      }
     } finally {
       setRevoking(false);
     }
@@ -590,15 +623,32 @@ export function RemoteSignShareModal({ target, onClose }: RemoteSignShareModalPr
                   <p>
                     <strong>Conecta este equipo con Google</strong> para generar el código QR (quien firme NO necesitará iniciar sesión).
                   </p>
-                  <button
-                    type="button"
-                    disabled={authBusy}
-                    onClick={() => void signInWithGoogle()}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0F375F] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0B2947] disabled:opacity-60"
-                  >
-                    <LogIn className="h-3 w-3" />
-                    {authBusy ? 'Conectando...' : 'Conectar con Google'}
-                  </button>
+                  {authError && (
+                    <div className="rounded border border-rose-200 bg-rose-50 px-2 py-1.5 text-[11px] font-medium text-rose-800">
+                      {authError}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void signInWithGoogle()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0F375F] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0B2947] disabled:opacity-60"
+                    >
+                      <LogIn className="h-3 w-3" />
+                      {authBusy ? 'Conectando...' : 'Conectar con Google'}
+                    </button>
+                    {authError?.includes('no está autorizado en Firebase') && (
+                      <a
+                        href="https://console.firebase.google.com/project/elated-grove-bwpgt/authentication/settings"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                      >
+                        Autorizar dominio
+                      </a>
+                    )}
+                  </div>
                 </div>
               )}
 

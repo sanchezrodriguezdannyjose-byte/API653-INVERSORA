@@ -2513,6 +2513,257 @@ async function startServer(): Promise<void> {
     });
   });
 
+  // Server-backed Instant QR Digital Signature Invites (works even when Firebase Auth is unavailable)
+  const SIGN_INVITES_DIR = path.resolve(os.tmpdir(), 'sgm_api653_qr_sign_invites');
+  const SIGN_INVITE_TOKEN_REGEX = /^[a-f0-9]{32,64}$/;
+  const SIGN_INVITE_DATA_URL_REGEX = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+  const MAX_SIGN_INVITES = 200;
+  const MAX_SIGN_DATA_URL_LEN = 250_000;
+
+  interface StoredSignInvite {
+    workspaceId: 'pd_guatire';
+    token: string;
+    docKey: string;
+    docTitle: string;
+    slotKey: string;
+    slotKind: 'attendee' | 'approval' | 'conformity';
+    slotLabel: string;
+    signerName: string;
+    signerRole: string;
+    signerOrg: string;
+    status: 'pending' | 'signed' | 'revoked';
+    dataUrl: string;
+    width: number;
+    height: number;
+    inkColor: string;
+    signedAtIso: string;
+    expiresAtMs: number;
+    createdByUid: string;
+    createdByName: string;
+    createdAtIso: string;
+    updatedAtIso: string;
+  }
+
+  const signInvitesMem = new Map<string, StoredSignInvite>();
+
+  const sanitizeInviteKey = (raw: unknown, maxLen = 80): string => {
+    const cleaned = String(raw ?? '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_\-]+/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return (cleaned || 'slot').slice(0, maxLen);
+  };
+
+  const clampInviteStr = (raw: unknown, maxLen: number): string =>
+    String(raw ?? '').trim().slice(0, maxLen);
+
+  const ensureSignInvitesDir = (): void => {
+    if (!fs.existsSync(SIGN_INVITES_DIR)) {
+      fs.mkdirSync(SIGN_INVITES_DIR, { recursive: true, mode: 0o700 });
+    }
+  };
+
+  const getSignInviteFilePath = (token: string): string | null => {
+    if (!SIGN_INVITE_TOKEN_REGEX.test(token)) return null;
+    const target = path.resolve(SIGN_INVITES_DIR, `${token}.json`);
+    if (!target.startsWith(SIGN_INVITES_DIR + path.sep)) return null;
+    return target;
+  };
+
+  const saveSignInvite = (invite: StoredSignInvite): void => {
+    signInvitesMem.set(invite.token, invite);
+    if (signInvitesMem.size > MAX_SIGN_INVITES) {
+      const now = Date.now();
+      for (const [k, v] of signInvitesMem) {
+        if (v.expiresAtMs <= now) {
+          signInvitesMem.delete(k);
+        }
+      }
+      if (signInvitesMem.size > MAX_SIGN_INVITES) {
+        const oldestKey = signInvitesMem.keys().next().value;
+        if (oldestKey) signInvitesMem.delete(oldestKey);
+      }
+    }
+    try {
+      ensureSignInvitesDir();
+      const fp = getSignInviteFilePath(invite.token);
+      if (fp) {
+        fs.writeFileSync(fp, JSON.stringify(invite), { mode: 0o600 });
+      }
+    } catch {
+      // Memory store still serves this container if disk write fails
+    }
+  };
+
+  const loadSignInvite = (token: string): StoredSignInvite | null => {
+    if (!SIGN_INVITE_TOKEN_REGEX.test(token)) return null;
+    const now = Date.now();
+    let rec = signInvitesMem.get(token) || null;
+    if (!rec) {
+      const fp = getSignInviteFilePath(token);
+      if (fp && fs.existsSync(fp)) {
+        try {
+          rec = JSON.parse(fs.readFileSync(fp, 'utf8')) as StoredSignInvite;
+          signInvitesMem.set(token, rec);
+        } catch {
+          rec = null;
+        }
+      }
+    }
+    if (!rec) return null;
+    if (rec.expiresAtMs <= now) {
+      signInvitesMem.delete(token);
+      return null;
+    }
+    return rec;
+  };
+
+  app.post('/api/signature-invites', (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const rawKind = String(body.slotKind || 'approval');
+    const slotKind: 'attendee' | 'approval' | 'conformity' =
+      rawKind === 'attendee' || rawKind === 'conformity' ? rawKind : 'approval';
+    const ttlDays = Math.max(1, Math.min(29, Math.round(Number(body.ttlDays) || 14)));
+    const token = crypto.randomBytes(20).toString('hex');
+    const nowIso = new Date().toISOString();
+
+    const invite: StoredSignInvite = {
+      workspaceId: 'pd_guatire',
+      token,
+      docKey: sanitizeInviteKey(body.docKey, 80),
+      docTitle: clampInviteStr(body.docTitle, 180) || 'Documento SGM API 653',
+      slotKey: sanitizeInviteKey(body.slotKey || 'firma_qr', 80),
+      slotKind,
+      slotLabel: clampInviteStr(body.slotLabel, 120) || 'Firma digital QR',
+      signerName: clampInviteStr(body.signerName, 120),
+      signerRole: clampInviteStr(body.signerRole, 120),
+      signerOrg: clampInviteStr(body.signerOrg, 160),
+      status: 'pending',
+      dataUrl: '',
+      width: 0,
+      height: 0,
+      inkColor: '#1E3A8A',
+      signedAtIso: '',
+      expiresAtMs: Date.now() + ttlDays * 24 * 60 * 60 * 1000,
+      createdByUid: clampInviteStr(body.createdByUid, 80) || 'local_operator',
+      createdByName: clampInviteStr(body.createdByName, 120) || 'Operador SGM',
+      createdAtIso: nowIso,
+      updatedAtIso: nowIso,
+    };
+
+    saveSignInvite(invite);
+    res.status(201).json({ ok: true, invite });
+  });
+
+  app.get('/api/signature-invites/doc/:docKey', (req: Request, res: Response) => {
+    const safeDocKey = sanitizeInviteKey(req.params.docKey, 80);
+    const now = Date.now();
+    const collected = new Map<string, StoredSignInvite>();
+
+    for (const inv of signInvitesMem.values()) {
+      if (inv.docKey === safeDocKey && inv.status === 'signed' && inv.expiresAtMs > now && inv.dataUrl) {
+        collected.set(inv.token, inv);
+      }
+    }
+    try {
+      ensureSignInvitesDir();
+      const files = fs.readdirSync(SIGN_INVITES_DIR);
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue;
+        const token = file.slice(0, -5);
+        if (collected.has(token)) continue;
+        const rec = loadSignInvite(token);
+        if (rec && rec.docKey === safeDocKey && rec.status === 'signed' && rec.dataUrl) {
+          collected.set(rec.token, rec);
+        }
+      }
+    } catch {
+      // Ignore directory read failure; memory results still returned
+    }
+
+    res.status(200).json({ ok: true, invites: Array.from(collected.values()) });
+  });
+
+  app.get('/api/signature-invites/:token', (req: Request, res: Response) => {
+    const token = String(req.params.token || '').trim().toLowerCase();
+    if (!SIGN_INVITE_TOKEN_REGEX.test(token)) {
+      res.status(400).json({ ok: false, error: 'Token QR inválido.' });
+      return;
+    }
+    const invite = loadSignInvite(token);
+    if (!invite) {
+      res.status(404).json({ ok: false, error: 'Código QR no encontrado o expirado.' });
+      return;
+    }
+    res.status(200).json({ ok: true, invite });
+  });
+
+  app.post('/api/signature-invites/:token/submit', (req: Request, res: Response) => {
+    const token = String(req.params.token || '').trim().toLowerCase();
+    if (!SIGN_INVITE_TOKEN_REGEX.test(token)) {
+      res.status(400).json({ ok: false, error: 'Token QR inválido.' });
+      return;
+    }
+    const invite = loadSignInvite(token);
+    if (!invite) {
+      res.status(404).json({ ok: false, error: 'Código QR no encontrado o expirado.' });
+      return;
+    }
+    if (invite.status !== 'pending') {
+      res.status(409).json({ ok: false, error: 'Este código QR ya fue utilizado o anulado.' });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const dataUrl = String(body.dataUrl || '');
+    if (dataUrl.length > MAX_SIGN_DATA_URL_LEN || !SIGN_INVITE_DATA_URL_REGEX.test(dataUrl)) {
+      res.status(400).json({ ok: false, error: 'Imagen de firma inválida o demasiado grande.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: StoredSignInvite = {
+      ...invite,
+      status: 'signed',
+      dataUrl,
+      width: Math.max(1, Math.min(2000, Math.round(Number(body.width) || 320))),
+      height: Math.max(1, Math.min(2000, Math.round(Number(body.height) || 120))),
+      inkColor: clampInviteStr(body.inkColor || '#1E3A8A', 24) || '#1E3A8A',
+      signedAtIso: clampInviteStr(body.signedAtIso || nowIso, 40) || nowIso,
+      signerName:
+        typeof body.signerName === 'string' && body.signerName.trim()
+          ? clampInviteStr(body.signerName, 120)
+          : invite.signerName,
+      updatedAtIso: nowIso,
+    };
+
+    saveSignInvite(updated);
+    res.status(200).json({ ok: true, invite: updated });
+  });
+
+  app.post('/api/signature-invites/:token/revoke', (req: Request, res: Response) => {
+    const token = String(req.params.token || '').trim().toLowerCase();
+    if (!SIGN_INVITE_TOKEN_REGEX.test(token)) {
+      res.status(400).json({ ok: false, error: 'Token QR inválido.' });
+      return;
+    }
+    const invite = loadSignInvite(token);
+    if (!invite) {
+      res.status(404).json({ ok: false, error: 'Código QR no encontrado o expirado.' });
+      return;
+    }
+    const updated: StoredSignInvite = {
+      ...invite,
+      status: 'revoked',
+      dataUrl: '',
+      signedAtIso: '',
+      updatedAtIso: new Date().toISOString(),
+    };
+    saveSignInvite(updated);
+    res.status(200).json({ ok: true, invite: updated });
+  });
+
   // Deploy & Workspace Export Auth Routes
   app.get('/api/deploy-auth/status', (_req: Request, res: Response) => {
     const envPass = getEnvDeployPasscode();
