@@ -102,6 +102,7 @@ import type { ProgramStartState } from './components/ProgramStartModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { IosSafariInstallModal } from './components/IosSafariInstallModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { GuatireWeatherWidget } from './components/GuatireWeatherWidget';
 import {
   COMPLEMENTARY_MAINTENANCE_TASKS,
   SYSTEM_COMPONENTS,
@@ -662,10 +663,35 @@ interface MenuTileConfig {
 
 export default function App() {
   const [qrSignToken] = useState<string | null>(() => readQrSignTokenFromUrl());
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  const quotaBanner = gmpQuotaExceeded ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{' '}
+        for instructions to update your account.
+      </span>
+    </div>
+  ) : null;
 
   if (qrSignToken) {
     return (
       <ProcuraErrorBoundary>
+        {quotaBanner}
         <Suspense
           fallback={
             <div className="flex min-h-screen items-center justify-center bg-slate-100 text-sm font-medium text-slate-600">
@@ -681,6 +707,7 @@ export default function App() {
 
   return (
     <ProcuraErrorBoundary>
+      {quotaBanner}
       <ProcuraCloudProvider>
         <SgmWorkspaceProvider>
           <SgmGlobalCloudSyncProvider>
@@ -3541,6 +3568,8 @@ function AppWorkspace() {
                 </button>
               </div>
             )}
+
+            <GuatireWeatherWidget />
 
             <PWAInstallButton />
 

@@ -4978,6 +4978,230 @@ async function startServer(): Promise<void> {
     }
   );
 
+  // ---------------------------------------------------------------------------
+  // Google Maps Platform Weather API proxy — Planta Guatire (10.4714, -66.5428)
+  // Server-side proxy avoids CF1 CORS trap and keeps API credentials off client.
+  // ---------------------------------------------------------------------------
+  interface CachedWeatherResponse {
+    expiresAtMs: number;
+    lastFetchedMs: number;
+    payload: {
+      ok: true;
+      city: string;
+      region: string;
+      currentTime: string | null;
+      isDaytime: boolean;
+      conditionType: string;
+      conditionText: string;
+      iconBaseUri: string | null;
+      temperatureC: number | null;
+      feelsLikeC: number | null;
+      relativeHumidity: number | null;
+      uvIndex: number | null;
+      cloudCover: number | null;
+      windKmh: number | null;
+      windCardinal: string | null;
+      precipitationProbPct: number | null;
+      pressureMbar: number | null;
+      visibilityKm: number | null;
+      fetchedAt: string;
+      cached: boolean;
+    };
+  }
+
+  const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
+  const WEATHER_MIN_REFRESH_MS = 60 * 1000;
+  const GUATIRE_LAT = '10.4714';
+  const GUATIRE_LNG = '-66.5428';
+  let guatireWeatherCache: CachedWeatherResponse | null = null;
+
+  app.get('/api/weather/guatire', async (req: Request, res: Response) => {
+    const forceRefresh = req.query.refresh === '1';
+    const now = Date.now();
+
+    if (guatireWeatherCache) {
+      const withinTtl = guatireWeatherCache.expiresAtMs > now;
+      const withinMinCooldown = now - guatireWeatherCache.lastFetchedMs < WEATHER_MIN_REFRESH_MS;
+      if (withinTtl && (!forceRefresh || withinMinCooldown)) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.status(200).json({
+          ...guatireWeatherCache.payload,
+          cached: true,
+        });
+        return;
+      }
+    }
+
+    const apiKey = (
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      process.env.GOOGLE_MAPS_API_KEY ||
+      ''
+    ).trim();
+
+    if (!apiKey) {
+      res.status(503).json({
+        ok: false,
+        code: 'API_KEY_MISSING',
+        error: 'Clave de Google Maps Platform no disponible en el servidor.',
+      });
+      return;
+    }
+
+    try {
+      const weatherUrl = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
+      weatherUrl.searchParams.set('key', apiKey);
+      weatherUrl.searchParams.set('location.latitude', GUATIRE_LAT);
+      weatherUrl.searchParams.set('location.longitude', GUATIRE_LNG);
+      weatherUrl.searchParams.set('unitsSystem', 'METRIC');
+      weatherUrl.searchParams.set('languageCode', 'es');
+
+      const upstream = await fetch(weatherUrl.toString(), {
+        method: 'GET',
+        headers: {
+          'X-Goog-Maps-Solution-ID': 'gmp_mcp_codeassist_v1_aistudio',
+        },
+      });
+
+      const body = (await upstream.json().catch(() => null)) as Record<string, unknown> | null;
+
+      if (!upstream.ok) {
+        const errObj =
+          body && typeof body.error === 'object' && body.error !== null
+            ? (body.error as { status?: string; message?: string })
+            : null;
+        if (upstream.status === 429 || errObj?.status === 'RESOURCE_EXHAUSTED') {
+          res.status(429).json({
+            ok: false,
+            code: 'QUOTA_EXCEEDED',
+            error: {
+              status: 'RESOURCE_EXHAUSTED',
+              message: errObj?.message || 'Google Maps Platform Weather API quota exceeded.',
+            },
+          });
+          return;
+        }
+        res.status(upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502).json({
+          ok: false,
+          code: 'UPSTREAM_ERROR',
+          error: errObj?.message || `Error consultando clima de Guatire (HTTP ${upstream.status}).`,
+        });
+        return;
+      }
+
+      if (!body) {
+        res.status(502).json({
+          ok: false,
+          code: 'INVALID_RESPONSE',
+          error: 'Respuesta vacía del servicio meteorológico.',
+        });
+        return;
+      }
+
+      const weatherCondition = (body.weatherCondition ?? {}) as {
+        type?: string;
+        iconBaseUri?: string;
+        description?: { text?: string };
+      };
+      const temperature = (body.temperature ?? {}) as { degrees?: number };
+      const feelsLikeTemperature = (body.feelsLikeTemperature ?? {}) as { degrees?: number };
+      const wind = (body.wind ?? {}) as {
+        speed?: { value?: number };
+        direction?: { cardinal?: string };
+      };
+      const precipitation = (body.precipitation ?? {}) as {
+        probability?: { percent?: number };
+      };
+      const airPressure = (body.airPressure ?? {}) as {
+        meanSeaLevelMillibars?: number;
+      };
+      const visibility = (body.visibility ?? {}) as {
+        distance?: number;
+      };
+
+      const iconBaseUri =
+        typeof weatherCondition.iconBaseUri === 'string' &&
+        weatherCondition.iconBaseUri.startsWith('https://maps.gstatic.com/weather/')
+          ? weatherCondition.iconBaseUri
+          : null;
+
+      const payload: CachedWeatherResponse['payload'] = {
+        ok: true,
+        city: 'Guatire',
+        region: 'Miranda, VE',
+        currentTime: typeof body.currentTime === 'string' ? body.currentTime : null,
+        isDaytime: typeof body.isDaytime === 'boolean' ? body.isDaytime : true,
+        conditionType:
+          typeof weatherCondition.type === 'string' ? weatherCondition.type : 'UNKNOWN',
+        conditionText:
+          typeof weatherCondition.description?.text === 'string' &&
+          weatherCondition.description.text.trim()
+            ? weatherCondition.description.text.trim()
+            : 'Sin descripción',
+        iconBaseUri,
+        temperatureC:
+          typeof temperature.degrees === 'number' && Number.isFinite(temperature.degrees)
+            ? temperature.degrees
+            : null,
+        feelsLikeC:
+          typeof feelsLikeTemperature.degrees === 'number' &&
+          Number.isFinite(feelsLikeTemperature.degrees)
+            ? feelsLikeTemperature.degrees
+            : null,
+        relativeHumidity:
+          typeof body.relativeHumidity === 'number' && Number.isFinite(body.relativeHumidity)
+            ? Math.round(body.relativeHumidity)
+            : null,
+        uvIndex:
+          typeof body.uvIndex === 'number' && Number.isFinite(body.uvIndex)
+            ? Math.round(body.uvIndex)
+            : null,
+        cloudCover:
+          typeof body.cloudCover === 'number' && Number.isFinite(body.cloudCover)
+            ? Math.round(body.cloudCover)
+            : null,
+        windKmh:
+          typeof wind.speed?.value === 'number' && Number.isFinite(wind.speed.value)
+            ? Math.round(wind.speed.value)
+            : null,
+        windCardinal:
+          typeof wind.direction?.cardinal === 'string' ? wind.direction.cardinal : null,
+        precipitationProbPct:
+          typeof precipitation.probability?.percent === 'number' &&
+          Number.isFinite(precipitation.probability.percent)
+            ? Math.round(precipitation.probability.percent)
+            : null,
+        pressureMbar:
+          typeof airPressure.meanSeaLevelMillibars === 'number' &&
+          Number.isFinite(airPressure.meanSeaLevelMillibars)
+            ? Math.round(airPressure.meanSeaLevelMillibars)
+            : null,
+        visibilityKm:
+          typeof visibility.distance === 'number' && Number.isFinite(visibility.distance)
+            ? Math.round(visibility.distance)
+            : null,
+        fetchedAt: new Date(now).toISOString(),
+        cached: false,
+      };
+
+      guatireWeatherCache = {
+        expiresAtMs: now + WEATHER_CACHE_TTL_MS,
+        lastFetchedMs: now,
+        payload,
+      };
+
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.status(200).json(payload);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Fallo de red al consultar clima.';
+      console.error('Weather proxy error (Guatire):', err);
+      res.status(502).json({
+        ok: false,
+        code: 'NETWORK_ERROR',
+        error: `No se pudo obtener el clima de Guatire: ${msg}`,
+      });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.get('/manifest.webmanifest', (_req: Request, res: Response) => {
