@@ -52,6 +52,10 @@ import {
   exportValuacionT2301Excel,
   exportValuacionT2301Pdf,
 } from '../../utils/t2301ValuacionesExports';
+import {
+  exportDiscrepanciasReportDocx,
+  exportDiscrepanciasReportPdf,
+} from '../../utils/t2301DiscrepanciasReportExports';
 import { formatControlledDateSlash } from '../../utils/controlledDocPdfHeader';
 import { downloadPdfWithSession, openPdfWithSession } from '../../utils/offlineCache';
 import { ControlledDocHeader } from '../ControlledDocHeader';
@@ -115,7 +119,9 @@ export function ValuacionesT2301ModuleView({
   const [alcanceChapterFilter, setAlcanceChapterFilter] = useState<string>('Todos');
   const [alcanceSearch, setAlcanceSearch] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
-  const [busyExport, setBusyExport] = useState<'pdf' | 'pdf_active' | 'docx' | 'xlsx' | null>(null);
+  const [busyExport, setBusyExport] = useState<
+    'pdf' | 'pdf_active' | 'docx' | 'xlsx' | 'disc_pdf' | 'disc_docx' | null
+  >(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [showCsvModal, setShowCsvModal] = useState<boolean>(false);
@@ -555,6 +561,26 @@ export function ValuacionesT2301ModuleView({
     try {
       await exportValuacionT2301Docx(summary);
       showToast(`Word (.docx) de ${summary.period.codigoDocumento} descargado.`);
+    } finally {
+      setBusyExport(null);
+    }
+  };
+
+  const handleExportDiscrepanciasPdf = () => {
+    setBusyExport('disc_pdf');
+    try {
+      exportDiscrepanciasReportPdf(summary);
+      showToast(`Informe de Discrepancias (PDF) de ${summary.period.codigoDocumento} descargado.`);
+    } finally {
+      setBusyExport(null);
+    }
+  };
+
+  const handleExportDiscrepanciasDocx = async () => {
+    setBusyExport('disc_docx');
+    try {
+      await exportDiscrepanciasReportDocx(summary);
+      showToast(`Informe de Discrepancias (Word .docx) de ${summary.period.codigoDocumento} descargado.`);
     } finally {
       setBusyExport(null);
     }
@@ -1766,19 +1792,43 @@ export function ValuacionesT2301ModuleView({
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleAutoFixAll}
-                    disabled={totalAutoFixable === 0}
-                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#0F375F] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-emerald-700 disabled:opacity-90"
-                  >
-                    <Wrench className="h-3.5 w-3.5" />
-                    <span>
-                      {totalAutoFixable > 0
-                        ? `Corregir todas automáticamente (${totalAutoFixable})`
-                        : 'Todo corregido automáticamente'}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleExportDiscrepanciasPdf}
+                      disabled={busyExport !== null}
+                      title="Descargar Informe de Análisis de Discrepancias en PDF corporativo"
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-rose-700" />
+                      <span>{busyExport === 'disc_pdf' ? 'Generando...' : 'Informe PDF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleExportDiscrepanciasDocx}
+                      disabled={busyExport !== null}
+                      title="Descargar Informe de Análisis de Discrepancias en Word (.docx) corporativo"
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-indigo-700 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-indigo-800 disabled:opacity-50"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>{busyExport === 'disc_docx' ? 'Generando...' : 'Informe Word'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleAutoFixAll}
+                      disabled={totalAutoFixable === 0}
+                      className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#0F375F] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-emerald-700 disabled:opacity-90"
+                    >
+                      <Wrench className="h-3.5 w-3.5" />
+                      <span>
+                        {totalAutoFixable > 0
+                          ? `Corregir todas automáticamente (${totalAutoFixable})`
+                          : 'Todo corregido automáticamente'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
