@@ -474,6 +474,11 @@ const InicioApi653ModuleView = lazy(() =>
     default: m.InicioApi653ModuleView,
   }))
 );
+const Api653MasterHubModuleView = lazy(() =>
+  import('./components/modules/Api653MasterHubModuleView').then((m) => ({
+    default: m.Api653MasterHubModuleView,
+  }))
+);
 const CalibracionTanquesModuleView = lazy(() =>
   import('./components/modules/CalibracionTanquesModuleView').then((m) => ({
     default: m.CalibracionTanquesModuleView,
@@ -564,6 +569,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'comunicado_paralizacion',
   'red_contraincendios_t2301',
   'inicio_api653',
+  'enciclopedia_api653',
   'calibracion_tanques',
   'valuaciones_t2301',
   'auditoria_tpm',
@@ -2949,6 +2955,17 @@ function AppWorkspace() {
         'Actividades iniciales de mantenimiento preventivo API Std 653 (ceñidas estrictamente al Contrato 4600141942 · GTEC-IM-ET-2023-009 Rev. 4) para los 8 tanques disponibles',
     },
     {
+      id: 'enciclopedia_api653',
+      group: 'ingenieria',
+      title: 'Compendio Maestro API 653',
+      subtitle: 'Cálculos · Normativa · Procedimientos',
+      meta: 'Sec. 1–13 · Anexos · 6 Calculadoras',
+      icon: <BookOpenCheck className="h-7 w-7" />,
+      windowIcon: <BookOpenCheck className="h-5 w-5" />,
+      windowSubtitle:
+        'Módulo interactivo con buscador global (Ctrl+K): Secciones 1–13, Anexos B–G, 6 calculadoras US/SI, fórmulas, procedimientos, tablas, árbol de fractura frágil, checklists C.1/C.2 y glosario técnico',
+    },
+    {
       id: 'calibracion_tanques',
       group: 'ingenieria',
       title: 'Calibración de Tanques',
@@ -4347,6 +4364,21 @@ function AppWorkspace() {
           <InicioApi653ModuleView
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             onOpenCierreT2307={() => setActiveModule('cierre_t2307')}
+          />
+        )}
+
+        {activeModule === 'enciclopedia_api653' && (
+          <Api653MasterHubModuleView
+            archetypes={allArchetypes}
+            onSelectArchetype={(arch, tank) => handleOpenArchetype(arch, tank)}
+            onOpenApi653Calculator={(initialStep) =>
+              openApi653Calculator({
+                tankId: INSTITUTIONAL_META.tanques[0],
+                initialStep: initialStep ?? 1,
+                sourceLabel: 'Compendio Maestro API 653',
+              })
+            }
+            onOpenDocumentLibrary={() => setActiveModule('centro_documental')}
           />
         )}
 

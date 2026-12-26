@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Maximize2, X } from 'lucide-react';
 import { UnitSystem } from '../utils/api653CalculatorEngine';
+import { TouchInteractiveViewer } from './TouchInteractiveViewer';
 
 export type MeasurementDiagramCase =
   | 'general-geometry'
@@ -28,9 +29,38 @@ interface Api653MeasurementDiagramProps {
   courseCount?: number;
   metalTemp?: number;
   compact?: boolean;
+  onPrevVariant?: () => void;
+  onNextVariant?: () => void;
+  galleryCounter?: string;
 }
 
-interface DiagramMeta {
+export type DiagramCategory = 'general' | 'envolvente' | 'fondo' | 'asentamientos' | 'soldaduras';
+
+export interface MeasurementDiagramCatalogEntry {
+  variant: MeasurementDiagramCase;
+  shortTitle: string;
+  sectionRef: string;
+  category: DiagramCategory;
+}
+
+export const ALL_MEASUREMENT_DIAGRAM_CATALOG: MeasurementDiagramCatalogEntry[] = [
+  { variant: 'general-geometry', shortTitle: 'Geometría, Temperatura y UT', sectionRef: 'API 653 Sec. 4.3', category: 'general' },
+  { variant: 'wind-stiffener', shortTitle: 'Viento y Anillo Rigidizador', sectionRef: 'API 653 Sec. 4.3.5 / API 650 5.9', category: 'envolvente' },
+  { variant: 'seismic-anchors', shortTitle: 'Anclajes Sísmicos y Base', sectionRef: 'API 650 Anexo E', category: 'general' },
+  { variant: 'hot-tapping', shortTitle: 'Corte en Caliente (Hot Tapping)', sectionRef: 'API 653 Sec. 9.14 / API 2201', category: 'soldaduras' },
+  { variant: 'shell-courses', shortTitle: 'Anillos #1–#N, Bandas L, t1 y t2', sectionRef: 'API 653 Sec. 4.3.2 / 4.3.3', category: 'envolvente' },
+  { variant: 'scattered-pitting', shortTitle: 'Picaduras Dispersas en Pared', sectionRef: 'API 653 Sec. 4.3.2.2', category: 'envolvente' },
+  { variant: 'bottom-mrt', shortTitle: 'Espesor Remanente Fondo (MRT)', sectionRef: 'API 653 Sec. 4.4.5', category: 'fondo' },
+  { variant: 'critical-zone', shortTitle: 'Zona Crítica 3 in (75 mm)', sectionRef: 'API 653 Sec. 3 / 9.10.1.2', category: 'fondo' },
+  { variant: 'annular-roof', shortTitle: 'Placa Anular, Chime y Techo', sectionRef: 'API 653 Sec. 4.2.1.2 / 4.4.6', category: 'fondo' },
+  { variant: 'settlement-out-of-plane', shortTitle: 'Asentamiento Fuera de Plano', sectionRef: 'API 653 Anexo B.2.2', category: 'asentamientos' },
+  { variant: 'settlement-edge', shortTitle: 'Asentamiento de Borde (Bew)', sectionRef: 'API 653 Anexo B.2.3', category: 'asentamientos' },
+  { variant: 'settlement-internal', shortTitle: 'Asentamientos Internos (BB)', sectionRef: 'API 653 Anexo B.2.4', category: 'asentamientos' },
+  { variant: 'plumbness', shortTitle: 'Verticalidad / Plomada', sectionRef: 'API 653 Sec. 10.5.2', category: 'asentamientos' },
+  { variant: 'repairs-welds', shortTitle: 'Soldaduras Fig. 9-1 y Parches', sectionRef: 'API 653 Sec. 9.3 / 9.10', category: 'soldaduras' },
+];
+
+export interface DiagramMeta {
   title: string;
   subtitle: string;
   targetZone: string;
@@ -38,7 +68,33 @@ interface DiagramMeta {
   viewBox: string;
 }
 
-function getDiagramMeta(
+function padDiagramViewBox(raw: string, padLeft = 34, padRight = 34, padTop = 14, padBottom = 16): string {
+  const parts = raw.trim().split(/\s+/).map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return raw;
+  const [x, y, w, h] = parts;
+  return `${x - padLeft} ${y - padTop} ${w + padLeft + padRight} ${h + padTop + padBottom}`;
+}
+
+export function getMeasurementDiagramMeta(
+  variant: MeasurementDiagramCase,
+  unitSystem: UnitSystem
+): DiagramMeta {
+  const raw = getDiagramMetaRaw(variant, unitSystem);
+  const extraLeft = variant === 'hot-tapping' || variant === 'shell-courses' ? 38 : 20;
+  const extraRight =
+    variant === 'general-geometry' ||
+    variant === 'shell-courses' ||
+    variant === 'settlement-edge' ||
+    variant === 'settlement-out-of-plane'
+      ? 36
+      : 22;
+  return {
+    ...raw,
+    viewBox: padDiagramViewBox(raw.viewBox, extraLeft, extraRight, 12, 16),
+  };
+}
+
+function getDiagramMetaRaw(
   variant: MeasurementDiagramCase,
   unitSystem: UnitSystem
 ): DiagramMeta {
@@ -1184,7 +1240,7 @@ function renderSchematicSvg(
   }
 }
 
-export function Api653MeasurementDiagram({
+export function Api653MeasurementDiagramSvg({
   variant,
   unitSystem,
   tankTag = 'TK-101',
@@ -1193,32 +1249,28 @@ export function Api653MeasurementDiagram({
   totalHeight,
   courseCount,
   metalTemp,
-  compact = false,
-}: Api653MeasurementDiagramProps) {
-  const [expanded, setExpanded] = useState(false);
-  const inlineUid = useId().replace(/:/g, '');
-  const modalUid = useId().replace(/:/g, '');
-  const meta = getDiagramMeta(variant, unitSystem);
+  className,
+  svgId,
+}: Omit<Api653MeasurementDiagramProps, 'compact'> & {
+  className?: string;
+  svgId?: string;
+}) {
+  const autoUid = useId().replace(/:/g, '');
+  const uid = svgId || `api653-${variant}-${autoUid}`;
+  const meta = getMeasurementDiagramMeta(variant, unitSystem);
 
-  useEffect(() => {
-    if (!expanded) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setExpanded(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [expanded]);
-
-  const renderSvgWithUid = (uid: string) => (
+  return (
     <svg
+      xmlns="http://www.w3.org/2000/svg"
+      id={svgId}
+      data-diagram-variant={variant}
       viewBox={meta.viewBox}
-      className="h-auto w-full select-none"
+      preserveAspectRatio="xMidYMid meet"
+      className={className ?? 'block h-auto w-full max-w-full select-none'}
       role="img"
       aria-label={meta.title}
     >
+      <rect x="-100" y="-100" width="900" height="500" fill="#ffffff" />
       {renderSchematicSvg(
         uid,
         variant,
@@ -1232,13 +1284,53 @@ export function Api653MeasurementDiagram({
       )}
     </svg>
   );
+}
+
+export function Api653MeasurementDiagram({
+  variant,
+  unitSystem,
+  tankTag = 'TK-101',
+  diameter,
+  liquidHeight,
+  totalHeight,
+  courseCount,
+  metalTemp,
+  compact = false,
+  onPrevVariant,
+  onNextVariant,
+  galleryCounter,
+}: Api653MeasurementDiagramProps) {
+  const [expanded, setExpanded] = useState(false);
+  const inlineUid = useId().replace(/:/g, '');
+  const modalUid = useId().replace(/:/g, '');
+  const meta = getMeasurementDiagramMeta(variant, unitSystem);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setExpanded(false);
+      } else if (e.key === 'ArrowLeft' && onPrevVariant) {
+        onPrevVariant();
+      } else if (e.key === 'ArrowRight' && onNextVariant) {
+        onNextVariant();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [expanded, onPrevVariant, onNextVariant]);
+
+  const vbParts = meta.viewBox.split(/\s+/).map(Number);
+  const vbWidth = vbParts[2] || 600;
+  const vbHeight = vbParts[3] || 240;
 
   return (
     <>
       <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-200/80 pb-2">
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-slate-900">{meta.title}</div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold leading-snug text-slate-900">{meta.title}</div>
             {!compact && (
               <p className="mt-0.5 text-[11px] leading-snug text-slate-600">{meta.subtitle}</p>
             )}
@@ -1246,16 +1338,41 @@ export function Api653MeasurementDiagram({
           <button
             type="button"
             onClick={() => setExpanded(true)}
-            className="inline-flex shrink-0 items-center gap-1 rounded border border-sky-300 bg-white px-2 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-50"
+            className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-md border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 transition-colors active:scale-[0.98] hover:bg-sky-50"
           >
-            <Maximize2 className="h-3 w-3" />
-            <span>Ampliar esquema</span>
+            <Maximize2 className="h-3.5 w-3.5" />
+            <span>Ampliar</span>
           </button>
         </div>
 
-        <div className="mt-2.5 overflow-hidden rounded-md border border-slate-200 bg-white p-2">
-          {renderSvgWithUid(inlineUid)}
-        </div>
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          title="Haz clic para ampliar el esquema completo"
+          className="mt-2.5 block w-full cursor-zoom-in rounded-md border border-slate-200 bg-white p-2 text-left transition-colors hover:border-sky-400"
+        >
+          <div className="mx-auto w-full" style={{ aspectRatio: `${vbWidth} / ${vbHeight}` }}>
+            <svg
+              viewBox={meta.viewBox}
+              preserveAspectRatio="xMidYMid meet"
+              className="block h-full w-full select-none"
+              role="img"
+              aria-label={meta.title}
+            >
+              {renderSchematicSvg(
+                inlineUid,
+                variant,
+                unitSystem,
+                tankTag,
+                diameter,
+                liquidHeight,
+                totalHeight,
+                courseCount,
+                metalTemp
+              )}
+            </svg>
+          </div>
+        </button>
 
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-700">
           <span>
@@ -1273,40 +1390,68 @@ export function Api653MeasurementDiagram({
 
       {expanded && (
         <div
-          className="fixed inset-0 z-[70] flex items-stretch justify-stretch bg-slate-950 p-0"
+          className="fixed inset-0 z-[70] flex items-stretch justify-stretch bg-slate-950/95 p-0"
           role="dialog"
           aria-modal="true"
           aria-label={`Vista ampliada: ${meta.title}`}
           onClick={() => setExpanded(false)}
         >
           <div
-            className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden rounded-none border-0 bg-white shadow-none"
+            className="flex h-[100dvh] w-screen max-w-none flex-col overflow-hidden bg-white"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-3 py-2.5 text-white sm:px-5 sm:py-3">
-              <div className="min-w-0">
-                <h3 className="truncate text-sm font-bold">{meta.title}</h3>
-                <p className="mt-0.5 truncate text-xs text-slate-300">{meta.subtitle}</p>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-bold leading-snug sm:truncate">{meta.title}</h3>
+                <p className="mt-0.5 hidden text-xs text-slate-300 sm:block sm:truncate">{meta.subtitle}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setExpanded(false)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3.5 text-xs font-bold text-white active:scale-[0.98] hover:bg-rose-700"
               >
                 <X className="h-4 w-4" />
                 <span>Cerrar</span>
               </button>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-slate-50 p-2 sm:p-5">
-              <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white p-2 sm:p-4">
-                {renderSvgWithUid(modalUid)}
-              </div>
-              <div className="mt-2.5 grid shrink-0 grid-cols-1 gap-2 text-xs text-slate-700 sm:mt-3 sm:grid-cols-2">
-                <div className="rounded-md border border-slate-200 bg-white p-2.5">
-                  <span className="font-bold text-slate-900">Zona de inspeccion: </span>
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden bg-slate-100 p-2 sm:p-4">
+              <TouchInteractiveViewer
+                resetKey={`${variant}-${unitSystem}`}
+                onPrev={onPrevVariant}
+                onNext={onNextVariant}
+                counterLabel={galleryCounter}
+                hintText={
+                  onNextVariant
+                    ? 'Pellizca o doble toque para zoom · Desliza para cambiar lámina'
+                    : 'Pellizca o doble toque para zoom · Arrastra para mover'
+                }
+              >
+                <svg
+                  viewBox={meta.viewBox}
+                  preserveAspectRatio="xMidYMid meet"
+                  className="pointer-events-none block h-full max-h-full w-full max-w-full select-none"
+                  role="img"
+                  aria-label={meta.title}
+                >
+                  {renderSchematicSvg(
+                    modalUid,
+                    variant,
+                    unitSystem,
+                    tankTag,
+                    diameter,
+                    liquidHeight,
+                    totalHeight,
+                    courseCount,
+                    metalTemp
+                  )}
+                </svg>
+              </TouchInteractiveViewer>
+              <div className="grid shrink-0 grid-cols-1 gap-2 text-xs text-slate-700 sm:grid-cols-2">
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                  <span className="font-bold text-slate-900">Zona de inspección: </span>
                   {meta.targetZone}
                 </div>
-                <div className="rounded-md border border-slate-200 bg-white p-2.5">
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
                   <span className="font-bold text-slate-900">Magnitudes y puntos: </span>
                   {meta.points}
                 </div>

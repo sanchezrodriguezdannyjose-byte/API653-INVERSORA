@@ -693,6 +693,7 @@ export function doesOrderBelongToModuleScope(
     case 'comunicado_paralizacion':
     case 'red_contraincendios_t2301':
     case 'inicio_api653':
+    case 'enciclopedia_api653':
     case 'calibracion_tanques':
     case 'valuaciones_t2301':
     case 'manual_integral':
