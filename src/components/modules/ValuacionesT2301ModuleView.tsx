@@ -16,15 +16,19 @@ import {
   Search,
   ShieldAlert,
   Trash2,
+  Undo2,
   Upload,
+  Wrench,
 } from 'lucide-react';
 import { COMPUTOS_METRICOS_CHAPTERS, COMPUTOS_METRICOS_PDF_PATH } from '../../data/computosMetricosData';
 import {
+  ContractualDiscrepancy,
   EETT_EQUIPOS_SIHO,
   EETT_NORMAS_CATEGORIAS,
   EETT_PERSONAL_CLAVE,
   EETT_SECCIONES_RESUMEN,
   EETT_SISTEMAS_PINTURA,
+  LiveValuationDiscrepancy,
   PARTIDA_EETT_MAP,
   PartidaValuationRow,
   T2301_DISCREPANCIAS_CONTRACTUALES,
@@ -38,6 +42,7 @@ import {
   computeValuationPeriod,
   createDefaultValuationStore,
   createNewValuationPeriod,
+  detectLiveValuationDiscrepancies,
   loadValuationStore,
   parseUnitPricesFromCsv,
   saveValuationStore,
@@ -115,6 +120,7 @@ export function ValuacionesT2301ModuleView({
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [showCsvModal, setShowCsvModal] = useState<boolean>(false);
   const [csvText, setCsvText] = useState<string>('');
+  const [discFilter, setDiscFilter] = useState<'todas' | 'en_vivo' | 'contractuales' | 'pendientes' | 'corregidas'>('todas');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activePeriod: ValuationPeriod = useMemo(
@@ -128,6 +134,25 @@ export function ValuacionesT2301ModuleView({
   );
 
   const crossSeries = useMemo(() => computeCrossValuationSeries(store), [store]);
+
+  const liveDiscrepancies = useMemo(
+    () => detectLiveValuationDiscrepancies(summary),
+    [summary]
+  );
+
+  const resolvedContractualIds = useMemo(
+    () => new Set(activePeriod.resolvedDiscrepancies ?? []),
+    [activePeriod.resolvedDiscrepancies]
+  );
+
+  const contractualPendingCount = useMemo(
+    () => T2301_DISCREPANCIAS_CONTRACTUALES.filter((d) => !resolvedContractualIds.has(d.id)).length,
+    [resolvedContractualIds]
+  );
+
+  const totalPendingDiscrepancies = liveDiscrepancies.length + contractualPendingCount;
+  const totalAutoFixable =
+    liveDiscrepancies.filter((i) => i.autoFixable).length + contractualPendingCount;
 
   const showToast = useCallback((msg: string) => {
     setNotice(msg);
@@ -292,6 +317,213 @@ export function ValuacionesT2301ModuleView({
     setShowCsvModal(false);
     setCsvText('');
     showToast(`Se importaron ${matchedCount} precio(s) unitario(s) correctamente.`);
+  };
+
+  // Discrepancy Auto-Correction Helpers
+  const applyNoteIfMissing = (current: string, line: string): string => {
+    const trimmed = current.trim();
+    if (!trimmed) return line;
+    if (trimmed.includes(line)) return trimmed;
+    return `${trimmed}\n${line}`;
+  };
+
+  const applyLiveFixToPeriod = (prev: ValuationPeriod, issue: LiveValuationDiscrepancy): ValuationPeriod => {
+    const code = issue.codigoPartida;
+    if (issue.kind === 'missing_precondition_informe') {
+      return { ...prev, informeEjecucionEntregado2Dias: true };
+    }
+    if (issue.kind === 'missing_precondition_eval') {
+      return { ...prev, evaluacionActuacionAdjunta: true };
+    }
+    if (!code) return prev;
+    const row = summary.rows.find((r) => r.item.codigo === code);
+    if (!row) return prev;
+    const current = prev.entries[code] ?? {
+      qtyThisPeriod: 0,
+      checkedMilestones: [],
+      checkedSoportes: [],
+      nota: '',
+      autorizacionAdicionalRef: '',
+    };
+
+    if (issue.kind === 'exceed_contractual') {
+      const maxAllowed = Math.max(0, Number((row.qtyContractual - row.qtyPrevious).toFixed(4)));
+      return {
+        ...prev,
+        entries: {
+          ...prev.entries,
+          [code]: {
+            ...current,
+            qtyThisPeriod: maxAllowed,
+            nota: applyNoteIfMissing(
+              current.nota,
+              `[Auto-corrección] Cantidad ajustada al tope contractual (${maxAllowed} ${row.item.unidad}).`
+            ),
+          },
+        },
+      };
+    }
+
+    if (issue.kind === 'milestone_mismatch' && row.milestonePctThisPeriod !== null) {
+      const expectedQty = Number(((row.qtyContractual * row.milestonePctThisPeriod) / 100).toFixed(4));
+      return {
+        ...prev,
+        entries: {
+          ...prev.entries,
+          [code]: {
+            ...current,
+            qtyThisPeriod: expectedQty,
+            nota: applyNoteIfMissing(
+              current.nota,
+              `[Auto-corrección] Cantidad sincronizada con hitos (${row.milestonePctThisPeriod}% = ${expectedQty} ${row.item.unidad}).`
+            ),
+          },
+        },
+      };
+    }
+
+    if (issue.kind === 'missing_soportes') {
+      return {
+        ...prev,
+        entries: {
+          ...prev.entries,
+          [code]: {
+            ...current,
+            checkedSoportes: [...row.eett.soportesExigidos],
+            nota: applyNoteIfMissing(
+              current.nota,
+              '[Auto-corrección] Soportes obligatorios marcados como verificados.'
+            ),
+          },
+        },
+      };
+    }
+
+    if (issue.kind === 'valve_653_cap') {
+      const maxAllowed = Math.max(0, Number((1 - row.qtyPrevious).toFixed(4)));
+      return {
+        ...prev,
+        entries: {
+          ...prev.entries,
+          [code]: {
+            ...current,
+            qtyThisPeriod: Math.min(current.qtyThisPeriod, maxAllowed),
+            nota: applyNoteIfMissing(
+              current.nota,
+              '[Auto-corrección disc-653] Limitada a 1 und. acumulada igualando 6.4.3/6.7.3.'
+            ),
+          },
+        },
+      };
+    }
+
+    return prev;
+  };
+
+  const applyContractualFixToPeriod = (
+    prev: ValuationPeriod,
+    disc: ContractualDiscrepancy
+  ): ValuationPeriod => {
+    const nextEntries = { ...prev.entries };
+    disc.affectedCodes.forEach((code) => {
+      const existing = nextEntries[code] ?? {
+        qtyThisPeriod: 0,
+        checkedMilestones: [],
+        checkedSoportes: [],
+        nota: '',
+        autorizacionAdicionalRef: '',
+      };
+      let nextQty = existing.qtyThisPeriod;
+      if (disc.id === 'disc-653' && code === '6.5.3') {
+        const row653 = summary.rows.find((r) => r.item.codigo === '6.5.3');
+        const prevQty = row653?.qtyPrevious ?? 0;
+        const maxSafe = Math.max(0, Number((1 - prevQty).toFixed(4)));
+        if (nextQty > maxSafe && !existing.autorizacionAdicionalRef.trim()) {
+          nextQty = maxSafe;
+        }
+      }
+      nextEntries[code] = {
+        ...existing,
+        qtyThisPeriod: nextQty,
+        nota: applyNoteIfMissing(existing.nota, disc.autoFixPartidaNote),
+      };
+    });
+
+    const prevResolved = prev.resolvedDiscrepancies ?? [];
+    const nextResolved = prevResolved.includes(disc.id)
+      ? prevResolved
+      : [...prevResolved, disc.id];
+
+    return {
+      ...prev,
+      entries: nextEntries,
+      observaciones: applyNoteIfMissing(prev.observaciones, `• ${disc.observacionAppend}`),
+      resolvedDiscrepancies: nextResolved,
+    };
+  };
+
+  const handleAutoFixLive = (issue: LiveValuationDiscrepancy) => {
+    if (!issue.autoFixable) {
+      if (issue.codigoPartida) {
+        setActiveTab('valuacion');
+        setChapterFilter('Todos');
+        setRowFilter('todas');
+        setSearchQuery(issue.codigoPartida);
+        setExpandedCode(issue.codigoPartida);
+        showToast(`Mostrando partida ${issue.codigoPartida} para asignar su precio unitario.`);
+      }
+      return;
+    }
+    updateActivePeriod((prev) => applyLiveFixToPeriod(prev, issue));
+    showToast(`Corrección aplicada: ${issue.titulo}.`);
+  };
+
+  const handleAutoFixContractual = (disc: ContractualDiscrepancy) => {
+    updateActivePeriod((prev) => applyContractualFixToPeriod(prev, disc));
+    showToast(`Discrepancia contractual normalizada (${disc.affectedCodes.join(', ')}).`);
+  };
+
+  const handleRevertContractual = (discId: string) => {
+    updateActivePeriod((prev) => ({
+      ...prev,
+      resolvedDiscrepancies: (prev.resolvedDiscrepancies ?? []).filter((id) => id !== discId),
+    }));
+    showToast('Discrepancia reabierta para revisión.');
+  };
+
+  const handleAutoFixAll = () => {
+    const fixableLive = liveDiscrepancies.filter((i) => i.autoFixable);
+    const pendingContractual = T2301_DISCREPANCIAS_CONTRACTUALES.filter(
+      (d) => !resolvedContractualIds.has(d.id)
+    );
+    if (fixableLive.length === 0 && pendingContractual.length === 0) {
+      showToast('No hay discrepancias pendientes corregibles automáticamente.');
+      return;
+    }
+    updateActivePeriod((prev) => {
+      let next = prev;
+      fixableLive.forEach((issue) => {
+        next = applyLiveFixToPeriod(next, issue);
+      });
+      pendingContractual.forEach((disc) => {
+        next = applyContractualFixToPeriod(next, disc);
+      });
+      return next;
+    });
+    const manualCount = liveDiscrepancies.length - fixableLive.length;
+    showToast(
+      `Se aplicaron ${fixableLive.length + pendingContractual.length} corrección(es) automática(s)${
+        manualCount > 0 ? `. Quedan ${manualCount} partida(s) sin precio unitario por completar manualmente.` : '.'
+      }`
+    );
+  };
+
+  const handleJumpToPartida = (code: string) => {
+    setActiveTab('valuacion');
+    setChapterFilter('Todos');
+    setRowFilter('todas');
+    setSearchQuery(code);
+    setExpandedCode(code);
   };
 
   const handleExportPdf = (onlyActive: boolean) => {
@@ -490,7 +722,11 @@ export function ValuacionesT2301ModuleView({
             { id: 'resumen' as ValuationTabId, label: '2. Resumen & Análisis', badge: `${store.periods.length} Val.` },
             { id: 'alcance' as ValuationTabId, label: '3. Alcance, Hitos & BOMs', badge: '109' },
             { id: 'eett' as ValuationTabId, label: '4. Especificaciones Técnicas', badge: '21 Secc.' },
-            { id: 'discrepancias' as ValuationTabId, label: '5. Discrepancias & Alertas', badge: String(T2301_DISCREPANCIAS_CONTRACTUALES.length) },
+            {
+              id: 'discrepancias' as ValuationTabId,
+              label: '5. Discrepancias & Alertas',
+              badge: totalPendingDiscrepancies > 0 ? `${totalPendingDiscrepancies} pend.` : 'OK',
+            },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -566,11 +802,13 @@ export function ValuacionesT2301ModuleView({
                   Fin.: {fmtPct(summary.pctFinancialAccumulated)}
                 </div>
               </div>
-              <div
-                className={`rounded-lg border p-3 ${
-                  summary.exceedAlertsCount > 0 || summary.soportesIncompleteActiveCount > 0
-                    ? 'border-amber-300 bg-amber-50'
-                    : 'border-emerald-200 bg-emerald-50'
+              <button
+                type="button"
+                onClick={() => setActiveTab('discrepancias')}
+                className={`rounded-lg border p-3 text-left transition-colors ${
+                  totalPendingDiscrepancies > 0
+                    ? 'border-amber-300 bg-amber-50 hover:border-amber-500'
+                    : 'border-emerald-200 bg-emerald-50 hover:border-emerald-400'
                 }`}
               >
                 <div className="text-[10px] font-bold uppercase tracking-wide text-slate-600">Auditoría Pago</div>
@@ -578,9 +816,9 @@ export function ValuacionesT2301ModuleView({
                   {summary.readyForSubmission ? 'Lista para Trámite' : 'Pendientes Activos'}
                 </div>
                 <div className="mt-0.5 text-[10px] text-slate-700">
-                  Exc.: {summary.exceedAlertsCount} · Sop. pend.: {summary.soportesIncompleteActiveCount}
+                  Discrep.: {totalPendingDiscrepancies} · Sop. pend.: {summary.soportesIncompleteActiveCount}
                 </div>
-              </div>
+              </button>
             </div>
 
             {/* Period Parameters & Preconditions */}
@@ -1499,57 +1737,336 @@ export function ValuacionesT2301ModuleView({
         )}
 
         {/* ============================================================ */}
-        {/* TAB 5: DISCREPANCIAS Y ALERTAS CONTRACTUALES                 */}
+        {/* TAB 5: DISCREPANCIAS Y ALERTAS (CON CORRECCIÓN AUTOMÁTICA)   */}
         {/* ============================================================ */}
-        {activeTab === 'discrepancias' && (
-          <div className="space-y-3">
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
-              <strong>Auditoría de las 250 páginas de GTEC-IM-ET-2023-009 Rev. 4:</strong> se detectaron{' '}
-              <strong>{T2301_DISCREPANCIAS_CONTRACTUALES.length} hallazgos</strong> que afectan directamente la estructura de precios unitarios, medición o liquidación de valuaciones del TK 23-01. Resolver por minuta escrita con PDVSA antes de aprobar pagos.
-            </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {T2301_DISCREPANCIAS_CONTRACTUALES.map((d) => (
-                <div
-                  key={d.id}
-                  className={`rounded-lg border p-3.5 ${
-                    d.severidad === 'ALTA'
-                      ? 'border-rose-300 bg-rose-50/70'
-                      : d.severidad === 'MEDIA'
-                        ? 'border-amber-300 bg-amber-50/70'
-                        : 'border-slate-300 bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`rounded px-2 py-0.5 text-[10px] font-extrabold text-white ${
-                        d.severidad === 'ALTA'
-                          ? 'bg-rose-700'
-                          : d.severidad === 'MEDIA'
-                            ? 'bg-amber-700'
-                            : 'bg-slate-700'
-                      }`}
-                    >
-                      {d.severidad}
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-600">{d.referencia}</span>
+        {activeTab === 'discrepancias' && (() => {
+          const showLive =
+            discFilter === 'todas' || discFilter === 'en_vivo' || discFilter === 'pendientes';
+          const visibleContractual = T2301_DISCREPANCIAS_CONTRACTUALES.filter((d) => {
+            const isResolved = resolvedContractualIds.has(d.id);
+            if (discFilter === 'en_vivo') return false;
+            if (discFilter === 'pendientes' && isResolved) return false;
+            if (discFilter === 'corregidas' && !isResolved) return false;
+            return true;
+          });
+          const resolvedCount = resolvedContractualIds.size;
+
+          return (
+            <div className="space-y-4">
+              {/* Summary Strip + Master Auto-Fix */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      Lista de Discrepancias y Corrección Automática — {activePeriod.codigoDocumento}
+                    </h3>
+                    <p className="text-xs text-slate-600">
+                      Cada hallazgo incluye su explicación en lenguaje sencillo, el impacto en la valuación y un botón para corregirlo o normalizarlo automáticamente con constancia en observaciones.
+                    </p>
                   </div>
-                  <h4 className="mt-1.5 text-sm font-extrabold text-slate-900">{d.titulo}</h4>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-700">{d.detalle}</p>
-                  <div className="mt-2 space-y-1 border-t border-slate-200/80 pt-2 text-[11px]">
-                    <div>
-                      <strong className="text-slate-900">Impacto en valuación:</strong>{' '}
-                      <span className="text-slate-700">{d.impactoValuacion}</span>
+
+                  <button
+                    type="button"
+                    onClick={handleAutoFixAll}
+                    disabled={totalAutoFixable === 0}
+                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#0F375F] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-emerald-700 disabled:opacity-90"
+                  >
+                    <Wrench className="h-3.5 w-3.5" />
+                    <span>
+                      {totalAutoFixable > 0
+                        ? `Corregir todas automáticamente (${totalAutoFixable})`
+                        : 'Todo corregido automáticamente'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      En vivo (Valuación)
                     </div>
-                    <div>
-                      <strong className="text-slate-900">Acción recomendada:</strong>{' '}
-                      <span className="text-slate-700">{d.accionRecomendada}</span>
+                    <div className={`font-mono text-lg font-extrabold tabular-nums ${liveDiscrepancies.length > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                      {liveDiscrepancies.length}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      Contractuales pend.
+                    </div>
+                    <div className={`font-mono text-lg font-extrabold tabular-nums ${contractualPendingCount > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                      {contractualPendingCount}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      Corregidas (EETT)
+                    </div>
+                    <div className="font-mono text-lg font-extrabold tabular-nums text-emerald-700">
+                      {resolvedCount} / {T2301_DISCREPANCIAS_CONTRACTUALES.length}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-white px-3 py-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      Autocorregibles
+                    </div>
+                    <div className="font-mono text-lg font-extrabold tabular-nums text-sky-800">
+                      {totalAutoFixable}
                     </div>
                   </div>
                 </div>
-              ))}
+              </div>
+
+              {/* Filters */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['todas', `Todas (${liveDiscrepancies.length + T2301_DISCREPANCIAS_CONTRACTUALES.length})`],
+                    ['pendientes', `Pendientes (${totalPendingDiscrepancies})`],
+                    ['en_vivo', `En vivo (${liveDiscrepancies.length})`],
+                    ['contractuales', `Contractuales EETT (${T2301_DISCREPANCIAS_CONTRACTUALES.length})`],
+                    ['corregidas', `Corregidas (${resolvedCount})`],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setDiscFilter(id)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                      discFilter === id
+                        ? 'border-[#0F375F] bg-[#0F375F] text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Section A: Live Valuation Discrepancies */}
+              {showLive && liveDiscrepancies.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-rose-800">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>A. Discrepancias detectadas en vivo en esta valuación ({liveDiscrepancies.length})</span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {liveDiscrepancies.map((issue) => (
+                      <div
+                        key={issue.id}
+                        className={`flex flex-col justify-between rounded-lg border p-3.5 ${
+                          issue.severidad === 'ALTA'
+                            ? 'border-rose-300 bg-rose-50/70'
+                            : issue.severidad === 'MEDIA'
+                              ? 'border-amber-300 bg-amber-50/70'
+                              : 'border-slate-300 bg-slate-50'
+                        }`}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`rounded px-2 py-0.5 text-[10px] font-extrabold text-white ${
+                                  issue.severidad === 'ALTA'
+                                    ? 'bg-rose-700'
+                                    : issue.severidad === 'MEDIA'
+                                      ? 'bg-amber-700'
+                                      : 'bg-slate-700'
+                                }`}
+                              >
+                                {issue.severidad}
+                              </span>
+                              <span className="rounded border border-rose-200 bg-white px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                                En vivo
+                              </span>
+                            </div>
+                            {issue.codigoPartida && (
+                              <span className="font-mono text-[11px] font-bold text-slate-700">
+                                Partida {issue.codigoPartida}
+                              </span>
+                            )}
+                          </div>
+
+                          <h4 className="text-sm font-extrabold text-slate-900">{issue.titulo}</h4>
+
+                          <div className="rounded-md border border-slate-200/80 bg-white/90 p-2.5 text-xs leading-relaxed text-slate-800">
+                            <strong className="text-slate-900">¿Qué significa?: </strong>
+                            {issue.explicacionSencilla}
+                          </div>
+
+                          <p className="text-[11px] text-slate-600">
+                            <strong className="text-slate-800">Detalle técnico:</strong> {issue.detalleTecnico}
+                          </p>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAutoFixLive(issue)}
+                            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold text-white transition-colors ${
+                              issue.autoFixable
+                                ? 'bg-sky-700 hover:bg-sky-800'
+                                : 'bg-slate-800 hover:bg-slate-900'
+                            }`}
+                          >
+                            <Wrench className="h-3.5 w-3.5" />
+                            <span>{issue.autoFixLabel}</span>
+                          </button>
+
+                          {issue.codigoPartida && issue.autoFixable && (
+                            <button
+                              type="button"
+                              onClick={() => handleJumpToPartida(issue.codigoPartida!)}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-sky-600 hover:text-sky-700"
+                            >
+                              Ver partida
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {discFilter === 'en_vivo' && liveDiscrepancies.length === 0 && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-900">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                  <span>Sin discrepancias activas en los montos, hitos, soportes ni prerrequisitos de esta valuación.</span>
+                </div>
+              )}
+
+              {/* Section B: Contractual Document Discrepancies */}
+              {visibleContractual.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-slate-800">
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" />
+                    <span>
+                      B. Discrepancias contractuales de GTEC-IM-ET-2023-009 Rev. 4 ({visibleContractual.length})
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {visibleContractual.map((d) => {
+                      const isResolved = resolvedContractualIds.has(d.id);
+                      return (
+                        <div
+                          key={d.id}
+                          className={`flex flex-col justify-between rounded-lg border p-3.5 transition-colors ${
+                            isResolved
+                              ? 'border-emerald-300 bg-emerald-50/50'
+                              : d.severidad === 'ALTA'
+                                ? 'border-rose-300 bg-rose-50/60'
+                                : d.severidad === 'MEDIA'
+                                  ? 'border-amber-300 bg-amber-50/60'
+                                  : 'border-slate-300 bg-slate-50'
+                          }`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`rounded px-2 py-0.5 text-[10px] font-extrabold text-white ${
+                                    isResolved
+                                      ? 'bg-emerald-700'
+                                      : d.severidad === 'ALTA'
+                                        ? 'bg-rose-700'
+                                        : d.severidad === 'MEDIA'
+                                          ? 'bg-amber-700'
+                                          : 'bg-slate-700'
+                                  }`}
+                                >
+                                  {isResolved ? 'CORREGIDA' : d.severidad}
+                                </span>
+                                <span className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                  EETT
+                                </span>
+                              </div>
+                              <span className="font-mono text-[10px] text-slate-600">{d.referencia}</span>
+                            </div>
+
+                            <h4 className="text-sm font-extrabold text-slate-900">{d.titulo}</h4>
+
+                            <div className="rounded-md border border-slate-200/80 bg-white p-2.5 text-xs leading-relaxed text-slate-800">
+                              <strong className="text-slate-900">¿Qué significa?: </strong>
+                              {d.explicacionSencilla}
+                            </div>
+
+                            <p className="text-[11px] leading-relaxed text-slate-700">{d.detalle}</p>
+
+                            <div className="space-y-1 border-t border-slate-200/80 pt-2 text-[11px]">
+                              <div>
+                                <strong className="text-slate-900">Impacto en valuación:</strong>{' '}
+                                <span className="text-slate-700">{d.impactoValuacion}</span>
+                              </div>
+                              <div>
+                                <strong className="text-sky-900">Corrección automática:</strong>{' '}
+                                <span className="text-slate-700">{d.autoFixSummary}</span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                <strong className="text-slate-800">Partidas:</strong>
+                                {d.affectedCodes.map((code) => (
+                                  <button
+                                    key={code}
+                                    type="button"
+                                    onClick={() => handleJumpToPartida(code)}
+                                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-800 hover:border-sky-600 hover:bg-sky-50"
+                                  >
+                                    {code}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5">
+                            {isResolved ? (
+                              <>
+                                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                                  <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                                  Normalizada en valuación y notas
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevertContractual(d.id)}
+                                  className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                  <Undo2 className="h-3 w-3" />
+                                  Revertir
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleAutoFixContractual(d)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-sky-700 px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-sky-800"
+                              >
+                                <Wrench className="h-3.5 w-3.5" />
+                                <span>{d.autoFixLabel}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {discFilter === 'corregidas' && visibleContractual.length === 0 && (
+                <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+                  Aún no has marcado ninguna discrepancia como corregida. Usa «Corregir automáticamente» en cualquier elemento o el botón superior.
+                </div>
+              )}
+
+              {discFilter === 'pendientes' && liveDiscrepancies.length === 0 && visibleContractual.length === 0 && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-900">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                  <span>Todas las discrepancias de la valuación y del contrato han sido resueltas y documentadas.</span>
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Observaciones de Valuación */}
         <section className="space-y-3 border-t border-slate-300 pt-4">

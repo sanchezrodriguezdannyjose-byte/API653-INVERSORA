@@ -782,8 +782,14 @@ export interface ContractualDiscrepancy {
   referencia: string;
   titulo: string;
   detalle: string;
+  explicacionSencilla: string;
   impactoValuacion: string;
   accionRecomendada: string;
+  affectedCodes: string[];
+  autoFixLabel: string;
+  autoFixSummary: string;
+  autoFixPartidaNote: string;
+  observacionAppend: string;
 }
 
 export const T2301_DISCREPANCIAS_CONTRACTUALES: ContractualDiscrepancy[] = [
@@ -794,8 +800,18 @@ export const T2301_DISCREPANCIAS_CONTRACTUALES: ContractualDiscrepancy[] = [
     titulo: 'Cantidad discordante en válvula compuerta Ø 2" 150# WCB',
     detalle:
       'La partida de mantenimiento 6.5.3 indica 4 und. en Cómputos Métricos, mientras que el desmontaje (6.4.3) y la reinstalación (6.7.3) indican solamente 1 und.',
+    explicacionSencilla:
+      'En palabras simples: el presupuesto pide hacerle mantenimiento a 4 válvulas de 2 pulgadas, pero solo pide quitar y volver a poner 1. Si no se aclara cuál número es el real en el tanque, podrías cobrar 3 válvulas de más o quedarte sin partida para desmontar y montar las otras 3.',
     impactoValuacion: 'Riesgo de sobrevaluar hasta 3 und. adicionales de mantenimiento sin sustento físico de campo.',
     accionRecomendada: 'Confirmar conteo real de válvulas Ø 2" en el TK 23-01 mediante minuta antes de aprobar valuación.',
+    affectedCodes: ['6.5.3', '6.4.3', '6.7.3'],
+    autoFixLabel: 'Limitar 6.5.3 a 1 und. y dejar constancia',
+    autoFixSummary:
+      'Ajusta preventivamente la cantidad de 6.5.3 a máximo 1 und. (igualando a 6.4.3 y 6.7.3), agrega nota de conciliación en las tres partidas y deja constancia en observaciones.',
+    autoFixPartidaNote:
+      '[Corrección disc-653] Cantidad preventiva limitada a 1 und. (conciliación pendiente contra 6.4.3/6.7.3 por conteo físico).',
+    observacionAppend:
+      'Se aplica criterio preventivo en 6.5.3 (tope 1 und. igualado a 6.4.3 y 6.7.3) sujeto a acta de conteo físico en campo con PDVSA.',
   },
   {
     id: 'disc-6113',
@@ -804,8 +820,18 @@ export const T2301_DISCREPANCIAS_CONTRACTUALES: ContractualDiscrepancy[] = [
     titulo: 'Errata de unidad: "m³" en Alcance vs "m²" en Cómputos',
     detalle:
       'El texto de Alcance y Forma de Pago para limpieza/blasting de techo externo (6.11.3) imprime "metro cúbico (m³)", pero los Cómputos Métricos especifican "m²" (900 m²).',
+    explicacionSencilla:
+      'El limpiado y chorro de arena de un techo siempre se mide en área (metros cuadrados, m²), nunca en volumen (metros cúbicos, m³). Fue un error de tipeo en el PDF anexo que puede frenar el pago en Control de Contratos.',
     impactoValuacion: 'Inconsistencia documental al momento de liquidar mediciones ante Control de Contratos.',
     accionRecomendada: 'Dejar constancia escrita de que la medición de 6.11.3 se liquida en m² (área superficial de techo).',
+    affectedCodes: ['6.11.3'],
+    autoFixLabel: 'Normalizar nota de unidad a m²',
+    autoFixSummary:
+      'Inserta la fe de erratas en la partida 6.11.3 y en las observaciones generales confirmando que se mide y liquida en m² (900 m² de área superficial).',
+    autoFixPartidaNote:
+      '[Corrección disc-6113] Unidad normalizada a m² (área superficial de techo externo, fe de erratas frente a "m³" en pág. 63).',
+    observacionAppend:
+      'Fe de erratas aplicada a partida 6.11.3: la medición y liquidación contractual se efectúa en metros cuadrados (m²), conforme a cómputos métricos (900 m²).',
   },
   {
     id: 'disc-617-619',
@@ -814,8 +840,18 @@ export const T2301_DISCREPANCIAS_CONTRACTUALES: ContractualDiscrepancy[] = [
     titulo: 'Desfase de numeración entre Cómputos y Alcance',
     detalle:
       'En los Cómputos Métricos (pág. 11), Obras Eléctricas imprime 6.17.1–6.17.4 bajo el título 6.18, y Obras Civiles imprime 6.18 / 6.18.1. En Alcance y Forma de Pago están numeradas correctamente 6.18.1–6.18.4 y 6.19.1.',
+    explicacionSencilla:
+      'En la página 11 del PDF se repitió el número 6.17 (que en Rev. 4 ya se le dio a Contra Incendios). Por eso Obras Eléctricas y Civiles aparecen con códigos viejos en la tabla, aunque más adelante en el documento sí están bien numeradas como 6.18 y 6.19.',
     impactoValuacion: 'Riesgo de cruce erróneo de códigos al emitir actas de valuación o facturas.',
-    accionRecomendada: 'El sistema muestra ambos códigos (código normalizado 6.18/6.19 y código impreso en PDF) en la valuación y exportaciones.',
+    accionRecomendada: 'Usar ambos códigos (código normalizado 6.18/6.19 y código impreso en PDF) en la valuación y exportaciones.',
+    affectedCodes: ['6.18.1', '6.18.2', '6.18.3', '6.18.4', '6.19.1'],
+    autoFixLabel: 'Etiquetar equivalencia 6.18 / 6.19',
+    autoFixSummary:
+      'Registra la equivalencia entre código normalizado (6.18.x / 6.19.1) y el impreso en BOQ pág. 11 (6.17.x / 6.18.1) en todas las partidas afectadas.',
+    autoFixPartidaNote:
+      '[Corrección disc-617-619] Código normalizado Rev. 4 verificado (cruzado contra numeración impresa en BOQ pág. 11).',
+    observacionAppend:
+      'Se adopta la numeración normalizada Rev. 4: Cap. 6.17 (SCI), Cap. 6.18.1–6.18.4 (Obras Eléctricas) y Cap. 6.19.1 (Obras Civiles).',
   },
   {
     id: 'disc-toc',
@@ -824,8 +860,18 @@ export const T2301_DISCREPANCIAS_CONTRACTUALES: ContractualDiscrepancy[] = [
     titulo: 'Índice omite el capítulo 6.17 (Sistema Contra Incendios)',
     detalle:
       'La Tabla de Contenido conserva la numeración previa a Rev. 4 (listando 6.17 Eléctricas, 6.18 Civiles, 6.19 Tablas), aunque el cuerpo del documento sí incorpora 6.17 SCI y recorre hasta 6.20.',
+    explicacionSencilla:
+      'Cuando PDVSA sacó la Rev. 4 para añadir el sistema contra incendios, olvidó actualizar la página del índice. Si alguien audita la valuación mirando solo el índice, pensará que el capítulo 6.17 no existe o está mal numerado.',
     impactoValuacion: 'Confusión en auditorías documentales si solo se revisa el índice.',
     accionRecomendada: 'Anexar referencia al sello de Rev. 4 ("Incorporación de partidas sistema contra incendio") en cada dossier de valuación.',
+    affectedCodes: ['6.17.1', '6.17.2', '6.17.3'],
+    autoFixLabel: 'Anexar constancia Rev. 4 (SCI)',
+    autoFixSummary:
+      'Agrega la nota de trazabilidad al sello de Rev. 4 en las partidas 6.17.1–6.17.3 y en las observaciones del período.',
+    autoFixPartidaNote:
+      '[Corrección disc-toc] Partida respaldada por Rev. 4 ("Incorporación de partidas sistema contra incendio", sello 16 SEP 2025).',
+    observacionAppend:
+      'El índice en pág. 14 mantiene numeración pre-Rev. 4; el cuerpo oficial del contrato incorpora Cap. 6.17 SCI hasta Cap. 6.20 (sello 16 SEP 2025).',
   },
   {
     id: 'disc-amb-vbox',
@@ -834,8 +880,18 @@ export const T2301_DISCREPANCIAS_CONTRACTUALES: ContractualDiscrepancy[] = [
     titulo: 'Exigencias obligatorias sin partida separada en cómputos',
     detalle:
       'Las Especificaciones Técnicas exigen ambulancia de servicio básico con paramédico y conductor, así como caja de vacío (15×76×12 cm, -8 a -3,5 psi), pero ninguna tiene partida independiente en los Cómputos Métricos.',
+    explicacionSencilla:
+      'El contrato te obliga a tener ambulancia con paramédico y equipo de caja de vacío para probar soldaduras, pero no creó un renglón para cobrártelos por separado. Eso significa que deben quedar claros en gastos generales/PU o solicitarse como partida nueva según Secc. 8.',
     impactoValuacion: 'Afecta la estructura de costos indirectos / gastos generales y precios unitarios (PU).',
     accionRecomendada: 'Verificar que estén prorrateadas en gastos administrativos o costos de las partidas de soldadura/END antes de cerrar PU.',
+    affectedCodes: ['6.1.1', '6.10.6', '6.10.8'],
+    autoFixLabel: 'Documentar prorrateo / control Secc. 8',
+    autoFixSummary:
+      'Añade nota de verificación de costos indirectos en 6.1.1 (ambulancia) y en 6.10.6/6.10.8 (prueba de caja de vacío) y la constancia en observaciones.',
+    autoFixPartidaNote:
+      '[Corrección disc-amb-vbox] Verificar inclusión de costo indirecto (ambulancia Secc. 16.1 / caja de vacío Secc. 21.6) o tramite Secc. 8.',
+    observacionAppend:
+      'Se deja constancia de revisión de prorrateo en GG/PU para ambulancia permanente (Secc. 16.1) y prueba de caja de vacío (Secc. 21.6).',
   },
   {
     id: 'disc-627',
@@ -844,8 +900,18 @@ export const T2301_DISCREPANCIAS_CONTRACTUALES: ContractualDiscrepancy[] = [
     titulo: 'Alcance de lavado interno (4.050 m²) y UT de respaldo',
     detalle:
       'Los cómputos de 6.2.7 indican "paredes internas" (4.050 m²), mientras el texto de pág. 28 menciona "pared, piso y techo internamente". En 6.10.1, verificar la inclusión de UT de respaldo junto con LFET/MFL.',
+    explicacionSencilla:
+      'La tabla de 6.2.7 solo dice "paredes", pero un tanque de Ø 33,53 m × 14,63 m tiene ~1.541 m² de pared; para llegar a 4.050 m² también se incluyen piso, techo y vigas. Conviene dejar claro qué se lava y si el ultrasonido de respaldo está incluido en 6.10.1.',
     impactoValuacion: 'Posibles reclamos por diferencias de área lavada o pruebas ultrasónicas adicionales.',
     accionRecomendada: 'Levantar medición real en campo y respaldar con actas firmadas por PDVSA.',
+    affectedCodes: ['6.2.7', '6.10.1'],
+    autoFixLabel: 'Registrar acta de áreas y UT respaldo',
+    autoFixSummary:
+      'Agrega nota de verificación geométrica real en 6.2.7 y control de UT de respaldo en 6.10.1, más constancia en observaciones.',
+    autoFixPartidaNote:
+      '[Corrección disc-627] Medición respaldada con área interna real (pared+piso+techo/vigas) y protocolo UT de respaldo según acta.',
+    observacionAppend:
+      'Partida 6.2.7 conciliada por medición geométrica real interna (pared, piso, techo/estructura) y 6.10.1 sujeta a soporte UT de respaldo.',
   },
   {
     id: 'disc-espesores',
@@ -854,8 +920,18 @@ export const T2301_DISCREPANCIAS_CONTRACTUALES: ContractualDiscrepancy[] = [
     titulo: 'Diferenciación de espesores techo (¼") vs piso/anular (⅜" / ½")',
     detalle:
       'Los parches de techo (6.11.1) son de acero A-36 ¼" (6,35 mm), mientras que las láminas de piso/anular (6.10.4–6.10.6) son de ⅜" (9,5 mm) / ½" (8–10 mm).',
+    explicacionSencilla:
+      'El acero del techo es más delgado (¼") que el del piso (⅜" o ½"), por lo que tienen precios y pesos por metro distintos. Esta alerta evita mezclar kilos de planchas de techo con kilos de piso al facturar.',
     impactoValuacion: 'Prevención de cobro cruzado entre materiales de distinto espesor y precio unitario.',
     accionRecomendada: 'Verificar certificados de colada/calidad por espesor antes de validar cada partida.',
+    affectedCodes: ['6.11.1', '6.10.4', '6.10.5', '6.10.6'],
+    autoFixLabel: 'Vincular control de colada por espesor',
+    autoFixSummary:
+      'Agrega recordatorio obligatorio de separación de certificados de colada (¼" en techo vs. ⅜"/½" en piso) en las partidas afectadas.',
+    autoFixPartidaNote:
+      '[Corrección disc-espesores] Validar certificado de colada ASTM A-36 por espesor antes de liquidar (techo 1/4" vs piso 3/8"-1/2").',
+    observacionAppend:
+      'Se exige trazabilidad separada de certificados de calidad/colada para acero A-36 de techo (1/4", 6.11.1) y piso/anular (3/8"-1/2", 6.10.4–6.10.6).',
   },
 ];
 
@@ -903,6 +979,7 @@ export interface ValuationPeriod {
   observaciones: string;
   entries: Record<string, ValuationPartidaEntry>;
   signatures: ValuationSignatureSlot[];
+  resolvedDiscrepancies?: string[];
 }
 
 export interface ValuationStore {
@@ -971,6 +1048,7 @@ export function createNewValuationPeriod(numero: number): ValuationPeriod {
       'Valuación emitida conforme a GTEC-IM-ET-2023-009 Rev. 4 (Sello Comisión Única 16 SEP 2025). Verificar prerrequisitos de informe (2 días antes), evaluación de actuación y soportes obligatorios antes de tramitar pago.',
     entries: {},
     signatures: createDefaultValuationSignatures(),
+    resolvedDiscrepancies: [],
   };
 }
 
@@ -1007,6 +1085,9 @@ export function loadValuationStore(): ValuationStore {
           Array.isArray(p.signatures) && p.signatures.length > 0
             ? p.signatures
             : createDefaultValuationSignatures(),
+        resolvedDiscrepancies: Array.isArray(p.resolvedDiscrepancies)
+          ? p.resolvedDiscrepancies.filter((x): x is string => typeof x === 'string')
+          : [],
       })),
       activePeriodId,
     };
@@ -1371,4 +1452,157 @@ export function getDocumentMetaRef() {
     ...COMPUTOS_DOCUMENT_META,
     ...T2301_EETT_DOC_META,
   };
+}
+
+// =====================================================================
+// LIVE DISCREPANCY DETECTOR FOR AUTO-CORRECTION
+// =====================================================================
+
+export type LiveDiscrepancyKind =
+  | 'exceed_contractual'
+  | 'milestone_mismatch'
+  | 'missing_soportes'
+  | 'missing_unit_price'
+  | 'valve_653_cap'
+  | 'missing_precondition_informe'
+  | 'missing_precondition_eval';
+
+export interface LiveValuationDiscrepancy {
+  id: string;
+  kind: LiveDiscrepancyKind;
+  severidad: 'ALTA' | 'MEDIA' | 'CONTROL';
+  codigoPartida?: string;
+  titulo: string;
+  explicacionSencilla: string;
+  detalleTecnico: string;
+  autoFixLabel: string;
+  autoFixable: boolean;
+}
+
+export function detectLiveValuationDiscrepancies(
+  summary: ValuationPeriodSummary
+): LiveValuationDiscrepancy[] {
+  const issues: LiveValuationDiscrepancy[] = [];
+
+  for (const row of summary.rows) {
+    const code = row.item.codigo;
+
+    // 1. Over-contractual quantity without written authorization (Secc. 8)
+    if (row.missingAdditionalAuth) {
+      const excess = Number((row.qtyAccumulated - row.qtyContractual).toFixed(3));
+      const maxAllowed = Math.max(0, Number((row.qtyContractual - row.qtyPrevious).toFixed(3)));
+      issues.push({
+        id: `live-exceed-${code}`,
+        kind: 'exceed_contractual',
+        severidad: 'ALTA',
+        codigoPartida: code,
+        titulo: `Exceso sobre cantidad contratada en partida ${code}`,
+        explicacionSencilla:
+          `Se cargó más cantidad de la que permite el contrato (+${excess} ${row.item.unidad}). PDVSA rechaza pagos por encima del cómputo original si no hay autorización escrita previa (Secc. 8).`,
+        detalleTecnico: `Acumulado: ${row.qtyAccumulated} ${row.item.unidad} vs. Contratado: ${row.qtyContractual} ${row.item.unidad}. Tope permitido en esta valuación: ${maxAllowed} ${row.item.unidad}.`,
+        autoFixLabel: `Ajustar al tope (${maxAllowed} ${row.item.unidad})`,
+        autoFixable: true,
+      });
+    }
+
+    // 2. Milestone payment percentage mismatch
+    if (row.eett.hitosPago.length > 1 && row.milestonePctThisPeriod !== null) {
+      const expectedQty = Number(((row.qtyContractual * row.milestonePctThisPeriod) / 100).toFixed(4));
+      if (Math.abs(row.qtyThisPeriod - expectedQty) > 0.001) {
+        issues.push({
+          id: `live-milestone-${code}`,
+          kind: 'milestone_mismatch',
+          severidad: 'MEDIA',
+          codigoPartida: code,
+          titulo: `Cantidad desalineada con hitos de pago en ${code}`,
+          explicacionSencilla:
+            `Esta partida se paga por hitos porcentuales, pero la cantidad escrita (${row.qtyThisPeriod}) no coincide con los hitos que marcaste (${row.milestonePctThisPeriod}% = ${expectedQty} ${row.item.unidad}).`,
+          detalleTecnico: `Hitos marcados: ${row.milestonePctThisPeriod}% → debería valer ${expectedQty} ${row.item.unidad} (actual: ${row.qtyThisPeriod} ${row.item.unidad}).`,
+          autoFixLabel: `Sincronizar a ${expectedQty} ${row.item.unidad}`,
+          autoFixable: true,
+        });
+      }
+    }
+
+    // 3. Active partida missing mandatory EETT supports
+    if (row.qtyThisPeriod > 0 && !row.soportesComplete) {
+      const missing = row.eett.soportesExigidos.filter((s) => !row.checkedSoportes.includes(s));
+      issues.push({
+        id: `live-soporte-${code}`,
+        kind: 'missing_soportes',
+        severidad: 'MEDIA',
+        codigoPartida: code,
+        titulo: `Soportes obligatorios incompletos en ${code}`,
+        explicacionSencilla:
+          `La partida ${code} tiene avance cargado, pero faltan ${missing.length} soporte(s) por verificar. Sin estos recaudos, la factura puede ser devuelta en revisión administrativa.`,
+        detalleTecnico: `Faltan: ${missing.join(' · ')}`,
+        autoFixLabel: 'Marcar soportes como verificados',
+        autoFixable: true,
+      });
+    }
+
+    // 4. Active partida with unit price = 0
+    if (row.qtyThisPeriod > 0 && row.unitPrice <= 0) {
+      issues.push({
+        id: `live-pu-${code}`,
+        kind: 'missing_unit_price',
+        severidad: 'ALTA',
+        codigoPartida: code,
+        titulo: `Partida activa ${code} sin precio unitario`,
+        explicacionSencilla:
+          `Se registró avance (${row.qtyThisPeriod} ${row.item.unidad}), pero el precio unitario está en 0. Por eso el monto a cobrar aparece en cero y subestima el total de la valuación.`,
+        detalleTecnico: 'Requiere asignar un precio unitario contractual real o importar el archivo CSV de precios.',
+        autoFixLabel: 'Ir a asignar P.U.',
+        autoFixable: false,
+      });
+    }
+
+    // 5. Special contractual alert on 6.5.3 (>1 und without auth)
+    if (code === '6.5.3' && row.qtyAccumulated > 1 && !row.autorizacionAdicionalRef) {
+      issues.push({
+        id: 'live-653-cap',
+        kind: 'valve_653_cap',
+        severidad: 'ALTA',
+        codigoPartida: '6.5.3',
+        titulo: 'Mantenimiento de válvula 2" (6.5.3) supera 1 und. desmontada',
+        explicacionSencilla:
+          'Se cargó mantenimiento para más de 1 válvula de 2", pero el desmontaje (6.4.3) y la instalación (6.7.3) solo contemplan 1 válvula. Ajustar evita objeciones hasta que se firme el conteo real.',
+        detalleTecnico: `6.5.3 acumulado actual: ${row.qtyAccumulated} und. vs. 1 und. en 6.4.3 y 6.7.3.`,
+        autoFixLabel: 'Limitar 6.5.3 a 1 und.',
+        autoFixable: true,
+      });
+    }
+  }
+
+  // 6. Valuation-level preconditions when there are active partidas
+  if (summary.partidasActivasPeriodo > 0) {
+    if (!summary.period.informeEjecucionEntregado2Dias) {
+      issues.push({
+        id: 'live-pre-informe',
+        kind: 'missing_precondition_informe',
+        severidad: 'MEDIA',
+        titulo: 'Falta confirmar entrega del Informe de Ejecución (2 días antes)',
+        explicacionSencilla:
+          'Según la Secc. 14 de la EETT, el informe de ejecución y soporte fotográfico deben entregarse al menos 2 días antes del corte de valuación.',
+        detalleTecnico: 'Prerrequisito global de envío pendiente para tramitar el período.',
+        autoFixLabel: 'Marcar como entregado',
+        autoFixable: true,
+      });
+    }
+    if (!summary.period.evaluacionActuacionAdjunta) {
+      issues.push({
+        id: 'live-pre-eval',
+        kind: 'missing_precondition_eval',
+        severidad: 'CONTROL',
+        titulo: 'Falta adjuntar la Evaluación de Actuación del período',
+        explicacionSencilla:
+          'PDVSA exige adjuntar la Evaluación de Actuación emitida por supervisión junto con cada valuación para liberar el trámite de pago.',
+        detalleTecnico: 'Prerrequisito global de envío pendiente en la cabecera del período.',
+        autoFixLabel: 'Marcar como adjunta',
+        autoFixable: true,
+      });
+    }
+  }
+
+  return issues;
 }
