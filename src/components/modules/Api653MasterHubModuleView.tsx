@@ -14,6 +14,7 @@ import {
   Copy,
   Download,
   FileDown,
+  FilePlus2,
   FileText,
   FolderOpen,
   GitBranch,
@@ -61,10 +62,13 @@ import {
   exportApi653MasterPdf,
   rasterizeDiagramsFromContainer,
 } from '../../utils/api653MasterExports';
+import { PROPOSED_NEW_PARTIDAS } from '../../data/api653EettScopeData';
+import { Api653NewPartidasView } from './Api653NewPartidasView';
 import { Api653QuickCalculators } from './Api653QuickCalculators';
 
 type HubTab =
   | 'inicio'
+  | 'partidas'
   | 'secciones'
   | 'esquemas'
   | 'calculadoras'
@@ -116,6 +120,7 @@ interface Api653MasterHubModuleViewProps {
 
 const NAV_ITEMS: Array<{ id: HubTab; label: string; count?: string; icon: typeof Compass }> = [
   { id: 'inicio', label: 'Inicio y Alcance', icon: Compass },
+  { id: 'partidas', label: 'Partidas Nuevas EETT', count: `${PROPOSED_NEW_PARTIDAS.length}`, icon: FilePlus2 },
   { id: 'secciones', label: 'Secciones 1–13 y Anexos', count: `${API653_SECTIONS_DATA.length}`, icon: BookOpen },
   { id: 'esquemas', label: 'Esquemas y Planos', count: `${ALL_MEASUREMENT_DIAGRAM_CATALOG.length}`, icon: ImageIcon },
   { id: 'calculadoras', label: 'Calculadoras Rápidas', count: '6', icon: Calculator },
@@ -152,6 +157,7 @@ export function Api653MasterHubModuleView({
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
   const [showBookmarksOnly, setShowBookmarksOnly] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [partidasQuerySeed, setPartidasQuerySeed] = useState('');
 
   // Brittle fracture interactive decision state
   const [bfCurrentId, setBfCurrentId] = useState<string>('bf-1');
@@ -442,12 +448,33 @@ export function Api653MasterHubModuleView({
       }
     }
 
-    return hits.slice(0, 26);
+    for (const p of PROPOSED_NEW_PARTIDAS) {
+      if (
+        p.suggestedCode.toLowerCase().includes(q) ||
+        p.title.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        p.eettRef.toLowerCase().includes(q) ||
+        p.api653Ref.toLowerCase().includes(q)
+      ) {
+        hits.push({
+          id: `pn-${p.id}`,
+          kindLabel: 'Partida Nueva',
+          title: `${p.suggestedCode} · ${p.title}`,
+          subtitle: `${p.eettRef} · ${p.api653Ref}`,
+          tab: 'partidas',
+          targetId: p.suggestedCode,
+        });
+      }
+    }
+
+    return hits.slice(0, 28);
   }, [globalQuery, diagramUnits]);
 
   const jumpToHit = (hit: SearchHit) => {
     setActiveTab(hit.tab);
-    if (hit.tab === 'secciones') {
+    if (hit.tab === 'partidas') {
+      setPartidasQuerySeed(hit.targetId);
+    } else if (hit.tab === 'secciones') {
       setSelectedSectionId(hit.targetId);
       setSectionFilter('all');
     } else if (hit.tab === 'esquemas') {
@@ -1130,7 +1157,18 @@ export function Api653MasterHubModuleView({
               </div>
 
               {/* Zone quick cards */}
-              <div className="grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2 lg:grid-cols-5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('partidas')}
+                  className="rounded-lg border border-sky-300 bg-sky-50/70 p-3.5 text-left transition-colors hover:border-sky-600 hover:bg-sky-50"
+                >
+                  <div className="font-mono text-xl font-bold text-sky-800 tabular-nums">
+                    {PROPOSED_NEW_PARTIDAS.length}
+                  </div>
+                  <div className="mt-1 text-xs font-semibold text-slate-900">Partidas Nuevas EETT</div>
+                  <div className="mt-0.5 text-[11px] text-slate-600">T23-01 · Sec. 8 + API 653</div>
+                </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('secciones')}
@@ -1169,6 +1207,11 @@ export function Api653MasterHubModuleView({
                 </button>
               </div>
             </div>
+          )}
+
+          {/* 1B. PARTIDAS NUEVAS EETT (GTEC-IM-ET-2023-009 Rev. 4 + API 653) */}
+          {activeTab === 'partidas' && (
+            <Api653NewPartidasView initialQuery={partidasQuerySeed} />
           )}
 
           {/* 2. SECCIONES 1-13 Y ANEXOS */}
