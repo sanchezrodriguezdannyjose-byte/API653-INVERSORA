@@ -12,6 +12,7 @@ import {
 } from '../data/activitiesData';
 import {
   FieldStateMap,
+  SignatureRole,
   evaluateOrderExpiry48h,
   evaluateOrderHhDeviation,
   getOrderStatus,
@@ -25,6 +26,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Database,
+  FileSignature,
   Gauge,
   PackageCheck,
   ShieldCheck,
@@ -669,6 +671,15 @@ export function ExecutiveSystemHealthDashboard({
     let prevTotal = 0;
     let predCompleted = 0;
     let predTotal = 0;
+    let signedSlots = 0;
+    let signedTodayCount = 0;
+    const signaturesByLevel: Record<SignatureRole, number> = {
+      residente: 0,
+      siaho: 0,
+      qaqc: 0,
+      frente: 0,
+    };
+    const sigRoles: SignatureRole[] = ['residente', 'siaho', 'qaqc', 'frente'];
 
     const tankWindows = getTankWindowsForStart(programStartDate);
     const perTank = INSTITUTIONAL_META.tanques.map((tankId) => {
@@ -719,6 +730,19 @@ export function ExecutiveSystemHealthDashboard({
       if (wo.modality === 'Preventivo') prevTotal += 1;
       else if (wo.modality === 'Predictivo') predTotal += 1;
 
+      if (st?.signatures) {
+        sigRoles.forEach((role) => {
+          if (st.signatures[role]) {
+            signedSlots += 1;
+            signaturesByLevel[role] += 1;
+            const stampedAt = st.signatureDetails?.[role]?.signedAt;
+            if (stampedAt && stampedAt.slice(0, 10) === todayYmd) {
+              signedTodayCount += 1;
+            }
+          }
+        });
+      }
+
       if (status === 'Completada') {
         completedOt += 1;
         totalHhExecuted +=
@@ -737,6 +761,10 @@ export function ExecutiveSystemHealthDashboard({
         pendingOt += 1;
       }
     });
+
+    const totalSignSlots = totalOt * 4;
+    const signaturesPct =
+      totalSignSlots > 0 ? Math.round((signedSlots / totalSignSlots) * 100) : 0;
 
     const overallPct = totalOt > 0 ? Math.round((completedOt / totalOt) * 100) : 0;
     const inProgressWidthPct =
@@ -807,6 +835,11 @@ export function ExecutiveSystemHealthDashboard({
       prevTotal,
       predCompleted,
       predTotal,
+      signedSlots,
+      totalSignSlots,
+      signaturesPct,
+      signedTodayCount,
+      signaturesByLevel,
       perTank,
       campaignEnd,
       currentDay,
@@ -885,6 +918,43 @@ export function ExecutiveSystemHealthDashboard({
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => onOpenModule('indicadores')}
+              title={`Avance diario de autorización I–IV · I Residente: ${summary.signaturesByLevel.residente}/${summary.totalOt} · II SIAHO: ${summary.signaturesByLevel.siaho}/${summary.totalOt} · III QA/QC: ${summary.signaturesByLevel.qaqc}/${summary.totalOt} · IV Frente: ${summary.signaturesByLevel.frente}/${summary.totalOt}`}
+              className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-left transition-colors tabular-nums ${
+                summary.signaturesPct === 100
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:border-emerald-500'
+                  : summary.signedSlots > 0
+                    ? 'border-sky-300 bg-sky-50 text-sky-950 hover:border-sky-500'
+                    : 'border-slate-300 bg-white text-slate-800 hover:border-sky-600'
+              }`}
+            >
+              <FileSignature
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  summary.signaturesPct === 100
+                    ? 'text-emerald-700'
+                    : summary.signedSlots > 0
+                      ? 'text-sky-700'
+                      : 'text-slate-500'
+                }`}
+              />
+              <span className="flex flex-wrap items-baseline gap-x-1.5 leading-none">
+                <span className="text-[11px] font-semibold">Firmas I–IV</span>
+                <span className="font-mono text-xs font-bold">
+                  {summary.signedSlots}/{summary.totalSignSlots}
+                </span>
+                <span className="font-mono text-[10px] opacity-75">
+                  ({summary.signaturesPct}%)
+                </span>
+                {summary.signedTodayCount > 0 && (
+                  <span className="font-mono text-[10px] font-bold text-emerald-700">
+                    +{summary.signedTodayCount} hoy
+                  </span>
+                )}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={onOpenProgramStart}
               className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-slate-700 transition-colors hover:border-sky-600 hover:text-sky-700 tabular-nums"
             >
@@ -921,7 +991,11 @@ export function ExecutiveSystemHealthDashboard({
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums">
             <span>
               Preventivo: <strong className="font-mono text-slate-900">{summary.prevCompleted}/{summary.prevTotal}</strong>{' '}
-              · Predictivo: <strong className="font-mono text-slate-900">{summary.predCompleted}/{summary.predTotal}</strong>
+              · Predictivo: <strong className="font-mono text-slate-900">{summary.predCompleted}/{summary.predTotal}</strong>{' '}
+              · Firmas I–IV: <strong className="font-mono text-slate-900">I {summary.signaturesByLevel.residente} · II {summary.signaturesByLevel.siaho} · III {summary.signaturesByLevel.qaqc} · IV {summary.signaturesByLevel.frente}</strong>
+              {summary.signedTodayCount > 0 ? (
+                <strong className="font-mono text-emerald-700"> ({summary.signedTodayCount} hoy)</strong>
+              ) : null}
             </span>
             <span className="font-mono">
               Pendientes: {summary.pendingOt} OT · Vigencia API 653 ({INSTITUTIONAL_META.totalCampanaDias} días)
