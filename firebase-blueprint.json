@@ -1799,6 +1799,151 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SgmLibroObrasPageDoc": {
+      "title": "SgmLibroObrasPageDoc",
+      "description": "Página sincronizada del Libro de Obras (XVI. Control Diario de Obra) con firmas compactas y marcas de agua.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "const": "pd_guatire" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "folioNumero": { "type": "string", "maxLength": 32 },
+        "fechaObra": { "type": "string", "maxLength": 20 },
+        "fechaFirma": { "type": "string", "maxLength": 20 },
+        "tanqueRef": { "type": "string", "maxLength": 64 },
+        "movimientoPersonal": { "type": "string", "maxLength": 4000 },
+        "personalInspeccion": { "type": "string", "maxLength": 4000 },
+        "maquinariaEquipo": { "type": "string", "maxLength": 4000 },
+        "descripcionLabor": { "type": "string", "maxLength": 16000 },
+        "observaciones": { "type": "string", "maxLength": 6000 },
+        "estadoTiempo": { "type": "string", "maxLength": 80 },
+        "horasTrabajadas": { "type": "string", "maxLength": 80 },
+        "controlCalidad": { "type": "string", "maxLength": 2000 },
+        "revisadoPor": { "type": "string", "maxLength": 2000 },
+        "resumenPartida": { "type": "string", "maxLength": 6000 },
+        "contratistaNombre": { "type": "string", "maxLength": 200 },
+        "contratistaCi": { "type": "string", "maxLength": 40 },
+        "contratistaFirmaDataUrl": { "type": "string", "maxLength": 180000 },
+        "inspectorNombre": { "type": "string", "maxLength": 200 },
+        "inspectorCiv": { "type": "string", "maxLength": 40 },
+        "inspectorFirmaDataUrl": { "type": "string", "maxLength": 180000 },
+        "residenteNombre": { "type": "string", "maxLength": 200 },
+        "residenteCiv": { "type": "string", "maxLength": 40 },
+        "residenteFirmaDataUrl": { "type": "string", "maxLength": 180000 },
+        "mostrarMarcasDeAgua": { "type": "boolean" },
+        "opacidadMarcaAgua": { "type": "number", "minimum": 0, "maximum": 1 },
+        "selectedPartidas": { "type": "array", "maxItems": 120 },
+        "partidaEntries": { "type": "array", "maxItems": 120 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedByUid": { "type": "string" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "folioNumero",
+        "fechaObra",
+        "fechaFirma",
+        "tanqueRef",
+        "movimientoPersonal",
+        "personalInspeccion",
+        "maquinariaEquipo",
+        "descripcionLabor",
+        "observaciones",
+        "estadoTiempo",
+        "horasTrabajadas",
+        "controlCalidad",
+        "revisadoPor",
+        "resumenPartida",
+        "contratistaNombre",
+        "contratistaCi",
+        "contratistaFirmaDataUrl",
+        "inspectorNombre",
+        "inspectorCiv",
+        "inspectorFirmaDataUrl",
+        "residenteNombre",
+        "residenteCiv",
+        "residenteFirmaDataUrl",
+        "mostrarMarcasDeAgua",
+        "opacidadMarcaAgua",
+        "selectedPartidas",
+        "partidaEntries",
+        "updatedAtIso",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SgmLibroObrasConfigDoc": {
+      "title": "SgmLibroObrasConfigDoc",
+      "description": "Configuración permanente compartida de marcas de agua y página correlativa inicial del Libro de Obras.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "const": "pd_guatire" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "civ": { "type": "object" },
+        "fjja": { "type": "object" },
+        "showCenterStrip": { "type": "boolean" },
+        "mostrarMarcasDeAgua": { "type": "boolean" },
+        "opacidadMarcaAgua": { "type": "number", "minimum": 0, "maximum": 1 },
+        "hasPermanentDefaults": { "type": "boolean" },
+        "permanentSavedAt": { "type": "string", "maxLength": 40 },
+        "folioAnchor": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "updatedByUid": { "type": "string" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "civ",
+        "fjja",
+        "showCenterStrip",
+        "mostrarMarcasDeAgua",
+        "opacidadMarcaAgua",
+        "hasPermanentDefaults",
+        "permanentSavedAt",
+        "folioAnchor",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SgmT2301ValuacionesDoc": {
+      "title": "SgmT2301ValuacionesDoc",
+      "description": "Estado sincronizado de Valuaciones Automatizadas T-23-01 (precios unitarios, períodos, discrepancias resueltas y firmas).",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "const": "pd_guatire" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "version": { "type": "number", "minimum": 0, "maximum": 100 },
+        "activePeriodId": { "type": "string", "maxLength": 128 },
+        "unitPrices": { "type": "object" },
+        "periods": { "type": "array", "maxItems": 24 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedByUid": { "type": "string" },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "id",
+        "version",
+        "activePeriodId",
+        "unitPrices",
+        "periods",
+        "updatedAtIso",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1957,6 +2102,18 @@
     "/sgm_signature_invites/{tokenId}": {
       "schema": { "$ref": "#/entities/SgmSignatureInviteDoc" },
       "description": "Tokens únicos de firma QR instantánea sin login; lectura directa por token y transición única pending -> signed con expiración."
+    },
+    "/sgm_libro_obras_pages/{pageId}": {
+      "schema": { "$ref": "#/entities/SgmLibroObrasPageDoc" },
+      "description": "Páginas registradas del Libro de Obras sincronizadas en tiempo real entre dispositivos."
+    },
+    "/sgm_libro_obras_config/{configId}": {
+      "schema": { "$ref": "#/entities/SgmLibroObrasConfigDoc" },
+      "description": "Ajustes predeterminados permanentes de marcas de agua y numeración correlativa del Libro de Obras."
+    },
+    "/sgm_t2301_valuaciones/{storeId}": {
+      "schema": { "$ref": "#/entities/SgmT2301ValuacionesDoc" },
+      "description": "Valuaciones Automatizadas T-23-01 sincronizadas en tiempo real entre dispositivos."
     }
   }
 }

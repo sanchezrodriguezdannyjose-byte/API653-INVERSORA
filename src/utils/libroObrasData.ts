@@ -1,8 +1,16 @@
+import { emitLocalStoreChanged } from './cloudSyncBus';
+
+export interface LibroObrasPartidaEntry {
+  codigo: string;
+  descripcion: string;
+  unidad?: string;
+}
+
 export interface LibroObrasRecord {
   id: string;
   folioNumero: string;
   fechaObra: string; // YYYY-MM-DD (top right box)
-  fechaFirma: string; // YYYY-MM-DD (bottom right box)
+  fechaFirma: string; // legacy optional field kept for backward compatibility
   tanqueRef: string; // optional metadata tag for archive/search (not printed inside form unless user writes it)
   movimientoPersonal: string;
   personalInspeccion: string;
@@ -24,11 +32,15 @@ export interface LibroObrasRecord {
   residenteCiv: string;
   residenteFirmaDataUrl: string | null;
   mostrarMarcasDeAgua: boolean;
-  opacidadMarcaAgua: number; // 0.1 to 0.45 (default 0.25)
+  opacidadMarcaAgua: number; // 0.1 to 0.55 (default 0.25)
+  selectedPartidas?: string[];
+  partidaEntries?: LibroObrasPartidaEntry[];
   updatedAt: string;
 }
 
 export const LIBRO_OBRAS_STORAGE_KEY = 'sgm_libro_obras_records_v1';
+export const LIBRO_OBRAS_WATERMARKS_DEFAULT_KEY = 'sgm_libro_obras_watermarks_default_v1';
+export const LIBRO_OBRAS_FOLIO_ANCHOR_KEY = 'sgm_libro_obras_folio_anchor_v1';
 
 export const LIBRO_OBRAS_COLUMN_RATIOS = {
   col1: 0.285, // Movimiento de Personal (28.5%)
@@ -38,7 +50,11 @@ export const LIBRO_OBRAS_COLUMN_RATIOS = {
 
 export const LIBRO_OBRAS_TOTAL_BODY_ROWS = 16;
 
-export function createBlankLibroObrasRecord(folioNumero = '32'): LibroObrasRecord {
+export function createBlankLibroObrasRecord(
+  folioNumero = '52',
+  wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number }
+): LibroObrasRecord {
+  const savedDefaults = loadPermanentWatermarkDefaults();
   return {
     id: `libro_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     folioNumero,
@@ -64,8 +80,12 @@ export function createBlankLibroObrasRecord(folioNumero = '32'): LibroObrasRecor
     residenteNombre: '',
     residenteCiv: '',
     residenteFirmaDataUrl: null,
-    mostrarMarcasDeAgua: true,
-    opacidadMarcaAgua: 0.25,
+    mostrarMarcasDeAgua:
+      wmDefaults?.mostrarMarcasDeAgua ?? savedDefaults?.mostrarMarcasDeAgua ?? true,
+    opacidadMarcaAgua:
+      wmDefaults?.opacidadMarcaAgua ?? savedDefaults?.opacidadMarcaAgua ?? 0.25,
+    selectedPartidas: [],
+    partidaEntries: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -90,6 +110,7 @@ export function saveLibroObrasRecords(records: LibroObrasRecord[]): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(LIBRO_OBRAS_STORAGE_KEY, JSON.stringify(records));
+    emitLocalStoreChanged('libro_obras_pages');
   } catch {
     // Ignore storage quota errors
   }
@@ -114,9 +135,9 @@ export function formatLibroDateBox(ymd: string): string {
 }
 
 export function buildLibroObrasBaseFilename(record: LibroObrasRecord): string {
-  const folio = (record.folioNumero || 'SN').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const pagina = (record.folioNumero || 'SN').trim().replace(/[^a-zA-Z0-9_-]/g, '');
   const datePart = (record.fechaObra || new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, '');
-  return `Libro_de_Obras_Folio_${folio}_${datePart}`;
+  return `Libro_de_Obras_Pagina_${pagina}_${datePart}`;
 }
 
 export function buildLibroObrasPdfFilename(record: LibroObrasRecord): string {
@@ -132,9 +153,11 @@ export type WatermarkRotationDeg = 0 | 90 | 180 | 270;
 export interface LibroObrasCustomWatermarkSlot {
   dataUrl: string | null;
   rotationDeg: WatermarkRotationDeg;
-  scale: number; // 0.5 to 1.6
-  offsetX: number; // -180 to 180 (SVG coords 0..1000)
-  offsetY: number; // -180 to 180 (SVG coords 0..680)
+  scale: number; // 0.4 to 1.8 (uniform zoom)
+  scaleX?: number; // 0.4 to 2.2 (independent horizontal stretch on page)
+  scaleY?: number; // 0.4 to 2.2 (independent vertical stretch on page)
+  offsetX: number; // -220 to 220 (SVG coords 0..1000)
+  offsetY: number; // -220 to 220 (SVG coords 0..680)
   grayscale: boolean;
   removeWhiteBg: boolean;
 }
@@ -145,6 +168,13 @@ export interface LibroObrasWatermarksConfig {
   showCenterStrip: boolean;
 }
 
+export interface LibroObrasPermanentWatermarkPrefs {
+  config: LibroObrasWatermarksConfig;
+  mostrarMarcasDeAgua: boolean;
+  opacidadMarcaAgua: number;
+  savedAt: string;
+}
+
 export const LIBRO_OBRAS_WATERMARKS_STORAGE_KEY = 'sgm_libro_obras_watermarks_v1';
 
 export function createDefaultWatermarksConfig(): LibroObrasWatermarksConfig {
@@ -153,6 +183,8 @@ export function createDefaultWatermarksConfig(): LibroObrasWatermarksConfig {
       dataUrl: null,
       rotationDeg: 90,
       scale: 1,
+      scaleX: 1,
+      scaleY: 1,
       offsetX: 0,
       offsetY: 0,
       grayscale: true,
@@ -162,6 +194,8 @@ export function createDefaultWatermarksConfig(): LibroObrasWatermarksConfig {
       dataUrl: null,
       rotationDeg: 90,
       scale: 1,
+      scaleX: 1,
+      scaleY: 1,
       offsetX: 0,
       offsetY: 0,
       grayscale: true,
@@ -171,22 +205,89 @@ export function createDefaultWatermarksConfig(): LibroObrasWatermarksConfig {
   };
 }
 
+function mergeWatermarkSlot(
+  base: LibroObrasCustomWatermarkSlot,
+  partial?: Partial<LibroObrasCustomWatermarkSlot>
+): LibroObrasCustomWatermarkSlot {
+  return {
+    ...base,
+    ...(partial ?? {}),
+    scaleX:
+      typeof partial?.scaleX === 'number' && Number.isFinite(partial.scaleX)
+        ? partial.scaleX
+        : base.scaleX ?? 1,
+    scaleY:
+      typeof partial?.scaleY === 'number' && Number.isFinite(partial.scaleY)
+        ? partial.scaleY
+        : base.scaleY ?? 1,
+  };
+}
+
+export function loadPermanentWatermarkDefaults(): LibroObrasPermanentWatermarkPrefs | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LIBRO_OBRAS_WATERMARKS_DEFAULT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LibroObrasPermanentWatermarkPrefs>;
+    if (!parsed || !parsed.config) return null;
+    const base = createDefaultWatermarksConfig();
+    return {
+      config: {
+        civ: mergeWatermarkSlot(base.civ, parsed.config.civ),
+        fjja: mergeWatermarkSlot(base.fjja, parsed.config.fjja),
+        showCenterStrip:
+          typeof parsed.config.showCenterStrip === 'boolean'
+            ? parsed.config.showCenterStrip
+            : base.showCenterStrip,
+      },
+      mostrarMarcasDeAgua:
+        typeof parsed.mostrarMarcasDeAgua === 'boolean' ? parsed.mostrarMarcasDeAgua : true,
+      opacidadMarcaAgua:
+        typeof parsed.opacidadMarcaAgua === 'number' && Number.isFinite(parsed.opacidadMarcaAgua)
+          ? parsed.opacidadMarcaAgua
+          : 0.25,
+      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePermanentWatermarkDefaults(
+  config: LibroObrasWatermarksConfig,
+  mostrarMarcasDeAgua: boolean,
+  opacidadMarcaAgua: number
+): LibroObrasPermanentWatermarkPrefs {
+  const payload: LibroObrasPermanentWatermarkPrefs = {
+    config,
+    mostrarMarcasDeAgua,
+    opacidadMarcaAgua,
+    savedAt: new Date().toISOString(),
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LIBRO_OBRAS_WATERMARKS_DEFAULT_KEY, JSON.stringify(payload));
+      window.localStorage.setItem(LIBRO_OBRAS_WATERMARKS_STORAGE_KEY, JSON.stringify(config));
+      emitLocalStoreChanged('libro_obras_config');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return payload;
+}
+
 export function loadLibroObrasWatermarksConfig(): LibroObrasWatermarksConfig {
-  const defaults = createDefaultWatermarksConfig();
+  const baseDefaults = createDefaultWatermarksConfig();
+  const permanent = loadPermanentWatermarkDefaults();
+  const defaults = permanent?.config ?? baseDefaults;
   if (typeof window === 'undefined') return defaults;
   try {
     const raw = window.localStorage.getItem(LIBRO_OBRAS_WATERMARKS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<LibroObrasWatermarksConfig>;
     return {
-      civ: {
-        ...defaults.civ,
-        ...(parsed.civ ?? {}),
-      },
-      fjja: {
-        ...defaults.fjja,
-        ...(parsed.fjja ?? {}),
-      },
+      civ: mergeWatermarkSlot(defaults.civ, parsed.civ),
+      fjja: mergeWatermarkSlot(defaults.fjja, parsed.fjja),
       showCenterStrip:
         typeof parsed.showCenterStrip === 'boolean'
           ? parsed.showCenterStrip
@@ -201,9 +302,257 @@ export function saveLibroObrasWatermarksConfig(config: LibroObrasWatermarksConfi
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(LIBRO_OBRAS_WATERMARKS_STORAGE_KEY, JSON.stringify(config));
+    emitLocalStoreChanged('libro_obras_config');
   } catch {
     // Ignore storage quota errors
   }
+}
+
+export function loadLibroObrasFolioAnchor(): number | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LIBRO_OBRAS_FOLIO_ANCHOR_KEY);
+    if (!raw) return null;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLibroObrasFolioAnchor(folio: string | number): void {
+  if (typeof window === 'undefined') return;
+  const n = typeof folio === 'number' ? folio : parseInt(String(folio).replace(/\D/g, ''), 10);
+  if (!Number.isFinite(n) || n <= 0) return;
+  try {
+    window.localStorage.setItem(LIBRO_OBRAS_FOLIO_ANCHOR_KEY, String(n));
+    emitLocalStoreChanged('libro_obras_config');
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Formats a concise activity phrase from a verbose ComputoMetricItem description
+ * suitable for the daily work log (Descripción de la Labor Diaria).
+ */
+export function summarizePartidaActivity(descripcion: string, maxChars = 92): string {
+  const clean = (descripcion || '')
+    .replace(/\s+/g, ' ')
+    .replace(/["“”]/g, '"')
+    .trim();
+  if (!clean) return '';
+  const firstClause = clean.split(/\. (?=[A-ZÁÉÍÓÚÑ])|;|\bincluye\b|\bsegún\b/i)[0]?.trim() || clean;
+  if (firstClause.length <= maxChars) return firstClause.replace(/[,.;:]+$/, '');
+  const trimmed = firstClause.slice(0, maxChars - 1);
+  const lastSpace = trimmed.lastIndexOf(' ');
+  return `${(lastSpace > 40 ? trimmed.slice(0, lastSpace) : trimmed).replace(/[,.;:]+$/, '')}…`;
+}
+
+/**
+ * Wraps plain text into lines of at most `maxChars` characters so every word
+ * fits cleanly inside ruled cells on screen without horizontal truncation.
+ */
+export function wrapTextLinesByWidth(text: string, maxChars: number): string[] {
+  const raw = (text || '').replace(/\r\n/g, '\n');
+  if (!raw.trim()) return [];
+  const out: string[] = [];
+  raw.split('\n').forEach((paragraph) => {
+    const trimmed = paragraph.trim();
+    if (!trimmed) {
+      out.push('');
+      return;
+    }
+    const words = trimmed.split(/\s+/);
+    let current = '';
+    words.forEach((word) => {
+      if (!current) {
+        current = word;
+      } else if (current.length + 1 + word.length <= maxChars) {
+        current += ` ${word}`;
+      } else {
+        out.push(current);
+        current = word;
+      }
+    });
+    if (current) out.push(current);
+  });
+  return out;
+}
+
+export interface LibroObrasAutoFillResult {
+  descripcionLabor: string;
+  observaciones: string;
+  horasTrabajadas: string;
+  personalInspeccion: string;
+  movimientoPersonal: string;
+  maquinariaEquipo: string;
+  resumenPartida: string;
+}
+
+/**
+ * Normalizes whitespace in a partida description without abbreviating or truncating any text.
+ */
+export function normalizeFullPartidaDescription(descripcion: string): string {
+  return (descripcion || '').replace(/\s+/g, ' ').replace(/["“”]/g, '"').trim();
+}
+
+/**
+ * Builds the complete, detailed description of a contract partida by combining
+ * its title (`descripcion`) and technical scope (`alcanceTecnico`) without abbreviating.
+ */
+export function buildDetailedPartidaDescription(item: {
+  descripcion: string;
+  alcanceTecnico?: string;
+}): string {
+  const title = normalizeFullPartidaDescription(item.descripcion).replace(/\.+$/, '');
+  const scope = normalizeFullPartidaDescription(item.alcanceTecnico || '');
+  if (!scope) return title;
+  if (scope.toLowerCase().startsWith(title.toLowerCase())) return scope;
+  return `${title} — ${scope}`;
+}
+
+/**
+ * Extracts all unique partida codes found in Resumen de Actividades por Partida,
+ * supporting both clean lines ("Partidas 6.1.3, 6.1.1") and legacy lines
+ * ("Part. 6.1.3: Instalaciones provisionales (act)").
+ */
+export function extractPartidaCodesFromResumen(text: string): string[] {
+  const codes: string[] = [];
+  const pushCode = (raw: string) => {
+    const clean = (raw || '').trim().replace(/[.,;:]+$/, '');
+    if (!clean || !/\d/.test(clean)) return;
+    if (!codes.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      codes.push(clean);
+    }
+  };
+
+  (text || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .forEach((rawLine) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      const legacyMatch = line.match(/^part(?:ida|\.)\s*([0-9]+(?:\.[0-9a-zA-Z]+)*)\s*:/i);
+      if (legacyMatch) {
+        pushCode(legacyMatch[1]);
+        return;
+      }
+      const listMatch = line.match(/^partidas?\s+(.+)$/i);
+      if (listMatch) {
+        listMatch[1]
+          .split(/[,;]+/)
+          .forEach((tok) => pushCode(tok));
+      }
+    });
+
+  return codes;
+}
+
+/**
+ * Formats the Resumen de Actividades por Partida line containing ONLY "Partida"/"Partidas"
+ * and their numbers, with NO description.
+ */
+export function formatResumenPartidasNumbersLine(codes: string[]): string {
+  const unique = Array.from(
+    new Set(codes.map((c) => (c || '').trim().replace(/[.,;:]+$/, '')).filter(Boolean))
+  );
+  if (unique.length === 0) return '';
+  if (unique.length === 1) return `Partida ${unique[0]}`;
+  return `Partidas ${unique.join(', ')}`;
+}
+
+/**
+ * Normalizes Resumen de Actividades por Partida by stripping any descriptions from
+ * legacy "Part. X: ..." / "Partida X: ..." lines and merging all partida numbers into
+ * a single clean line ("Partida X" or "Partidas X, Y"), preserving unrelated custom lines.
+ */
+export function mergeResumenPartidaText(existing: string, newCodesOrLines: string[] = []): string {
+  const nonPartidaLines: string[] = [];
+  const combinedCodes: string[] = [];
+
+  const pushCode = (raw: string) => {
+    const clean = (raw || '').trim().replace(/[.,;:]+$/, '');
+    if (!clean) return;
+    if (!combinedCodes.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      combinedCodes.push(clean);
+    }
+  };
+
+  (existing || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .forEach((rawLine) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      const legacyMatch = line.match(/^part(?:ida|\.)\s*([0-9]+(?:\.[0-9a-zA-Z]+)*)\s*:/i);
+      if (legacyMatch) {
+        pushCode(legacyMatch[1]);
+        return;
+      }
+      const listMatch = line.match(/^partidas?\s+(.+)$/i);
+      if (listMatch) {
+        const beforeColon = listMatch[1].split(':')[0] || '';
+        beforeColon.split(/[,;]+/).forEach((tok) => {
+          if (/\d/.test(tok)) pushCode(tok);
+        });
+        return;
+      }
+      nonPartidaLines.push(line);
+    });
+
+  newCodesOrLines.forEach((entry) => {
+    const clean = entry.trim();
+    if (!clean) return;
+    const legacyMatch = clean.match(/^part(?:ida|\.)\s*([0-9]+(?:\.[0-9a-zA-Z]+)*)\s*:/i);
+    if (legacyMatch) {
+      pushCode(legacyMatch[1]);
+      return;
+    }
+    const stripped = clean.replace(/^partidas?\s+/i, '').split(':')[0] || '';
+    stripped
+      .split(/[,;]+/)
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .forEach((code) => pushCode(code));
+  });
+
+  const codeLine = formatResumenPartidasNumbersLine(combinedCodes);
+  return codeLine ? [...nonPartidaLines, codeLine].join('\n') : nonPartidaLines.join('\n');
+}
+
+/**
+ * Generates the exact standardized daily control entries for the selected
+ * contract or custom partidas:
+ *   - Descripción de la Labor Diaria: SIHO talk + FULL unabbreviated detailed description of each partida
+ *   - Resumen de Actividades por Partida: ONLY "Partida"/"Partidas" and their numbers (no description)
+ */
+export function buildLibroObrasAutoFillFromPartidas(
+  partidas: Array<{ codigo: string; descripcion: string; unidad?: string; cantidad?: number }>
+): LibroObrasAutoFillResult {
+  const safetyTalk =
+    'Charla de seguridad: Inducción SIHO, Permisos de Trabajo y manejo seguro de cargas.';
+
+  const laborDetails =
+    partidas.length > 0
+      ? partidas.map(
+          (p) => `- Partida ${p.codigo}: ${normalizeFullPartidaDescription(p.descripcion)}`
+        )
+      : ['- Ejecución de actividades programadas según planificación diaria.'];
+
+  const resumenOnlyCodes = formatResumenPartidasNumbersLine(partidas.map((p) => p.codigo));
+
+  return {
+    descripcionLabor: [safetyTalk, ...laborDetails].join('\n'),
+    observaciones: 'Medición de parámetros atmosféricos con valores normales',
+    horasTrabajadas: '08 Horas',
+    personalInspeccion: 'Ing. Gustavo Fajardo (PDVSA)',
+    movimientoPersonal:
+      'Ing. Residente, Coordinador SIHO, Planificador,\nChofer de Ambulancia, personal operativo',
+    maquinariaEquipo:
+      'Camión Plataforma, Planta eléctrica,\nAmbulancias, Compresor de aire, sopladores',
+    resumenPartida: resumenOnlyCodes,
+  };
 }
 
 /**
@@ -475,10 +824,14 @@ export async function rasterizeLibroObrasWatermarkToPng(
       const fit = targetSize / Math.max(natW, natH);
       const drawW = natW * fit * sx;
       const drawH = natH * fit * sy;
+      const stretchX = typeof slot.scaleX === 'number' && Number.isFinite(slot.scaleX) ? slot.scaleX : 1;
+      const stretchY = typeof slot.scaleY === 'number' && Number.isFinite(slot.scaleY) ? slot.scaleY : 1;
 
       ctx.save();
       ctx.globalAlpha = safeOpacity;
       ctx.translate((baseCx + (slot.offsetX || 0)) * sx, (baseCy + (slot.offsetY || 0)) * sy);
+      // Apply X/Y stretch in page coordinates before rotation so X always stretches width and Y stretches height
+      ctx.scale(stretchX, stretchY);
       ctx.rotate(((slot.rotationDeg || 0) * Math.PI) / 180);
       ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();

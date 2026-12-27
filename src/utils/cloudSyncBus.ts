@@ -28,7 +28,10 @@ export type SgmStoreKey =
   | 'budget_rates'
   | 'real_hh_overrides'
   | 'daily_hh_overrides'
-  | 'brochure_config';
+  | 'brochure_config'
+  | 'libro_obras_pages'
+  | 'libro_obras_config'
+  | 't2301_valuaciones';
 
 const LOCAL_CHANGED_EVENT = 'sgm:local-store-changed';
 const CLOUD_UPDATED_EVENT = 'sgm:cloud-store-updated';

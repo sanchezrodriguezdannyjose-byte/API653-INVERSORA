@@ -184,6 +184,29 @@ import {
   saveDailyHhOverrides,
   saveProcurementState,
 } from '../utils/workspaceLocalStorageHelpers';
+import {
+  loadValuationStore,
+  saveValuationStore,
+} from '../data/t2301EettValuacionesData';
+import {
+  loadLibroObrasFolioAnchor,
+  loadLibroObrasRecords,
+  loadLibroObrasWatermarksConfig,
+  loadPermanentWatermarkDefaults,
+  saveLibroObrasFolioAnchor,
+  saveLibroObrasRecords,
+  saveLibroObrasWatermarksConfig,
+  savePermanentWatermarkDefaults,
+} from '../utils/libroObrasData';
+import {
+  hydrateLibroObrasPageFromDoc,
+  prepareLibroObrasRecordsForCloud,
+  sanitizeLibroObrasPagePayload,
+  saveSgmLibroObrasConfigToFirestore,
+  saveSgmT2301ValuacionesToFirestore,
+  subscribeSgmLibroObrasConfig,
+  subscribeSgmT2301Valuaciones,
+} from '../utils/firebaseLibroObrasAndValuacionesSync';
 import type { ProgramStartState } from '../components/ProgramStartModal';
 import { useProcuraCloud } from './ProcuraCloudContext';
 import { useSgmWorkspace } from './SgmWorkspaceContext';
@@ -322,12 +345,17 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
     archive_blobs: createSgmTrackedState(),
     archive_movements: createSgmTrackedState(),
     ot_evidences: createSgmTrackedState(),
+    libro_obras_pages: createSgmTrackedState(),
   });
 
   const workspaceConfigInCloudRef = useRef(false);
   const workspaceConfigFpRef = useRef<string | null>(null);
   const tpmAuditInCloudRef = useRef(false);
   const tpmAuditFpRef = useRef<string | null>(null);
+  const libroObrasConfigInCloudRef = useRef(false);
+  const libroObrasConfigFpRef = useRef<string | null>(null);
+  const t2301ValuacionesInCloudRef = useRef(false);
+  const t2301ValuacionesFpRef = useRef<string | null>(null);
 
   // Fingerprints of last hydrated/pushed React-level values to avoid echo loops
   const lastReactFpsRef = useRef<Map<string, string>>(new Map());
@@ -687,6 +715,54 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
           });
           break;
         }
+        case 'libro_obras_pages': {
+          const localPages = loadLibroObrasRecords();
+          const cloudPages = await prepareLibroObrasRecordsForCloud(localPages);
+          await syncSgmCollectionDiff({
+            collectionName: 'sgm_libro_obras_pages',
+            items: cloudPages,
+            tracked: t.libro_obras_pages,
+            actor: currentActor,
+            isAdminOnline: isAdmin,
+            allowDelete: true,
+            sanitize: sanitizeLibroObrasPagePayload,
+          });
+          break;
+        }
+        case 'libro_obras_config': {
+          const perm = loadPermanentWatermarkDefaults();
+          const currentWm = loadLibroObrasWatermarksConfig();
+          const anchor = loadLibroObrasFolioAnchor() ?? 0;
+          const activePage = loadLibroObrasRecords()[0];
+          const fp = await saveSgmLibroObrasConfigToFirestore(
+            {
+              config: perm?.config ?? currentWm,
+              mostrarMarcasDeAgua:
+                perm?.mostrarMarcasDeAgua ?? activePage?.mostrarMarcasDeAgua ?? true,
+              opacidadMarcaAgua:
+                perm?.opacidadMarcaAgua ?? activePage?.opacidadMarcaAgua ?? 0.25,
+              hasPermanentDefaults: Boolean(perm),
+              permanentSavedAt: perm?.savedAt ?? '',
+              folioAnchor: anchor,
+            },
+            currentActor,
+            libroObrasConfigInCloudRef.current
+          );
+          libroObrasConfigInCloudRef.current = true;
+          libroObrasConfigFpRef.current = fp;
+          break;
+        }
+        case 't2301_valuaciones': {
+          const store = loadValuationStore();
+          const fp = await saveSgmT2301ValuacionesToFirestore(
+            store,
+            currentActor,
+            t2301ValuacionesInCloudRef.current
+          );
+          t2301ValuacionesInCloudRef.current = true;
+          t2301ValuacionesFpRef.current = fp;
+          break;
+        }
       }
     },
     [buildCurrentWorkspaceConfigPayload]
@@ -753,7 +829,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       flushTimerRef.current = window.setTimeout(() => {
         flushTimerRef.current = null;
         void flushDirtyQueue();
-      }, 650);
+      }, 1200);
     },
     [flushDirtyQueue]
   );
@@ -786,6 +862,9 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       'archive_blobs',
       'archive_movements',
       'ot_evidences',
+      'libro_obras_pages',
+      'libro_obras_config',
+      't2301_valuaciones',
     ];
     allKeys.forEach((k) => dirtyKeysRef.current.add(k));
     if (flushTimerRef.current) {
@@ -1633,6 +1712,100 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
             emitCloudStoreUpdated(['ot_evidences']);
             recordSynced(meta.lastEditorName);
           })();
+        },
+      })
+    );
+
+    // 25. sgm_libro_obras_pages (Libro de Obras — XVI. Control Diario de Obra)
+    unsubscribers.push(
+      subscribeSgmCollection({
+        collectionName: 'sgm_libro_obras_pages',
+        tracked: t.libro_obras_pages,
+        limitCount: 200,
+        fromFirestore: hydrateLibroObrasPageFromDoc,
+        onData: (items, meta) => {
+          if (items.length === 0 && meta.isInitialSnapshot) {
+            if (loadLibroObrasRecords().length > 0) {
+              scheduleSeedIfWritable('libro_obras_pages');
+            }
+            return;
+          }
+          const sorted = [...items].sort((a, b) =>
+            (b.updatedAt || '').localeCompare(a.updatedAt || '')
+          );
+          runWithoutCloudNotify(() => saveLibroObrasRecords(sorted));
+          emitCloudStoreUpdated(['libro_obras_pages']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 26. sgm_libro_obras_config (Marcas de agua predeterminadas + página correlativa)
+    unsubscribers.push(
+      subscribeSgmLibroObrasConfig({
+        onData: (payload, meta) => {
+          libroObrasConfigInCloudRef.current = meta.exists;
+          if (!meta.exists || !payload) {
+            // Never overwrite local watermark prefs when cloud doc does not exist yet
+            const perm = loadPermanentWatermarkDefaults();
+            const currentWm = loadLibroObrasWatermarksConfig();
+            const anchor = loadLibroObrasFolioAnchor();
+            if (perm || currentWm.civ.dataUrl || currentWm.fjja.dataUrl || anchor) {
+              scheduleSeedIfWritable('libro_obras_config');
+            }
+            return;
+          }
+          if (meta.fingerprint && meta.fingerprint === libroObrasConfigFpRef.current) {
+            return;
+          }
+          libroObrasConfigFpRef.current = meta.fingerprint;
+          runWithoutCloudNotify(() => {
+            if (payload.hasPermanentDefaults) {
+              savePermanentWatermarkDefaults(
+                payload.config,
+                payload.mostrarMarcasDeAgua,
+                payload.opacidadMarcaAgua
+              );
+            } else {
+              saveLibroObrasWatermarksConfig(payload.config);
+            }
+            if (payload.folioAnchor > 0) {
+              saveLibroObrasFolioAnchor(payload.folioAnchor);
+            }
+          });
+          emitCloudStoreUpdated(['libro_obras_config']);
+          recordSynced(meta.lastEditorName);
+        },
+      })
+    );
+
+    // 27. sgm_t2301_valuaciones (Valuaciones Automatizadas T-23-01)
+    unsubscribers.push(
+      subscribeSgmT2301Valuaciones({
+        onData: (store, meta) => {
+          t2301ValuacionesInCloudRef.current = meta.exists;
+          if (!meta.exists || !store) {
+            const localStore = loadValuationStore();
+            const hasLocalData =
+              Object.keys(localStore.unitPrices || {}).length > 0 ||
+              localStore.periods.some(
+                (p) =>
+                  Object.keys(p.entries || {}).length > 0 ||
+                  (p.resolvedDiscrepancies?.length ?? 0) > 0 ||
+                  Boolean(p.observaciones.trim())
+              );
+            if (hasLocalData) {
+              scheduleSeedIfWritable('t2301_valuaciones');
+            }
+            return;
+          }
+          if (meta.fingerprint && meta.fingerprint === t2301ValuacionesFpRef.current) {
+            return;
+          }
+          t2301ValuacionesFpRef.current = meta.fingerprint;
+          runWithoutCloudNotify(() => saveValuationStore(store));
+          emitCloudStoreUpdated(['t2301_valuaciones']);
+          recordSynced(meta.lastEditorName);
         },
       })
     );

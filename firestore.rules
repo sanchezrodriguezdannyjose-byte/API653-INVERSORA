@@ -1431,6 +1431,120 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSgmLibroObrasPage(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'folioNumero', 'fechaObra', 'fechaFirma', 'tanqueRef',
+          'movimientoPersonal', 'personalInspeccion', 'maquinariaEquipo',
+          'descripcionLabor', 'observaciones', 'estadoTiempo', 'horasTrabajadas',
+          'controlCalidad', 'revisadoPor', 'resumenPartida',
+          'contratistaNombre', 'contratistaCi', 'contratistaFirmaDataUrl',
+          'inspectorNombre', 'inspectorCiv', 'inspectorFirmaDataUrl',
+          'residenteNombre', 'residenteCiv', 'residenteFirmaDataUrl',
+          'mostrarMarcasDeAgua', 'opacidadMarcaAgua', 'selectedPartidas',
+          'partidaEntries', 'updatedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'folioNumero', 'fechaObra', 'fechaFirma', 'tanqueRef',
+          'movimientoPersonal', 'personalInspeccion', 'maquinariaEquipo',
+          'descripcionLabor', 'observaciones', 'estadoTiempo', 'horasTrabajadas',
+          'controlCalidad', 'revisadoPor', 'resumenPartida',
+          'contratistaNombre', 'contratistaCi', 'contratistaFirmaDataUrl',
+          'inspectorNombre', 'inspectorCiv', 'inspectorFirmaDataUrl',
+          'residenteNombre', 'residenteCiv', 'residenteFirmaDataUrl',
+          'mostrarMarcasDeAgua', 'opacidadMarcaAgua', 'selectedPartidas',
+          'partidaEntries', 'updatedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidStr(data.folioNumero, 0, 32) &&
+        isValidStr(data.fechaObra, 0, 20) &&
+        isValidStr(data.fechaFirma, 0, 20) &&
+        isValidStr(data.tanqueRef, 0, 64) &&
+        isValidStr(data.movimientoPersonal, 0, 4000) &&
+        isValidStr(data.personalInspeccion, 0, 4000) &&
+        isValidStr(data.maquinariaEquipo, 0, 4000) &&
+        isValidStr(data.descripcionLabor, 0, 16000) &&
+        isValidStr(data.observaciones, 0, 6000) &&
+        isValidStr(data.estadoTiempo, 0, 80) &&
+        isValidStr(data.horasTrabajadas, 0, 80) &&
+        isValidStr(data.controlCalidad, 0, 2000) &&
+        isValidStr(data.revisadoPor, 0, 2000) &&
+        isValidStr(data.resumenPartida, 0, 6000) &&
+        isValidStr(data.contratistaNombre, 0, 200) &&
+        isValidStr(data.contratistaCi, 0, 40) &&
+        isValidStr(data.contratistaFirmaDataUrl, 0, 180000) &&
+        isValidStr(data.inspectorNombre, 0, 200) &&
+        isValidStr(data.inspectorCiv, 0, 40) &&
+        isValidStr(data.inspectorFirmaDataUrl, 0, 180000) &&
+        isValidStr(data.residenteNombre, 0, 200) &&
+        isValidStr(data.residenteCiv, 0, 40) &&
+        isValidStr(data.residenteFirmaDataUrl, 0, 180000) &&
+        data.mostrarMarcasDeAgua is bool &&
+        isValidNonNegNum(data.opacidadMarcaAgua) && data.opacidadMarcaAgua <= 1 &&
+        isValidStrList(data.selectedPartidas, 120, 64) &&
+        isValidMapList(data.partidaEntries, 120) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmLibroObrasConfig(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'civ', 'fjja', 'showCenterStrip',
+          'mostrarMarcasDeAgua', 'opacidadMarcaAgua', 'hasPermanentDefaults',
+          'permanentSavedAt', 'folioAnchor', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'civ', 'fjja', 'showCenterStrip',
+          'mostrarMarcasDeAgua', 'opacidadMarcaAgua', 'hasPermanentDefaults',
+          'permanentSavedAt', 'folioAnchor', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidMapBounded(data.civ, 12) &&
+        isValidMapBounded(data.fjja, 12) &&
+        data.showCenterStrip is bool &&
+        data.mostrarMarcasDeAgua is bool &&
+        isValidNonNegNum(data.opacidadMarcaAgua) && data.opacidadMarcaAgua <= 1 &&
+        data.hasPermanentDefaults is bool &&
+        isValidStr(data.permanentSavedAt, 0, 40) &&
+        isValidNonNegNum(data.folioAnchor) && data.folioAnchor <= 1000000 &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSgmT2301Valuaciones(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'id', 'version', 'activePeriodId', 'unitPrices',
+          'periods', 'updatedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'id', 'version', 'activePeriodId', 'unitPrices',
+          'periods', 'updatedAtIso', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'pd_guatire' &&
+        isValidId(data.id) &&
+        isValidNonNegNum(data.version) && data.version <= 100 &&
+        isValidStr(data.activePeriodId, 0, 128) &&
+        isValidMapBounded(data.unitPrices, 250) &&
+        isValidMapList(data.periods, 24) &&
+        isValidStr(data.updatedAtIso, 0, 40) &&
+        data.updatedByUid == request.auth.uid &&
+        isValidStr(data.updatedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -2464,6 +2578,83 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidInviteTokenId(tokenId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_libro_obras_pages/{pageId} {
+      allow get: if isValidId(pageId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(pageId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmLibroObrasPage(incoming()) &&
+        incoming().id == pageId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(pageId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmLibroObrasPage(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'folioNumero', 'fechaObra', 'fechaFirma', 'tanqueRef',
+          'movimientoPersonal', 'personalInspeccion', 'maquinariaEquipo',
+          'descripcionLabor', 'observaciones', 'estadoTiempo', 'horasTrabajadas',
+          'controlCalidad', 'revisadoPor', 'resumenPartida',
+          'contratistaNombre', 'contratistaCi', 'contratistaFirmaDataUrl',
+          'inspectorNombre', 'inspectorCiv', 'inspectorFirmaDataUrl',
+          'residenteNombre', 'residenteCiv', 'residenteFirmaDataUrl',
+          'mostrarMarcasDeAgua', 'opacidadMarcaAgua', 'selectedPartidas',
+          'partidaEntries', 'updatedAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(pageId) && isAuthorizedProcuraWriter();
+    }
+
+    match /sgm_libro_obras_config/{configId} {
+      allow get: if isValidId(configId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(configId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmLibroObrasConfig(incoming()) &&
+        incoming().id == configId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmLibroObrasConfig(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'civ', 'fjja', 'showCenterStrip', 'mostrarMarcasDeAgua',
+          'opacidadMarcaAgua', 'hasPermanentDefaults', 'permanentSavedAt',
+          'folioAnchor', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    match /sgm_t2301_valuaciones/{storeId} {
+      allow get: if isValidId(storeId) && isAuthorizedProcuraReader();
+      allow list: if isAuthorizedProcuraReader() && existing().workspaceId == 'pd_guatire';
+      allow create: if isValidId(storeId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmT2301Valuaciones(incoming()) &&
+        incoming().id == storeId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(storeId) &&
+        isAuthorizedProcuraWriter() &&
+        isValidSgmT2301Valuaciones(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'version', 'activePeriodId', 'unitPrices', 'periods',
+          'updatedAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(storeId) && isAdmin();
     }
   }
 }

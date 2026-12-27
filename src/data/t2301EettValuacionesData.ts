@@ -1,3 +1,4 @@
+import { emitLocalStoreChanged } from '../utils/cloudSyncBus';
 import { INSTITUTIONAL_META } from './activitiesData';
 import type { DigitalSignatureRecord } from './cierreT2307Data';
 import {
@@ -1099,6 +1100,7 @@ export function loadValuationStore(): ValuationStore {
 export function saveValuationStore(store: ValuationStore): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    emitLocalStoreChanged('t2301_valuaciones');
   } catch {
     // Ignore storage quota errors silently
   }

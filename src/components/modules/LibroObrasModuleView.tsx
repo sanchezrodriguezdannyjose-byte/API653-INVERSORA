@@ -1,6 +1,5 @@
 import {
   ChangeEvent,
-  PointerEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -10,41 +9,65 @@ import {
 import {
   Archive,
   Check,
-  Eraser,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
   FileDown,
   FileText,
   FolderPlus,
   ImagePlus,
+  ListOrdered,
   Loader2,
+  Lock,
+  LogIn,
   Maximize2,
   PenLine,
+  Plus,
   Printer,
+  QrCode,
   RotateCcw,
   RotateCw,
   Save,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import {
+  ALL_COMPUTOS_METRICOS_ITEMS,
+  COMPUTOS_METRICOS_CHAPTERS,
+} from '../../data/computosMetricosData';
+import {
   LIBRO_OBRAS_COLUMN_RATIOS,
   LIBRO_OBRAS_TOTAL_BODY_ROWS,
   LibroObrasCustomWatermarkSlot,
+  LibroObrasPartidaEntry,
+  LibroObrasPermanentWatermarkPrefs,
   LibroObrasRecord,
   LibroObrasWatermarksConfig,
   WatermarkRotationDeg,
+  buildDetailedPartidaDescription,
+  buildLibroObrasAutoFillFromPartidas,
   buildLibroObrasDocxFilename,
   buildLibroObrasPdfFilename,
   buildLibroObrasWatermarkDataUrl,
   createBlankLibroObrasRecord,
+  extractPartidaCodesFromResumen,
   formatLibroDateBox,
+  loadLibroObrasFolioAnchor,
   loadLibroObrasRecords,
   loadLibroObrasWatermarksConfig,
+  loadPermanentWatermarkDefaults,
+  mergeResumenPartidaText,
+  normalizeFullPartidaDescription,
   normalizeWatermarkImageFileToPng,
-  readSignatureFileAsDataUrl,
+  saveLibroObrasFolioAnchor,
   saveLibroObrasRecords,
   saveLibroObrasWatermarksConfig,
+  savePermanentWatermarkDefaults,
   splitTextIntoLines,
+  wrapTextLinesByWidth,
 } from '../../utils/libroObrasData';
 import {
   buildLibroObrasDocxBlob,
@@ -58,6 +81,21 @@ import {
   saveLocalArchiveBlob,
   saveLocalArchiveFiles,
 } from '../../utils/archiveStorage';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
+import { useProcuraCloud } from '../../context/ProcuraCloudContext';
+import { DigitalSignatureRecord } from '../../data/cierreT2307Data';
+import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
+import {
+  RemoteSignShareModal,
+  RemoteSignShareTarget,
+  RemoteSignaturesBar,
+} from '../RemoteSignShareModal';
+import {
+  RemoteSignatureDocRecord,
+  remoteDocToDigitalSignature,
+  useRemoteDocumentSignatures,
+} from '../../utils/remoteSignatureSync';
+import { processSignatureImageFile } from '../../utils/signatureImageImport';
 
 type SignatureSlot = 'contratista' | 'inspector' | 'residente';
 
@@ -73,14 +111,7 @@ const TANK_TAG_OPTIONS = [
   'T-23-08',
 ];
 
-const WEATHER_SUGGESTIONS = [
-  'Soleado',
-  'Parcialmente nublado',
-  'Nublado',
-  'Llovizna',
-  'Lluvia',
-  'Despejado',
-];
+const WEATHER_OPTIONS = ['Soleado', 'Nublado', 'Lluvioso'] as const;
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -93,11 +124,15 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function nextSequentialFolio(records: LibroObrasRecord[]): string {
+function nextSequentialFolio(records: LibroObrasRecord[], currentFolio?: string): string {
   const numericFolios = records
     .map((r) => parseInt((r.folioNumero || '').replace(/\D/g, ''), 10))
     .filter((n) => Number.isFinite(n) && n > 0);
-  if (numericFolios.length === 0) return '32';
+  const currentNum = parseInt(((currentFolio || '').replace(/\D/g, '')), 10);
+  if (Number.isFinite(currentNum) && currentNum > 0) numericFolios.push(currentNum);
+  const anchor = loadLibroObrasFolioAnchor();
+  if (anchor !== null) numericFolios.push(anchor);
+  if (numericFolios.length === 0) return '52';
   return String(Math.max(...numericFolios) + 1);
 }
 
@@ -106,31 +141,48 @@ interface SheetPreviewProps {
   watermarkUrl: string;
   watermarksConfig: LibroObrasWatermarksConfig;
   compactScale?: boolean;
+  onFolioChange?: (newFolio: string) => void;
 }
 
 /**
- * Pure 100%-identical HTML/CSS sheet preview matching IMG_20261202_215052_206_b379aee3.jpg
- * (US Letter Landscape: 11 × 8.5 aspect ratio, Times New Roman serif, rotated left folio,
- * dual institutional CIV + Fundación Juan José Aguerrevere watermarks blended cleanly over
- * light-gray header tints and white ruled cells).
+ * Exact HTML/CSS sheet preview matching the real Venezuelan CIV "XVI. CONTROL DIARIO DE OBRA"
+ * (US Letter Landscape: 11 × 8.5 aspect ratio, Times New Roman serif, editable left-margin folio,
+ * dual institutional CIV + Fundación Juan José Aguerrevere watermarks with independent X/Y stretch).
  */
 function LibroObrasExactSheet({
   record,
   watermarkUrl,
   watermarksConfig,
   compactScale,
+  onFolioChange,
 }: SheetPreviewProps) {
-  const persLines = splitTextIntoLines(record.movimientoPersonal);
-  const inspLines = splitTextIntoLines(record.personalInspeccion);
-  const maqLines = splitTextIntoLines(record.maquinariaEquipo);
-  const laborLines = splitTextIntoLines(record.descripcionLabor);
-  const obsLines = splitTextIntoLines(record.observaciones);
-  const ccLines = splitTextIntoLines(record.controlCalidad);
-  const revLines = splitTextIntoLines(record.revisadoPor);
-  const summaryLines = splitTextIntoLines(record.resumenPartida);
+  const [editingFolio, setEditingFolio] = useState(false);
+  const [folioDraft, setFolioDraft] = useState(record.folioNumero);
+
+  useEffect(() => {
+    if (!editingFolio) setFolioDraft(record.folioNumero);
+  }, [record.folioNumero, editingFolio]);
+
+  const commitFolioDraft = () => {
+    setEditingFolio(false);
+    const cleaned = folioDraft.trim();
+    if (onFolioChange && cleaned !== record.folioNumero) {
+      onFolioChange(cleaned);
+    }
+  };
+
+  const persLines = wrapTextLinesByWidth(record.movimientoPersonal, 34);
+  const inspLines = wrapTextLinesByWidth(record.personalInspeccion, 34);
+  const maqLines = wrapTextLinesByWidth(record.maquinariaEquipo, 34);
+  const laborLines = wrapTextLinesByWidth(record.descripcionLabor, 48);
+  const laborOverflow = laborLines.length > LIBRO_OBRAS_TOTAL_BODY_ROWS;
+  const obsLines = wrapTextLinesByWidth(record.observaciones, 44);
+  const ccLines = wrapTextLinesByWidth(record.controlCalidad, 21);
+  const revLines = wrapTextLinesByWidth(record.revisadoPor, 21);
+  const resumenRawCount = (record.resumenPartida || '').split(/\r?\n/).filter((l) => l.trim()).length;
+  const summaryLines = wrapTextLinesByWidth(record.resumenPartida, resumenRawCount > 4 ? 94 : 86);
 
   const topDateStr = formatLibroDateBox(record.fechaObra);
-  const bottomDateStr = formatLibroDateBox(record.fechaFirma);
 
   const col1Pct = `${(LIBRO_OBRAS_COLUMN_RATIOS.col1 * 100).toFixed(2)}%`;
   const col2Pct = `${(LIBRO_OBRAS_COLUMN_RATIOS.col2 * 100).toFixed(2)}%`;
@@ -170,15 +222,53 @@ function LibroObrasExactSheet({
           : 'min-w-[820px] max-w-[1120px] pl-12 pr-6 pt-5 pb-3.5'
       }`}
     >
-      {/* Left Vertical Rotated Folio Number (e.g. "32") */}
-      {(record.folioNumero || '').trim() && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-2 top-[53%] -translate-y-1/2 select-none text-[15px] font-bold tracking-wider text-[#111827]"
+      {/* Left Vertical Rotated Page Number — Clickable to edit & anchor correlative numbering */}
+      {editingFolio && onFolioChange ? (
+        <div className="no-print absolute left-1 top-[53%] z-30 -translate-y-1/2 rounded-md border border-[#0F3D56] bg-white p-1.5 shadow-lg">
+          <div className="mb-1 text-[9px] font-sans font-bold uppercase tracking-wide text-[#0F3D56]">
+            Página N°
+          </div>
+          <div className="flex items-center gap-1">
+            <input
+              type="text"
+              autoFocus
+              value={folioDraft}
+              onChange={(e) => setFolioDraft(e.target.value)}
+              onBlur={commitFolioDraft}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitFolioDraft();
+                if (e.key === 'Escape') {
+                  setFolioDraft(record.folioNumero);
+                  setEditingFolio(false);
+                }
+              }}
+              className="w-16 rounded border border-slate-300 px-1.5 py-0.5 font-sans text-xs font-bold tabular-nums text-slate-900 focus:border-[#0F3D56] focus:outline-none"
+            />
+          </div>
+        </div>
+      ) : onFolioChange ? (
+        <button
+          type="button"
+          onClick={() => {
+            setFolioDraft(record.folioNumero);
+            setEditingFolio(true);
+          }}
+          title="Clic para editar el número de página correlativa"
+          className="group absolute left-1 top-[53%] z-20 -translate-y-1/2 cursor-pointer rounded px-1 py-2 text-[15px] font-bold tracking-wider text-[#111827] transition-colors hover:bg-sky-100/90 hover:text-[#0F3D56] print:pointer-events-none print:hover:bg-transparent"
           style={{ writingMode: 'vertical-rl' }}
         >
-          {record.folioNumero}
-        </div>
+          {(record.folioNumero || '').trim() || '—'}
+        </button>
+      ) : (
+        (record.folioNumero || '').trim() && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2 top-[53%] -translate-y-1/2 select-none text-[15px] font-bold tracking-wider text-[#111827]"
+            style={{ writingMode: 'vertical-rl' }}
+          >
+            {record.folioNumero}
+          </div>
+        )
       )}
 
       {/* TOP HEADER: XVI. CONTROL DIARIO DE OBRA   +   Fecha: [       ] */}
@@ -222,7 +312,7 @@ function LibroObrasExactSheet({
                   top: `${((340 + (watermarksConfig.civ.offsetY || 0)) / 680) * 100}%`,
                   width: `${((440 * (watermarksConfig.civ.scale || 1)) / 1000) * 100}%`,
                   opacity: record.opacidadMarcaAgua,
-                  transform: `translate(-50%, -50%) rotate(${watermarksConfig.civ.rotationDeg || 0}deg)`,
+                  transform: `translate(-50%, -50%) scale(${watermarksConfig.civ.scaleX ?? 1}, ${watermarksConfig.civ.scaleY ?? 1}) rotate(${watermarksConfig.civ.rotationDeg || 0}deg)`,
                 }}
               />
             )}
@@ -237,7 +327,7 @@ function LibroObrasExactSheet({
                   top: `${((360 + (watermarksConfig.fjja.offsetY || 0)) / 680) * 100}%`,
                   width: `${((390 * (watermarksConfig.fjja.scale || 1)) / 1000) * 100}%`,
                   opacity: record.opacidadMarcaAgua,
-                  transform: `translate(-50%, -50%) rotate(${watermarksConfig.fjja.rotationDeg || 0}deg)`,
+                  transform: `translate(-50%, -50%) scale(${watermarksConfig.fjja.scaleX ?? 1}, ${watermarksConfig.fjja.scaleY ?? 1}) rotate(${watermarksConfig.fjja.rotationDeg || 0}deg)`,
                 }}
               />
             )}
@@ -277,11 +367,13 @@ function LibroObrasExactSheet({
               if (i < 4) {
                 col1Cell = (
                   <td
-                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.8px] ${
+                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.4px] ${
                       i === 3 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                     }`}
                   >
-                    <div className="truncate whitespace-pre">{persLines[i] || '\u00A0'}</div>
+                    <div className="whitespace-pre-wrap break-words leading-tight">
+                      {persLines[i] || '\u00A0'}
+                    </div>
                   </td>
                 );
               } else if (i === 4) {
@@ -293,11 +385,13 @@ function LibroObrasExactSheet({
               } else if (i >= 5 && i <= 8) {
                 col1Cell = (
                   <td
-                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.8px] ${
+                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.4px] ${
                       i === 8 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                     }`}
                   >
-                    <div className="truncate whitespace-pre">{inspLines[i - 5] || '\u00A0'}</div>
+                    <div className="whitespace-pre-wrap break-words leading-tight">
+                      {inspLines[i - 5] || '\u00A0'}
+                    </div>
                   </td>
                 );
               } else if (i === 9) {
@@ -313,25 +407,47 @@ function LibroObrasExactSheet({
               } else if (i >= 11) {
                 col1Cell = (
                   <td
-                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.6px] ${
+                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.3px] ${
                       i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                     }`}
                   >
-                    <div className="truncate whitespace-pre">{maqLines[i - 11] || '\u00A0'}</div>
+                    <div className="whitespace-pre-wrap break-words leading-tight">
+                      {maqLines[i - 11] || '\u00A0'}
+                    </div>
                   </td>
                 );
               }
 
-              // COL 2 cell
-              const col2Cell = (
+              // COL 2 cell (uses rowSpan=16 auto-fitted block when unabbreviated text exceeds 16 lines)
+              const col2FontClass =
+                laborLines.length > 34
+                  ? 'text-[6.8px] leading-[1.15]'
+                  : laborLines.length > 26
+                    ? 'text-[7.7px] leading-[1.18]'
+                    : laborLines.length > 20
+                      ? 'text-[8.6px] leading-[1.22]'
+                      : 'text-[9.4px] leading-[1.24]';
+
+              const col2Cell = !laborOverflow ? (
                 <td
-                  className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.9px] ${
+                  className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.6px] ${
                     i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                   }`}
                 >
-                  <div className="truncate whitespace-pre">{laborLines[i] || '\u00A0'}</div>
+                  <div className="whitespace-pre-wrap break-words leading-tight">
+                    {laborLines[i] || '\u00A0'}
+                  </div>
                 </td>
-              );
+              ) : i === 0 ? (
+                <td
+                  rowSpan={LIBRO_OBRAS_TOTAL_BODY_ROWS}
+                  className="border-b-[1.6px] border-r-[1.5px] border-[#111827] px-1.5 py-1 align-top"
+                >
+                  <div className={`whitespace-pre-wrap break-words ${col2FontClass}`}>
+                    {record.descripcionLabor}
+                  </div>
+                </td>
+              ) : null;
 
               // COL 3 cell(s)
               let col3Cells = null;
@@ -339,11 +455,13 @@ function LibroObrasExactSheet({
                 col3Cells = (
                   <td
                     colSpan={2}
-                    className={`px-1.5 align-middle text-[10.9px] ${
+                    className={`px-1.5 align-middle text-[10.6px] ${
                       i === 8 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                     }`}
                   >
-                    <div className="truncate whitespace-pre">{obsLines[i] || '\u00A0'}</div>
+                    <div className="whitespace-pre-wrap break-words leading-tight">
+                      {obsLines[i] || '\u00A0'}
+                    </div>
                   </td>
                 );
               } else if (i === 9) {
@@ -414,17 +532,17 @@ function LibroObrasExactSheet({
               <td className="border-b border-b-[#6B7280]">&nbsp;</td>
             </tr>
 
-            {/* Row 18: Resumen blank body box + final right-hand extra split blank row */}
-            <tr className="h-[8.8%]">
+            {/* Row 18: Resumen body box (renders full text cleanly without ellipsis truncation) */}
+            <tr className="h-[10.8%]">
               <td
                 colSpan={2}
-                className="border-b-[1.6px] border-r-[1.5px] border-[#111827] px-2 py-1 align-top text-[10.7px] leading-[1.32]"
+                className={`border-b-[1.6px] border-r-[1.5px] border-[#111827] px-2 py-1 align-top ${
+                  resumenRawCount > 4 ? 'text-[9.6px] leading-[1.18]' : 'text-[10.5px] leading-[1.28]'
+                }`}
               >
-                {summaryLines.slice(0, 4).map((line, idx) => (
-                  <div key={idx} className="truncate whitespace-pre">
-                    {line || '\u00A0'}
-                  </div>
-                ))}
+                <div className="whitespace-pre-wrap break-words">
+                  {summaryLines.join('\n') || '\u00A0'}
+                </div>
               </td>
               <td className="border-b-[1.6px] border-r border-[#111827]">&nbsp;</td>
               <td className="border-b-[1.6px] border-[#111827]">&nbsp;</td>
@@ -507,181 +625,142 @@ function LibroObrasExactSheet({
           </tbody>
         </table>
       </div>
-
-      {/* FOOTER ROW: Bottom-right Fecha: [       ] */}
-      <div className="mt-2 flex items-center justify-end gap-2">
-        <span className="text-[13px] font-bold leading-none">Fecha:</span>
-        <div className="flex h-[25px] w-[158px] items-center justify-center border-[2px] border-[#111827] bg-white px-2 text-[13px] tabular-nums tracking-wide">
-          {bottomDateStr || '\u00A0'}
-        </div>
-      </div>
     </article>
   );
 }
 
-/**
- * Interactive handwritten signature pad modal (mouse/touch) so supervisors can
- * sign directly on phone/tablet and embed cleanly into PDF & Word exports.
- */
-function SignaturePadModal({
-  title,
-  onSave,
-  onClose,
-}: {
-  title: string;
-  onSave: (dataUrl: string) => void;
-  onClose: () => void;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawingRef = useRef(false);
-  const [hasStroke, setHasStroke] = useState(false);
+// Shared SignaturePadModal & RemoteSignShareModal are imported above so Libro de Obras
+// follows the exact same digital signature + QR mobile workflow as the rest of the system.
 
-  const getCoords = (e: PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
-    };
-  };
-
-  const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.setPointerCapture(e.pointerId);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const { x, y } = getCoords(e);
-    ctx.strokeStyle = '#111827';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    drawingRef.current = true;
-    setHasStroke(true);
-  };
-
-  const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    const { x, y } = getCoords(e);
-    ctx.lineTo(x, y);
-    ctx.stroke();
-  };
-
-  const handlePointerUp = () => {
-    drawingRef.current = false;
-  };
-
-  const handleClear = () => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    setHasStroke(false);
-  };
-
-  const handleConfirm = () => {
-    const canvas = canvasRef.current;
-    if (!canvas || !hasStroke) return;
-    onSave(canvas.toDataURL('image/png'));
-  };
-
-  return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Firmar Digitalmente</h3>
-            <p className="text-[11px] text-slate-500">{title}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-            aria-label="Cerrar"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="p-4">
-          <canvas
-            ref={canvasRef}
-            width={600}
-            height={210}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            className="h-[180px] w-full touch-none rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 cursor-crosshair"
-          />
-          <p className="mt-2 text-center text-[11px] text-slate-500">
-            Dibuje su firma con el dedo o el cursor dentro del recuadro
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3">
-          <button
-            type="button"
-            onClick={handleClear}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            <Eraser className="h-3.5 w-3.5" />
-            <span>Limpiar</span>
-          </button>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              disabled={!hasStroke}
-              onClick={handleConfirm}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F3D56] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0c3146] disabled:opacity-50"
-            >
-              <Check className="h-3.5 w-3.5" />
-              <span>Aplicar Firma</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+function migrateLegacyResumenRecord(rec: LibroObrasRecord): {
+  record: LibroObrasRecord;
+  changed: boolean;
+} {
+  const hasLegacyPartLine = /^part(?:ida|\.)\s*[0-9]+(?:\.[0-9a-zA-Z]+)*\s*:/im.test(
+    rec.resumenPartida || ''
   );
+  if (!hasLegacyPartLine) return { record: rec, changed: false };
+
+  const extractedCodes = Array.from(
+    new Set([
+      ...extractPartidaCodesFromResumen(rec.resumenPartida || ''),
+      ...(rec.selectedPartidas ?? []),
+      ...(rec.partidaEntries ?? []).map((e) => e.codigo),
+    ])
+  );
+  const cleanResumen = mergeResumenPartidaText(rec.resumenPartida || '', extractedCodes);
+
+  const detailedEntries: LibroObrasPartidaEntry[] = extractedCodes.map((code) => {
+    const existingEntry = (rec.partidaEntries ?? []).find(
+      (e) => e.codigo.toLowerCase() === code.toLowerCase()
+    );
+    const match = ALL_COMPUTOS_METRICOS_ITEMS.find(
+      (it) =>
+        it.codigo.toLowerCase() === code.toLowerCase() ||
+        (it.codigoTablaPdf && it.codigoTablaPdf.toLowerCase() === code.toLowerCase())
+    );
+    if (match) {
+      return {
+        codigo: match.codigo,
+        descripcion: buildDetailedPartidaDescription(match),
+        unidad: match.unidad,
+      };
+    }
+    return (
+      existingEntry ?? {
+        codigo: code,
+        descripcion: 'Actividad ejecutada según programación',
+      }
+    );
+  });
+
+  const filled = buildLibroObrasAutoFillFromPartidas(detailedEntries);
+  return {
+    changed: true,
+    record: {
+      ...rec,
+      resumenPartida: cleanResumen,
+      descripcionLabor: detailedEntries.length > 0 ? filled.descripcionLabor : rec.descripcionLabor,
+      selectedPartidas: detailedEntries.map((e) => e.codigo),
+      partidaEntries: detailedEntries,
+    },
+  };
+}
+
+function loadAndNormalizeSavedRecords(): LibroObrasRecord[] {
+  const raw = loadLibroObrasRecords();
+  let anyChanged = false;
+  const migrated = raw.map((rec) => {
+    const res = migrateLegacyResumenRecord(rec);
+    if (res.changed) anyChanged = true;
+    return res.record;
+  });
+  if (anyChanged) {
+    saveLibroObrasRecords(migrated);
+  }
+  return migrated;
 }
 
 export function LibroObrasModuleView() {
-  const [savedRecords, setSavedRecords] = useState<LibroObrasRecord[]>(() =>
-    loadLibroObrasRecords()
+  const { authReady, isAuthorizedOnline, canWriteOnline, authBusy, signInWithGoogle } =
+    useProcuraCloud();
+  const initialRecordsRef = useRef<LibroObrasRecord[] | null>(null);
+  if (initialRecordsRef.current === null) {
+    initialRecordsRef.current = loadAndNormalizeSavedRecords();
+  }
+  const [savedRecords, setSavedRecords] = useState<LibroObrasRecord[]>(
+    () => initialRecordsRef.current ?? []
   );
   const [record, setRecord] = useState<LibroObrasRecord>(() => {
-    const existing = loadLibroObrasRecords();
+    const existing = initialRecordsRef.current ?? [];
     if (existing.length > 0) return existing[0];
-    return createBlankLibroObrasRecord('32');
+    const anchor = loadLibroObrasFolioAnchor();
+    return createBlankLibroObrasRecord(anchor ? String(anchor) : '52');
   });
 
   const [watermarksConfig, setWatermarksConfig] = useState<LibroObrasWatermarksConfig>(() =>
     loadLibroObrasWatermarksConfig()
   );
+  const [permanentWmPrefs, setPermanentWmPrefs] = useState<LibroObrasPermanentWatermarkPrefs | null>(() =>
+    loadPermanentWatermarkDefaults()
+  );
+  const [selectedChapterFilter, setSelectedChapterFilter] = useState<string>('Todos');
+  const [partidaInput, setPartidaInput] = useState('');
+  const [customPartidaDesc, setCustomPartidaDesc] = useState('');
+  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string | null>(null);
+  const skipNextAutoSaveRef = useRef(true);
   const [wmUploadingSlot, setWmUploadingSlot] = useState<'civ' | 'fjja' | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingDocx, setIsExportingDocx] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
   const [fullScreenOpen, setFullScreenOpen] = useState(false);
-  const [signatureModalSlot, setSignatureModalSlot] = useState<SignatureSlot | null>(null);
+  const [sigTarget, setSigTarget] = useState<SignatureModalTarget | null>(null);
+  const [shareTarget, setShareTarget] = useState<RemoteSignShareTarget | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  // Reflect real-time cloud updates pushed from other devices into local state
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('libro_obras_pages')) {
+        const refreshed = loadLibroObrasRecords().map((r) => migrateLegacyResumenRecord(r).record);
+        setSavedRecords(refreshed);
+        setRecord((current) => {
+          const match = refreshed.find((item) => item.id === current.id);
+          if (match && (match.updatedAt || '') > (current.updatedAt || '')) {
+            skipNextAutoSaveRef.current = true;
+            return match;
+          }
+          return current;
+        });
+      }
+      if (keys.includes('libro_obras_config')) {
+        setWatermarksConfig(loadLibroObrasWatermarksConfig());
+        setPermanentWmPrefs(loadPermanentWatermarkDefaults());
+      }
+    });
+  }, []);
 
   const watermarkUrl = useMemo(
     () =>
@@ -783,44 +862,447 @@ export function LibroObrasModuleView() {
     []
   );
 
-  const handleSaveRecord = () => {
+  const persistRecordNow = useCallback((target: LibroObrasRecord): LibroObrasRecord => {
     const stamped: LibroObrasRecord = {
-      ...record,
+      ...target,
       updatedAt: new Date().toISOString(),
     };
-    const nextList = [
-      stamped,
-      ...savedRecords.filter((item) => item.id !== stamped.id),
-    ];
+    saveLibroObrasFolioAnchor(stamped.folioNumero);
+    setSavedRecords((prevList) => {
+      const nextList = [stamped, ...prevList.filter((item) => item.id !== stamped.id)];
+      saveLibroObrasRecords(nextList);
+      return nextList;
+    });
+    setLastAutoSavedAt(
+      new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
+    );
+    return stamped;
+  }, []);
+
+  const savedRecordsRef = useRef<LibroObrasRecord[]>(savedRecords);
+  useEffect(() => {
+    savedRecordsRef.current = savedRecords;
+  }, [savedRecords]);
+
+  // Automatically save changes to localStorage so the user can move straight to the next page
+  useEffect(() => {
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+    const hasContent = Boolean(
+      record.movimientoPersonal.trim() ||
+        record.personalInspeccion.trim() ||
+        record.maquinariaEquipo.trim() ||
+        record.descripcionLabor.trim() ||
+        record.observaciones.trim() ||
+        record.resumenPartida.trim() ||
+        record.fechaObra.trim() ||
+        (record.partidaEntries && record.partidaEntries.length > 0) ||
+        (record.selectedPartidas && record.selectedPartidas.length > 0) ||
+        savedRecordsRef.current.some((r) => r.id === record.id)
+    );
+    if (!hasContent) return;
+
+    const timer = window.setTimeout(() => {
+      persistRecordNow(record);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [record, persistRecordNow]);
+
+  const handleFolioChange = useCallback(
+    (nextVal: string) => {
+      updateField('folioNumero', nextVal);
+      saveLibroObrasFolioAnchor(nextVal);
+    },
+    [updateField]
+  );
+
+  const handleRenumberCorrelativeFromCurrent = () => {
+    const startNum = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
+    if (!Number.isFinite(startNum) || startNum <= 0) {
+      setFeedback({
+        type: 'error',
+        text: 'Escribe un número de página válido (ej. 52) para iniciar la numeración correlativa.',
+      });
+      return;
+    }
+    saveLibroObrasFolioAnchor(startNum);
+    if (savedRecords.length === 0) {
+      setFeedback({
+        type: 'success',
+        text: `Numeración correlativa fijada desde la Página ${startNum}. La próxima será ${startNum + 1}.`,
+      });
+      return;
+    }
+    // Order oldest→newest so pages flow sequentially forward (e.g. 52, 53, 54...)
+    const ordered = [...savedRecords].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    const renumbered = ordered.map((item, idx) => ({
+      ...item,
+      folioNumero: String(startNum + idx),
+      updatedAt: new Date().toISOString(),
+    }));
+    const currentExists = renumbered.some((item) => item.id === record.id);
+    if (currentExists) {
+      const match = renumbered.find((item) => item.id === record.id);
+      if (match) setRecord(match);
+    }
+    const nextList = [...renumbered].reverse();
     saveLibroObrasRecords(nextList);
     setSavedRecords(nextList);
+    setFeedback({
+      type: 'success',
+      text: `Páginas renumeradas correlativamente desde ${startNum} hasta ${startNum + renumbered.length - 1}.`,
+    });
+  };
+
+  const handleSavePermanentWatermarkDefaults = () => {
+    const saved = savePermanentWatermarkDefaults(
+      watermarksConfig,
+      record.mostrarMarcasDeAgua,
+      record.opacidadMarcaAgua
+    );
+    setPermanentWmPrefs(saved);
+    setFeedback({
+      type: 'success',
+      text: 'Ajustes de marcas de agua guardados como predeterminado permanente para todas las páginas nuevas.',
+    });
+  };
+
+  const handleRestorePermanentWatermarkDefaults = () => {
+    const saved = loadPermanentWatermarkDefaults();
+    if (!saved) {
+      setFeedback({
+        type: 'error',
+        text: 'Aún no hay un predeterminado permanente guardado. Ajusta las imágenes y pulsa "Fijar predeterminado".',
+      });
+      return;
+    }
+    setWatermarksConfig(saved.config);
+    saveLibroObrasWatermarksConfig(saved.config);
+    setRecord((prev) => ({
+      ...prev,
+      mostrarMarcasDeAgua: saved.mostrarMarcasDeAgua,
+      opacidadMarcaAgua: saved.opacidadMarcaAgua,
+      updatedAt: new Date().toISOString(),
+    }));
+    setFeedback({
+      type: 'success',
+      text: 'Se restauraron los valores predeterminados permanentes de las marcas de agua.',
+    });
+  };
+
+  // Partida lookup, chapter selector & editable brief descriptions
+  const partidaMap = useMemo(() => {
+    const map = new Map<string, (typeof ALL_COMPUTOS_METRICOS_ITEMS)[number]>();
+    ALL_COMPUTOS_METRICOS_ITEMS.forEach((item) => {
+      map.set(item.codigo.toLowerCase(), item);
+      if (item.codigoTablaPdf) map.set(item.codigoTablaPdf.toLowerCase(), item);
+    });
+    return map;
+  }, []);
+
+  // Normalize saved partida entries (always expanding to FULL detailed description)
+  const activePartidaEntries: LibroObrasPartidaEntry[] = useMemo(() => {
+    const expandEntry = (entry: LibroObrasPartidaEntry): LibroObrasPartidaEntry => {
+      const match = partidaMap.get(entry.codigo.toLowerCase());
+      if (match) {
+        const detailed = buildDetailedPartidaDescription(match);
+        const trimmed = entry.descripcion.trim();
+        const shortTitle = normalizeFullPartidaDescription(match.descripcion).replace(/\.+$/, '');
+        if (
+          !trimmed ||
+          trimmed.endsWith('…') ||
+          trimmed.replace(/\.+$/, '').toLowerCase() === shortTitle.toLowerCase()
+        ) {
+          return {
+            ...entry,
+            descripcion: detailed,
+            unidad: entry.unidad ?? match.unidad,
+          };
+        }
+      }
+      return entry;
+    };
+
+    if (record.partidaEntries && record.partidaEntries.length > 0) {
+      return record.partidaEntries.map(expandEntry);
+    }
+    const fallbackCodes =
+      (record.selectedPartidas ?? []).length > 0
+        ? record.selectedPartidas ?? []
+        : extractPartidaCodesFromResumen(record.resumenPartida || '');
+    return fallbackCodes.map((code) => {
+      const item = partidaMap.get(code.toLowerCase());
+      return {
+        codigo: item?.codigo ?? code,
+        descripcion: item ? buildDetailedPartidaDescription(item) : '',
+        unidad: item?.unidad,
+      };
+    });
+  }, [record.partidaEntries, record.selectedPartidas, record.resumenPartida, partidaMap]);
+
+  const activePartidaCodeSet = useMemo(
+    () => new Set(activePartidaEntries.map((e) => e.codigo.toLowerCase())),
+    [activePartidaEntries]
+  );
+
+  const chapterFilteredPartidas = useMemo(() => {
+    const q = partidaInput.trim().toLowerCase();
+    const tokens = q ? q.split(/[,;\s]+/).filter(Boolean) : [];
+    const lastToken = tokens.length > 0 ? tokens[tokens.length - 1] : '';
+
+    return ALL_COMPUTOS_METRICOS_ITEMS.filter((item) => {
+      if (selectedChapterFilter !== 'Todos' && item.capituloCodigo !== selectedChapterFilter) {
+        return false;
+      }
+      if (!lastToken) return true;
+      return `${item.codigo} ${item.codigoTablaPdf ?? ''} ${item.descripcion}`
+        .toLowerCase()
+        .includes(lastToken);
+    });
+  }, [selectedChapterFilter, partidaInput]);
+
+  const syncPartidaEntries = useCallback(
+    (nextEntries: LibroObrasPartidaEntry[]) => {
+      setRecord((prev) => ({
+        ...prev,
+        partidaEntries: nextEntries,
+        selectedPartidas: nextEntries.map((e) => e.codigo),
+        updatedAt: new Date().toISOString(),
+      }));
+    },
+    []
+  );
+
+  const handleTogglePartidaItem = (item: (typeof ALL_COMPUTOS_METRICOS_ITEMS)[number]) => {
+    if (activePartidaCodeSet.has(item.codigo.toLowerCase())) {
+      syncPartidaEntries(
+        activePartidaEntries.filter((e) => e.codigo.toLowerCase() !== item.codigo.toLowerCase())
+      );
+      return;
+    }
+    syncPartidaEntries([
+      ...activePartidaEntries,
+      {
+        codigo: item.codigo,
+        descripcion: buildDetailedPartidaDescription(item),
+        unidad: item.unidad,
+      },
+    ]);
+  };
+
+  const handleAddPartidaCodes = (rawText?: string) => {
+    const source = (rawText ?? partidaInput).trim();
+    if (!source) return;
+    const customDesc = customPartidaDesc.trim();
+    const tokens = source
+      .split(/[,;]+|\s+(?=\d)/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const next = [...activePartidaEntries];
+    const addedLabels: string[] = [];
+
+    tokens.forEach((tok) => {
+      const exact = partidaMap.get(tok.toLowerCase());
+      const resolvedCode = exact ? exact.codigo : tok;
+      if (next.some((e) => e.codigo.toLowerCase() === resolvedCode.toLowerCase())) return;
+      next.push({
+        codigo: resolvedCode,
+        descripcion:
+          tokens.length === 1 && customDesc
+            ? customDesc
+            : exact
+              ? buildDetailedPartidaDescription(exact)
+              : customDesc || 'Actividad ejecutada según planificación',
+        unidad: exact?.unidad,
+      });
+      addedLabels.push(resolvedCode);
+    });
+
+    if (addedLabels.length > 0) {
+      syncPartidaEntries(next);
+      setPartidaInput('');
+      setCustomPartidaDesc('');
+      setFeedback({
+        type: 'success',
+        text: `Partida(s) agregada(s): ${addedLabels.join(', ')}. Pulsa "Rellenar campos automáticamente" para cargar su descripción detallada en Labor Diaria y solo los números en Resumen.`,
+      });
+    } else {
+      setFeedback({
+        type: 'error',
+        text: 'Esa partida ya está en la lista. Edita su descripción abajo o selecciona otra.',
+      });
+    }
+  };
+
+  const handleUpdatePartidaEntryDesc = (codigo: string, descripcion: string) => {
+    syncPartidaEntries(
+      activePartidaEntries.map((entry) =>
+        entry.codigo.toLowerCase() === codigo.toLowerCase() ? { ...entry, descripcion } : entry
+      )
+    );
+  };
+
+  const handleRemovePartidaEntry = (code: string) => {
+    syncPartidaEntries(
+      activePartidaEntries.filter((e) => e.codigo.toLowerCase() !== code.toLowerCase())
+    );
+  };
+
+  const handleAutoFillFromSelectedPartidas = () => {
+    const entriesToUse = activePartidaEntries.map((entry) => {
+      const match = partidaMap.get(entry.codigo.toLowerCase());
+      const rawDesc = entry.descripcion.trim();
+      const resolvedDesc =
+        rawDesc || (match ? buildDetailedPartidaDescription(match) : 'Actividad ejecutada según programación');
+      return {
+        codigo: match?.codigo ?? entry.codigo,
+        descripcion: resolvedDesc,
+        unidad: entry.unidad ?? match?.unidad,
+      };
+    });
+
+    const filled = buildLibroObrasAutoFillFromPartidas(entriesToUse);
+    const cleanResumen = mergeResumenPartidaText(
+      record.resumenPartida,
+      entriesToUse.map((e) => e.codigo)
+    );
+    const nextRecord: LibroObrasRecord = {
+      ...record,
+      descripcionLabor: filled.descripcionLabor,
+      observaciones: filled.observaciones,
+      horasTrabajadas: filled.horasTrabajadas,
+      personalInspeccion: filled.personalInspeccion,
+      movimientoPersonal: filled.movimientoPersonal,
+      maquinariaEquipo: filled.maquinariaEquipo,
+      resumenPartida: cleanResumen,
+      selectedPartidas: entriesToUse.map((e) => e.codigo),
+      partidaEntries: entriesToUse,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const stamped = persistRecordNow(nextRecord);
     setRecord(stamped);
     setFeedback({
       type: 'success',
-      text: `Folio ${stamped.folioNumero || 'S/N'} guardado en el Libro de Obras.`,
+      text:
+        entriesToUse.length > 0
+          ? `Página ${stamped.folioNumero || 'S/N'} actualizada y guardada (solo números en Resumen y descripción detallada en Labor Diaria).`
+          : `Página ${stamped.folioNumero || 'S/N'} rellenada con datos estándar y guardada automáticamente.`,
+    });
+  };
+
+  const handleSaveRecord = () => {
+    const stamped = persistRecordNow(record);
+    setRecord(stamped);
+    setFeedback({
+      type: 'success',
+      text: `Página ${stamped.folioNumero || 'S/N'} guardada en el Libro de Obras.`,
+    });
+  };
+
+  const handleGoToNextPage = () => {
+    // Save current page automatically, then open saved (N + 1) if it exists or create a new correlative page
+    const currentNum = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
+    const savedCurrent = persistRecordNow(record);
+    const nextListSnapshot = [
+      savedCurrent,
+      ...savedRecords.filter((item) => item.id !== savedCurrent.id),
+    ];
+
+    const targetPageNum =
+      Number.isFinite(currentNum) && currentNum > 0
+        ? currentNum + 1
+        : parseInt(nextSequentialFolio(nextListSnapshot, savedCurrent.folioNumero), 10);
+    const targetPageStr = String(targetPageNum);
+    saveLibroObrasFolioAnchor(targetPageStr);
+
+    const existingNext = nextListSnapshot.find(
+      (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === targetPageNum
+    );
+    if (existingNext) {
+      setRecord(existingNext);
+      setFeedback({
+        type: 'success',
+        text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${existingNext.folioNumero}.`,
+      });
+      return;
+    }
+
+    const fresh = createBlankLibroObrasRecord(targetPageStr, {
+      mostrarMarcasDeAgua: savedCurrent.mostrarMarcasDeAgua,
+      opacidadMarcaAgua: savedCurrent.opacidadMarcaAgua,
+    });
+    setRecord(fresh);
+    setFeedback({
+      type: 'success',
+      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada automáticamente. Siguiente Página ${targetPageStr} lista para continuar.`,
+    });
+  };
+
+  const handleGoToPrevPage = () => {
+    const currentNum = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
+    if (!Number.isFinite(currentNum) || currentNum <= 1) return;
+    const savedCurrent = persistRecordNow(record);
+    const listSnapshot = [
+      savedCurrent,
+      ...savedRecords.filter((item) => item.id !== savedCurrent.id),
+    ];
+    const lowerPages = listSnapshot
+      .map((item) => ({
+        item,
+        num: parseInt((item.folioNumero || '').replace(/\D/g, ''), 10),
+      }))
+      .filter((entry) => Number.isFinite(entry.num) && entry.num < currentNum)
+      .sort((a, b) => b.num - a.num);
+
+    if (lowerPages.length === 0) {
+      setFeedback({
+        type: 'error',
+        text: `No hay una página anterior guardada antes de la Página ${currentNum}.`,
+      });
+      return;
+    }
+    setRecord(lowerPages[0].item);
+    setFeedback({
+      type: 'success',
+      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${lowerPages[0].item.folioNumero}.`,
     });
   };
 
   const handleNewFolio = () => {
-    const folio = nextSequentialFolio(savedRecords);
-    const fresh = createBlankLibroObrasRecord(folio);
+    // Automatically save current page before advancing to the next correlative page
+    const prevPage = record.folioNumero;
+    const savedCurrent = persistRecordNow(record);
+    const nextListSnapshot = [
+      savedCurrent,
+      ...savedRecords.filter((item) => item.id !== savedCurrent.id),
+    ];
+    const pageStr = nextSequentialFolio(nextListSnapshot, savedCurrent.folioNumero);
+    saveLibroObrasFolioAnchor(pageStr);
+    const fresh = createBlankLibroObrasRecord(pageStr, {
+      mostrarMarcasDeAgua: savedCurrent.mostrarMarcasDeAgua,
+      opacidadMarcaAgua: savedCurrent.opacidadMarcaAgua,
+    });
     setRecord(fresh);
     setFeedback({
       type: 'success',
-      text: `Nuevo folio en blanco creado (Folio ${folio}).`,
+      text: `Página ${prevPage || 'S/N'} guardada automáticamente. Nueva Página ${pageStr} lista para continuar.`,
     });
   };
 
   const handleClearSheet = () => {
     setRecord((prev) => ({
-      ...createBlankLibroObrasRecord(prev.folioNumero),
+      ...createBlankLibroObrasRecord(prev.folioNumero, {
+        mostrarMarcasDeAgua: prev.mostrarMarcasDeAgua,
+        opacidadMarcaAgua: prev.opacidadMarcaAgua,
+      }),
       id: prev.id,
-      mostrarMarcasDeAgua: prev.mostrarMarcasDeAgua,
-      opacidadMarcaAgua: prev.opacidadMarcaAgua,
     }));
     setFeedback({
       type: 'success',
-      text: 'Hoja limpiada (formato en blanco conservando marcas de agua).',
+      text: 'Hoja limpiada (formato en blanco conservando página y marcas de agua).',
     });
   };
 
@@ -829,10 +1311,19 @@ export function LibroObrasModuleView() {
     saveLibroObrasRecords(nextList);
     setSavedRecords(nextList);
     if (record.id === id) {
-      setRecord(nextList[0] ?? createBlankLibroObrasRecord('32'));
+      const anchor = loadLibroObrasFolioAnchor();
+      setRecord(nextList[0] ?? createBlankLibroObrasRecord(anchor ? String(anchor) : '52'));
     }
-    setFeedback({ type: 'success', text: 'Folio eliminado del historial local.' });
+    setFeedback({ type: 'success', text: 'Página eliminada del historial local.' });
   };
+
+  const currentPageNum = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
+  const hasPrevSavedPage =
+    Number.isFinite(currentPageNum) &&
+    savedRecords.some((item) => {
+      const n = parseInt((item.folioNumero || '').replace(/\D/g, ''), 10);
+      return Number.isFinite(n) && n < currentPageNum;
+    });
 
   const handleDownloadPdf = async () => {
     setIsExportingPdf(true);
@@ -888,8 +1379,8 @@ export function LibroObrasModuleView() {
         sizeBytes: blob.size,
         chunkCount: 1,
         tankTag: record.tanqueRef || 'General',
-        otCode: `FOLIO-${record.folioNumero || 'SN'}`,
-        notes: `Libro de Obras — XVI. Control Diario de Obra (Folio ${record.folioNumero || 'S/N'})${record.fechaObra ? ` · Fecha ${record.fechaObra}` : ''}`,
+        otCode: `PAGINA-${record.folioNumero || 'SN'}`,
+        notes: `Libro de Obras — XVI. Control Diario de Obra (Página ${record.folioNumero || 'S/N'})${record.fechaObra ? ` · Fecha ${record.fechaObra}` : ''}`,
         sourceType: 'system_sync',
         uploadedByEmail: '',
         createdAtIso: nowIso,
@@ -915,6 +1406,247 @@ export function LibroObrasModuleView() {
     }
   };
 
+  const libroDocKey = useMemo(
+    () => `libro_obras_${(record.id || 'actual').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)}`,
+    [record.id]
+  );
+  const libroDocTitle = useMemo(
+    () => `Libro de Obras — Página ${record.folioNumero || 'S/N'}`,
+    [record.folioNumero]
+  );
+
+  const persistRecordNowRef = useRef(persistRecordNow);
+  useEffect(() => {
+    persistRecordNowRef.current = persistRecordNow;
+  }, [persistRecordNow]);
+
+  const applyIncomingRemoteSigs = useCallback(
+    (bySlot: Record<string, RemoteSignatureDocRecord>) => {
+      if (Object.keys(bySlot).length === 0) return;
+      setRecord((prev) => {
+        let next = prev;
+        let changed = false;
+        const mapSlot: Array<{ key: SignatureSlot; field: 'contratistaFirmaDataUrl' | 'inspectorFirmaDataUrl' | 'residenteFirmaDataUrl' }> = [
+          { key: 'contratista', field: 'contratistaFirmaDataUrl' },
+          { key: 'inspector', field: 'inspectorFirmaDataUrl' },
+          { key: 'residente', field: 'residenteFirmaDataUrl' },
+        ];
+        for (const { key, field } of mapSlot) {
+          const remote = bySlot[key];
+          if (!remote?.dataUrl) continue;
+          if (next[field] !== remote.dataUrl) {
+            next = { ...next, [field]: remote.dataUrl, updatedAt: new Date().toISOString() };
+            changed = true;
+          }
+        }
+        if (!changed) return prev;
+        return persistRecordNowRef.current(next);
+      });
+    },
+    []
+  );
+
+  const remoteSigs = useRemoteDocumentSignatures(libroDocKey, applyIncomingRemoteSigs);
+  const {
+    remoteBySlot: remoteSigBySlot,
+    cloudActive: sigCloudActive,
+    canWriteCloud: sigCanWriteCloud,
+    isLoading: sigLoading,
+    isSyncing: sigSyncing,
+    lastError: sigError,
+    saveSignatureToCloud,
+    removeSignatureFromCloud,
+    syncBatchToCloud,
+  } = remoteSigs;
+
+  const getSlotMeta = useCallback(
+    (slot: SignatureSlot) => {
+      if (slot === 'contratista') {
+        return {
+          key: 'contratista' as const,
+          field: 'contratistaFirmaDataUrl' as const,
+          label: 'Firma del Contratista C.I. Nº',
+          name: record.contratistaNombre.trim(),
+          role: record.contratistaCi.trim()
+            ? `C.I. ${record.contratistaCi.trim()}`
+            : 'Contratista',
+          org: 'Contratista Ejecutora',
+          dataUrl: record.contratistaFirmaDataUrl,
+        };
+      }
+      if (slot === 'inspector') {
+        return {
+          key: 'inspector' as const,
+          field: 'inspectorFirmaDataUrl' as const,
+          label: 'Firma del Profesional Inspector C.I.V. N°',
+          name: record.inspectorNombre.trim(),
+          role: record.inspectorCiv.trim()
+            ? `C.I.V. ${record.inspectorCiv.trim()}`
+            : 'Profesional Inspector',
+          org: 'PDVSA — Inspección de Obra',
+          dataUrl: record.inspectorFirmaDataUrl,
+        };
+      }
+      return {
+        key: 'residente' as const,
+        field: 'residenteFirmaDataUrl' as const,
+        label: 'Firma del Profesional Residente C.I.V. N°',
+        name: record.residenteNombre.trim(),
+        role: record.residenteCiv.trim()
+          ? `C.I.V. ${record.residenteCiv.trim()}`
+          : 'Profesional Residente',
+        org: 'Contratista — Ingeniería Residente',
+        dataUrl: record.residenteFirmaDataUrl,
+      };
+    },
+    [
+      record.contratistaNombre,
+      record.contratistaCi,
+      record.contratistaFirmaDataUrl,
+      record.inspectorNombre,
+      record.inspectorCiv,
+      record.inspectorFirmaDataUrl,
+      record.residenteNombre,
+      record.residenteCiv,
+      record.residenteFirmaDataUrl,
+    ]
+  );
+
+  const remoteSigCount = Object.keys(remoteSigBySlot).length;
+  const localPendingSigCount = useMemo(() => {
+    return (['contratista', 'inspector', 'residente'] as const).filter((slot) => {
+      const meta = getSlotMeta(slot);
+      return Boolean(meta.dataUrl && !remoteSigBySlot[slot]);
+    }).length;
+  }, [getSlotMeta, remoteSigBySlot]);
+
+  const openSignModal = useCallback(
+    (slot: SignatureSlot) => {
+      const meta = getSlotMeta(slot);
+      const remoteRec = remoteSigBySlot[slot];
+      const existing: DigitalSignatureRecord | undefined = meta.dataUrl
+        ? remoteRec
+          ? remoteDocToDigitalSignature(remoteRec)
+          : {
+              dataUrl: meta.dataUrl,
+              width: 480,
+              height: 160,
+              signedAt: record.updatedAt || new Date().toISOString(),
+              inkColor: '#0F172A',
+            }
+        : undefined;
+      setSigTarget({
+        kind: 'approval',
+        id: slot,
+        label: meta.label,
+        name: meta.name,
+        role: meta.role,
+        organization: meta.org,
+        contextTitle: `${libroDocTitle} · ${meta.label}`,
+        existing,
+        matchingCount: 0,
+      });
+    },
+    [getSlotMeta, remoteSigBySlot, record.updatedAt, libroDocTitle]
+  );
+
+  const openShareModal = useCallback(
+    (slot: SignatureSlot = 'inspector') => {
+      const meta = getSlotMeta(slot);
+      setShareTarget({
+        docKey: libroDocKey,
+        docTitle: libroDocTitle,
+        slotKey: slot,
+        slotKind: 'approval',
+        slotLabel: meta.label,
+        signerName: meta.name,
+        signerRole: meta.role,
+        signerOrg: meta.org,
+        tank: record.tanqueRef || 'General',
+      });
+    },
+    [getSlotMeta, libroDocKey, libroDocTitle, record.tanqueRef]
+  );
+
+  const applySavedSignature = useCallback(
+    (slot: SignatureSlot, sigRecord: DigitalSignatureRecord) => {
+      const meta = getSlotMeta(slot);
+      const nextRecord: LibroObrasRecord = {
+        ...record,
+        [meta.field]: sigRecord.dataUrl,
+        updatedAt: new Date().toISOString(),
+      };
+      const stamped = persistRecordNow(nextRecord);
+      setRecord(stamped);
+      void saveSignatureToCloud({
+        docTitle: libroDocTitle,
+        slotKey: slot,
+        slotKind: 'approval',
+        slotLabel: meta.label,
+        signerName: meta.name,
+        signerRole: meta.role,
+        signerOrg: meta.org,
+        record: sigRecord,
+      });
+      setFeedback({
+        type: 'success',
+        text: `Firma registrada en «${meta.label}».`,
+      });
+    },
+    [getSlotMeta, record, persistRecordNow, saveSignatureToCloud, libroDocTitle]
+  );
+
+  const handleClearSignatureSlot = useCallback(
+    (slot: SignatureSlot) => {
+      const meta = getSlotMeta(slot);
+      const nextRecord: LibroObrasRecord = {
+        ...record,
+        [meta.field]: null,
+        updatedAt: new Date().toISOString(),
+      };
+      const stamped = persistRecordNow(nextRecord);
+      setRecord(stamped);
+      void removeSignatureFromCloud(slot);
+      if (sigTarget?.id === slot) setSigTarget(null);
+      setFeedback({
+        type: 'success',
+        text: `Firma eliminada de «${meta.label}».`,
+      });
+    },
+    [getSlotMeta, record, persistRecordNow, removeSignatureFromCloud, sigTarget]
+  );
+
+  const handleUploadLocalPendingSigs = useCallback(async () => {
+    const batch = (['contratista', 'inspector', 'residente'] as const)
+      .map((slot) => getSlotMeta(slot))
+      .filter((meta) => Boolean(meta.dataUrl && !remoteSigBySlot[meta.key]))
+      .map((meta) => ({
+        docTitle: libroDocTitle,
+        slotKey: meta.key,
+        slotKind: 'approval' as const,
+        slotLabel: meta.label,
+        signerName: meta.name,
+        signerRole: meta.role,
+        signerOrg: meta.org,
+        record: {
+          dataUrl: meta.dataUrl!,
+          width: 480,
+          height: 160,
+          signedAt: record.updatedAt || new Date().toISOString(),
+          inkColor: '#0F172A',
+        },
+      }));
+    if (batch.length === 0) return;
+    const uploaded = await syncBatchToCloud(batch);
+    setFeedback({
+      type: uploaded > 0 ? 'success' : 'error',
+      text:
+        uploaded > 0
+          ? `${uploaded} firma(s) sincronizada(s) en la nube.`
+          : 'No se pudieron sincronizar las firmas locales.',
+    });
+  }, [getSlotMeta, remoteSigBySlot, libroDocTitle, record.updatedAt, syncBatchToCloud]);
+
   const handleSignatureUpload = async (
     slot: SignatureSlot,
     e: ChangeEvent<HTMLInputElement>
@@ -923,10 +1655,12 @@ export function LibroObrasModuleView() {
     e.target.value = '';
     if (!file) return;
     try {
-      const dataUrl = await readSignatureFileAsDataUrl(file);
-      if (slot === 'contratista') updateField('contratistaFirmaDataUrl', dataUrl);
-      if (slot === 'inspector') updateField('inspectorFirmaDataUrl', dataUrl);
-      if (slot === 'residente') updateField('residenteFirmaDataUrl', dataUrl);
+      const processed = await processSignatureImageFile(file, {
+        removeWhiteBackground: true,
+        whiteThreshold: 212,
+        inkColorLabel: '#0F172A',
+      });
+      applySavedSignature(slot, processed.record);
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -953,6 +1687,17 @@ export function LibroObrasModuleView() {
               </h1>
               <p className="text-[11px] text-slate-500">
                 Formato oficial Carta Horizontal con marcas de agua CIV y Fundación Juan José Aguerrevere
+                {lastAutoSavedAt && (
+                  <span className="ml-2 inline-flex items-center gap-1 font-semibold text-emerald-700">
+                    · Guardado automático {lastAutoSavedAt}
+                  </span>
+                )}
+                {isAuthorizedOnline && (
+                  <span className="ml-2 inline-flex items-center gap-1 font-semibold text-[#0F3D56]">
+                    <Cloud className="h-3 w-3" />
+                    {canWriteOnline ? 'Sincronizado en la nube' : 'Solo lectura en la nube'}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -961,11 +1706,21 @@ export function LibroObrasModuleView() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handleGoToNextPage}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#0F3D56] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0c3146]"
+            title="Guarda la página actual y pasa a la siguiente página correlativa"
+          >
+            <span>Siguiente página</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
             onClick={handleNewFolio}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <FolderPlus className="h-3.5 w-3.5" />
-            <span>Nuevo Folio</span>
+            <span>Nueva Página</span>
           </button>
 
           <button
@@ -1039,6 +1794,27 @@ export function LibroObrasModuleView() {
         </div>
       </header>
 
+      {/* CLOUD ACCESS BANNER (only when not signed in for cross-device sync) */}
+      {authReady && !isAuthorizedOnline && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs text-[#0F3D56]">
+          <div className="flex items-center gap-2">
+            <Cloud className="h-4 w-4 shrink-0" />
+            <span>
+              Inicia sesión con tu cuenta autorizada de Google para que las páginas guardadas y marcas de agua se vean en cualquier dispositivo.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={authBusy}
+            onClick={() => void signInWithGoogle()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#0F3D56] px-3 py-1 text-xs font-semibold text-white hover:bg-[#0c3146] disabled:opacity-60"
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            <span>Iniciar sesión con Google</span>
+          </button>
+        </div>
+      )}
+
       {/* FEEDBACK TOAST */}
       {feedback && (
         <div
@@ -1063,12 +1839,12 @@ export function LibroObrasModuleView() {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 print:block">
         {/* LEFT COLUMN: FORM EDITOR */}
         <div className="no-print flex flex-col gap-3.5 xl:col-span-5">
-          {/* Saved Folios Strip */}
+          {/* Saved Pages Strip */}
           {savedRecords.length > 0 && (
             <section className="rounded-lg border border-slate-200 bg-white p-3">
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
-                  Folios Guardados ({savedRecords.length})
+                  Páginas Guardadas ({savedRecords.length})
                 </h2>
               </div>
               <div className="flex max-h-[120px] flex-col gap-1.5 overflow-y-auto pr-1">
@@ -1088,7 +1864,7 @@ export function LibroObrasModuleView() {
                         onClick={() => setRecord(item)}
                         className="min-w-0 flex-1 truncate text-left"
                       >
-                        Folio {item.folioNumero || 'S/N'} ·{' '}
+                        Página {item.folioNumero || 'S/N'} ·{' '}
                         {item.fechaObra ? formatLibroDateBox(item.fechaObra).replace(/\s+/g, '') : 'Sin fecha'}{' '}
                         {item.tanqueRef && item.tanqueRef !== 'General' ? `· ${item.tanqueRef}` : ''}
                       </button>
@@ -1096,7 +1872,7 @@ export function LibroObrasModuleView() {
                         type="button"
                         onClick={() => handleDeleteSaved(item.id)}
                         className="ml-2 rounded p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-700"
-                        title="Eliminar folio"
+                        title="Eliminar página"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1111,7 +1887,7 @@ export function LibroObrasModuleView() {
           <section className="rounded-lg border border-slate-200 bg-white p-3.5">
             <div className="mb-2.5 flex items-center justify-between">
               <h2 className="text-xs font-bold uppercase tracking-wide text-slate-800">
-                1. Folio, Fechas y Marcas de Agua
+                1. Página, Fechas y Marcas de Agua
               </h2>
               <button
                 type="button"
@@ -1123,38 +1899,38 @@ export function LibroObrasModuleView() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Folio N°
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-1">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Página N°
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleRenumberCorrelativeFromCurrent}
+                    className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9.5px] font-bold text-[#0F3D56] hover:bg-sky-50"
+                    title="Fijar inicio y renumerar páginas correlativamente desde este número"
+                  >
+                    <ListOrdered className="h-3 w-3" />
+                    <span>Correlativo</span>
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={record.folioNumero}
-                  onChange={(e) => updateField('folioNumero', e.target.value)}
-                  placeholder="32"
+                  onChange={(e) => handleFolioChange(e.target.value)}
+                  placeholder="52"
                   className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-bold tabular-nums text-slate-900 focus:border-[#0F3D56] focus:outline-none"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Fecha (Superior)
+                  Fecha
                 </label>
                 <input
                   type="date"
                   value={record.fechaObra}
                   onChange={(e) => updateField('fechaObra', e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Fecha Firma (Inf.)
-                </label>
-                <input
-                  type="date"
-                  value={record.fechaFirma}
-                  onChange={(e) => updateField('fechaFirma', e.target.value)}
                   className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none"
                 />
               </div>
@@ -1285,6 +2061,8 @@ export function LibroObrasModuleView() {
                                     updateWatermarkSlot(key, {
                                       dataUrl: null,
                                       scale: 1,
+                                      scaleX: 1,
+                                      scaleY: 1,
                                       offsetX: 0,
                                       offsetY: 0,
                                       rotationDeg: 90,
@@ -1303,11 +2081,11 @@ export function LibroObrasModuleView() {
                           {slot.dataUrl && (
                             <div className="mt-2 grid grid-cols-1 gap-1.5 border-t border-slate-100 pt-1.5 text-[10px] text-slate-600">
                               <div className="flex items-center gap-2">
-                                <span className="w-12 shrink-0">Tamaño</span>
+                                <span className="w-14 shrink-0">Tamaño</span>
                                 <input
                                   type="range"
-                                  min={0.5}
-                                  max={1.6}
+                                  min={0.4}
+                                  max={1.8}
                                   step={0.02}
                                   value={slot.scale}
                                   onChange={(e) =>
@@ -1315,16 +2093,67 @@ export function LibroObrasModuleView() {
                                   }
                                   className="flex-1 accent-[#0F3D56]"
                                 />
-                                <span className="w-8 text-right font-mono tabular-nums">
+                                <span className="w-9 text-right font-mono tabular-nums">
                                   {Math.round(slot.scale * 100)}%
                                 </span>
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="w-12 shrink-0">Pos. X</span>
+                                <span className="w-14 shrink-0 font-semibold text-slate-700">
+                                  Ancho (X)
+                                </span>
                                 <input
                                   type="range"
-                                  min={-160}
-                                  max={160}
+                                  min={0.4}
+                                  max={2.2}
+                                  step={0.02}
+                                  value={slot.scaleX ?? 1}
+                                  onChange={(e) =>
+                                    updateWatermarkSlot(key, { scaleX: Number(e.target.value) })
+                                  }
+                                  className="flex-1 accent-sky-700"
+                                />
+                                <span className="w-9 text-right font-mono tabular-nums">
+                                  {Math.round((slot.scaleX ?? 1) * 100)}%
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="w-14 shrink-0 font-semibold text-slate-700">
+                                  Alto (Y)
+                                </span>
+                                <input
+                                  type="range"
+                                  min={0.4}
+                                  max={2.2}
+                                  step={0.02}
+                                  value={slot.scaleY ?? 1}
+                                  onChange={(e) =>
+                                    updateWatermarkSlot(key, { scaleY: Number(e.target.value) })
+                                  }
+                                  className="flex-1 accent-sky-700"
+                                />
+                                <span className="w-9 text-right font-mono tabular-nums">
+                                  {Math.round((slot.scaleY ?? 1) * 100)}%
+                                </span>
+                              </div>
+                              {((slot.scaleX ?? 1) !== 1 || (slot.scaleY ?? 1) !== 1) && (
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateWatermarkSlot(key, { scaleX: 1, scaleY: 1 })
+                                    }
+                                    className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-slate-600 hover:bg-slate-100"
+                                  >
+                                    Restablecer 100% X/Y
+                                  </button>
+                                </div>
+                              )}
+                              <div className="flex items-center gap-2">
+                                <span className="w-14 shrink-0">Pos. X</span>
+                                <input
+                                  type="range"
+                                  min={-220}
+                                  max={220}
                                   step={2}
                                   value={slot.offsetX}
                                   onChange={(e) =>
@@ -1332,16 +2161,16 @@ export function LibroObrasModuleView() {
                                   }
                                   className="flex-1 accent-[#0F3D56]"
                                 />
-                                <span className="w-8 text-right font-mono tabular-nums">
+                                <span className="w-9 text-right font-mono tabular-nums">
                                   {slot.offsetX}
                                 </span>
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="w-12 shrink-0">Pos. Y</span>
+                                <span className="w-14 shrink-0">Pos. Y</span>
                                 <input
                                   type="range"
-                                  min={-160}
-                                  max={160}
+                                  min={-220}
+                                  max={220}
                                   step={2}
                                   value={slot.offsetY}
                                   onChange={(e) =>
@@ -1349,7 +2178,7 @@ export function LibroObrasModuleView() {
                                   }
                                   className="flex-1 accent-[#0F3D56]"
                                 />
-                                <span className="w-8 text-right font-mono tabular-nums">
+                                <span className="w-9 text-right font-mono tabular-nums">
                                   {slot.offsetY}
                                 </span>
                               </div>
@@ -1406,6 +2235,38 @@ export function LibroObrasModuleView() {
                         />
                         <span>Quitar fondo blanco al subir</span>
                       </label>
+                    </div>
+                  </div>
+
+                  {/* Permanent Default Lock Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-2">
+                    <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-600">
+                      <Lock className={`h-3 w-3 shrink-0 ${permanentWmPrefs ? 'text-emerald-700' : 'text-slate-400'}`} />
+                      <span>
+                        {permanentWmPrefs
+                          ? `Predeterminado permanente activo (${Math.round(permanentWmPrefs.opacidadMarcaAgua * 100)}% intens.)`
+                          : 'Guarda estos ajustes para usarlos siempre en páginas nuevas.'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleSavePermanentWatermarkDefaults}
+                        className="inline-flex items-center gap-1 rounded bg-[#0F3D56] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#0c3146]"
+                      >
+                        <Save className="h-3 w-3" />
+                        <span>Fijar predeterminado</span>
+                      </button>
+                      {permanentWmPrefs && (
+                        <button
+                          type="button"
+                          onClick={handleRestorePermanentWatermarkDefaults}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Restaurar</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1515,19 +2376,22 @@ export function LibroObrasModuleView() {
                   <label className="mb-1 block text-[11px] font-semibold text-slate-700">
                     Estado del Tiempo
                   </label>
-                  <input
-                    type="text"
-                    list="libro-obras-weather-list"
+                  <select
                     value={record.estadoTiempo}
                     onChange={(e) => updateField('estadoTiempo', e.target.value)}
-                    placeholder="Ej. Soleado"
-                    className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none"
-                  />
-                  <datalist id="libro-obras-weather-list">
-                    {WEATHER_SUGGESTIONS.map((w) => (
-                      <option key={w} value={w} />
+                    className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none"
+                  >
+                    <option value="">Seleccionar...</option>
+                    {WEATHER_OPTIONS.map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
                     ))}
-                  </datalist>
+                    {record.estadoTiempo &&
+                      !(WEATHER_OPTIONS as readonly string[]).includes(record.estadoTiempo) && (
+                        <option value={record.estadoTiempo}>{record.estadoTiempo}</option>
+                      )}
+                  </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-700">
@@ -1572,17 +2436,178 @@ export function LibroObrasModuleView() {
             </div>
           </section>
 
-          {/* 5. Resumen de Actividades por Partida */}
+          {/* 5. Resumen de Actividades por Partida + Auto-relleno inteligente */}
           <section className="rounded-lg border border-slate-200 bg-white p-3.5">
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-800">
-              5. Resumen de Actividades por Partida
-            </label>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                5. Resumen de Actividades por Partida
+              </label>
+              <button
+                type="button"
+                onClick={handleAutoFillFromSelectedPartidas}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#0F3D56] px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#0c3146]"
+                title="Rellena automáticamente Descripción, Observaciones, Horas, Inspección, Personal y Maquinaria con las partidas seleccionadas"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Rellenar campos automáticamente</span>
+              </button>
+            </div>
+
+            {/* Partida Chapter Selector, Code + Brief Description Adder */}
+            <div className="mb-2.5 flex flex-col gap-2 rounded-md border border-slate-200 bg-slate-50 p-2.5">
+              {/* Chapter selector matching the official 6.1–6.20 contract structure */}
+              <div>
+                <label className="mb-1 block text-[10.5px] font-bold text-slate-700">
+                  Seleccionar capítulo del contrato (6.1–6.20)
+                </label>
+                <select
+                  value={selectedChapterFilter}
+                  onChange={(e) => setSelectedChapterFilter(e.target.value)}
+                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-900 focus:border-[#0F3D56] focus:outline-none"
+                >
+                  <option value="Todos">Todos los capítulos (6.1–6.20)</option>
+                  {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+                    <option key={ch.codigo} value={ch.codigo}>
+                      {ch.codigo} — {ch.titulo}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Manual code(s) + optional brief description */}
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-12">
+                <input
+                  type="text"
+                  value={partidaInput}
+                  onChange={(e) => setPartidaInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddPartidaCodes();
+                    }
+                  }}
+                  placeholder="N° partida(s) ej. 6.2.7, 6.10.4..."
+                  className="min-w-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none sm:col-span-5"
+                />
+                <input
+                  type="text"
+                  value={customPartidaDesc}
+                  onChange={(e) => setCustomPartidaDesc(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddPartidaCodes();
+                    }
+                  }}
+                  placeholder="Breve descripción (opcional)"
+                  className="min-w-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none sm:col-span-5"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddPartidaCodes()}
+                  className="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-[#0F3D56]/30 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-[#0F3D56] hover:bg-sky-100 sm:col-span-2"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Agregar</span>
+                </button>
+              </div>
+
+              {/* Filtered chapter / search partidas list (radio-style tap to add/remove) */}
+              {(selectedChapterFilter !== 'Todos' || partidaInput.trim().length > 0) && (
+                <div className="max-h-44 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100">
+                  {chapterFilteredPartidas.length > 0 ? (
+                    chapterFilteredPartidas.slice(0, 30).map((item) => {
+                      const isAdded = activePartidaCodeSet.has(item.codigo.toLowerCase());
+                      return (
+                        <button
+                          key={item.codigo}
+                          type="button"
+                          onClick={() => handleTogglePartidaItem(item)}
+                          className={`flex w-full items-start justify-between gap-2 px-2.5 py-2 text-left text-[11px] transition-colors ${
+                            isAdded ? 'bg-sky-50/90' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-start gap-2">
+                            <span
+                              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                                isAdded
+                                  ? 'border-[#0F3D56] bg-[#0F3D56] text-white'
+                                  : 'border-slate-400 bg-white'
+                              }`}
+                            >
+                              {isAdded && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                            </span>
+                            <div className="min-w-0">
+                              <span className="font-mono font-bold text-[#0F3D56]">
+                                {item.codigo}
+                              </span>
+                              <span className="ml-1.5 text-slate-700">
+                                {normalizeFullPartidaDescription(item.descripcion)}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-600">
+                            {item.unidad}
+                          </span>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="px-3 py-2 text-[11px] text-slate-500">
+                      No hay partidas que coincidan. Pulsa <strong>Agregar</strong> para insertarla manualmente con tu descripción.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Selected Partidas List with editable FULL descriptions (shown in Labor Diaria) */}
+              {activePartidaEntries.length > 0 && (
+                <div className="flex flex-col gap-1.5 border-t border-slate-200 pt-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                    Partidas insertadas ({activePartidaEntries.length}) — descripción completa para Labor Diaria:
+                  </div>
+                  {activePartidaEntries.map((entry) => (
+                    <div
+                      key={entry.codigo}
+                      className="flex flex-col gap-1 rounded-md border border-sky-200 bg-white p-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="shrink-0 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[#0F3D56]">
+                          Partida {entry.codigo}
+                          {entry.unidad ? ` · ${entry.unidad}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePartidaEntry(entry.codigo)}
+                          className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                          aria-label={`Quitar partida ${entry.codigo}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={entry.descripcion}
+                        onChange={(e) => handleUpdatePartidaEntryDesc(entry.codigo, e.target.value)}
+                        placeholder="Descripción completa de en qué consiste la partida..."
+                        className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] leading-snug text-slate-800 focus:border-[#0F3D56] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className="text-[10px] leading-snug text-slate-500">
+                Al pulsar <strong>Rellenar campos automáticamente</strong>: en <strong>Resumen de Actividades por Partida</strong> se coloca únicamente <em>Partida / Partidas</em> y su número (sin abreviar), en <strong>Descripción de la Labor Diaria</strong> se coloca la charla SIHO y la descripción completa de cada partida, y la página se <strong>guarda automáticamente</strong>.
+              </p>
+            </div>
+
             <textarea
               rows={3}
               value={record.resumenPartida}
               onChange={(e) => updateField('resumenPartida', e.target.value)}
-              placeholder="Códigos de partida, cantidades ejecutadas o avance..."
-              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none"
+              placeholder="Ej. Partidas 6.2.7, 6.10.4"
+              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs leading-relaxed text-slate-900 focus:border-[#0F3D56] focus:outline-none"
             />
           </section>
 
@@ -1591,189 +2616,199 @@ export function LibroObrasModuleView() {
             <h2 className="mb-2.5 text-xs font-bold uppercase tracking-wide text-slate-800">
               6. Firmas y Cédula / C.I.V.
             </h2>
+
+            <div className="mb-3">
+              <RemoteSignaturesBar
+                cloudActive={sigCloudActive}
+                canWriteCloud={sigCanWriteCloud}
+                isLoading={sigLoading}
+                isSyncing={sigSyncing}
+                lastError={sigError}
+                remoteCount={remoteSigCount}
+                localPendingCount={localPendingSigCount}
+                onShareDocument={() => openShareModal('inspector')}
+                onUploadLocalPending={() => void handleUploadLocalPendingSigs()}
+                compact
+              />
+            </div>
+
             <div className="flex flex-col gap-3">
-              {/* Contratista */}
-              <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-800">
-                    Firma del Contratista C.I. Nº
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSignatureModalSlot('contratista')}
-                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
-                    >
-                      <PenLine className="h-3 w-3" />
-                      <span>Firmar</span>
-                    </button>
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100">
-                      <Upload className="h-3 w-3" />
-                      <span>Subir</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => handleSignatureUpload('contratista', e)}
-                      />
-                    </label>
-                    {record.contratistaFirmaDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() => updateField('contratistaFirmaDataUrl', null)}
-                        className="rounded p-0.5 text-rose-600 hover:bg-rose-100"
-                        title="Quitar firma"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={record.contratistaNombre}
-                    onChange={(e) => updateField('contratistaNombre', e.target.value)}
-                    placeholder="Nombre del contratista"
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={record.contratistaCi}
-                    onChange={(e) => updateField('contratistaCi', e.target.value)}
-                    placeholder="C.I. Nº"
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs tabular-nums"
-                  />
-                </div>
-              </div>
+              {(
+                [
+                  {
+                    slot: 'contratista' as const,
+                    title: 'Firma del Contratista C.I. Nº',
+                    nameKey: 'contratistaNombre' as const,
+                    idKey: 'contratistaCi' as const,
+                    nameVal: record.contratistaNombre,
+                    idVal: record.contratistaCi,
+                    namePlaceholder: 'Nombre del contratista',
+                    idPlaceholder: 'C.I. Nº',
+                    dataUrl: record.contratistaFirmaDataUrl,
+                  },
+                  {
+                    slot: 'inspector' as const,
+                    title: 'Firma del Profesional Inspector C.I.V. N°',
+                    nameKey: 'inspectorNombre' as const,
+                    idKey: 'inspectorCiv' as const,
+                    nameVal: record.inspectorNombre,
+                    idVal: record.inspectorCiv,
+                    namePlaceholder: 'Nombre del inspector',
+                    idPlaceholder: 'C.I.V. N°',
+                    dataUrl: record.inspectorFirmaDataUrl,
+                  },
+                  {
+                    slot: 'residente' as const,
+                    title: 'Firma del Profesional Residente C.I.V. N°',
+                    nameKey: 'residenteNombre' as const,
+                    idKey: 'residenteCiv' as const,
+                    nameVal: record.residenteNombre,
+                    idVal: record.residenteCiv,
+                    namePlaceholder: 'Nombre del residente',
+                    idPlaceholder: 'C.I.V. N°',
+                    dataUrl: record.residenteFirmaDataUrl,
+                  },
+                ] as const
+              ).map(({ slot, title, nameKey, idKey, nameVal, idVal, namePlaceholder, idPlaceholder, dataUrl }) => {
+                const isCloudSynced = Boolean(remoteSigBySlot[slot]);
+                return (
+                  <div
+                    key={slot}
+                    className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5"
+                  >
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-[11px] font-bold text-slate-800">
+                          {title}
+                        </span>
+                        {isCloudSynced && (
+                          <span
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800"
+                            title="Firma sincronizada en la nube"
+                          >
+                            <CheckCircle2 className="h-2.5 w-2.5" />
+                            <span>Nube</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openSignModal(slot)}
+                          className="inline-flex items-center gap-1 rounded border border-[#0F3D56]/30 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#0F3D56] hover:bg-sky-50"
+                          title="Firmar digitalmente (trazo, color, imagen o limpieza de fondo)"
+                        >
+                          <PenLine className="h-3 w-3" />
+                          <span>{dataUrl ? 'Refirmar' : 'Firmar'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openShareModal(slot)}
+                          className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                          title="Enviar enlace / QR para firmar desde otro teléfono sin iniciar sesión"
+                        >
+                          <QrCode className="h-3 w-3" />
+                          <span>QR</span>
+                        </button>
+                        <label
+                          className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
+                          title="Subir foto de firma (remueve fondo blanco automáticamente)"
+                        >
+                          <Upload className="h-3 w-3" />
+                          <span>Subir</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => void handleSignatureUpload(slot, e)}
+                          />
+                        </label>
+                        {dataUrl && (
+                          <button
+                            type="button"
+                            onClick={() => handleClearSignatureSlot(slot)}
+                            className="rounded p-0.5 text-rose-600 hover:bg-rose-100"
+                            title="Quitar firma"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-              {/* Inspector */}
-              <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-800">
-                    Firma del Profesional Inspector C.I.V. N°
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSignatureModalSlot('inspector')}
-                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
-                    >
-                      <PenLine className="h-3 w-3" />
-                      <span>Firmar</span>
-                    </button>
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100">
-                      <Upload className="h-3 w-3" />
-                      <span>Subir</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => handleSignatureUpload('inspector', e)}
-                      />
-                    </label>
-                    {record.inspectorFirmaDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() => updateField('inspectorFirmaDataUrl', null)}
-                        className="rounded p-0.5 text-rose-600 hover:bg-rose-100"
-                        title="Quitar firma"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
+                    {dataUrl && (
+                      <div className="mb-2 flex items-center justify-center rounded border border-slate-200 bg-white px-2 py-1">
+                        <img
+                          src={dataUrl}
+                          alt={title}
+                          className="max-h-10 w-auto object-contain"
+                        />
+                      </div>
                     )}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={record.inspectorNombre}
-                    onChange={(e) => updateField('inspectorNombre', e.target.value)}
-                    placeholder="Nombre del inspector"
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={record.inspectorCiv}
-                    onChange={(e) => updateField('inspectorCiv', e.target.value)}
-                    placeholder="C.I.V. N°"
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs tabular-nums"
-                  />
-                </div>
-              </div>
 
-              {/* Residente */}
-              <div className="rounded-md border border-slate-200 bg-slate-50/70 p-2.5">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-800">
-                    Firma del Profesional Residente C.I.V. N°
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSignatureModalSlot('residente')}
-                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100"
-                    >
-                      <PenLine className="h-3 w-3" />
-                      <span>Firmar</span>
-                    </button>
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100">
-                      <Upload className="h-3 w-3" />
-                      <span>Subir</span>
+                    <div className="grid grid-cols-2 gap-2">
                       <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => handleSignatureUpload('residente', e)}
+                        type="text"
+                        value={nameVal}
+                        onChange={(e) => updateField(nameKey, e.target.value)}
+                        placeholder={namePlaceholder}
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                       />
-                    </label>
-                    {record.residenteFirmaDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() => updateField('residenteFirmaDataUrl', null)}
-                        className="rounded p-0.5 text-rose-600 hover:bg-rose-100"
-                        title="Quitar firma"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
+                      <input
+                        type="text"
+                        value={idVal}
+                        onChange={(e) => updateField(idKey, e.target.value)}
+                        placeholder={idPlaceholder}
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs tabular-nums"
+                      />
+                    </div>
                   </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={record.residenteNombre}
-                    onChange={(e) => updateField('residenteNombre', e.target.value)}
-                    placeholder="Nombre del residente"
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={record.residenteCiv}
-                    onChange={(e) => updateField('residenteCiv', e.target.value)}
-                    placeholder="C.I.V. N°"
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs tabular-nums"
-                  />
-                </div>
-              </div>
+                );
+              })}
             </div>
           </section>
         </div>
 
         {/* RIGHT COLUMN: LIVE EXACT PREVIEW */}
         <div className="xl:sticky xl:top-3 xl:col-span-7 xl:self-start print:static print:w-full">
-          <div className="no-print mb-2 flex items-center justify-between text-xs text-slate-600">
+          <div className="no-print mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
             <span className="font-bold text-slate-800">
-              Vista Previa Exacta (1 Página · Carta Horizontal)
+              Vista Previa Exacta (Página {record.folioNumero || 'S/N'} · Carta Horizontal)
             </span>
-            <button
-              type="button"
-              onClick={() => setFullScreenOpen(true)}
-              className="inline-flex items-center gap-1 font-semibold text-[#0F3D56] hover:underline"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              <span>Ver en pantalla completa</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center overflow-hidden rounded-md border border-slate-300 bg-white">
+                <button
+                  type="button"
+                  disabled={!hasPrevSavedPage}
+                  onClick={handleGoToPrevPage}
+                  className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  title="Ir a la página anterior guardada"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Anterior</span>
+                </button>
+                <span className="border-x border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold tabular-nums text-[#0F3D56]">
+                  Pág. {record.folioNumero || 'S/N'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleGoToNextPage}
+                  className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-[#0F3D56] hover:bg-sky-50"
+                  title="Guardar y pasar a la siguiente página correlativa"
+                >
+                  <span>Siguiente</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFullScreenOpen(true)}
+                className="inline-flex items-center gap-1 font-semibold text-[#0F3D56] hover:underline"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>Ver en pantalla completa</span>
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-lg border border-slate-300 bg-slate-200/80 p-3 sm:p-4 print:overflow-visible print:border-0 print:bg-white print:p-0">
@@ -1782,6 +2817,7 @@ export function LibroObrasModuleView() {
               watermarkUrl={watermarkUrl}
               watermarksConfig={watermarksConfig}
               compactScale
+              onFolioChange={handleFolioChange}
             />
           </div>
         </div>
@@ -1793,7 +2829,7 @@ export function LibroObrasModuleView() {
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-700 bg-slate-950 px-4 py-2.5">
             <div className="min-w-0">
               <div className="truncate text-sm font-bold">
-                XVI. CONTROL DIARIO DE OBRA — Folio {record.folioNumero || 'S/N'}
+                XVI. CONTROL DIARIO DE OBRA — Página {record.folioNumero || 'S/N'}
               </div>
               <div className="text-[11px] text-slate-400">
                 Vista completa Carta Horizontal · Marcas de agua{' '}
@@ -1801,6 +2837,28 @@ export function LibroObrasModuleView() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center overflow-hidden rounded-lg border border-slate-600 bg-slate-800">
+                <button
+                  type="button"
+                  disabled={!hasPrevSavedPage}
+                  onClick={handleGoToPrevPage}
+                  className="inline-flex items-center gap-0.5 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Anterior</span>
+                </button>
+                <span className="border-x border-slate-600 px-2.5 py-1.5 text-xs font-bold tabular-nums text-sky-300">
+                  Pág. {record.folioNumero || 'S/N'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleGoToNextPage}
+                  className="inline-flex items-center gap-0.5 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+                >
+                  <span>Siguiente</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
               <button
                 type="button"
                 disabled={isExportingPdf}
@@ -1835,34 +2893,32 @@ export function LibroObrasModuleView() {
               record={record}
               watermarkUrl={watermarkUrl}
               watermarksConfig={watermarksConfig}
+              onFolioChange={handleFolioChange}
             />
           </div>
         </div>
       )}
 
-      {/* SIGNATURE PAD MODAL */}
-      {signatureModalSlot && (
-        <SignaturePadModal
-          title={
-            signatureModalSlot === 'contratista'
-              ? 'Firma del Contratista C.I. Nº'
-              : signatureModalSlot === 'inspector'
-                ? 'Firma del Profesional Inspector C.I.V. N°'
-                : 'Firma del Profesional Residente C.I.V. N°'
-          }
-          onClose={() => setSignatureModalSlot(null)}
-          onSave={(dataUrl) => {
-            if (signatureModalSlot === 'contratista') {
-              updateField('contratistaFirmaDataUrl', dataUrl);
-            } else if (signatureModalSlot === 'inspector') {
-              updateField('inspectorFirmaDataUrl', dataUrl);
-            } else {
-              updateField('residenteFirmaDataUrl', dataUrl);
-            }
-            setSignatureModalSlot(null);
-          }}
-        />
-      )}
+      {/* SHARED DIGITAL SIGNATURE PAD MODAL (color, grosor, subir/limpiar fondo, sincronización) */}
+      <SignaturePadModal
+        target={sigTarget}
+        onClose={() => setSigTarget(null)}
+        onSave={(sigRecord) => {
+          if (!sigTarget) return;
+          applySavedSignature(sigTarget.id as SignatureSlot, sigRecord);
+          setSigTarget(null);
+        }}
+        onClear={() => {
+          if (!sigTarget) return;
+          handleClearSignatureSlot(sigTarget.id as SignatureSlot);
+        }}
+      />
+
+      {/* SHARED REMOTE QR / MOBILE SIGNATURE MODAL */}
+      <RemoteSignShareModal
+        target={shareTarget}
+        onClose={() => setShareTarget(null)}
+      />
     </div>
   );
 }

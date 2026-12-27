@@ -27,6 +27,7 @@ import {
   formatLibroDateBox,
   imageDataUrlToPngBytes,
   rasterizeLibroObrasWatermarkToPng,
+  wrapTextLinesByWidth,
 } from './libroObrasData';
 
 const HEADER_FILL_HEX = 'EAECEF';
@@ -101,16 +102,16 @@ export async function buildLibroObrasPdfBlob(
   const col3X = col2X + col2W;
   const col3MidX = col3X + col3HalfW;
 
-  // Vertical layout inside the main table
+  // Vertical layout inside the main table (reclaims bottom margin after removing lower Fecha box)
   const headerH = 11.2;
-  const rowH = 7.45; // 16 rows = 119.2mm
-  const bodyEndY = tableY + headerH + LIBRO_OBRAS_TOTAL_BODY_ROWS * rowH; // ~147.2mm
+  const rowH = 7.75; // 16 rows = 124.0mm
+  const bodyEndY = tableY + headerH + LIBRO_OBRAS_TOTAL_BODY_ROWS * rowH; // ~152.0mm
   const resumenHeaderH = 6.2;
-  const resumenBodyH = 15.8;
-  const resumenEndY = resumenHeaderH + resumenBodyH; // 22.0mm
-  const sigTopY = bodyEndY + resumenEndY; // ~169.2mm
-  const sigTotalH = 29.0; // Total table bottom ≈ 198.2mm (leaving ~17.7mm for bottom Fecha box)
-  const tableH = sigTopY + sigTotalH - tableY; // ~181.4mm
+  const resumenBodyH = 20.4;
+  const resumenEndY = resumenHeaderH + resumenBodyH; // 26.6mm
+  const sigTopY = bodyEndY + resumenEndY; // ~178.6mm
+  const sigTotalH = 28.0; // Total table bottom ≈ 206.6mm on 215.9mm Letter Landscape
+  const tableH = sigTopY + sigTotalH - tableY; // ~189.8mm
   const tableBottomY = tableY + tableH;
 
   // White paper base
@@ -367,15 +368,43 @@ export async function buildLibroObrasPdfBlob(
   };
 
   // Col 1
-  drawRuledLines(record.movimientoPersonal, col1X, 0, col1W, 4, 8.7);
-  drawRuledLines(record.personalInspeccion, col1X, 5, col1W, 4, 8.7);
-  drawRuledLines(record.maquinariaEquipo, col1X, 11, col1W, 5, 8.6);
+  drawRuledLines(record.movimientoPersonal, col1X, 0, col1W, 4, 8.3);
+  drawRuledLines(record.personalInspeccion, col1X, 5, col1W, 4, 8.4);
+  drawRuledLines(record.maquinariaEquipo, col1X, 11, col1W, 5, 8.2);
 
-  // Col 2
-  drawRuledLines(record.descripcionLabor, col2X, 0, col2W, 16, 8.9);
+  // Col 2 (Descripción de la Labor Diaria — never truncate/abbreviate full text)
+  {
+    const col2TopY = tableY + headerH;
+    const col2AvailH = LIBRO_OBRAS_TOTAL_BODY_ROWS * rowH;
+    const baseMaxW = col2W - 3.6;
+    let laborFont = 8.6;
+    doc.setFontSize(laborFont);
+    let laborWrapped = wrapTextForPdf(doc, record.descripcionLabor, baseMaxW, 999);
+    if (laborWrapped.length > LIBRO_OBRAS_TOTAL_BODY_ROWS) {
+      // Dynamically step down font size so 100% of the complete text fits cleanly inside Col 2
+      const candidates = [8.0, 7.4, 6.9, 6.4, 5.9, 5.4, 5.0];
+      for (const fs of candidates) {
+        doc.setFontSize(fs);
+        const testLines = wrapTextForPdf(doc, record.descripcionLabor, baseMaxW, 999);
+        const neededH = testLines.length * (fs * 0.42 + 0.55);
+        laborFont = fs;
+        laborWrapped = testLines;
+        if (neededH <= col2AvailH - 2.0) break;
+      }
+      const lineStepMm = Math.min(rowH, (col2AvailH - 2.4) / Math.max(1, laborWrapped.length));
+      doc.setFontSize(laborFont);
+      laborWrapped.forEach((line, idx) => {
+        if (!line) return;
+        const baselineY = col2TopY + 1.4 + laborFont * 0.35 + idx * lineStepMm;
+        doc.text(line, col2X + 1.9, baselineY);
+      });
+    } else {
+      drawRuledLines(record.descripcionLabor, col2X, 0, col2W, LIBRO_OBRAS_TOTAL_BODY_ROWS, laborFont);
+    }
+  }
 
   // Col 3 top (Observaciones)
-  drawRuledLines(record.observaciones, col3X, 0, col3W, 9, 8.9);
+  drawRuledLines(record.observaciones, col3X, 0, col3W, 9, 8.6);
 
   // Col 3 Estado del Tiempo / Horas Trabajadas (centered nicely)
   doc.setFontSize(9.2);
@@ -400,17 +429,20 @@ export async function buildLibroObrasPdfBlob(
   drawRuledLines(record.controlCalidad, col3X, 12, col3HalfW, 4, 8.4);
   drawRuledLines(record.revisadoPor, col3MidX, 12, col3HalfW, 4, 8.4);
 
-  // Resumen de Actividades por Partida body
+  // Resumen de Actividades por Partida body (fits up to 6 wrapped lines cleanly)
   if (record.resumenPartida.trim()) {
-    doc.setFontSize(8.8);
+    const rawCount = record.resumenPartida.split(/\r?\n/).filter((l) => l.trim()).length;
+    const summaryFontSize = rawCount > 4 ? 7.8 : 8.4;
+    const summaryStepMm = rawCount > 4 ? 3.1 : 3.55;
+    doc.setFontSize(summaryFontSize);
     const summaryLines = wrapTextForPdf(
       doc,
       record.resumenPartida,
       col1W + col2W - 5,
-      4
+      6
     );
     summaryLines.forEach((line, idx) => {
-      doc.text(line, col1X + 2.5, bodyEndY + resumenHeaderH + 4.3 + idx * 3.7);
+      doc.text(line, col1X + 2.5, bodyEndY + resumenHeaderH + 3.8 + idx * summaryStepMm);
     });
   }
 
@@ -496,31 +528,6 @@ export async function buildLibroObrasPdfBlob(
     doc.text(residenteMeta, col3X + col3W / 2, tableBottomY - 1.4, {
       align: 'center',
       maxWidth: col3W - 4,
-    });
-  }
-
-  // ------------------------------------------------------------------
-  // 7. FOOTER ROW (Bottom-Right Fecha Box)
-  // ------------------------------------------------------------------
-  const bottomBoxY = tableBottomY + 3.2;
-  const bottomBoxW = 46;
-  const bottomBoxH = 7.2;
-  const bottomBoxX = tableX + tableW - bottomBoxW;
-
-  doc.setFont('times', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(17, 24, 39);
-  doc.text('Fecha:', bottomBoxX - 3, bottomBoxY + 5.0, { align: 'right' });
-
-  doc.setDrawColor(...PDF_BORDER_DARK_RGB);
-  doc.setLineWidth(0.6);
-  doc.rect(bottomBoxX, bottomBoxY, bottomBoxW, bottomBoxH, 'S');
-  const bottomDateStr = formatLibroDateBox(record.fechaFirma);
-  if (bottomDateStr) {
-    doc.setFont('times', 'normal');
-    doc.setFontSize(10.5);
-    doc.text(bottomDateStr, bottomBoxX + bottomBoxW / 2, bottomBoxY + 5.0, {
-      align: 'center',
     });
   }
 
@@ -760,14 +767,18 @@ export async function buildLibroObrasDocxBlob(
     ],
   });
 
-  // Prepare line arrays for each body section
-  const persLines = (record.movimientoPersonal || '').replace(/\r\n/g, '\n').split('\n');
-  const inspLines = (record.personalInspeccion || '').replace(/\r\n/g, '\n').split('\n');
-  const maqLines = (record.maquinariaEquipo || '').replace(/\r\n/g, '\n').split('\n');
-  const laborLines = (record.descripcionLabor || '').replace(/\r\n/g, '\n').split('\n');
-  const obsLines = (record.observaciones || '').replace(/\r\n/g, '\n').split('\n');
-  const ccLines = (record.controlCalidad || '').replace(/\r\n/g, '\n').split('\n');
-  const revLines = (record.revisadoPor || '').replace(/\r\n/g, '\n').split('\n');
+  // Prepare line arrays for each body section (word-wrapped cleanly with NO abbreviation)
+  const persLines = wrapTextLinesByWidth(record.movimientoPersonal, 36);
+  const inspLines = wrapTextLinesByWidth(record.personalInspeccion, 36);
+  const maqLines = wrapTextLinesByWidth(record.maquinariaEquipo, 36);
+  const laborWrapStandard = wrapTextLinesByWidth(record.descripcionLabor, 50);
+  const laborOverflow = laborWrapStandard.length > LIBRO_OBRAS_TOTAL_BODY_ROWS;
+  const laborLines = laborOverflow
+    ? wrapTextLinesByWidth(record.descripcionLabor, 62)
+    : laborWrapStandard;
+  const obsLines = wrapTextLinesByWidth(record.observaciones, 46);
+  const ccLines = wrapTextLinesByWidth(record.controlCalidad, 21);
+  const revLines = wrapTextLinesByWidth(record.revisadoPor, 21);
 
   const bodyRowHeightTwips = 400; // ~7.05mm each
   const rows: TableRow[] = [];
@@ -903,21 +914,45 @@ export async function buildLibroObrasDocxBlob(
       );
     }
 
-    // COL 2
-    rowCells.push(
-      new TableCell({
-        width: { size: w2, type: WidthType.DXA },
-        verticalAlign: VerticalAlign.CENTER,
-        margins: { left: 90, right: 60, top: 10, bottom: 10 },
-        borders: {
-          left: darkBorder(8),
-          right: darkBorder(8),
-          top: i === 0 ? darkBorder(8) : thinRule,
-          bottom: i === 15 ? darkBorder(10) : thinRule,
-        },
-        children: [makeLineParagraph(laborLines[i] || '', { size: 17 })],
-      })
-    );
+    // COL 2 (when full text exceeds 16 rows, render in a rowSpan=16 cell so zero lines are dropped)
+    if (!laborOverflow) {
+      rowCells.push(
+        new TableCell({
+          width: { size: w2, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 90, right: 60, top: 10, bottom: 10 },
+          borders: {
+            left: darkBorder(8),
+            right: darkBorder(8),
+            top: i === 0 ? darkBorder(8) : thinRule,
+            bottom: i === 15 ? darkBorder(10) : thinRule,
+          },
+          children: [makeLineParagraph(laborLines[i] || '', { size: 17 })],
+        })
+      );
+    } else if (i === 0) {
+      rowCells.push(
+        new TableCell({
+          rowSpan: LIBRO_OBRAS_TOTAL_BODY_ROWS,
+          width: { size: w2, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.TOP,
+          margins: { left: 80, right: 60, top: 30, bottom: 20 },
+          borders: {
+            left: darkBorder(8),
+            right: darkBorder(8),
+            top: darkBorder(8),
+            bottom: darkBorder(10),
+          },
+          children: laborLines.map((line) =>
+            makeLineParagraph(line, {
+              size: laborLines.length > 26 ? 13 : 14,
+              spaceBefore: 2,
+              spaceAfter: 2,
+            })
+          ),
+        })
+      );
+    }
 
     // COL 3
     if (i <= 8) {
@@ -1083,23 +1118,28 @@ export async function buildLibroObrasDocxBlob(
   );
 
   // Row 18: Resumen body box + Col 3 final blank split row
+  const resumenRawCount = (record.resumenPartida || '').split(/\r?\n/).filter((l) => l.trim()).length;
   rows.push(
     new TableRow({
-      height: { value: 860, rule: 'exact' },
+      height: { value: 1120, rule: 'exact' },
       children: [
         new TableCell({
           columnSpan: 2,
           width: { size: w1 + w2, type: WidthType.DXA },
           verticalAlign: VerticalAlign.TOP,
-          margins: { left: 100, right: 80, top: 60, bottom: 40 },
+          margins: { left: 100, right: 80, top: 45, bottom: 30 },
           borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(6), bottom: darkBorder(10) },
           children: (record.resumenPartida || '').trim()
-            ? (record.resumenPartida || '')
-                .replace(/\r\n/g, '\n')
-                .split('\n')
-                .slice(0, 4)
-                .map((line) => makeLineParagraph(line, { size: 17 }))
-            : [makeLineParagraph('', { size: 17 })],
+            ? wrapTextLinesByWidth(record.resumenPartida, resumenRawCount > 4 ? 94 : 86)
+                .slice(0, 6)
+                .map((line) =>
+                  makeLineParagraph(line, {
+                    size: resumenRawCount > 4 ? 15 : 16,
+                    spaceBefore: 4,
+                    spaceAfter: 4,
+                  })
+                )
+            : [makeLineParagraph('', { size: 16 })],
         }),
         new TableCell({
           width: { size: w3a, type: WidthType.DXA },
@@ -1247,60 +1287,8 @@ export async function buildLibroObrasDocxBlob(
     rows,
   });
 
-  // Footer Fecha Box
-  const bottomDateStr = formatLibroDateBox(record.fechaFirma);
-  const footerDateTable = new Table({
-    width: { size: contentWidthTwips, type: WidthType.DXA },
-    layout: TableLayoutType.FIXED,
-    columnWidths: [contentWidthTwips - 3600, 900, 2700],
-    rows: [
-      new TableRow({
-        children: [
-          new TableCell({
-            width: { size: contentWidthTwips - 3600, type: WidthType.DXA },
-            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-            children: [makeLineParagraph('', { size: 12 })],
-          }),
-          new TableCell({
-            width: { size: 900, type: WidthType.DXA },
-            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-            verticalAlign: VerticalAlign.CENTER,
-            children: [
-              makeLineParagraph('Fecha:', {
-                bold: true,
-                size: 20,
-                align: AlignmentType.RIGHT,
-                spaceBefore: 0,
-                spaceAfter: 0,
-              }),
-            ],
-          }),
-          new TableCell({
-            width: { size: 2700, type: WidthType.DXA },
-            borders: {
-              top: darkBorder(10),
-              bottom: darkBorder(10),
-              left: darkBorder(10),
-              right: darkBorder(10),
-            },
-            verticalAlign: VerticalAlign.CENTER,
-            margins: { top: 40, bottom: 40, left: 80, right: 80 },
-            children: [
-              makeLineParagraph(bottomDateStr || ' ', {
-                size: 20,
-                align: AlignmentType.CENTER,
-                spaceBefore: 0,
-                spaceAfter: 0,
-              }),
-            ],
-          }),
-        ],
-      }),
-    ],
-  });
-
   const doc = new Document({
-    title: `Libro de Obras — XVI. Control Diario de Obra (Folio ${record.folioNumero || 'S/N'})`,
+    title: `Libro de Obras — XVI. Control Diario de Obra (Página ${record.folioNumero || 'S/N'})`,
     sections: [
       {
         properties: {
@@ -1329,8 +1317,6 @@ export async function buildLibroObrasDocxBlob(
           topHeaderTable,
           new Paragraph({ spacing: { before: 40, after: 40 }, children: [] }),
           mainTable,
-          new Paragraph({ spacing: { before: 120, after: 0 }, children: [] }),
-          footerDateTable,
         ],
       },
     ],

@@ -5,9 +5,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Download,
   FileSpreadsheet,
   FileText,
+  LogIn,
   Maximize2,
   Minimize2,
   Plus,
@@ -58,6 +60,8 @@ import {
 } from '../../utils/t2301DiscrepanciasReportExports';
 import { formatControlledDateSlash } from '../../utils/controlledDocPdfHeader';
 import { downloadPdfWithSession, openPdfWithSession } from '../../utils/offlineCache';
+import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
+import { useProcuraCloud } from '../../context/ProcuraCloudContext';
 import { ControlledDocHeader } from '../ControlledDocHeader';
 
 type ValuationTabId =
@@ -110,6 +114,7 @@ function parseInputNum(raw: string): number {
 export function ValuacionesT2301ModuleView({
   onPopupOpenChange,
 }: ValuacionesT2301ModuleViewProps = {}) {
+  const { authReady, isAuthorizedOnline, authBusy, signInWithGoogle } = useProcuraCloud();
   const [store, setStore] = useState<ValuationStore>(() => loadValuationStore());
   const [activeTab, setActiveTab] = useState<ValuationTabId>('valuacion');
   const [chapterFilter, setChapterFilter] = useState<string>('Todos');
@@ -128,6 +133,14 @@ export function ValuacionesT2301ModuleView({
   const [csvText, setCsvText] = useState<string>('');
   const [discFilter, setDiscFilter] = useState<'todas' | 'en_vivo' | 'contractuales' | 'pendientes' | 'corregidas'>('todas');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return subscribeCloudStoreUpdated((keys) => {
+      if (keys.includes('t2301_valuaciones')) {
+        setStore(loadValuationStore());
+      }
+    });
+  }, []);
 
   const activePeriod: ValuationPeriod = useMemo(
     () => store.periods.find((p) => p.id === store.activePeriodId) ?? store.periods[0],
@@ -720,6 +733,27 @@ export function ValuacionesT2301ModuleView({
           </button>
         </div>
       </div>
+
+      {/* Cloud sync sign-in notice when offline/signed out */}
+      {authReady && !isAuthorizedOnline && (
+        <div className="print:hidden flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs text-[#0F3D56]">
+          <div className="flex items-center gap-2">
+            <Cloud className="h-4 w-4 shrink-0" />
+            <span>
+              Inicia sesión con tu cuenta autorizada de Google para sincronizar y consultar las valuaciones desde cualquier dispositivo.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={authBusy}
+            onClick={() => void signInWithGoogle()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#0F3D56] px-3 py-1 text-xs font-semibold text-white hover:bg-[#0c3146] disabled:opacity-60"
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            <span>Iniciar sesión con Google</span>
+          </button>
+        </div>
+      )}
 
       {/* Controlled Document Container */}
       <article className="mx-auto w-full max-w-[1440px] space-y-4 rounded-xl border border-slate-300 bg-white p-3.5 shadow-sm sm:p-5 print:border-0 print:p-0 print:shadow-none">
