@@ -133,11 +133,17 @@ export function ValuacionesT2301ModuleView({
   const [csvText, setCsvText] = useState<string>('');
   const [discFilter, setDiscFilter] = useState<'todas' | 'en_vivo' | 'contractuales' | 'pendientes' | 'corregidas'>('todas');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const storeRef = useRef<ValuationStore>(store);
+  useEffect(() => {
+    storeRef.current = store;
+  }, [store]);
 
   useEffect(() => {
     return subscribeCloudStoreUpdated((keys) => {
       if (keys.includes('t2301_valuaciones')) {
-        setStore(loadValuationStore());
+        const refreshed = loadValuationStore();
+        storeRef.current = refreshed;
+        setStore(refreshed);
       }
     });
   }, []);
@@ -181,11 +187,10 @@ export function ValuacionesT2301ModuleView({
   }, []);
 
   const persistStore = useCallback((updater: (prev: ValuationStore) => ValuationStore) => {
-    setStore((prev) => {
-      const next = updater(prev);
-      saveValuationStore(next);
-      return next;
-    });
+    const next = updater(storeRef.current);
+    storeRef.current = next;
+    setStore(next);
+    saveValuationStore(next);
   }, []);
 
   const updateActivePeriod = useCallback(

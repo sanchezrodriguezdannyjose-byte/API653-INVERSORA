@@ -169,14 +169,51 @@ export function sanitizeLibroObrasPagePayload(
         .filter(Boolean)
     : [];
 
-  const partidaEntries: Array<{ codigo: string; descripcion: string; unidad: string }> =
-    Array.isArray(rec.partidaEntries)
-      ? rec.partidaEntries.slice(0, 120).map((entry) => ({
+  const partidaEntries: Array<{
+    codigo: string;
+    descripcion: string;
+    unidad: string;
+    faseNumero?: number;
+    faseDetalle?: string;
+    culminada?: boolean;
+    fechaCulminacion?: string;
+  }> = Array.isArray(rec.partidaEntries)
+    ? rec.partidaEntries.slice(0, 120).map((entry) => {
+        const sanitized: {
+          codigo: string;
+          descripcion: string;
+          unidad: string;
+          faseNumero?: number;
+          faseDetalle?: string;
+          culminada?: boolean;
+          fechaCulminacion?: string;
+        } = {
           codigo: clampStr(entry?.codigo, 64),
           descripcion: clampStr(entry?.descripcion, 2000),
           unidad: clampStr(entry?.unidad ?? '', 32),
-        }))
-      : [];
+        };
+        if (
+          typeof entry?.faseNumero === 'number' &&
+          Number.isFinite(entry.faseNumero) &&
+          entry.faseNumero > 0
+        ) {
+          sanitized.faseNumero = Math.min(999, Math.max(1, Math.round(entry.faseNumero)));
+        }
+        if (typeof entry?.faseDetalle === 'string' && entry.faseDetalle.trim().length > 0) {
+          sanitized.faseDetalle = clampStr(entry.faseDetalle, 500);
+        }
+        if (typeof entry?.culminada === 'boolean') {
+          sanitized.culminada = entry.culminada;
+        }
+        if (
+          typeof entry?.fechaCulminacion === 'string' &&
+          entry.fechaCulminacion.trim().length > 0
+        ) {
+          sanitized.fechaCulminacion = clampStr(entry.fechaCulminacion.trim(), 20);
+        }
+        return sanitized;
+      })
+    : [];
 
   return {
     id,
@@ -222,11 +259,33 @@ export function hydrateLibroObrasPageFromDoc(
   const entriesRaw = Array.isArray(raw.partidaEntries) ? raw.partidaEntries : [];
   const partidaEntries: LibroObrasPartidaEntry[] = entriesRaw
     .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object')
-    .map((entry) => ({
-      codigo: clampStr(entry.codigo, 64),
-      descripcion: clampStr(entry.descripcion, 2000),
-      unidad: typeof entry.unidad === 'string' && entry.unidad ? clampStr(entry.unidad, 32) : undefined,
-    }))
+    .map((entry) => {
+      const hydrated: LibroObrasPartidaEntry = {
+        codigo: clampStr(entry.codigo, 64),
+        descripcion: clampStr(entry.descripcion, 2000),
+        unidad: typeof entry.unidad === 'string' && entry.unidad ? clampStr(entry.unidad, 32) : undefined,
+      };
+      if (
+        typeof entry.faseNumero === 'number' &&
+        Number.isFinite(entry.faseNumero) &&
+        entry.faseNumero > 0
+      ) {
+        hydrated.faseNumero = Math.min(999, Math.max(1, Math.round(entry.faseNumero)));
+      }
+      if (typeof entry.faseDetalle === 'string' && entry.faseDetalle.trim().length > 0) {
+        hydrated.faseDetalle = clampStr(entry.faseDetalle, 500);
+      }
+      if (typeof entry.culminada === 'boolean') {
+        hydrated.culminada = entry.culminada;
+      }
+      if (
+        typeof entry.fechaCulminacion === 'string' &&
+        entry.fechaCulminacion.trim().length > 0
+      ) {
+        hydrated.fechaCulminacion = clampStr(entry.fechaCulminacion.trim(), 20);
+      }
+      return hydrated;
+    })
     .filter((e) => e.codigo.length > 0);
 
   const selectedPartidas = Array.isArray(raw.selectedPartidas)

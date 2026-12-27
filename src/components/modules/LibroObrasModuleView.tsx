@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   Archive,
+  CalendarRange,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -52,15 +53,21 @@ import {
   buildLibroObrasDocxFilename,
   buildLibroObrasPdfFilename,
   buildLibroObrasWatermarkDataUrl,
+  buildPhaseCarryOverAutoFill,
+  carryForwardActivePartidaEntries,
   createBlankLibroObrasRecord,
   extractPartidaCodesFromResumen,
   formatLibroDateBox,
+  getNextBusinessDayYmd,
+  isLibroObrasPageContentEmpty,
+  listBusinessDaysBetween,
   loadLibroObrasFolioAnchor,
   loadLibroObrasRecords,
   loadLibroObrasWatermarksConfig,
   loadPermanentWatermarkDefaults,
   mergeResumenPartidaText,
   normalizeFullPartidaDescription,
+  normalizeToNextBusinessDayYmd,
   normalizeWatermarkImageFileToPng,
   saveLibroObrasFolioAnchor,
   saveLibroObrasRecords,
@@ -687,7 +694,7 @@ function migrateLegacyResumenRecord(rec: LibroObrasRecord): {
   };
 }
 
-function loadAndNormalizeSavedRecords(): LibroObrasRecord[] {
+function loadAndNormalizeSavedRecords(): { records: LibroObrasRecord[]; changed: boolean } {
   const raw = loadLibroObrasRecords();
   let anyChanged = false;
   const migrated = raw.map((rec) => {
@@ -695,28 +702,32 @@ function loadAndNormalizeSavedRecords(): LibroObrasRecord[] {
     if (res.changed) anyChanged = true;
     return res.record;
   });
-  if (anyChanged) {
-    saveLibroObrasRecords(migrated);
-  }
-  return migrated;
+  return { records: migrated, changed: anyChanged };
 }
 
 export function LibroObrasModuleView() {
   const { authReady, isAuthorizedOnline, canWriteOnline, authBusy, signInWithGoogle } =
     useProcuraCloud();
-  const initialRecordsRef = useRef<LibroObrasRecord[] | null>(null);
-  if (initialRecordsRef.current === null) {
-    initialRecordsRef.current = loadAndNormalizeSavedRecords();
+  const initialLoadRef = useRef<{ records: LibroObrasRecord[]; changed: boolean } | null>(null);
+  if (initialLoadRef.current === null) {
+    initialLoadRef.current = loadAndNormalizeSavedRecords();
   }
   const [savedRecords, setSavedRecords] = useState<LibroObrasRecord[]>(
-    () => initialRecordsRef.current ?? []
+    () => initialLoadRef.current?.records ?? []
   );
   const [record, setRecord] = useState<LibroObrasRecord>(() => {
-    const existing = initialRecordsRef.current ?? [];
+    const existing = initialLoadRef.current?.records ?? [];
     if (existing.length > 0) return existing[0];
     const anchor = loadLibroObrasFolioAnchor();
     return createBlankLibroObrasRecord(anchor ? String(anchor) : '52');
   });
+
+  useEffect(() => {
+    if (initialLoadRef.current?.changed) {
+      saveLibroObrasRecords(initialLoadRef.current.records);
+      initialLoadRef.current = { ...initialLoadRef.current, changed: false };
+    }
+  }, []);
 
   const [watermarksConfig, setWatermarksConfig] = useState<LibroObrasWatermarksConfig>(() =>
     loadLibroObrasWatermarksConfig()
@@ -727,6 +738,7 @@ export function LibroObrasModuleView() {
   const [selectedChapterFilter, setSelectedChapterFilter] = useState<string>('Todos');
   const [partidaInput, setPartidaInput] = useState('');
   const [customPartidaDesc, setCustomPartidaDesc] = useState('');
+  const [advanceUntilDate, setAdvanceUntilDate] = useState('');
   const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string | null>(null);
   const skipNextAutoSaveRef = useRef(true);
   const [wmUploadingSlot, setWmUploadingSlot] = useState<'civ' | 'fjja' | null>(null);
@@ -777,13 +789,17 @@ export function LibroObrasModuleView() {
     ]
   );
 
+  const watermarksConfigRef = useRef<LibroObrasWatermarksConfig>(watermarksConfig);
+  useEffect(() => {
+    watermarksConfigRef.current = watermarksConfig;
+  }, [watermarksConfig]);
+
   const updateWatermarksConfig = useCallback(
     (updater: (prev: LibroObrasWatermarksConfig) => LibroObrasWatermarksConfig) => {
-      setWatermarksConfig((prev) => {
-        const next = updater(prev);
-        saveLibroObrasWatermarksConfig(next);
-        return next;
-      });
+      const next = updater(watermarksConfigRef.current);
+      watermarksConfigRef.current = next;
+      setWatermarksConfig(next);
+      saveLibroObrasWatermarksConfig(next);
     },
     []
   );
@@ -862,27 +878,29 @@ export function LibroObrasModuleView() {
     []
   );
 
+  const savedRecordsRef = useRef<LibroObrasRecord[]>(savedRecords);
+  useEffect(() => {
+    savedRecordsRef.current = savedRecords;
+  }, [savedRecords]);
+
   const persistRecordNow = useCallback((target: LibroObrasRecord): LibroObrasRecord => {
     const stamped: LibroObrasRecord = {
       ...target,
       updatedAt: new Date().toISOString(),
     };
+    const nextList = [
+      stamped,
+      ...savedRecordsRef.current.filter((item) => item.id !== stamped.id),
+    ];
+    savedRecordsRef.current = nextList;
+    setSavedRecords(nextList);
     saveLibroObrasFolioAnchor(stamped.folioNumero);
-    setSavedRecords((prevList) => {
-      const nextList = [stamped, ...prevList.filter((item) => item.id !== stamped.id)];
-      saveLibroObrasRecords(nextList);
-      return nextList;
-    });
+    saveLibroObrasRecords(nextList);
     setLastAutoSavedAt(
       new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
     );
     return stamped;
   }, []);
-
-  const savedRecordsRef = useRef<LibroObrasRecord[]>(savedRecords);
-  useEffect(() => {
-    savedRecordsRef.current = savedRecords;
-  }, [savedRecords]);
 
   // Automatically save changes to localStorage so the user can move straight to the next page
   useEffect(() => {
@@ -1088,6 +1106,9 @@ export function LibroObrasModuleView() {
         codigo: item.codigo,
         descripcion: buildDetailedPartidaDescription(item),
         unidad: item.unidad,
+        faseNumero: 1,
+        faseDetalle: '',
+        culminada: false,
       },
     ]);
   };
@@ -1116,6 +1137,9 @@ export function LibroObrasModuleView() {
               ? buildDetailedPartidaDescription(exact)
               : customDesc || 'Actividad ejecutada según planificación',
         unidad: exact?.unidad,
+        faseNumero: 1,
+        faseDetalle: '',
+        culminada: false,
       });
       addedLabels.push(resolvedCode);
     });
@@ -1126,7 +1150,7 @@ export function LibroObrasModuleView() {
       setCustomPartidaDesc('');
       setFeedback({
         type: 'success',
-        text: `Partida(s) agregada(s): ${addedLabels.join(', ')}. Pulsa "Rellenar campos automáticamente" para cargar su descripción detallada en Labor Diaria y solo los números en Resumen.`,
+        text: `Partida(s) agregada(s): ${addedLabels.join(', ')}. Pulsa "Rellenar campos automáticamente" para cargar su descripción detallada con fase en Labor Diaria y solo los números en Resumen.`,
       });
     } else {
       setFeedback({
@@ -1136,12 +1160,19 @@ export function LibroObrasModuleView() {
     }
   };
 
-  const handleUpdatePartidaEntryDesc = (codigo: string, descripcion: string) => {
+  const handleUpdatePartidaEntryPatch = (
+    codigo: string,
+    patch: Partial<LibroObrasPartidaEntry>
+  ) => {
     syncPartidaEntries(
       activePartidaEntries.map((entry) =>
-        entry.codigo.toLowerCase() === codigo.toLowerCase() ? { ...entry, descripcion } : entry
+        entry.codigo.toLowerCase() === codigo.toLowerCase() ? { ...entry, ...patch } : entry
       )
     );
+  };
+
+  const handleUpdatePartidaEntryDesc = (codigo: string, descripcion: string) => {
+    handleUpdatePartidaEntryPatch(codigo, { descripcion });
   };
 
   const handleRemovePartidaEntry = (code: string) => {
@@ -1150,16 +1181,105 @@ export function LibroObrasModuleView() {
     );
   };
 
+  const handleUpdatePartidaCulminacionDate = (codigo: string, rawYmd: string) => {
+    if (!rawYmd) {
+      handleUpdatePartidaEntryPatch(codigo, { fechaCulminacion: undefined });
+      return;
+    }
+    const { ymd, shiftedFromWeekend } = normalizeToNextBusinessDayYmd(rawYmd);
+    const currentEntry = activePartidaEntries.find(
+      (e) => e.codigo.toLowerCase() === codigo.toLowerCase()
+    );
+    const reachesToday = Boolean(record.fechaObra && ymd === record.fechaObra);
+    handleUpdatePartidaEntryPatch(codigo, {
+      fechaCulminacion: ymd,
+      ...(reachesToday
+        ? { culminada: true }
+        : currentEntry?.culminada && record.fechaObra && ymd > record.fechaObra
+          ? { culminada: false }
+          : {}),
+    });
+    if (shiftedFromWeekend) {
+      setFeedback({
+        type: 'success',
+        text: `Sábados y domingos omitidos: culminación de partida ${codigo} ajustada al lunes ${formatLibroDateBox(ymd).replace(/\s+/g, '')}.`,
+      });
+    }
+  };
+
+  const handleAdvanceUntilDateChange = (rawYmd: string) => {
+    if (!rawYmd) {
+      setAdvanceUntilDate('');
+      return;
+    }
+    const { ymd, shiftedFromWeekend } = normalizeToNextBusinessDayYmd(rawYmd);
+    setAdvanceUntilDate(ymd);
+    if (shiftedFromWeekend) {
+      setFeedback({
+        type: 'success',
+        text: `Sábados y domingos omitidos: fecha límite ajustada al lunes ${formatLibroDateBox(ymd).replace(/\s+/g, '')}.`,
+      });
+    }
+  };
+
+  const handleApplyAdvanceDateToActivePartidas = () => {
+    if (!advanceUntilDate) {
+      setFeedback({
+        type: 'error',
+        text: 'Selecciona primero una fecha límite (Lun–Vie) para aplicar a las partidas activas.',
+      });
+      return;
+    }
+    const { ymd } = normalizeToNextBusinessDayYmd(advanceUntilDate);
+    let updatedCount = 0;
+    const nextEntries = activePartidaEntries.map((entry) => {
+      if (entry.culminada === true) return entry;
+      updatedCount += 1;
+      const reachesToday = Boolean(record.fechaObra && ymd === record.fechaObra);
+      return {
+        ...entry,
+        fechaCulminacion: ymd,
+        culminada: reachesToday,
+      };
+    });
+    if (updatedCount === 0) {
+      setFeedback({
+        type: 'error',
+        text: 'No hay partidas en curso para asignar fecha de culminación.',
+      });
+      return;
+    }
+    syncPartidaEntries(nextEntries);
+    setAdvanceUntilDate(ymd);
+    setFeedback({
+      type: 'success',
+      text: `Fecha de culminación ${formatLibroDateBox(ymd).replace(/\s+/g, '')} aplicada a ${updatedCount} partida(s) en curso.`,
+    });
+  };
+
   const handleAutoFillFromSelectedPartidas = () => {
-    const entriesToUse = activePartidaEntries.map((entry) => {
+    const entriesToUse: LibroObrasPartidaEntry[] = activePartidaEntries.map((entry) => {
       const match = partidaMap.get(entry.codigo.toLowerCase());
       const rawDesc = entry.descripcion.trim();
       const resolvedDesc =
         rawDesc || (match ? buildDetailedPartidaDescription(match) : 'Actividad ejecutada según programación');
+      const reachesToday = Boolean(
+        record.fechaObra && entry.fechaCulminacion && entry.fechaCulminacion === record.fechaObra
+      );
       return {
         codigo: match?.codigo ?? entry.codigo,
         descripcion: resolvedDesc,
         unidad: entry.unidad ?? match?.unidad,
+        ...(typeof entry.faseNumero === 'number' && entry.faseNumero > 0
+          ? { faseNumero: Math.round(entry.faseNumero) }
+          : {}),
+        ...(entry.faseDetalle !== undefined ? { faseDetalle: entry.faseDetalle } : {}),
+        ...(reachesToday
+          ? { culminada: true }
+          : typeof entry.culminada === 'boolean'
+            ? { culminada: entry.culminada }
+            : {}),
+        ...(entry.fechaCulminacion ? { fechaCulminacion: entry.fechaCulminacion } : {}),
       };
     });
 
@@ -1188,7 +1308,7 @@ export function LibroObrasModuleView() {
       type: 'success',
       text:
         entriesToUse.length > 0
-          ? `Página ${stamped.folioNumero || 'S/N'} actualizada y guardada (solo números en Resumen y descripción detallada en Labor Diaria).`
+          ? `Página ${stamped.folioNumero || 'S/N'} actualizada y guardada (solo números en Resumen y descripción detallada con fase en Labor Diaria).`
           : `Página ${stamped.folioNumero || 'S/N'} rellenada con datos estándar y guardada automáticamente.`,
     });
   };
@@ -1199,6 +1319,202 @@ export function LibroObrasModuleView() {
     setFeedback({
       type: 'success',
       text: `Página ${stamped.folioNumero || 'S/N'} guardada en el Libro de Obras.`,
+    });
+  };
+
+  const buildCarriedOverPageFields = (
+    savedCurrent: LibroObrasRecord,
+    nextBusinessDate?: string
+  ): {
+    patch: Partial<LibroObrasRecord>;
+    carriedCount: number;
+    culminatingTodayCount: number;
+    hadPreviousPartidas: boolean;
+  } => {
+    const sourceEntries =
+      savedCurrent.partidaEntries && savedCurrent.partidaEntries.length > 0
+        ? savedCurrent.partidaEntries
+        : activePartidaEntries;
+    const carriedEntries = carryForwardActivePartidaEntries(sourceEntries, nextBusinessDate);
+    if (carriedEntries.length === 0) {
+      return {
+        patch: {},
+        carriedCount: 0,
+        culminatingTodayCount: 0,
+        hadPreviousPartidas: sourceEntries.length > 0,
+      };
+    }
+    const filled = buildPhaseCarryOverAutoFill(savedCurrent, carriedEntries);
+    const culminatingTodayCount = carriedEntries.filter((e) => e.culminada === true).length;
+    return {
+      patch: {
+        descripcionLabor: filled.descripcionLabor,
+        observaciones: filled.observaciones,
+        horasTrabajadas: filled.horasTrabajadas,
+        personalInspeccion: filled.personalInspeccion,
+        movimientoPersonal: filled.movimientoPersonal,
+        maquinariaEquipo: filled.maquinariaEquipo,
+        resumenPartida: filled.resumenPartida,
+        selectedPartidas: carriedEntries.map((e) => e.codigo),
+        partidaEntries: carriedEntries,
+      },
+      carriedCount: carriedEntries.length,
+      culminatingTodayCount,
+      hadPreviousPartidas: sourceEntries.length > 0,
+    };
+  };
+
+  const handleGeneratePagesUntilDate = () => {
+    if (!advanceUntilDate) {
+      setFeedback({
+        type: 'error',
+        text: 'Selecciona primero una fecha límite (hasta) para generar las páginas correlativas.',
+      });
+      return;
+    }
+    const normalizedEnd = normalizeToNextBusinessDayYmd(advanceUntilDate).ymd;
+    setAdvanceUntilDate(normalizedEnd);
+
+    const baseDate = record.fechaObra
+      ? normalizeToNextBusinessDayYmd(record.fechaObra).ymd
+      : normalizeToNextBusinessDayYmd(new Date().toISOString().slice(0, 10)).ymd;
+    const targetDays = listBusinessDaysBetween(baseDate, normalizedEnd, 60);
+    if (targetDays.length === 0) {
+      setFeedback({
+        type: 'error',
+        text: `La fecha límite debe ser posterior a ${formatLibroDateBox(baseDate).replace(/\s+/g, '')} (sin sábados ni domingos).`,
+      });
+      return;
+    }
+
+    const currentPrepared: LibroObrasRecord = {
+      ...record,
+      fechaObra: baseDate,
+      partidaEntries:
+        record.partidaEntries && record.partidaEntries.length > 0
+          ? record.partidaEntries
+          : activePartidaEntries,
+      selectedPartidas:
+        record.selectedPartidas && record.selectedPartidas.length > 0
+          ? record.selectedPartidas
+          : activePartidaEntries.map((e) => e.codigo),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const existingList = [
+      currentPrepared,
+      ...savedRecords.filter((item) => item.id !== currentPrepared.id),
+    ];
+    const startPageNum = parseInt((currentPrepared.folioNumero || '').replace(/\D/g, ''), 10);
+    let nextPageNum =
+      Number.isFinite(startPageNum) && startPageNum > 0
+        ? startPageNum + 1
+        : parseInt(nextSequentialFolio(existingList, currentPrepared.folioNumero), 10);
+
+    const mergedById = new Map<string, LibroObrasRecord>();
+    existingList.forEach((item) => mergedById.set(item.id, item));
+
+    const generatedPages: LibroObrasRecord[] = [];
+    let prevRecord = currentPrepared;
+    let skippedExisting = 0;
+
+    for (const dateYmd of targetDays) {
+      const pageStr = String(nextPageNum);
+      const isFinalTargetDay = dateYmd === normalizedEnd;
+      const existingAtNum = Array.from(mergedById.values()).find(
+        (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === nextPageNum
+      );
+
+      if (existingAtNum && !isLibroObrasPageContentEmpty(existingAtNum)) {
+        skippedExisting += 1;
+        prevRecord = existingAtNum;
+        nextPageNum += 1;
+        continue;
+      }
+
+      const sourceEntries =
+        prevRecord.partidaEntries && prevRecord.partidaEntries.length > 0
+          ? prevRecord.partidaEntries
+          : [];
+      const carriedRaw = carryForwardActivePartidaEntries(sourceEntries, dateYmd);
+      const carriedEntries: LibroObrasPartidaEntry[] = isFinalTargetDay
+        ? carriedRaw.map((entry) => ({
+            ...entry,
+            culminada: true,
+            fechaCulminacion: entry.fechaCulminacion ?? normalizedEnd,
+          }))
+        : carriedRaw;
+
+      const patch: Partial<LibroObrasRecord> =
+        carriedEntries.length > 0
+          ? (() => {
+              const filled = buildPhaseCarryOverAutoFill(prevRecord, carriedEntries);
+              return {
+                descripcionLabor: filled.descripcionLabor,
+                observaciones: filled.observaciones,
+                horasTrabajadas: filled.horasTrabajadas,
+                personalInspeccion: filled.personalInspeccion,
+                movimientoPersonal: filled.movimientoPersonal,
+                maquinariaEquipo: filled.maquinariaEquipo,
+                resumenPartida: filled.resumenPartida,
+                selectedPartidas: carriedEntries.map((e) => e.codigo),
+                partidaEntries: carriedEntries,
+              };
+            })()
+          : {};
+
+      const nowIso = new Date().toISOString();
+      const pageRecord: LibroObrasRecord = existingAtNum
+        ? {
+            ...existingAtNum,
+            fechaObra: dateYmd,
+            ...patch,
+            updatedAt: nowIso,
+          }
+        : {
+            ...createBlankLibroObrasRecord(pageStr, {
+              mostrarMarcasDeAgua: prevRecord.mostrarMarcasDeAgua,
+              opacidadMarcaAgua: prevRecord.opacidadMarcaAgua,
+            }),
+            fechaObra: dateYmd,
+            ...patch,
+            updatedAt: nowIso,
+          };
+
+      mergedById.set(pageRecord.id, pageRecord);
+      generatedPages.push(pageRecord);
+      prevRecord = pageRecord;
+      nextPageNum += 1;
+
+      // Stop automatically if no active partidas remain after finishing them
+      if (carriedEntries.length === 0) break;
+    }
+
+    if (generatedPages.length === 0) {
+      setFeedback({
+        type: 'error',
+        text:
+          skippedExisting > 0
+            ? 'Ya existen páginas llenas en ese rango correlativo. Cambia la fecha límite o avanza manualmente.'
+            : 'No se generaron páginas nuevas porque no hay partidas en curso.',
+      });
+      return;
+    }
+
+    const finalList = Array.from(mergedById.values()).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
+    );
+    const lastGenerated = generatedPages[generatedPages.length - 1];
+    saveLibroObrasRecords(finalList);
+    saveLibroObrasFolioAnchor(lastGenerated.folioNumero);
+    setSavedRecords(finalList);
+    setRecord(lastGenerated);
+    setLastAutoSavedAt(
+      new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
+    );
+    setFeedback({
+      type: 'success',
+      text: `Se generaron ${generatedPages.length} página(s) (${generatedPages[0].folioNumero}–${lastGenerated.folioNumero}) hasta ${formatLibroDateBox(lastGenerated.fechaObra).replace(/\s+/g, '')}. En la última quedaron marcadas como Culminada; pulsa "Siguiente página" para iniciar nuevas partidas.`,
     });
   };
 
@@ -1218,26 +1534,69 @@ export function LibroObrasModuleView() {
     const targetPageStr = String(targetPageNum);
     saveLibroObrasFolioAnchor(targetPageStr);
 
+    const nextBusinessDate = getNextBusinessDayYmd(savedCurrent.fechaObra, nextListSnapshot);
+
     const existingNext = nextListSnapshot.find(
       (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === targetPageNum
     );
     if (existingNext) {
-      setRecord(existingNext);
+      const normalizedExistingDate = existingNext.fechaObra
+        ? normalizeToNextBusinessDayYmd(existingNext.fechaObra)
+        : { ymd: nextBusinessDate, shiftedFromWeekend: false };
+      const shouldFillDate =
+        !existingNext.fechaObra.trim() || normalizedExistingDate.shiftedFromWeekend;
+      const shouldSeedPhases = isLibroObrasPageContentEmpty(existingNext);
+      const phaseCarry = shouldSeedPhases
+        ? buildCarriedOverPageFields(savedCurrent, normalizedExistingDate.ymd)
+        : {
+            patch: {},
+            carriedCount: 0,
+            culminatingTodayCount: 0,
+            hadPreviousPartidas: false,
+          };
+      const targetRecord: LibroObrasRecord = {
+        ...existingNext,
+        ...(shouldFillDate ? { fechaObra: normalizedExistingDate.ymd } : {}),
+        ...phaseCarry.patch,
+      };
+      setRecord(targetRecord);
+      const dateStr = formatLibroDateBox(targetRecord.fechaObra).replace(/\s+/g, '');
+      const phaseNote =
+        phaseCarry.culminatingTodayCount > 0
+          ? ` ${phaseCarry.culminatingTodayCount} partida(s) culminan hoy.`
+          : phaseCarry.carriedCount > 0
+            ? ` Continuaron ${phaseCarry.carriedCount} partida(s) en siguiente fase.`
+            : '';
       setFeedback({
         type: 'success',
-        text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${existingNext.folioNumero}.`,
+        text: shouldFillDate
+          ? `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${existingNext.folioNumero} con fecha hábil ${dateStr}.${phaseNote}`
+          : `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${existingNext.folioNumero}.${phaseNote}`,
       });
       return;
     }
 
-    const fresh = createBlankLibroObrasRecord(targetPageStr, {
-      mostrarMarcasDeAgua: savedCurrent.mostrarMarcasDeAgua,
-      opacidadMarcaAgua: savedCurrent.opacidadMarcaAgua,
-    });
+    const phaseCarry = buildCarriedOverPageFields(savedCurrent, nextBusinessDate);
+    const fresh: LibroObrasRecord = {
+      ...createBlankLibroObrasRecord(targetPageStr, {
+        mostrarMarcasDeAgua: savedCurrent.mostrarMarcasDeAgua,
+        opacidadMarcaAgua: savedCurrent.opacidadMarcaAgua,
+      }),
+      fechaObra: nextBusinessDate,
+      ...phaseCarry.patch,
+    };
     setRecord(fresh);
+    const phaseNote =
+      phaseCarry.culminatingTodayCount > 0
+        ? ` Continuaron ${phaseCarry.carriedCount} partida(s) (${phaseCarry.culminatingTodayCount} culmina(n) en esta fecha).`
+        : phaseCarry.carriedCount > 0
+          ? ` Continuaron ${phaseCarry.carriedCount} partida(s) en siguiente fase.`
+          : phaseCarry.hadPreviousPartidas
+            ? ' Las partidas anteriores ya culminaron: puedes iniciar nuevas partidas.'
+            : '';
     setFeedback({
       type: 'success',
-      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada automáticamente. Siguiente Página ${targetPageStr} lista para continuar.`,
+      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada automáticamente. Siguiente Página ${targetPageStr} (${formatLibroDateBox(nextBusinessDate).replace(/\s+/g, '')}) lista.${phaseNote}`,
     });
   };
 
@@ -1280,17 +1639,46 @@ export function LibroObrasModuleView() {
       ...savedRecords.filter((item) => item.id !== savedCurrent.id),
     ];
     const pageStr = nextSequentialFolio(nextListSnapshot, savedCurrent.folioNumero);
+    const nextBusinessDate = getNextBusinessDayYmd(savedCurrent.fechaObra, nextListSnapshot);
     saveLibroObrasFolioAnchor(pageStr);
-    const fresh = createBlankLibroObrasRecord(pageStr, {
-      mostrarMarcasDeAgua: savedCurrent.mostrarMarcasDeAgua,
-      opacidadMarcaAgua: savedCurrent.opacidadMarcaAgua,
-    });
+    const phaseCarry = buildCarriedOverPageFields(savedCurrent, nextBusinessDate);
+    const fresh: LibroObrasRecord = {
+      ...createBlankLibroObrasRecord(pageStr, {
+        mostrarMarcasDeAgua: savedCurrent.mostrarMarcasDeAgua,
+        opacidadMarcaAgua: savedCurrent.opacidadMarcaAgua,
+      }),
+      fechaObra: nextBusinessDate,
+      ...phaseCarry.patch,
+    };
     setRecord(fresh);
+    const phaseNote =
+      phaseCarry.culminatingTodayCount > 0
+        ? ` Continuaron ${phaseCarry.carriedCount} partida(s) (${phaseCarry.culminatingTodayCount} culmina(n) en esta fecha).`
+        : phaseCarry.carriedCount > 0
+          ? ` Continuaron ${phaseCarry.carriedCount} partida(s) en siguiente fase.`
+          : phaseCarry.hadPreviousPartidas
+            ? ' Las partidas anteriores ya culminaron: puedes iniciar nuevas partidas.'
+            : '';
     setFeedback({
       type: 'success',
-      text: `Página ${prevPage || 'S/N'} guardada automáticamente. Nueva Página ${pageStr} lista para continuar.`,
+      text: `Página ${prevPage || 'S/N'} guardada automáticamente. Nueva Página ${pageStr} (${formatLibroDateBox(nextBusinessDate).replace(/\s+/g, '')}) lista.${phaseNote}`,
     });
   };
+
+  const handleFechaObraChange = useCallback((rawYmd: string) => {
+    if (!rawYmd) {
+      updateField('fechaObra', '');
+      return;
+    }
+    const { ymd, shiftedFromWeekend } = normalizeToNextBusinessDayYmd(rawYmd);
+    updateField('fechaObra', ymd);
+    if (shiftedFromWeekend) {
+      setFeedback({
+        type: 'success',
+        text: `Sábados y domingos omitidos: se asignó el lunes ${formatLibroDateBox(ymd).replace(/\s+/g, '')}.`,
+      });
+    }
+  }, [updateField]);
 
   const handleClearSheet = () => {
     setRecord((prev) => ({
@@ -1299,10 +1687,11 @@ export function LibroObrasModuleView() {
         opacidadMarcaAgua: prev.opacidadMarcaAgua,
       }),
       id: prev.id,
+      fechaObra: prev.fechaObra,
     }));
     setFeedback({
       type: 'success',
-      text: 'Hoja limpiada (formato en blanco conservando página y marcas de agua).',
+      text: 'Hoja limpiada (formato en blanco conservando página, fecha y marcas de agua).',
     });
   };
 
@@ -1924,14 +2313,20 @@ export function LibroObrasModuleView() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  Fecha
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-1">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Fecha
+                  </label>
+                  <span className="text-[9.5px] font-semibold text-slate-500">
+                    Lun–Vie
+                  </span>
+                </div>
                 <input
                   type="date"
                   value={record.fechaObra}
-                  onChange={(e) => updateField('fechaObra', e.target.value)}
+                  onChange={(e) => handleFechaObraChange(e.target.value)}
                   className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none"
+                  title="Fecha correlativa automática sin sábados ni domingos"
                 />
               </div>
               <div>
@@ -2560,45 +2955,217 @@ export function LibroObrasModuleView() {
                 </div>
               )}
 
-              {/* Selected Partidas List with editable FULL descriptions (shown in Labor Diaria) */}
+              {/* Selected Partidas List with daily phase tracking & editable FULL descriptions (shown in Labor Diaria) */}
               {activePartidaEntries.length > 0 && (
                 <div className="flex flex-col gap-1.5 border-t border-slate-200 pt-2">
                   <div className="text-[10px] font-bold uppercase tracking-wide text-slate-600">
-                    Partidas insertadas ({activePartidaEntries.length}) — descripción completa para Labor Diaria:
+                    Partidas insertadas ({activePartidaEntries.length}) — fase diaria y descripción completa para Labor Diaria:
                   </div>
-                  {activePartidaEntries.map((entry) => (
-                    <div
-                      key={entry.codigo}
-                      className="flex flex-col gap-1 rounded-md border border-sky-200 bg-white p-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="shrink-0 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[#0F3D56]">
-                          Partida {entry.codigo}
-                          {entry.unidad ? ` · ${entry.unidad}` : ''}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePartidaEntry(entry.codigo)}
-                          className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
-                          aria-label={`Quitar partida ${entry.codigo}`}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
+                  {activePartidaEntries.map((entry) => {
+                    const currentFase =
+                      typeof entry.faseNumero === 'number' && entry.faseNumero > 0
+                        ? Math.round(entry.faseNumero)
+                        : 1;
+                    const isCulminada = entry.culminada === true;
+                    return (
+                      <div
+                        key={entry.codigo}
+                        className={`flex flex-col gap-1.5 rounded-md border p-2 ${
+                          isCulminada
+                            ? 'border-emerald-200 bg-emerald-50/40'
+                            : 'border-sky-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="shrink-0 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[#0F3D56]">
+                              Partida {entry.codigo}
+                              {entry.unidad ? ` · ${entry.unidad}` : ''}
+                            </span>
+                            <div className="inline-flex items-center overflow-hidden rounded border border-slate-200 bg-slate-50">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdatePartidaEntryPatch(entry.codigo, {
+                                    faseNumero: Math.max(1, currentFase - 1),
+                                  })
+                                }
+                                className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-200"
+                                aria-label={`Reducir fase de partida ${entry.codigo}`}
+                              >
+                                −
+                              </button>
+                              <span className="px-1.5 py-0.5 text-[10px] font-semibold text-slate-800">
+                                Fase {currentFase}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdatePartidaEntryPatch(entry.codigo, {
+                                    faseNumero: currentFase + 1,
+                                  })
+                                }
+                                className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-200"
+                                aria-label={`Avanzar fase de partida ${entry.codigo}`}
+                              >
+                                +
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdatePartidaEntryPatch(entry.codigo, {
+                                  culminada: !isCulminada,
+                                  faseNumero: currentFase,
+                                })
+                              }
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                                isCulminada
+                                  ? 'border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                  : 'border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                              }`}
+                            >
+                              {isCulminada ? (
+                                <>
+                                  <Check className="h-2.5 w-2.5" />
+                                  Culminada
+                                </>
+                              ) : (
+                                'En curso'
+                              )}
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePartidaEntry(entry.codigo)}
+                            className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                            aria-label={`Quitar partida ${entry.codigo}`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={entry.descripcion}
+                          onChange={(e) => handleUpdatePartidaEntryDesc(entry.codigo, e.target.value)}
+                          placeholder="Descripción completa de en qué consiste la partida..."
+                          className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] leading-snug text-slate-800 focus:border-[#0F3D56] focus:bg-white focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={entry.faseDetalle ?? ''}
+                          onChange={(e) =>
+                            handleUpdatePartidaEntryPatch(entry.codigo, {
+                              faseDetalle: e.target.value,
+                              faseNumero: currentFase,
+                            })
+                          }
+                          placeholder="Desarrollo / actividad de esta fase hoy (opcional)"
+                          className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] text-slate-800 placeholder:text-slate-400 focus:border-[#0F3D56] focus:bg-white focus:outline-none"
+                        />
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <label className="text-[10px] font-semibold text-slate-600">
+                            Hasta (culminación):
+                          </label>
+                          <input
+                            type="date"
+                            value={entry.fechaCulminacion ?? ''}
+                            min={record.fechaObra || undefined}
+                            onChange={(e) =>
+                              handleUpdatePartidaCulminacionDate(entry.codigo, e.target.value)
+                            }
+                            className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-800 focus:border-[#0F3D56] focus:bg-white focus:outline-none"
+                            title="Fecha hábil hasta la cual avanza esta partida antes de culminar"
+                          />
+                          {entry.fechaCulminacion && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdatePartidaCulminacionDate(entry.codigo, '')
+                              }
+                              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                              aria-label={`Quitar fecha de culminación de partida ${entry.codigo}`}
+                              title="Quitar fecha límite"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                          {entry.fechaCulminacion && record.fechaObra && (() => {
+                            if (entry.fechaCulminacion === record.fechaObra) {
+                              return (
+                                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800">
+                                  Culmina hoy
+                                </span>
+                              );
+                            }
+                            if (entry.fechaCulminacion < record.fechaObra) {
+                              return (
+                                <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9.5px] font-semibold text-slate-700">
+                                  Fecha alcanzada
+                                </span>
+                              );
+                            }
+                            const remaining = listBusinessDaysBetween(
+                              record.fechaObra,
+                              entry.fechaCulminacion,
+                              120
+                            ).length;
+                            return (
+                              <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-sky-800">
+                                {remaining} pág. hábil{remaining === 1 ? '' : 'es'} restantes
+                              </span>
+                            );
+                          })()}
+                        </div>
                       </div>
-                      <textarea
-                        rows={2}
-                        value={entry.descripcion}
-                        onChange={(e) => handleUpdatePartidaEntryDesc(entry.codigo, e.target.value)}
-                        placeholder="Descripción completa de en qué consiste la partida..."
-                        className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] leading-snug text-slate-800 focus:border-[#0F3D56] focus:bg-white focus:outline-none"
-                      />
+                    );
+                  })}
+
+                  {/* Batch advance up to culmination date */}
+                  <div className="mt-1 flex flex-col gap-2 rounded-md border border-[#0F3D56]/25 bg-sky-50/60 p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-[#0F3D56]">
+                        <CalendarRange className="h-3.5 w-3.5" />
+                        Avanzar páginas hasta fecha de culminación
+                      </span>
+                      <span className="text-[9.5px] font-semibold text-slate-500">
+                        Lun–Vie · máx. 60 pág.
+                      </span>
                     </div>
-                  ))}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={advanceUntilDate}
+                        min={record.fechaObra || undefined}
+                        onChange={(e) => handleAdvanceUntilDateChange(e.target.value)}
+                        className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-[#0F3D56] focus:outline-none"
+                        title="Fecha hábil hasta la cual avanzar las partidas activas"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyAdvanceDateToActivePartidas}
+                        className="shrink-0 rounded-md border border-[#0F3D56]/30 bg-white px-2 py-1 text-[10.5px] font-semibold text-[#0F3D56] hover:bg-sky-100"
+                      >
+                        Aplicar a activas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleGeneratePagesUntilDate}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#0F3D56] px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-[#0c3146]"
+                      >
+                        <CalendarRange className="h-3 w-3" />
+                        <span>Generar hasta fecha</span>
+                      </button>
+                    </div>
+                    <p className="text-[9.5px] leading-snug text-slate-600">
+                      Crea y guarda correlativamente las páginas hábiles hasta esa fecha desarrollando cada fase. En la fecha indicada se marca <strong>Culminada</strong>, y al pasar a la <strong>siguiente página</strong> ya queda limpia para iniciar otras partidas.
+                    </p>
+                  </div>
                 </div>
               )}
 
               <p className="text-[10px] leading-snug text-slate-500">
-                Al pulsar <strong>Rellenar campos automáticamente</strong>: en <strong>Resumen de Actividades por Partida</strong> se coloca únicamente <em>Partida / Partidas</em> y su número (sin abreviar), en <strong>Descripción de la Labor Diaria</strong> se coloca la charla SIHO y la descripción completa de cada partida, y la página se <strong>guarda automáticamente</strong>.
+                Al pulsar <strong>Rellenar campos automáticamente</strong>: en <strong>Resumen de Actividades por Partida</strong> solo va <em>Partida / Partidas</em> y su número, y en <strong>Descripción de la Labor Diaria</strong> va primero la charla SIHO/permisos seguida de cada partida con su fase y desarrollo del día. Las partidas <strong>En curso</strong> continúan automáticamente hasta su fecha de culminación o hasta marcarse <strong>Culminada</strong>.
               </p>
             </div>
 

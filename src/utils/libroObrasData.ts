@@ -4,6 +4,10 @@ export interface LibroObrasPartidaEntry {
   codigo: string;
   descripcion: string;
   unidad?: string;
+  faseNumero?: number;
+  faseDetalle?: string;
+  culminada?: boolean;
+  fechaCulminacion?: string; // YYYY-MM-DD (Mon–Fri) target completion date
 }
 
 export interface LibroObrasRecord {
@@ -132,6 +136,104 @@ export function formatLibroDateBox(ymd: string): string {
   const parts = splitIsoDateParts(ymd);
   if (!parts) return '';
   return `${parts.day}  /  ${parts.month}  /  ${parts.year}`;
+}
+
+function formatUtcDateYmd(dt: Date): string {
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getTodayLocalYmd(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Ensures a YYYY-MM-DD date falls on a weekday (Mon–Fri).
+ * Saturdays shift +2 days to Monday; Sundays shift +1 day to Monday.
+ */
+export function normalizeToNextBusinessDayYmd(ymd: string): {
+  ymd: string;
+  shiftedFromWeekend: boolean;
+} {
+  const parts = splitIsoDateParts(ymd);
+  if (!parts) return { ymd: (ymd || '').trim(), shiftedFromWeekend: false };
+  const dt = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
+  const day = dt.getUTCDay();
+  if (day === 6) {
+    dt.setUTCDate(dt.getUTCDate() + 2);
+    return { ymd: formatUtcDateYmd(dt), shiftedFromWeekend: true };
+  }
+  if (day === 0) {
+    dt.setUTCDate(dt.getUTCDate() + 1);
+    return { ymd: formatUtcDateYmd(dt), shiftedFromWeekend: true };
+  }
+  return { ymd: formatUtcDateYmd(dt), shiftedFromWeekend: false };
+}
+
+/**
+ * Returns the next correlative business day (skipping Saturdays and Sundays)
+ * after `baseYmd` (or after the latest saved record date, or today if none exist).
+ */
+export function getNextBusinessDayYmd(
+  baseYmd?: string,
+  fallbackRecords: LibroObrasRecord[] = []
+): string {
+  let seed = splitIsoDateParts(baseYmd || '') ? (baseYmd || '').trim() : '';
+  if (!seed) {
+    const validDates = fallbackRecords
+      .map((r) => (r.fechaObra || '').trim())
+      .filter((d) => splitIsoDateParts(d) !== null)
+      .sort();
+    if (validDates.length > 0) {
+      seed = validDates[validDates.length - 1];
+    }
+  }
+  if (!seed) {
+    return normalizeToNextBusinessDayYmd(getTodayLocalYmd()).ymd;
+  }
+  const parts = splitIsoDateParts(seed)!;
+  const dt = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
+  do {
+    dt.setUTCDate(dt.getUTCDate() + 1);
+  } while (dt.getUTCDay() === 0 || dt.getUTCDay() === 6);
+  return formatUtcDateYmd(dt);
+}
+
+/**
+ * Returns all correlative business days (Mon–Fri, skipping Sat/Sun) strictly AFTER
+ * `startYmd` up to and including `endYmd`, capped at `maxDays` pages.
+ */
+export function listBusinessDaysBetween(
+  startYmd: string,
+  endYmd: string,
+  maxDays = 60
+): string[] {
+  const startNorm = normalizeToNextBusinessDayYmd(startYmd).ymd;
+  const endNorm = normalizeToNextBusinessDayYmd(endYmd).ymd;
+  const startParts = splitIsoDateParts(startNorm);
+  const endParts = splitIsoDateParts(endNorm);
+  if (!startParts || !endParts || endNorm <= startNorm) return [];
+
+  const dt = new Date(
+    Date.UTC(Number(startParts.year), Number(startParts.month) - 1, Number(startParts.day))
+  );
+  const result: string[] = [];
+  const limit = Math.max(1, Math.min(120, Math.round(maxDays)));
+  while (result.length < limit) {
+    dt.setUTCDate(dt.getUTCDate() + 1);
+    const dow = dt.getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    const candidate = formatUtcDateYmd(dt);
+    if (candidate > endNorm) break;
+    result.push(candidate);
+  }
+  return result;
 }
 
 export function buildLibroObrasBaseFilename(record: LibroObrasRecord): string {
@@ -528,16 +630,38 @@ export function mergeResumenPartidaText(existing: string, newCodesOrLines: strin
  *   - Resumen de Actividades por Partida: ONLY "Partida"/"Partidas" and their numbers (no description)
  */
 export function buildLibroObrasAutoFillFromPartidas(
-  partidas: Array<{ codigo: string; descripcion: string; unidad?: string; cantidad?: number }>
+  partidas: Array<{
+    codigo: string;
+    descripcion: string;
+    unidad?: string;
+    cantidad?: number;
+    faseNumero?: number;
+    faseDetalle?: string;
+    culminada?: boolean;
+    fechaCulminacion?: string;
+  }>
 ): LibroObrasAutoFillResult {
   const safetyTalk =
     'Charla de seguridad: Inducción SIHO, Permisos de Trabajo y manejo seguro de cargas.';
 
   const laborDetails =
     partidas.length > 0
-      ? partidas.map(
-          (p) => `- Partida ${p.codigo}: ${normalizeFullPartidaDescription(p.descripcion)}`
-        )
+      ? partidas.map((p) => {
+          const faseNum =
+            typeof p.faseNumero === 'number' && Number.isFinite(p.faseNumero) && p.faseNumero > 0
+              ? Math.round(p.faseNumero)
+              : undefined;
+          const faseTag = p.culminada
+            ? ` (Fase ${faseNum ?? 1} — Culminación)`
+            : faseNum && faseNum > 1
+              ? ` (Fase ${faseNum} — Continuación)`
+              : faseNum === 1
+                ? ' (Fase 1 — Inicio)'
+                : '';
+          const detalle = (p.faseDetalle || '').replace(/\s+/g, ' ').trim();
+          const detailSuffix = detalle ? ` · Desarrollo de la fase: ${detalle}` : '';
+          return `- Partida ${p.codigo}${faseTag}: ${normalizeFullPartidaDescription(p.descripcion)}${detailSuffix}`;
+        })
       : ['- Ejecución de actividades programadas según planificación diaria.'];
 
   const resumenOnlyCodes = formatResumenPartidasNumbersLine(partidas.map((p) => p.codigo));
@@ -553,6 +677,98 @@ export function buildLibroObrasAutoFillFromPartidas(
       'Camión Plataforma, Planta eléctrica,\nAmbulancias, Compresor de aire, sopladores',
     resumenPartida: resumenOnlyCodes,
   };
+}
+
+/**
+ * Carries forward every partida from the previous page that has NOT been marked
+ * as `culminada` (and whose optional `fechaCulminacion` has not already passed).
+ * When `nextBusinessDate` matches a partida's `fechaCulminacion`, it is carried
+ * forward marked as `culminada: true` (`Fase N — Culminación`) and will stop
+ * carrying forward on subsequent pages so new partidas can begin.
+ */
+export function carryForwardActivePartidaEntries(
+  entries?: LibroObrasPartidaEntry[],
+  nextBusinessDate?: string
+): LibroObrasPartidaEntry[] {
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+  const nextDateValid = Boolean(nextBusinessDate && splitIsoDateParts(nextBusinessDate));
+  return entries
+    .filter((entry) => {
+      if (!entry || entry.codigo.trim().length === 0) return false;
+      if (entry.culminada === true) return false;
+      if (
+        nextDateValid &&
+        entry.fechaCulminacion &&
+        splitIsoDateParts(entry.fechaCulminacion) &&
+        nextBusinessDate! > entry.fechaCulminacion
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .map((entry) => {
+      const prevPhase =
+        typeof entry.faseNumero === 'number' &&
+        Number.isFinite(entry.faseNumero) &&
+        entry.faseNumero > 0
+          ? Math.round(entry.faseNumero)
+          : 1;
+      const targetEnd =
+        entry.fechaCulminacion && splitIsoDateParts(entry.fechaCulminacion)
+          ? entry.fechaCulminacion
+          : undefined;
+      const reachesCulminationToday = Boolean(
+        nextDateValid && targetEnd && nextBusinessDate === targetEnd
+      );
+      return {
+        codigo: entry.codigo,
+        descripcion: entry.descripcion,
+        unidad: entry.unidad,
+        faseNumero: prevPhase + 1,
+        faseDetalle: '',
+        culminada: reachesCulminationToday,
+        ...(targetEnd ? { fechaCulminacion: targetEnd } : {}),
+      };
+    });
+}
+
+/**
+ * Builds the standardized next-page fields when continuing unfinished partidas
+ * from the previous page, placing the regulatory SIHO/permits line first, then
+ * each carried-over partida with its incremented phase label, and preserving
+ * the previous page's daily support fields when present.
+ */
+export function buildPhaseCarryOverAutoFill(
+  previousRecord: LibroObrasRecord,
+  nextEntries: LibroObrasPartidaEntry[]
+): LibroObrasAutoFillResult {
+  const filled = buildLibroObrasAutoFillFromPartidas(nextEntries);
+  return {
+    descripcionLabor: filled.descripcionLabor,
+    observaciones: previousRecord.observaciones.trim() || filled.observaciones,
+    horasTrabajadas: previousRecord.horasTrabajadas.trim() || filled.horasTrabajadas,
+    personalInspeccion: previousRecord.personalInspeccion.trim() || filled.personalInspeccion,
+    movimientoPersonal: previousRecord.movimientoPersonal.trim() || filled.movimientoPersonal,
+    maquinariaEquipo: previousRecord.maquinariaEquipo.trim() || filled.maquinariaEquipo,
+    resumenPartida: filled.resumenPartida,
+  };
+}
+
+/**
+ * Returns true when a Libro de Obras page has no user-entered activity content yet.
+ */
+export function isLibroObrasPageContentEmpty(rec: LibroObrasRecord): boolean {
+  const hasPartidas =
+    (Array.isArray(rec.partidaEntries) && rec.partidaEntries.length > 0) ||
+    (Array.isArray(rec.selectedPartidas) && rec.selectedPartidas.length > 0);
+  if (hasPartidas) return false;
+  return (
+    !rec.descripcionLabor.trim() &&
+    !rec.resumenPartida.trim() &&
+    !rec.observaciones.trim() &&
+    !rec.movimientoPersonal.trim() &&
+    !rec.maquinariaEquipo.trim()
+  );
 }
 
 /**
