@@ -500,18 +500,49 @@ export function normalizeFullPartidaDescription(descripcion: string): string {
 }
 
 /**
- * Builds the complete, detailed description of a contract partida by combining
- * its title (`descripcion`) and technical scope (`alcanceTecnico`) without abbreviating.
+ * Builds the complete, detailed description of a contract partida according to
+ * its documented scope (`alcanceCompleto` from EETT or `alcanceTecnico` fallback),
+ * applicable technical norms, and specification page reference without abbreviating.
  */
 export function buildDetailedPartidaDescription(item: {
   descripcion: string;
   alcanceTecnico?: string;
+  alcanceCompleto?: string;
+  normasAplicables?: string[];
+  paginaAlcanceRef?: string;
 }): string {
   const title = normalizeFullPartidaDescription(item.descripcion).replace(/\.+$/, '');
-  const scope = normalizeFullPartidaDescription(item.alcanceTecnico || '');
-  if (!scope) return title;
-  if (scope.toLowerCase().startsWith(title.toLowerCase())) return scope;
-  return `${title} — ${scope}`;
+  const eettScope = normalizeFullPartidaDescription(item.alcanceCompleto || '');
+  const fallbackScope = normalizeFullPartidaDescription(item.alcanceTecnico || '');
+  const scope = eettScope || fallbackScope;
+
+  let base = title;
+  if (scope) {
+    const scopeLower = scope.toLowerCase();
+    const titleLower = title.toLowerCase();
+    if (!title || scopeLower.startsWith(titleLower)) {
+      base = scope;
+    } else {
+      base = `${title} — ${scope}`;
+    }
+  }
+
+  const norms = Array.isArray(item.normasAplicables)
+    ? Array.from(new Set(item.normasAplicables.map((n) => (n || '').trim()).filter(Boolean)))
+    : [];
+  const docRef = (item.paginaAlcanceRef || '').trim();
+  const baseLower = base.toLowerCase();
+  const missingNorms = norms.filter((n) => !baseLower.includes(n.toLowerCase()));
+
+  const suffixes: string[] = [];
+  if (missingNorms.length > 0) {
+    suffixes.push(`Normas: ${missingNorms.join(', ')}`);
+  }
+  if (docRef) {
+    suffixes.push(`Doc.: ${docRef}`);
+  }
+  if (suffixes.length === 0) return base;
+  return `${base.replace(/\.+$/, '')}. (${suffixes.join(' · ')})`;
 }
 
 /**

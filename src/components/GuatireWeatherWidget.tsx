@@ -248,10 +248,10 @@ export function GuatireWeatherWidget() {
         <span className="font-mono text-xs font-bold leading-none text-slate-900 tabular-nums">
           {tempLabel}
         </span>
-        <span className="hidden max-w-[130px] truncate text-[11px] font-medium leading-none text-slate-600 xl:inline">
+        <span className="hidden max-w-[165px] truncate text-[11px] font-medium leading-none text-slate-600 md:inline">
           Guatire · {weather.conditionText}
         </span>
-        <span className="hidden text-[11px] font-medium leading-none text-slate-600 sm:inline xl:hidden">
+        <span className="hidden text-[11px] font-medium leading-none text-slate-600 sm:inline md:hidden">
           Guatire
         </span>
       </button>

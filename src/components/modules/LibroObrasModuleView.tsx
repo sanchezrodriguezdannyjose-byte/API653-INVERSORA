@@ -39,6 +39,7 @@ import {
   ALL_COMPUTOS_METRICOS_ITEMS,
   COMPUTOS_METRICOS_CHAPTERS,
 } from '../../data/computosMetricosData';
+import { PARTIDA_EETT_MAP } from '../../data/t2301EettValuacionesData';
 import {
   LIBRO_OBRAS_COLUMN_RATIOS,
   LIBRO_OBRAS_TOTAL_BODY_ROWS,
@@ -103,6 +104,7 @@ import {
   useRemoteDocumentSignatures,
 } from '../../utils/remoteSignatureSync';
 import { processSignatureImageFile } from '../../utils/signatureImageImport';
+import { GuatireWeatherWidget } from '../GuatireWeatherWidget';
 
 type SignatureSlot = 'contratista' | 'inspector' | 'residente';
 
@@ -427,13 +429,15 @@ function LibroObrasExactSheet({
 
               // COL 2 cell (uses rowSpan=16 auto-fitted block when unabbreviated text exceeds 16 lines)
               const col2FontClass =
-                laborLines.length > 34
-                  ? 'text-[6.8px] leading-[1.15]'
-                  : laborLines.length > 26
-                    ? 'text-[7.7px] leading-[1.18]'
-                    : laborLines.length > 20
-                      ? 'text-[8.6px] leading-[1.22]'
-                      : 'text-[9.4px] leading-[1.24]';
+                laborLines.length > 48
+                  ? 'text-[5.8px] leading-[1.1]'
+                  : laborLines.length > 34
+                    ? 'text-[6.8px] leading-[1.15]'
+                    : laborLines.length > 26
+                      ? 'text-[7.7px] leading-[1.18]'
+                      : laborLines.length > 20
+                        ? 'text-[8.6px] leading-[1.22]'
+                        : 'text-[9.4px] leading-[1.24]';
 
               const col2Cell = !laborOverflow ? (
                 <td
@@ -639,6 +643,19 @@ function LibroObrasExactSheet({
 // Shared SignaturePadModal & RemoteSignShareModal are imported above so Libro de Obras
 // follows the exact same digital signature + QR mobile workflow as the rest of the system.
 
+function buildDocumentedPartidaDescription(
+  item: (typeof ALL_COMPUTOS_METRICOS_ITEMS)[number]
+): string {
+  const eett = PARTIDA_EETT_MAP[item.codigo];
+  return buildDetailedPartidaDescription({
+    descripcion: item.descripcion,
+    alcanceTecnico: item.alcanceTecnico,
+    alcanceCompleto: eett?.alcanceCompleto,
+    normasAplicables: eett?.normasAplicables,
+    paginaAlcanceRef: eett?.paginaAlcanceRef,
+  });
+}
+
 function migrateLegacyResumenRecord(rec: LibroObrasRecord): {
   record: LibroObrasRecord;
   changed: boolean;
@@ -669,7 +686,7 @@ function migrateLegacyResumenRecord(rec: LibroObrasRecord): {
     if (match) {
       return {
         codigo: match.codigo,
-        descripcion: buildDetailedPartidaDescription(match),
+        descripcion: buildDocumentedPartidaDescription(match),
         unidad: match.unidad,
       };
     }
@@ -1020,22 +1037,28 @@ export function LibroObrasModuleView() {
     return map;
   }, []);
 
-  // Normalize saved partida entries (always expanding to FULL detailed description)
+  // Normalize saved partida entries (always expanding to FULL documented scope & norms)
   const activePartidaEntries: LibroObrasPartidaEntry[] = useMemo(() => {
     const expandEntry = (entry: LibroObrasPartidaEntry): LibroObrasPartidaEntry => {
       const match = partidaMap.get(entry.codigo.toLowerCase());
       if (match) {
-        const detailed = buildDetailedPartidaDescription(match);
+        const documented = buildDocumentedPartidaDescription(match);
+        const legacySimple = buildDetailedPartidaDescription(match);
         const trimmed = entry.descripcion.trim();
-        const shortTitle = normalizeFullPartidaDescription(match.descripcion).replace(/\.+$/, '');
+        const trimmedNorm = trimmed.replace(/\.+$/, '').toLowerCase();
+        const shortTitle = normalizeFullPartidaDescription(match.descripcion)
+          .replace(/\.+$/, '')
+          .toLowerCase();
+        const legacyNorm = legacySimple.replace(/\.+$/, '').toLowerCase();
         if (
           !trimmed ||
           trimmed.endsWith('…') ||
-          trimmed.replace(/\.+$/, '').toLowerCase() === shortTitle.toLowerCase()
+          trimmedNorm === shortTitle ||
+          trimmedNorm === legacyNorm
         ) {
           return {
             ...entry,
-            descripcion: detailed,
+            descripcion: documented,
             unidad: entry.unidad ?? match.unidad,
           };
         }
@@ -1054,7 +1077,7 @@ export function LibroObrasModuleView() {
       const item = partidaMap.get(code.toLowerCase());
       return {
         codigo: item?.codigo ?? code,
-        descripcion: item ? buildDetailedPartidaDescription(item) : '',
+        descripcion: item ? buildDocumentedPartidaDescription(item) : '',
         unidad: item?.unidad,
       };
     });
@@ -1104,7 +1127,7 @@ export function LibroObrasModuleView() {
       ...activePartidaEntries,
       {
         codigo: item.codigo,
-        descripcion: buildDetailedPartidaDescription(item),
+        descripcion: buildDocumentedPartidaDescription(item),
         unidad: item.unidad,
         faseNumero: 1,
         faseDetalle: '',
@@ -1134,7 +1157,7 @@ export function LibroObrasModuleView() {
           tokens.length === 1 && customDesc
             ? customDesc
             : exact
-              ? buildDetailedPartidaDescription(exact)
+              ? buildDocumentedPartidaDescription(exact)
               : customDesc || 'Actividad ejecutada según planificación',
         unidad: exact?.unidad,
         faseNumero: 1,
@@ -1262,7 +1285,10 @@ export function LibroObrasModuleView() {
       const match = partidaMap.get(entry.codigo.toLowerCase());
       const rawDesc = entry.descripcion.trim();
       const resolvedDesc =
-        rawDesc || (match ? buildDetailedPartidaDescription(match) : 'Actividad ejecutada según programación');
+        rawDesc ||
+        (match
+          ? buildDocumentedPartidaDescription(match)
+          : 'Actividad ejecutada según programación');
       const reachesToday = Boolean(
         record.fechaObra && entry.fechaCulminacion && entry.fechaCulminacion === record.fechaObra
       );
@@ -1378,11 +1404,94 @@ export function LibroObrasModuleView() {
     const baseDate = record.fechaObra
       ? normalizeToNextBusinessDayYmd(record.fechaObra).ymd
       : normalizeToNextBusinessDayYmd(new Date().toISOString().slice(0, 10)).ymd;
+
+    const currentSourceEntries: LibroObrasPartidaEntry[] =
+      record.partidaEntries && record.partidaEntries.length > 0
+        ? record.partidaEntries
+        : activePartidaEntries;
+
+    if (normalizedEnd < baseDate) {
+      setFeedback({
+        type: 'error',
+        text: `La fecha de culminación debe ser igual o posterior a ${formatLibroDateBox(baseDate).replace(/\s+/g, '')} (sin sábados ni domingos).`,
+      });
+      return;
+    }
+
+    // Same-day culmination: finish active partidas on current sheet and open the next clean sheet immediately
+    if (normalizedEnd === baseDate) {
+      const culminatedEntries: LibroObrasPartidaEntry[] = currentSourceEntries.map((entry) => ({
+        ...entry,
+        culminada: true,
+        fechaCulminacion: entry.fechaCulminacion ?? normalizedEnd,
+      }));
+      const filledCurrent = buildLibroObrasAutoFillFromPartidas(culminatedEntries);
+      const currentSaved = persistRecordNow({
+        ...record,
+        fechaObra: baseDate,
+        ...(culminatedEntries.length > 0
+          ? {
+              descripcionLabor: filledCurrent.descripcionLabor,
+              observaciones: record.observaciones.trim() || filledCurrent.observaciones,
+              horasTrabajadas: record.horasTrabajadas.trim() || filledCurrent.horasTrabajadas,
+              personalInspeccion:
+                record.personalInspeccion.trim() || filledCurrent.personalInspeccion,
+              movimientoPersonal:
+                record.movimientoPersonal.trim() || filledCurrent.movimientoPersonal,
+              maquinariaEquipo: record.maquinariaEquipo.trim() || filledCurrent.maquinariaEquipo,
+              resumenPartida: mergeResumenPartidaText(
+                record.resumenPartida,
+                culminatedEntries.map((e) => e.codigo)
+              ),
+              selectedPartidas: culminatedEntries.map((e) => e.codigo),
+              partidaEntries: culminatedEntries,
+            }
+          : {}),
+      });
+
+      const listSnapshot = [
+        currentSaved,
+        ...savedRecordsRef.current.filter((item) => item.id !== currentSaved.id),
+      ];
+      const curNum = parseInt((currentSaved.folioNumero || '').replace(/\D/g, ''), 10);
+      const nextNum =
+        Number.isFinite(curNum) && curNum > 0
+          ? curNum + 1
+          : parseInt(nextSequentialFolio(listSnapshot, currentSaved.folioNumero), 10);
+      const nextStr = String(nextNum);
+      const nextBizDate = getNextBusinessDayYmd(currentSaved.fechaObra, listSnapshot);
+      const existingNext = listSnapshot.find(
+        (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === nextNum
+      );
+      const nextSheet: LibroObrasRecord =
+        existingNext && !isLibroObrasPageContentEmpty(existingNext)
+          ? existingNext
+          : {
+              ...(existingNext ??
+                createBlankLibroObrasRecord(nextStr, {
+                  mostrarMarcasDeAgua: currentSaved.mostrarMarcasDeAgua,
+                  opacidadMarcaAgua: currentSaved.opacidadMarcaAgua,
+                })),
+              fechaObra: nextBizDate,
+              updatedAt: new Date().toISOString(),
+            };
+
+      saveLibroObrasFolioAnchor(nextSheet.folioNumero);
+      setAdvanceUntilDate('');
+      skipNextAutoSaveRef.current = true;
+      setRecord(nextSheet);
+      setFeedback({
+        type: 'success',
+        text: `Partidas culminadas en Página ${currentSaved.folioNumero} (${formatLibroDateBox(baseDate).replace(/\s+/g, '')}). Se inició la Página ${nextSheet.folioNumero} (${formatLibroDateBox(nextSheet.fechaObra).replace(/\s+/g, '')}) lista para registrar nuevas partidas.`,
+      });
+      return;
+    }
+
     const targetDays = listBusinessDaysBetween(baseDate, normalizedEnd, 60);
     if (targetDays.length === 0) {
       setFeedback({
         type: 'error',
-        text: `La fecha límite debe ser posterior a ${formatLibroDateBox(baseDate).replace(/\s+/g, '')} (sin sábados ni domingos).`,
+        text: `No se encontraron días hábiles entre ${formatLibroDateBox(baseDate).replace(/\s+/g, '')} y ${formatLibroDateBox(normalizedEnd).replace(/\s+/g, '')}.`,
       });
       return;
     }
@@ -1390,20 +1499,17 @@ export function LibroObrasModuleView() {
     const currentPrepared: LibroObrasRecord = {
       ...record,
       fechaObra: baseDate,
-      partidaEntries:
-        record.partidaEntries && record.partidaEntries.length > 0
-          ? record.partidaEntries
-          : activePartidaEntries,
+      partidaEntries: currentSourceEntries,
       selectedPartidas:
         record.selectedPartidas && record.selectedPartidas.length > 0
           ? record.selectedPartidas
-          : activePartidaEntries.map((e) => e.codigo),
+          : currentSourceEntries.map((e) => e.codigo),
       updatedAt: new Date().toISOString(),
     };
 
     const existingList = [
       currentPrepared,
-      ...savedRecords.filter((item) => item.id !== currentPrepared.id),
+      ...savedRecordsRef.current.filter((item) => item.id !== currentPrepared.id),
     ];
     const startPageNum = parseInt((currentPrepared.folioNumero || '').replace(/\D/g, ''), 10);
     let nextPageNum =
@@ -1501,20 +1607,42 @@ export function LibroObrasModuleView() {
       return;
     }
 
-    const finalList = Array.from(mergedById.values()).sort((a, b) =>
-      b.updatedAt.localeCompare(a.updatedAt)
-    );
     const lastGenerated = generatedPages[generatedPages.length - 1];
+    const finalListSnapshot = Array.from(mergedById.values());
+
+    // Immediately open the next correlative business-day sheet ready to register new partidas
+    const nextStartPageStr = String(nextPageNum);
+    const nextStartDate = getNextBusinessDayYmd(lastGenerated.fechaObra, finalListSnapshot);
+    const existingAfterEnd = finalListSnapshot.find(
+      (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === nextPageNum
+    );
+    const nextBlankSheet: LibroObrasRecord =
+      existingAfterEnd && !isLibroObrasPageContentEmpty(existingAfterEnd)
+        ? existingAfterEnd
+        : {
+            ...(existingAfterEnd ??
+              createBlankLibroObrasRecord(nextStartPageStr, {
+                mostrarMarcasDeAgua: lastGenerated.mostrarMarcasDeAgua,
+                opacidadMarcaAgua: lastGenerated.opacidadMarcaAgua,
+              })),
+            fechaObra: nextStartDate,
+            updatedAt: new Date().toISOString(),
+          };
+
+    const finalList = finalListSnapshot.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    savedRecordsRef.current = finalList;
     saveLibroObrasRecords(finalList);
-    saveLibroObrasFolioAnchor(lastGenerated.folioNumero);
+    saveLibroObrasFolioAnchor(nextBlankSheet.folioNumero);
     setSavedRecords(finalList);
-    setRecord(lastGenerated);
+    setAdvanceUntilDate('');
+    skipNextAutoSaveRef.current = true;
+    setRecord(nextBlankSheet);
     setLastAutoSavedAt(
       new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
     );
     setFeedback({
       type: 'success',
-      text: `Se generaron ${generatedPages.length} página(s) (${generatedPages[0].folioNumero}–${lastGenerated.folioNumero}) hasta ${formatLibroDateBox(lastGenerated.fechaObra).replace(/\s+/g, '')}. En la última quedaron marcadas como Culminada; pulsa "Siguiente página" para iniciar nuevas partidas.`,
+      text: `Se generaron y guardaron ${generatedPages.length} página(s) (${generatedPages[0].folioNumero}–${lastGenerated.folioNumero}) hasta ${formatLibroDateBox(lastGenerated.fechaObra).replace(/\s+/g, '')}. Se inició la Página ${nextBlankSheet.folioNumero} (${formatLibroDateBox(nextBlankSheet.fechaObra).replace(/\s+/g, '')}) lista para registrar las siguientes partidas.`,
     });
   };
 
@@ -2093,6 +2221,8 @@ export function LibroObrasModuleView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <GuatireWeatherWidget />
+
           <button
             type="button"
             onClick={handleGoToNextPage}
@@ -2933,12 +3063,24 @@ export function LibroObrasModuleView() {
                               {isAdded && <Check className="h-2.5 w-2.5 stroke-[3]" />}
                             </span>
                             <div className="min-w-0">
-                              <span className="font-mono font-bold text-[#0F3D56]">
-                                {item.codigo}
-                              </span>
-                              <span className="ml-1.5 text-slate-700">
-                                {normalizeFullPartidaDescription(item.descripcion)}
-                              </span>
+                              <div>
+                                <span className="font-mono font-bold text-[#0F3D56]">
+                                  {item.codigo}
+                                </span>
+                                <span className="ml-1.5 text-slate-800">
+                                  {normalizeFullPartidaDescription(item.descripcion)}
+                                </span>
+                              </div>
+                              {PARTIDA_EETT_MAP[item.codigo]?.alcanceCompleto && (
+                                <div className="mt-0.5 text-[10px] leading-snug text-slate-500">
+                                  {PARTIDA_EETT_MAP[item.codigo].alcanceCompleto}
+                                  {PARTIDA_EETT_MAP[item.codigo].normasAplicables.length > 0 && (
+                                    <span className="ml-1 font-medium text-[#0F3D56]/80">
+                                      ({PARTIDA_EETT_MAP[item.codigo].normasAplicables.join(', ')})
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
                           <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-slate-600">
@@ -3154,11 +3296,11 @@ export function LibroObrasModuleView() {
                         className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#0F3D56] px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-[#0c3146]"
                       >
                         <CalendarRange className="h-3 w-3" />
-                        <span>Generar hasta fecha</span>
+                        <span>Generar y abrir siguiente</span>
                       </button>
                     </div>
                     <p className="text-[9.5px] leading-snug text-slate-600">
-                      Crea y guarda correlativamente las páginas hábiles hasta esa fecha desarrollando cada fase. En la fecha indicada se marca <strong>Culminada</strong>, y al pasar a la <strong>siguiente página</strong> ya queda limpia para iniciar otras partidas.
+                      Crea y guarda correlativamente las páginas hábiles hasta esa fecha desarrollando cada fase, marca <strong>Culminada</strong> en el último día y abre automáticamente la <strong>siguiente hoja</strong> limpia para registrar las nuevas partidas que selecciones.
                     </p>
                   </div>
                 </div>

@@ -382,7 +382,7 @@ export async function buildLibroObrasPdfBlob(
     let laborWrapped = wrapTextForPdf(doc, record.descripcionLabor, baseMaxW, 999);
     if (laborWrapped.length > LIBRO_OBRAS_TOTAL_BODY_ROWS) {
       // Dynamically step down font size so 100% of the complete text fits cleanly inside Col 2
-      const candidates = [8.0, 7.4, 6.9, 6.4, 5.9, 5.4, 5.0];
+      const candidates = [8.0, 7.4, 6.9, 6.4, 5.9, 5.4, 5.0, 4.6, 4.2];
       for (const fs of candidates) {
         doc.setFontSize(fs);
         const testLines = wrapTextForPdf(doc, record.descripcionLabor, baseMaxW, 999);
