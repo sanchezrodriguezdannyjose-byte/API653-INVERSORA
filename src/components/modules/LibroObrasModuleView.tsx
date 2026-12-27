@@ -1404,94 +1404,11 @@ export function LibroObrasModuleView() {
     const baseDate = record.fechaObra
       ? normalizeToNextBusinessDayYmd(record.fechaObra).ymd
       : normalizeToNextBusinessDayYmd(new Date().toISOString().slice(0, 10)).ymd;
-
-    const currentSourceEntries: LibroObrasPartidaEntry[] =
-      record.partidaEntries && record.partidaEntries.length > 0
-        ? record.partidaEntries
-        : activePartidaEntries;
-
-    if (normalizedEnd < baseDate) {
-      setFeedback({
-        type: 'error',
-        text: `La fecha de culminación debe ser igual o posterior a ${formatLibroDateBox(baseDate).replace(/\s+/g, '')} (sin sábados ni domingos).`,
-      });
-      return;
-    }
-
-    // Same-day culmination: finish active partidas on current sheet and open the next clean sheet immediately
-    if (normalizedEnd === baseDate) {
-      const culminatedEntries: LibroObrasPartidaEntry[] = currentSourceEntries.map((entry) => ({
-        ...entry,
-        culminada: true,
-        fechaCulminacion: entry.fechaCulminacion ?? normalizedEnd,
-      }));
-      const filledCurrent = buildLibroObrasAutoFillFromPartidas(culminatedEntries);
-      const currentSaved = persistRecordNow({
-        ...record,
-        fechaObra: baseDate,
-        ...(culminatedEntries.length > 0
-          ? {
-              descripcionLabor: filledCurrent.descripcionLabor,
-              observaciones: record.observaciones.trim() || filledCurrent.observaciones,
-              horasTrabajadas: record.horasTrabajadas.trim() || filledCurrent.horasTrabajadas,
-              personalInspeccion:
-                record.personalInspeccion.trim() || filledCurrent.personalInspeccion,
-              movimientoPersonal:
-                record.movimientoPersonal.trim() || filledCurrent.movimientoPersonal,
-              maquinariaEquipo: record.maquinariaEquipo.trim() || filledCurrent.maquinariaEquipo,
-              resumenPartida: mergeResumenPartidaText(
-                record.resumenPartida,
-                culminatedEntries.map((e) => e.codigo)
-              ),
-              selectedPartidas: culminatedEntries.map((e) => e.codigo),
-              partidaEntries: culminatedEntries,
-            }
-          : {}),
-      });
-
-      const listSnapshot = [
-        currentSaved,
-        ...savedRecordsRef.current.filter((item) => item.id !== currentSaved.id),
-      ];
-      const curNum = parseInt((currentSaved.folioNumero || '').replace(/\D/g, ''), 10);
-      const nextNum =
-        Number.isFinite(curNum) && curNum > 0
-          ? curNum + 1
-          : parseInt(nextSequentialFolio(listSnapshot, currentSaved.folioNumero), 10);
-      const nextStr = String(nextNum);
-      const nextBizDate = getNextBusinessDayYmd(currentSaved.fechaObra, listSnapshot);
-      const existingNext = listSnapshot.find(
-        (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === nextNum
-      );
-      const nextSheet: LibroObrasRecord =
-        existingNext && !isLibroObrasPageContentEmpty(existingNext)
-          ? existingNext
-          : {
-              ...(existingNext ??
-                createBlankLibroObrasRecord(nextStr, {
-                  mostrarMarcasDeAgua: currentSaved.mostrarMarcasDeAgua,
-                  opacidadMarcaAgua: currentSaved.opacidadMarcaAgua,
-                })),
-              fechaObra: nextBizDate,
-              updatedAt: new Date().toISOString(),
-            };
-
-      saveLibroObrasFolioAnchor(nextSheet.folioNumero);
-      setAdvanceUntilDate('');
-      skipNextAutoSaveRef.current = true;
-      setRecord(nextSheet);
-      setFeedback({
-        type: 'success',
-        text: `Partidas culminadas en Página ${currentSaved.folioNumero} (${formatLibroDateBox(baseDate).replace(/\s+/g, '')}). Se inició la Página ${nextSheet.folioNumero} (${formatLibroDateBox(nextSheet.fechaObra).replace(/\s+/g, '')}) lista para registrar nuevas partidas.`,
-      });
-      return;
-    }
-
     const targetDays = listBusinessDaysBetween(baseDate, normalizedEnd, 60);
     if (targetDays.length === 0) {
       setFeedback({
         type: 'error',
-        text: `No se encontraron días hábiles entre ${formatLibroDateBox(baseDate).replace(/\s+/g, '')} y ${formatLibroDateBox(normalizedEnd).replace(/\s+/g, '')}.`,
+        text: `La fecha límite debe ser posterior a ${formatLibroDateBox(baseDate).replace(/\s+/g, '')} (sin sábados ni domingos).`,
       });
       return;
     }
@@ -1499,17 +1416,20 @@ export function LibroObrasModuleView() {
     const currentPrepared: LibroObrasRecord = {
       ...record,
       fechaObra: baseDate,
-      partidaEntries: currentSourceEntries,
+      partidaEntries:
+        record.partidaEntries && record.partidaEntries.length > 0
+          ? record.partidaEntries
+          : activePartidaEntries,
       selectedPartidas:
         record.selectedPartidas && record.selectedPartidas.length > 0
           ? record.selectedPartidas
-          : currentSourceEntries.map((e) => e.codigo),
+          : activePartidaEntries.map((e) => e.codigo),
       updatedAt: new Date().toISOString(),
     };
 
     const existingList = [
       currentPrepared,
-      ...savedRecordsRef.current.filter((item) => item.id !== currentPrepared.id),
+      ...savedRecords.filter((item) => item.id !== currentPrepared.id),
     ];
     const startPageNum = parseInt((currentPrepared.folioNumero || '').replace(/\D/g, ''), 10);
     let nextPageNum =
@@ -1607,42 +1527,20 @@ export function LibroObrasModuleView() {
       return;
     }
 
-    const lastGenerated = generatedPages[generatedPages.length - 1];
-    const finalListSnapshot = Array.from(mergedById.values());
-
-    // Immediately open the next correlative business-day sheet ready to register new partidas
-    const nextStartPageStr = String(nextPageNum);
-    const nextStartDate = getNextBusinessDayYmd(lastGenerated.fechaObra, finalListSnapshot);
-    const existingAfterEnd = finalListSnapshot.find(
-      (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === nextPageNum
+    const finalList = Array.from(mergedById.values()).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
     );
-    const nextBlankSheet: LibroObrasRecord =
-      existingAfterEnd && !isLibroObrasPageContentEmpty(existingAfterEnd)
-        ? existingAfterEnd
-        : {
-            ...(existingAfterEnd ??
-              createBlankLibroObrasRecord(nextStartPageStr, {
-                mostrarMarcasDeAgua: lastGenerated.mostrarMarcasDeAgua,
-                opacidadMarcaAgua: lastGenerated.opacidadMarcaAgua,
-              })),
-            fechaObra: nextStartDate,
-            updatedAt: new Date().toISOString(),
-          };
-
-    const finalList = finalListSnapshot.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    savedRecordsRef.current = finalList;
+    const lastGenerated = generatedPages[generatedPages.length - 1];
     saveLibroObrasRecords(finalList);
-    saveLibroObrasFolioAnchor(nextBlankSheet.folioNumero);
+    saveLibroObrasFolioAnchor(lastGenerated.folioNumero);
     setSavedRecords(finalList);
-    setAdvanceUntilDate('');
-    skipNextAutoSaveRef.current = true;
-    setRecord(nextBlankSheet);
+    setRecord(lastGenerated);
     setLastAutoSavedAt(
       new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
     );
     setFeedback({
       type: 'success',
-      text: `Se generaron y guardaron ${generatedPages.length} página(s) (${generatedPages[0].folioNumero}–${lastGenerated.folioNumero}) hasta ${formatLibroDateBox(lastGenerated.fechaObra).replace(/\s+/g, '')}. Se inició la Página ${nextBlankSheet.folioNumero} (${formatLibroDateBox(nextBlankSheet.fechaObra).replace(/\s+/g, '')}) lista para registrar las siguientes partidas.`,
+      text: `Se generaron ${generatedPages.length} página(s) (${generatedPages[0].folioNumero}–${lastGenerated.folioNumero}) hasta ${formatLibroDateBox(lastGenerated.fechaObra).replace(/\s+/g, '')}. En la última quedaron marcadas como Culminada; pulsa "Siguiente página" para iniciar nuevas partidas.`,
     });
   };
 
@@ -3296,11 +3194,11 @@ export function LibroObrasModuleView() {
                         className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#0F3D56] px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-[#0c3146]"
                       >
                         <CalendarRange className="h-3 w-3" />
-                        <span>Generar y abrir siguiente</span>
+                        <span>Generar hasta fecha</span>
                       </button>
                     </div>
                     <p className="text-[9.5px] leading-snug text-slate-600">
-                      Crea y guarda correlativamente las páginas hábiles hasta esa fecha desarrollando cada fase, marca <strong>Culminada</strong> en el último día y abre automáticamente la <strong>siguiente hoja</strong> limpia para registrar las nuevas partidas que selecciones.
+                      Crea y guarda correlativamente las páginas hábiles hasta esa fecha desarrollando cada fase. En la fecha indicada se marca <strong>Culminada</strong>, y al pasar a la <strong>siguiente página</strong> ya queda limpia para iniciar otras partidas.
                     </p>
                   </div>
                 </div>
