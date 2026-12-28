@@ -200,6 +200,7 @@ import {
 } from '../utils/libroObrasData';
 import {
   hydrateLibroObrasPageFromDoc,
+  mergeLibroObrasRecords,
   prepareLibroObrasRecordsForCloud,
   sanitizeLibroObrasPagePayload,
   saveSgmLibroObrasConfigToFirestore,
@@ -247,6 +248,7 @@ export interface SgmGlobalCloudContextValue {
   pendingCount: number;
   cloudError: string | null;
   forceSyncNow: () => Promise<void>;
+  syncStoreKeysNow: (keys: SgmStoreKey[]) => Promise<void>;
   registerAppBridge: (bridge: SgmAppCloudBridge | null) => void;
 }
 
@@ -363,6 +365,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
 
   const previousEvidenceCloudIdsRef = useRef<Set<string>>(new Set());
   const previousArchiveBlobCloudIdsRef = useRef<Set<string>>(new Set());
+  const previousLibroObrasCloudIdsRef = useRef<Set<string>>(new Set());
 
   const dirtyKeysRef = useRef<Set<SgmStoreKey>>(new Set());
   const flushTimerRef = useRef<number | null>(null);
@@ -724,7 +727,8 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
             tracked: t.libro_obras_pages,
             actor: currentActor,
             isAdminOnline: isAdmin,
-            allowDelete: true,
+            // Explicit deletions use deleteSgmLibroObrasPage so stale tabs never wipe other devices' pages
+            allowDelete: false,
             sanitize: sanitizeLibroObrasPagePayload,
           });
           break;
@@ -874,6 +878,20 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
     await flushDirtyQueue();
   }, [flushDirtyQueue]);
 
+  const syncStoreKeysNow = useCallback(
+    async (keys: SgmStoreKey[]) => {
+      if (!canWriteOnlineRef.current || !actorRef.current || keys.length === 0) return;
+      keys.forEach((raw) => dirtyKeysRef.current.add(normalizeWorkspaceSyncKey(raw)));
+      setPendingCount(dirtyKeysRef.current.size);
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+      await flushDirtyQueue();
+    },
+    [flushDirtyQueue]
+  );
+
   // Listen to all standalone store mutations (formats, archive, evidences, corrective)
   useEffect(() => {
     return subscribeLocalStoreChanged((storeKey) => {
@@ -975,6 +993,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
   useEffect(() => {
     if (!isCloudActive) {
       initialConnectSeededRef.current = false;
+      previousLibroObrasCloudIdsRef.current = new Set();
       setSyncStatus('offline');
       return;
     }
@@ -1721,22 +1740,34 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       subscribeSgmCollection({
         collectionName: 'sgm_libro_obras_pages',
         tracked: t.libro_obras_pages,
-        limitCount: 200,
+        limitCount: 500,
         fromFirestore: hydrateLibroObrasPageFromDoc,
         onData: (items, meta) => {
+          const localPages = loadLibroObrasRecords();
+          const remoteIds = new Set(items.map((r) => r.id));
+          const { merged, hasPendingLocalPush } = mergeLibroObrasRecords(
+            items,
+            localPages,
+            previousLibroObrasCloudIdsRef.current
+          );
+          previousLibroObrasCloudIdsRef.current = remoteIds;
+
           if (items.length === 0 && meta.isInitialSnapshot) {
-            if (loadLibroObrasRecords().length > 0) {
+            if (localPages.length > 0) {
               scheduleSeedIfWritable('libro_obras_pages');
             }
             return;
           }
-          const sorted = [...items].sort((a, b) =>
-            (b.updatedAt || '').localeCompare(a.updatedAt || '')
-          );
-          runWithoutCloudNotify(() => saveLibroObrasRecords(sorted));
+
+          runWithoutCloudNotify(() => saveLibroObrasRecords(merged));
           emitCloudStoreUpdated(['libro_obras_pages']);
           recordSynced(meta.lastEditorName);
+
+          if (hasPendingLocalPush) {
+            scheduleSeedIfWritable('libro_obras_pages');
+          }
         },
+        onError: (err) => setCloudError(err instanceof Error ? err.message : 'Error Libro de Obras'),
       })
     );
 
@@ -1753,6 +1784,9 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
             if (perm || currentWm.civ.dataUrl || currentWm.fjja.dataUrl || anchor) {
               scheduleSeedIfWritable('libro_obras_config');
             }
+            return;
+          }
+          if (dirtyKeysRef.current.has('libro_obras_config')) {
             return;
           }
           if (meta.fingerprint && meta.fingerprint === libroObrasConfigFpRef.current) {
@@ -1776,6 +1810,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
           emitCloudStoreUpdated(['libro_obras_config']);
           recordSynced(meta.lastEditorName);
         },
+        onError: (err) => setCloudError(err instanceof Error ? err.message : 'Error configuración Libro de Obras'),
       })
     );
 
@@ -1799,6 +1834,9 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
             }
             return;
           }
+          if (dirtyKeysRef.current.has('t2301_valuaciones')) {
+            return;
+          }
           if (meta.fingerprint && meta.fingerprint === t2301ValuacionesFpRef.current) {
             return;
           }
@@ -1807,6 +1845,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
           emitCloudStoreUpdated(['t2301_valuaciones']);
           recordSynced(meta.lastEditorName);
         },
+        onError: (err) => setCloudError(err instanceof Error ? err.message : 'Error Valuaciones T-23-01'),
       })
     );
 
@@ -1817,6 +1856,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
         flushTimerRef.current = null;
       }
       initialConnectSeededRef.current = false;
+      previousLibroObrasCloudIdsRef.current = new Set();
     };
   }, [isCloudActive, queueDirtyKeys]);
 
@@ -1828,6 +1868,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       pendingCount,
       cloudError,
       forceSyncNow,
+      syncStoreKeysNow,
       registerAppBridge,
     }),
     [
@@ -1837,6 +1878,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       pendingCount,
       cloudError,
       forceSyncNow,
+      syncStoreKeysNow,
       registerAppBridge,
     ]
   );

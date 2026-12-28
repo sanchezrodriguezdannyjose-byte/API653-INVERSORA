@@ -27,6 +27,7 @@ import {
   Plus,
   Printer,
   QrCode,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Save,
@@ -95,6 +96,8 @@ import {
 } from '../../utils/archiveStorage';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 import { useProcuraCloud } from '../../context/ProcuraCloudContext';
+import { useSgmGlobalCloud } from '../../context/SgmGlobalCloudSyncContext';
+import { deleteSgmLibroObrasPage } from '../../utils/firebaseLibroObrasAndValuacionesSync';
 import { DigitalSignatureRecord } from '../../data/cierreT2307Data';
 import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
 import {
@@ -819,9 +822,35 @@ function loadAndNormalizeSavedRecords(): { records: LibroObrasRecord[]; changed:
   return { records: migrated, changed: anyChanged };
 }
 
+function isPristineBlankDraft(
+  rec: LibroObrasRecord,
+  savedList: LibroObrasRecord[]
+): boolean {
+  if (savedList.some((item) => item.id === rec.id)) return false;
+  return (
+    isLibroObrasPageContentEmpty(rec) &&
+    !rec.fechaObra.trim() &&
+    !rec.fechaFirma.trim() &&
+    !rec.personalInspeccion.trim() &&
+    !rec.controlCalidad.trim() &&
+    !rec.revisadoPor.trim() &&
+    !rec.contratistaNombre.trim() &&
+    !rec.contratistaCi.trim() &&
+    !rec.contratistaFirmaDataUrl &&
+    !rec.inspectorNombre.trim() &&
+    !rec.inspectorCiv.trim() &&
+    !rec.inspectorFirmaDataUrl &&
+    !rec.residenteNombre.trim() &&
+    !rec.residenteCiv.trim() &&
+    !rec.residenteFirmaDataUrl
+  );
+}
+
 export function LibroObrasModuleView() {
   const { authReady, isAuthorizedOnline, canWriteOnline, authBusy, signInWithGoogle } =
     useProcuraCloud();
+  const { syncStatus, pendingCount, cloudError, syncStoreKeysNow, forceSyncNow } =
+    useSgmGlobalCloud();
   const initialLoadRef = useRef<{ records: LibroObrasRecord[]; changed: boolean } | null>(null);
   if (initialLoadRef.current === null) {
     initialLoadRef.current = loadAndNormalizeSavedRecords();
@@ -833,8 +862,14 @@ export function LibroObrasModuleView() {
     const existing = initialLoadRef.current?.records ?? [];
     if (existing.length > 0) return existing[0];
     const anchor = loadLibroObrasFolioAnchor();
-    return createBlankLibroObrasRecord(anchor ? String(anchor) : '52');
+    return createBlankLibroObrasRecord(
+      anchor ? String(anchor) : String(LIBRO_OBRAS_PAGE_MIN)
+    );
   });
+  const recordRef = useRef<LibroObrasRecord>(record);
+  useEffect(() => {
+    recordRef.current = record;
+  }, [record]);
 
   useEffect(() => {
     if (initialLoadRef.current?.changed) {
@@ -871,12 +906,33 @@ export function LibroObrasModuleView() {
     return subscribeCloudStoreUpdated((keys) => {
       if (keys.includes('libro_obras_pages')) {
         const refreshed = loadLibroObrasRecords().map((r) => migrateLegacyResumenRecord(r).record);
+        const prevSaved = savedRecordsRef.current;
+        savedRecordsRef.current = refreshed;
         setSavedRecords(refreshed);
         setRecord((current) => {
           const match = refreshed.find((item) => item.id === current.id);
-          if (match && (match.updatedAt || '') > (current.updatedAt || '')) {
+          if (match) {
+            if ((match.updatedAt || '') > (current.updatedAt || '')) {
+              skipNextAutoSaveRef.current = true;
+              return match;
+            }
+            return current;
+          }
+          // When opening on a fresh device (untouched blank draft), jump straight to latest cloud page
+          if (isPristineBlankDraft(current, prevSaved) && refreshed.length > 0) {
             skipNextAutoSaveRef.current = true;
-            return match;
+            return refreshed[0];
+          }
+          // If the currently viewed page was explicitly deleted from another device, fall back safely
+          if (prevSaved.some((item) => item.id === current.id)) {
+            skipNextAutoSaveRef.current = true;
+            const anchor = loadLibroObrasFolioAnchor();
+            return (
+              refreshed[0] ??
+              createBlankLibroObrasRecord(
+                anchor ? String(anchor) : String(LIBRO_OBRAS_PAGE_MIN)
+              )
+            );
           }
           return current;
         });
@@ -1030,6 +1086,15 @@ export function LibroObrasModuleView() {
         record.observaciones.trim() ||
         record.resumenPartida.trim() ||
         record.fechaObra.trim() ||
+        record.contratistaNombre.trim() ||
+        record.contratistaCi.trim() ||
+        record.contratistaFirmaDataUrl ||
+        record.inspectorNombre.trim() ||
+        record.inspectorCiv.trim() ||
+        record.inspectorFirmaDataUrl ||
+        record.residenteNombre.trim() ||
+        record.residenteCiv.trim() ||
+        record.residenteFirmaDataUrl ||
         (record.partidaEntries && record.partidaEntries.length > 0) ||
         (record.selectedPartidas && record.selectedPartidas.length > 0) ||
         savedRecordsRef.current.some((r) => r.id === record.id)
@@ -1095,8 +1160,12 @@ export function LibroObrasModuleView() {
       if (match) setRecord(match);
     }
     const nextList = [...renumbered].reverse();
+    savedRecordsRef.current = nextList;
     saveLibroObrasRecords(nextList);
     setSavedRecords(nextList);
+    if (canWriteOnline) {
+      void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
+    }
     const lastNum = advanceLibroPageNumber(startNum, renumbered.length - 1);
     setFeedback({
       type: 'success',
@@ -1111,6 +1180,9 @@ export function LibroObrasModuleView() {
       record.opacidadMarcaAgua
     );
     setPermanentWmPrefs(saved);
+    if (canWriteOnline) {
+      void syncStoreKeysNow(['libro_obras_config']);
+    }
     setFeedback({
       type: 'success',
       text: 'Ajustes de marcas de agua guardados como predeterminado permanente para todas las páginas nuevas.',
@@ -1455,9 +1527,14 @@ export function LibroObrasModuleView() {
   const handleSaveRecord = () => {
     const stamped = persistRecordNow(record);
     setRecord(stamped);
+    if (canWriteOnline) {
+      void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
+    }
     setFeedback({
       type: 'success',
-      text: `Página ${stamped.folioNumero || 'S/N'} guardada en el Libro de Obras.`,
+      text: canWriteOnline
+        ? `Página ${stamped.folioNumero || 'S/N'} guardada y sincronizando en la nube para todos los dispositivos.`
+        : `Página ${stamped.folioNumero || 'S/N'} guardada en este dispositivo. Inicia sesión con Google para sincronizarla en la nube.`,
     });
   };
 
@@ -1658,10 +1735,14 @@ export function LibroObrasModuleView() {
       b.updatedAt.localeCompare(a.updatedAt)
     );
     const lastGenerated = generatedPages[generatedPages.length - 1];
+    savedRecordsRef.current = finalList;
     saveLibroObrasRecords(finalList);
     saveLibroObrasFolioAnchor(lastGenerated.folioNumero);
     setSavedRecords(finalList);
     setRecord(lastGenerated);
+    if (canWriteOnline) {
+      void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
+    }
     setLastAutoSavedAt(
       new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
     );
@@ -1854,13 +1935,27 @@ export function LibroObrasModuleView() {
 
   const handleDeleteSaved = (id: string) => {
     const nextList = savedRecords.filter((item) => item.id !== id);
+    savedRecordsRef.current = nextList;
     saveLibroObrasRecords(nextList);
     setSavedRecords(nextList);
+    if (canWriteOnline) {
+      void deleteSgmLibroObrasPage(id);
+    }
     if (record.id === id) {
       const anchor = loadLibroObrasFolioAnchor();
-      setRecord(nextList[0] ?? createBlankLibroObrasRecord(anchor ? String(anchor) : '52'));
+      setRecord(
+        nextList[0] ??
+          createBlankLibroObrasRecord(
+            anchor ? String(anchor) : String(LIBRO_OBRAS_PAGE_MIN)
+          )
+      );
     }
-    setFeedback({ type: 'success', text: 'Página eliminada del historial local.' });
+    setFeedback({
+      type: 'success',
+      text: canWriteOnline
+        ? 'Página eliminada de este dispositivo y de la nube.'
+        : 'Página eliminada del historial local.',
+    });
   };
 
   const hasPrevSavedPage = Boolean(findPrevSavedPageAcrossBooks(savedRecords, record));
@@ -1963,25 +2058,26 @@ export function LibroObrasModuleView() {
   const applyIncomingRemoteSigs = useCallback(
     (bySlot: Record<string, RemoteSignatureDocRecord>) => {
       if (Object.keys(bySlot).length === 0) return;
-      setRecord((prev) => {
-        let next = prev;
-        let changed = false;
-        const mapSlot: Array<{ key: SignatureSlot; field: 'contratistaFirmaDataUrl' | 'inspectorFirmaDataUrl' | 'residenteFirmaDataUrl' }> = [
-          { key: 'contratista', field: 'contratistaFirmaDataUrl' },
-          { key: 'inspector', field: 'inspectorFirmaDataUrl' },
-          { key: 'residente', field: 'residenteFirmaDataUrl' },
-        ];
-        for (const { key, field } of mapSlot) {
-          const remote = bySlot[key];
-          if (!remote?.dataUrl) continue;
-          if (next[field] !== remote.dataUrl) {
-            next = { ...next, [field]: remote.dataUrl, updatedAt: new Date().toISOString() };
-            changed = true;
-          }
+      const prev = recordRef.current;
+      let next = prev;
+      let changed = false;
+      const mapSlot: Array<{ key: SignatureSlot; field: 'contratistaFirmaDataUrl' | 'inspectorFirmaDataUrl' | 'residenteFirmaDataUrl' }> = [
+        { key: 'contratista', field: 'contratistaFirmaDataUrl' },
+        { key: 'inspector', field: 'inspectorFirmaDataUrl' },
+        { key: 'residente', field: 'residenteFirmaDataUrl' },
+      ];
+      for (const { key, field } of mapSlot) {
+        const remote = bySlot[key];
+        if (!remote?.dataUrl) continue;
+        if (next[field] !== remote.dataUrl) {
+          next = { ...next, [field]: remote.dataUrl, updatedAt: new Date().toISOString() };
+          changed = true;
         }
-        if (!changed) return prev;
-        return persistRecordNowRef.current(next);
-      });
+      }
+      if (!changed) return;
+      const stamped = persistRecordNowRef.current(next);
+      recordRef.current = stamped;
+      setRecord(stamped);
     },
     []
   );
@@ -2233,10 +2329,45 @@ export function LibroObrasModuleView() {
                   </span>
                 )}
                 {isAuthorizedOnline && (
-                  <span className="ml-2 inline-flex items-center gap-1 font-semibold text-[#0F3D56]">
+                  <span
+                    className={`ml-2 inline-flex items-center gap-1 font-semibold ${
+                      syncStatus === 'error'
+                        ? 'text-rose-700'
+                        : syncStatus === 'syncing' || pendingCount > 0
+                          ? 'text-amber-700'
+                          : 'text-[#0F3D56]'
+                    }`}
+                  >
                     <Cloud className="h-3 w-3" />
-                    {canWriteOnline ? 'Sincronizado en la nube' : 'Solo lectura en la nube'}
+                    {!canWriteOnline
+                      ? 'Solo lectura en la nube'
+                      : syncStatus === 'error'
+                        ? 'Error al sincronizar'
+                        : syncStatus === 'syncing' || pendingCount > 0
+                          ? 'Sincronizando…'
+                          : 'Sincronizado en la nube'}
                   </span>
+                )}
+                {isAuthorizedOnline && canWriteOnline && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void forceSyncNow();
+                      setFeedback({
+                        type: cloudError ? 'error' : 'success',
+                        text: cloudError
+                          ? `Error al sincronizar: ${cloudError}`
+                          : 'Sincronización manual iniciada con la nube para todos los dispositivos.',
+                      });
+                    }}
+                    className="ml-1.5 inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0F3D56] hover:bg-sky-100"
+                    title="Forzar sincronización inmediata con la nube"
+                  >
+                    <RefreshCw
+                      className={`h-2.5 w-2.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                    />
+                    <span>Sincronizar</span>
+                  </button>
                 )}
               </p>
             </div>

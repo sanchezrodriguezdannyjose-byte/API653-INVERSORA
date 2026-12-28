@@ -1,5 +1,6 @@
 import {
   Timestamp,
+  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
@@ -141,7 +142,7 @@ export async function prepareLibroObrasRecordsForCloud(
   records: LibroObrasRecord[]
 ): Promise<LibroObrasRecord[]> {
   const out: LibroObrasRecord[] = [];
-  for (const rec of records.slice(0, 200)) {
+  for (const rec of records.slice(0, 500)) {
     const [contratistaFirma, inspectorFirma, residenteFirma] = await Promise.all([
       compactDataUrlForCloud(rec.contratistaFirmaDataUrl, 165_000, 480),
       compactDataUrlForCloud(rec.inspectorFirmaDataUrl, 165_000, 480),
@@ -155,6 +156,58 @@ export async function prepareLibroObrasRecordsForCloud(
     });
   }
   return out;
+}
+
+export async function deleteSgmLibroObrasPage(pageId: string): Promise<void> {
+  const docId = toFirestoreDocId(pageId, 'libro');
+  const ref = doc(db, 'sgm_libro_obras_pages', docId);
+  try {
+    await deleteDoc(ref);
+  } catch (error) {
+    if (isTransientFirestoreOfflineError(error)) return;
+    handleFirestoreError(error, OperationType.DELETE, `sgm_libro_obras_pages/${docId}`);
+  }
+}
+
+export function mergeLibroObrasRecords(
+  remote: LibroObrasRecord[],
+  local: LibroObrasRecord[],
+  previousRemoteIds: Set<string>
+): {
+  merged: LibroObrasRecord[];
+  hasPendingLocalPush: boolean;
+} {
+  const remoteById = new Map<string, LibroObrasRecord>();
+  remote.forEach((item) => {
+    if (item?.id) remoteById.set(item.id, item);
+  });
+
+  const mergedById = new Map<string, LibroObrasRecord>(remoteById);
+  let hasPendingLocalPush = false;
+
+  for (const loc of local) {
+    if (!loc?.id) continue;
+    const rem = remoteById.get(loc.id);
+    if (!rem) {
+      // If it existed in cloud before and is now gone, another device explicitly deleted it
+      if (previousRemoteIds.has(loc.id)) continue;
+      // Otherwise it is a local page not yet uploaded to cloud — preserve and upload it
+      mergedById.set(loc.id, loc);
+      hasPendingLocalPush = true;
+      continue;
+    }
+    const locTs = loc.updatedAt || '';
+    const remTs = rem.updatedAt || '';
+    if (locTs > remTs) {
+      mergedById.set(loc.id, loc);
+      hasPendingLocalPush = true;
+    }
+  }
+
+  const merged = Array.from(mergedById.values()).sort((a, b) =>
+    (b.updatedAt || '').localeCompare(a.updatedAt || '')
+  );
+  return { merged, hasPendingLocalPush };
 }
 
 export function sanitizeLibroObrasPagePayload(
