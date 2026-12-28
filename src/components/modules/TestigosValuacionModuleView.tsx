@@ -78,6 +78,11 @@ import {
   ALL_COMPUTOS_METRICOS_ITEMS,
   COMPUTOS_METRICOS_CHAPTERS,
 } from '../../data/computosMetricosData';
+import {
+  NEW_PARTIDA_YELLOW_BADGE,
+  NEW_PARTIDA_YELLOW_ROW,
+  useLivePartidasCatalog,
+} from '../../utils/livePartidasCatalog';
 import type { GtecTestigoLaunchTarget } from '../../context/SgmWorkspaceContext';
 
 import {
@@ -607,25 +612,27 @@ export function TestigosValuacionModuleView({
     [pages.length, form.valuacionNumero, form.partidaCodigo, form.lugarActividad]
   );
 
+  const livePartidasCatalog = useLivePartidasCatalog();
+
   const activePartidasCatalog = useMemo(() => {
     if (partidaCatalogSource === 'computos') {
-      return ALL_COMPUTOS_METRICOS_ITEMS.map((item) => ({
+      return livePartidasCatalog.items.map((item) => ({
         codigo: item.codigo,
         descripcion: `${item.descripcion.toUpperCase()} (${item.cantidad.toLocaleString('es-VE')} ${item.unidad})`,
       }));
     }
     return PARTIDAS_CATALOGO_PDVSA;
-  }, [partidaCatalogSource]);
+  }, [partidaCatalogSource, livePartidasCatalog.items]);
 
   const activePartidaDescriptionMap = useMemo(() => {
     const map: Record<string, string> = { ...PARTIDA_BY_CODE };
     if (partidaCatalogSource === 'computos') {
-      ALL_COMPUTOS_METRICOS_ITEMS.forEach((item) => {
+      livePartidasCatalog.items.forEach((item) => {
         map[item.codigo] = item.descripcion.toUpperCase();
       });
     }
     return map;
-  }, [partidaCatalogSource]);
+  }, [partidaCatalogSource, livePartidasCatalog.items]);
 
   const filteredPartidas = useMemo(() => {
     const q = partidaSearch.trim().toLowerCase();
@@ -657,7 +664,7 @@ export function TestigosValuacionModuleView({
     }
     const targetCode = initialPartidaTarget.partidaCode || initialPartidaTarget.chapterCode || '';
     if (targetCode) {
-      const matched = ALL_COMPUTOS_METRICOS_ITEMS.find((i) => i.codigo === targetCode);
+      const matched = livePartidasCatalog.items.find((i) => i.codigo === targetCode);
       const rawDesc = matched ? matched.descripcion.toUpperCase() : PARTIDA_BY_CODE[targetCode] ?? '';
       const lugar = initialPartidaTarget.tankLabel || form.lugarActividad;
       const concise = buildConciseFieldsForPartida(targetCode, rawDesc, lugar);
@@ -754,7 +761,7 @@ export function TestigosValuacionModuleView({
     const targetPage = pages[idx] ?? activePage;
     const rawDesc =
       activePartidaDescriptionMap[codigo] ??
-      ALL_COMPUTOS_METRICOS_ITEMS.find((i) => i.codigo === codigo)?.descripcion ??
+      livePartidasCatalog.items.find((i) => i.codigo === codigo)?.descripcion ??
       PARTIDA_BY_CODE[codigo] ??
       '';
     const concise = buildConciseFieldsForPartida(
@@ -1672,8 +1679,10 @@ export function TestigosValuacionModuleView({
                           onChange={(e) => setChapterQuickFilter(e.target.value)}
                           className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 focus:border-blue-800 focus:outline-none"
                         >
-                          <option value="ALL">Todos los capítulos (6.1 – 6.20 · 109 partidas)</option>
-                          {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+                          <option value="ALL">
+                            Todos los capítulos (6.1 – 6.20 · {livePartidasCatalog.items.length} partidas)
+                          </option>
+                          {livePartidasCatalog.chapters.map((ch) => (
                             <option key={ch.codigo} value={ch.codigo}>
                               {ch.codigo} — {ch.titulo} ({ch.items.length})
                             </option>
@@ -1689,21 +1698,37 @@ export function TestigosValuacionModuleView({
                       ) : (
                         filteredPartidas.map((item) => {
                           const selected = form.partidaCodigo === item.codigo;
+                          const isNew =
+                            partidaCatalogSource === 'computos' &&
+                            livePartidasCatalog.isNewCode(item.codigo);
                           return (
                             <button
                               key={item.codigo}
                               type="button"
                               onClick={() => handleSelectPartida(item.codigo)}
                               className={`flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
-                                selected
-                                  ? 'bg-blue-50 text-blue-950'
-                                  : 'hover:bg-slate-50'
+                                isNew
+                                  ? NEW_PARTIDA_YELLOW_ROW
+                                  : selected
+                                    ? 'bg-blue-50 text-blue-950'
+                                    : 'hover:bg-slate-50'
                               }`}
                             >
                               <div className="min-w-0">
-                                <span className="font-mono font-bold text-blue-900">
+                                <span
+                                  className={`font-mono font-bold ${
+                                    isNew ? 'text-yellow-950' : 'text-blue-900'
+                                  }`}
+                                >
                                   {item.codigo}
                                 </span>
+                                {isNew && (
+                                  <span
+                                    className={`ml-1.5 inline-block rounded px-1 py-0.5 text-[9px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}
+                                  >
+                                    NUEVA
+                                  </span>
+                                )}
                                 <span className="mx-1.5 text-slate-300">·</span>
                                 <span className="text-slate-800">{item.descripcion}</span>
                               </div>

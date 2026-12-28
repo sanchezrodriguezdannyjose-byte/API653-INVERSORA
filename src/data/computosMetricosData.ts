@@ -1237,13 +1237,16 @@ export function saveComputosOverridesMap(map: ComputoMetricOverridesMap): void {
 }
 
 export function buildComputosMetricosJsonArray(
-  overridesMap: ComputoMetricOverridesMap = {}
+  overridesMap: ComputoMetricOverridesMap = {},
+  liveChapters: ComputoMetricChapter[] = COMPUTOS_METRICOS_CHAPTERS,
+  newCodeSet: Set<string> = new Set()
 ): Array<{
   item: string;
   categoria: string;
   descripcion: string;
   unidad: string;
   cantidad: number | null;
+  nuevaPartidaEett?: boolean;
 }> {
   const rows: Array<{
     item: string;
@@ -1251,9 +1254,10 @@ export function buildComputosMetricosJsonArray(
     descripcion: string;
     unidad: string;
     cantidad: number | null;
+    nuevaPartidaEett?: boolean;
   }> = [];
 
-  COMPUTOS_METRICOS_CHAPTERS.forEach((chap) => {
+  liveChapters.forEach((chap) => {
     const catLabel =
       chap.codigo === '6.19' ? `${chap.titulo} (6.18 en doc.)` : chap.titulo;
     rows.push({
@@ -1269,12 +1273,14 @@ export function buildComputosMetricosJsonArray(
       const itemLabel = it.codigoTablaPdf
         ? `${it.codigo} (${it.codigoTablaPdf} en doc.)`
         : it.codigo;
+      const isNew = newCodeSet.has(it.codigo) || newCodeSet.has(it.codigo.toLowerCase());
       rows.push({
         item: itemLabel,
         categoria: ov?.categoria ?? chap.titulo,
         descripcion: ov?.descripcion ?? it.descripcion,
         unidad: ov?.unidad ?? it.unidad,
         cantidad: ov?.cantidad ?? it.cantidad,
+        ...(isNew ? { nuevaPartidaEett: true } : {}),
       });
     });
   });
@@ -1284,8 +1290,15 @@ export function buildComputosMetricosJsonArray(
 
 export async function buildComputosMetricosExcelBlob(
   pricingMap: ComputoPricingMap,
-  overridesMap: ComputoMetricOverridesMap = {}
+  overridesMap: ComputoMetricOverridesMap = {},
+  liveChapters: ComputoMetricChapter[] = COMPUTOS_METRICOS_CHAPTERS,
+  newCodeSet: Set<string> = new Set()
 ): Promise<Blob> {
+  const totalLiveItems = liveChapters.reduce((acc, c) => acc + c.items.length, 0);
+  const totalNewItems = liveChapters.reduce(
+    (acc, c) => acc + c.items.filter((i) => newCodeSet.has(i.codigo) || newCodeSet.has(i.codigo.toLowerCase())).length,
+    0
+  );
   const workbook = new ExcelJS.Workbook();
   workbook.creator = INSTITUTIONAL_META.empresa;
   workbook.created = new Date();
@@ -1337,8 +1350,8 @@ export async function buildComputosMetricosExcelBlob(
 
   ws.mergeCells('A4:K4');
   ws.getCell('A4').value =
-    `Total Capítulos: ${COMPUTOS_METRICOS_CHAPTERS.length} (6.1 a 6.20) · Total Partidas: ${ALL_COMPUTOS_METRICOS_ITEMS.length} · Contratista: ${INSTITUTIONAL_META.empresa}`;
-  ws.getCell('A4').font = { size: 9, color: { argb: 'FF475569' } };
+    `Total Capítulos: ${liveChapters.length} (6.1 a 6.20) · Total Partidas: ${totalLiveItems}${totalNewItems > 0 ? ` (${totalNewItems} nueva(s) EETT en AMARILLO)` : ''} · Contratista: ${INSTITUTIONAL_META.empresa}`;
+  ws.getCell('A4').font = { size: 9, color: { argb: totalNewItems > 0 ? 'FF713F12' : 'FF475569' }, bold: totalNewItems > 0 };
 
   const headerRow = ws.getRow(6);
   headerRow.values = [
@@ -1371,7 +1384,7 @@ export async function buildComputosMetricosExcelBlob(
   let grandTotalContrato = 0;
   let grandTotalEjecutado = 0;
 
-  COMPUTOS_METRICOS_CHAPTERS.forEach((chap) => {
+  liveChapters.forEach((chap) => {
     const chapRow = ws.getRow(rowIdx++);
     ws.mergeCells(`A${chapRow.number}:K${chapRow.number}`);
     const chapTitle =
@@ -1396,11 +1409,12 @@ export async function buildComputosMetricosExcelBlob(
       const montoEjecutado = entry.executedQty * entry.unitPriceUsd;
       grandTotalContrato += montoContrato;
       grandTotalEjecutado += montoEjecutado;
+      const isNew = newCodeSet.has(item.codigo) || newCodeSet.has(item.codigo.toLowerCase());
 
       const r = ws.getRow(rowIdx++);
       r.values = [
-        item.codigoTablaPdf ? `${item.codigo} (${item.codigoTablaPdf} en doc.)` : item.codigo,
-        item.codigoTablaPdf ?? item.codigo,
+        item.codigoTablaPdf ? `${item.codigo} (${item.codigoTablaPdf} en doc.)` : isNew ? `${item.codigo} [NUEVA]` : item.codigo,
+        isNew ? 'NUEVA EETT' : item.codigoTablaPdf ?? item.codigo,
         effDesc,
         effUnit,
         effQty,
@@ -1411,7 +1425,23 @@ export async function buildComputosMetricosExcelBlob(
         montoEjecutado,
         entry.notes || item.formaPagoNota || item.alcanceTecnico || '',
       ];
-      r.getCell(1).font = { bold: true, size: 9 };
+      if (isNew) {
+        for (let c = 1; c <= 11; c++) {
+          r.getCell(c).fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FFFEF08A' },
+          };
+          r.getCell(c).border = {
+            top: { style: 'thin', color: { argb: 'FFEAB308' } },
+            bottom: { style: 'thin', color: { argb: 'FFEAB308' } },
+            left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+            right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+          };
+        }
+      }
+      r.getCell(1).font = { bold: true, size: 9, color: { argb: isNew ? 'FF713F12' : 'FF0F172A' } };
+      r.getCell(2).font = { bold: isNew, size: 8.5, color: { argb: isNew ? 'FF713F12' : 'FF334155' } };
       r.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
       r.getCell(5).numFmt = '#,##0.##';
       r.getCell(6).numFmt = '#,##0.##';
@@ -1426,7 +1456,7 @@ export async function buildComputosMetricosExcelBlob(
 
   const totalRow = ws.getRow(rowIdx + 1);
   ws.mergeCells(`A${totalRow.number}:H${totalRow.number}`);
-  totalRow.getCell(1).value = `TOTAL GENERAL CÓMPUTOS MÉTRICOS (${ALL_COMPUTOS_METRICOS_ITEMS.length} PARTIDAS)`;
+  totalRow.getCell(1).value = `TOTAL GENERAL CÓMPUTOS MÉTRICOS (${totalLiveItems} PARTIDAS${totalNewItems > 0 ? ` · ${totalNewItems} NUEVA(S)` : ''})`;
   totalRow.getCell(1).font = { bold: true, size: 10 };
   totalRow.getCell(9).value = grandTotalContrato;
   totalRow.getCell(9).numFmt = '$#,##0.00';
@@ -1443,8 +1473,15 @@ export async function buildComputosMetricosExcelBlob(
 
 export function buildComputosMetricosPdfBlob(
   pricingMap: ComputoPricingMap,
-  overridesMap: ComputoMetricOverridesMap = {}
+  overridesMap: ComputoMetricOverridesMap = {},
+  liveChapters: ComputoMetricChapter[] = COMPUTOS_METRICOS_CHAPTERS,
+  newCodeSet: Set<string> = new Set()
 ): Blob {
+  const totalLiveItems = liveChapters.reduce((acc, c) => acc + c.items.length, 0);
+  const totalNewItems = liveChapters.reduce(
+    (acc, c) => acc + c.items.filter((i) => newCodeSet.has(i.codigo) || newCodeSet.has(i.codigo.toLowerCase())).length,
+    0
+  );
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -1468,7 +1505,7 @@ export function buildComputosMetricosPdfBlob(
     19
   );
   doc.text(
-    `20 Capítulos (6.1 a 6.20) · ${ALL_COMPUTOS_METRICOS_ITEMS.length} Partidas · Emisión: ${COMPUTOS_DOCUMENT_META.fechaEmision} · Sello Comisión: ${COMPUTOS_DOCUMENT_META.fechaSelloComision}`,
+    `${liveChapters.length} Capítulos (6.1 a 6.20) · ${totalLiveItems} Partidas${totalNewItems > 0 ? ` (${totalNewItems} nueva(s) en amarillo)` : ''} · Emisión: ${COMPUTOS_DOCUMENT_META.fechaEmision} · Sello Comisión: ${COMPUTOS_DOCUMENT_META.fechaSelloComision}`,
     50,
     23.5
   );
@@ -1477,7 +1514,7 @@ export function buildComputosMetricosPdfBlob(
   let totalContrato = 0;
   let totalEjecutado = 0;
 
-  COMPUTOS_METRICOS_CHAPTERS.forEach((chap) => {
+  liveChapters.forEach((chap) => {
     const chapTitle =
       chap.codigo === '6.19' ? `${chap.titulo} (6.18 en doc.)` : chap.titulo;
     bodyRows.push([
@@ -1504,23 +1541,43 @@ export function buildComputosMetricosPdfBlob(
       const mEjecutado = entry.executedQty * entry.unitPriceUsd;
       totalContrato += mContrato;
       totalEjecutado += mEjecutado;
+      const isNew = newCodeSet.has(item.codigo) || newCodeSet.has(item.codigo.toLowerCase());
+      const cellStyles = isNew ? { fillColor: [254, 240, 138], textColor: [113, 63, 18] } : undefined;
+      const codeTxt = item.codigoTablaPdf
+        ? `${item.codigo} (${item.codigoTablaPdf} en doc.)`
+        : isNew
+          ? `${item.codigo} [NUEVA]`
+          : item.codigo;
 
-      bodyRows.push([
-        item.codigoTablaPdf ? `${item.codigo} (${item.codigoTablaPdf} en doc.)` : item.codigo,
-        effDesc,
-        effUnit,
-        effQty.toLocaleString('es-VE'),
-        entry.executedQty.toLocaleString('es-VE'),
-        `${pct.toFixed(1)}%`,
-        `$ ${entry.unitPriceUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        `$ ${mContrato.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-      ]);
+      if (cellStyles) {
+        bodyRows.push([
+          { content: codeTxt, styles: { ...cellStyles, fontStyle: 'bold' } },
+          { content: effDesc, styles: cellStyles },
+          { content: effUnit, styles: cellStyles },
+          { content: effQty.toLocaleString('es-VE'), styles: cellStyles },
+          { content: entry.executedQty.toLocaleString('es-VE'), styles: cellStyles },
+          { content: `${pct.toFixed(1)}%`, styles: cellStyles },
+          { content: `$ ${entry.unitPriceUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, styles: cellStyles },
+          { content: `$ ${mContrato.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, styles: cellStyles },
+        ]);
+      } else {
+        bodyRows.push([
+          codeTxt,
+          effDesc,
+          effUnit,
+          effQty.toLocaleString('es-VE'),
+          entry.executedQty.toLocaleString('es-VE'),
+          `${pct.toFixed(1)}%`,
+          `$ ${entry.unitPriceUsd.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+          `$ ${mContrato.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        ]);
+      }
     });
   });
 
   bodyRows.push([
     {
-      content: `TOTAL GENERAL (${ALL_COMPUTOS_METRICOS_ITEMS.length} PARTIDAS) · Ejecutado: $ ${totalEjecutado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      content: `TOTAL GENERAL (${totalLiveItems} PARTIDAS${totalNewItems > 0 ? ` · ${totalNewItems} NUEVA(S)` : ''}) · Ejecutado: $ ${totalEjecutado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       colSpan: 7,
       styles: { fontStyle: 'bold', fillColor: [241, 245, 249], halign: 'right' },
     },

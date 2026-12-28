@@ -15,6 +15,7 @@ import {
   Download,
   FileDown,
   FilePlus2,
+  FileSpreadsheet,
   FileText,
   FolderOpen,
   GitBranch,
@@ -63,11 +64,18 @@ import {
   rasterizeDiagramsFromContainer,
 } from '../../utils/api653MasterExports';
 import { PROPOSED_NEW_PARTIDAS } from '../../data/api653EettScopeData';
+import { ALL_COMPUTOS_METRICOS_ITEMS } from '../../data/computosMetricosData';
+import {
+  NEW_PARTIDA_YELLOW_BADGE,
+  useLivePartidasCatalog,
+} from '../../utils/livePartidasCatalog';
+import { Api653EettVolumetriaView } from './Api653EettVolumetriaView';
 import { Api653NewPartidasView } from './Api653NewPartidasView';
 import { Api653QuickCalculators } from './Api653QuickCalculators';
 
 type HubTab =
   | 'inicio'
+  | 'computos_eett'
   | 'partidas'
   | 'secciones'
   | 'esquemas'
@@ -120,6 +128,12 @@ interface Api653MasterHubModuleViewProps {
 
 const NAV_ITEMS: Array<{ id: HubTab; label: string; count?: string; icon: typeof Compass }> = [
   { id: 'inicio', label: 'Inicio y Alcance', icon: Compass },
+  {
+    id: 'computos_eett',
+    label: 'Cómputos y Volumetría EETT',
+    count: `${ALL_COMPUTOS_METRICOS_ITEMS.length}`,
+    icon: FileSpreadsheet,
+  },
   { id: 'partidas', label: 'Partidas Nuevas EETT', count: `${PROPOSED_NEW_PARTIDAS.length}`, icon: FilePlus2 },
   { id: 'secciones', label: 'Secciones 1–13 y Anexos', count: `${API653_SECTIONS_DATA.length}`, icon: BookOpen },
   { id: 'esquemas', label: 'Esquemas y Planos', count: `${ALL_MEASUREMENT_DIAGRAM_CATALOG.length}`, icon: ImageIcon },
@@ -137,6 +151,22 @@ export function Api653MasterHubModuleView({
   onOpenApi653Calculator,
   onOpenDocumentLibrary,
 }: Api653MasterHubModuleViewProps) {
+  const livePartidasCatalog = useLivePartidasCatalog();
+  const navItems = useMemo(
+    () =>
+      NAV_ITEMS.map((item) =>
+        item.id === 'computos_eett'
+          ? {
+              ...item,
+              count:
+                livePartidasCatalog.newCount > 0
+                  ? `${livePartidasCatalog.items.length} (+${livePartidasCatalog.newCount})`
+                  : `${livePartidasCatalog.items.length}`,
+            }
+          : item
+      ),
+    [livePartidasCatalog.items.length, livePartidasCatalog.newCount]
+  );
   const [activeTab, setActiveTab] = useState<HubTab>('inicio');
   const [globalQuery, setGlobalQuery] = useState('');
   const [selectedSectionId, setSelectedSectionId] = useState<string>(API653_SECTIONS_DATA[0].id);
@@ -804,7 +834,7 @@ export function Api653MasterHubModuleView({
           aria-label="Navegación rápida API 653"
           className="flex snap-x snap-mandatory gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] touch-pan-x [&::-webkit-scrollbar]:hidden"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -843,7 +873,7 @@ export function Api653MasterHubModuleView({
         {/* Desktop Navigation Sidebar */}
         <aside className="hidden rounded-xl border border-slate-200 bg-white p-2.5 lg:sticky lg:top-20 lg:block lg:self-start">
           <nav aria-label="Secciones del Compendio API 653" className="flex flex-col gap-1">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
@@ -1157,7 +1187,33 @@ export function Api653MasterHubModuleView({
               </div>
 
               {/* Zone quick cards */}
-              <div className="grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-3 border-t border-slate-100 pt-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('computos_eett')}
+                  className={`rounded-lg border p-3.5 text-left transition-colors ${
+                    livePartidasCatalog.newCount > 0
+                      ? 'border-yellow-500 border-l-4 bg-yellow-100/80 hover:bg-yellow-100'
+                      : 'border-emerald-300 bg-emerald-50/75 hover:border-emerald-600 hover:bg-emerald-50'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-xl font-bold text-emerald-800 tabular-nums">
+                    <span className={livePartidasCatalog.newCount > 0 ? 'text-yellow-950' : ''}>
+                      {livePartidasCatalog.items.length}
+                    </span>
+                    {livePartidasCatalog.newCount > 0 && (
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}>
+                        +{livePartidasCatalog.newCount} nueva{livePartidasCatalog.newCount === 1 ? '' : 's'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-xs font-semibold text-slate-900">
+                    Cómputos y Volumetría
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-600">
+                    Cálculos, alcance y Excel (.xlsx)
+                  </div>
+                </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('partidas')}
@@ -1208,6 +1264,9 @@ export function Api653MasterHubModuleView({
               </div>
             </div>
           )}
+
+          {/* 1A. CÓMPUTOS, VOLUMETRÍA, ALCANCE Y MEMORIA DE CÁLCULO EETT */}
+          {activeTab === 'computos_eett' && <Api653EettVolumetriaView />}
 
           {/* 1B. PARTIDAS NUEVAS EETT (GTEC-IM-ET-2023-009 Rev. 4 + API 653) */}
           {activeTab === 'partidas' && (
@@ -2327,7 +2386,7 @@ export function Api653MasterHubModuleView({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (

@@ -28,6 +28,11 @@ import {
   saveComputosOverridesMap,
   saveComputosPricingMap,
 } from '../../data/computosMetricosData';
+import {
+  NEW_PARTIDA_YELLOW_BADGE,
+  NEW_PARTIDA_YELLOW_ROW,
+  useLivePartidasCatalog,
+} from '../../utils/livePartidasCatalog';
 
 interface ComputosMetricosTablePanelProps {
   filteredChapters: {
@@ -70,6 +75,7 @@ export function ComputosMetricosTablePanel({
     loadComputosOverridesMap()
   );
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
+  const liveCatalog = useLivePartidasCatalog();
   const [busyAction, setBusyAction] = useState<'excel' | 'pdf' | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
@@ -128,7 +134,7 @@ export function ComputosMetricosTablePanel({
     let sumPctAvance = 0;
     let totalPartidas = 0;
 
-    ALL_COMPUTOS_METRICOS_ITEMS.forEach((it) => {
+    liveCatalog.items.forEach((it) => {
       totalPartidas += 1;
       const ov = overridesMap[it.codigo];
       const effQty = ov?.cantidad ?? it.cantidad;
@@ -152,7 +158,7 @@ export function ComputosMetricosTablePanel({
       avanceFinanciero,
       totalPartidas,
     };
-  }, [pricingMap, overridesMap]);
+  }, [pricingMap, overridesMap, liveCatalog.items]);
 
   const visibleCount = useMemo(
     () => filteredChapters.reduce((sum, blk) => sum + blk.items.length, 0),
@@ -162,7 +168,12 @@ export function ComputosMetricosTablePanel({
   const handleExportExcel = async () => {
     setBusyAction('excel');
     try {
-      const blob = await buildComputosMetricosExcelBlob(pricingMap, overridesMap);
+      const blob = await buildComputosMetricosExcelBlob(
+        pricingMap,
+        overridesMap,
+        liveCatalog.chapters,
+        liveCatalog.newCodeSet
+      );
       triggerBlobDownload(
         blob,
         `Computos_Metricos_${COMPUTOS_DOCUMENT_META.codigoDocumento}_${COMPUTOS_DOCUMENT_META.revision.replace(/\s+/g, '')}.xlsx`
@@ -176,7 +187,12 @@ export function ComputosMetricosTablePanel({
   const handleExportPdf = () => {
     setBusyAction('pdf');
     try {
-      const blob = buildComputosMetricosPdfBlob(pricingMap, overridesMap);
+      const blob = buildComputosMetricosPdfBlob(
+        pricingMap,
+        overridesMap,
+        liveCatalog.chapters,
+        liveCatalog.newCodeSet
+      );
       triggerBlobDownload(
         blob,
         `Computos_Metricos_${COMPUTOS_DOCUMENT_META.codigoDocumento}_${COMPUTOS_DOCUMENT_META.revision.replace(/\s+/g, '')}.pdf`
@@ -188,7 +204,11 @@ export function ComputosMetricosTablePanel({
   };
 
   const handleExportJson = () => {
-    const data = buildComputosMetricosJsonArray(overridesMap);
+    const data = buildComputosMetricosJsonArray(
+      overridesMap,
+      liveCatalog.chapters,
+      liveCatalog.newCodeSet
+    );
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
@@ -205,7 +225,7 @@ export function ComputosMetricosTablePanel({
         return;
       }
 
-      const validCodes = new Set(ALL_COMPUTOS_METRICOS_ITEMS.map((it) => it.codigo));
+      const validCodes = new Set(liveCatalog.items.map((it) => it.codigo));
       const nextOverrides: ComputoMetricOverridesMap = { ...overridesMap };
       let updatedCount = 0;
 
@@ -510,10 +530,27 @@ export function ComputosMetricosTablePanel({
                         const subtContrato = eff.cantidad * entry.unitPriceUsd;
                         const subtEjecutado = entry.executedQty * entry.unitPriceUsd;
 
+                        const isNewPartida = liveCatalog.isNewCode(item.codigo);
                         return (
-                          <tr key={item.codigo} className="hover:bg-slate-50/80">
-                            <td className="whitespace-nowrap px-3 py-2 align-top font-mono font-bold text-sky-800">
+                          <tr
+                            key={item.codigo}
+                            className={
+                              isNewPartida ? NEW_PARTIDA_YELLOW_ROW : 'hover:bg-slate-50/80'
+                            }
+                          >
+                            <td
+                              className={`whitespace-nowrap px-3 py-2 align-top font-mono font-bold ${
+                                isNewPartida ? 'text-yellow-950' : 'text-sky-800'
+                              }`}
+                            >
                               <div>{item.codigo}</div>
+                              {isNewPartida && (
+                                <span
+                                  className={`mt-0.5 inline-block rounded px-1 py-0.5 text-[9px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}
+                                >
+                                  NUEVA
+                                </span>
+                              )}
                               {item.codigoTablaPdf && (
                                 <div className="mt-0.5 text-[10px] font-normal text-slate-500">
                                   ({item.codigoTablaPdf} en doc.)

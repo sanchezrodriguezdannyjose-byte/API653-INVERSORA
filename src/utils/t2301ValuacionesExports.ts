@@ -327,14 +327,16 @@ export function buildValuacionT2301PdfBlob(
     body: rowsToPrint.map((r) => {
       const codeLabel = r.item.codigoTablaPdf
         ? `${r.item.codigo}\n(PDF ${r.item.codigoTablaPdf})`
-        : r.item.codigo;
+        : r.isNewPartida
+          ? `${r.item.codigo}\n[NUEVA]`
+          : r.item.codigo;
       const hitoTxt =
         r.milestonePctThisPeriod !== null
           ? `Hitos: ${r.milestonePctThisPeriod}%`
           : '100% único';
       const sopTxt = `${r.checkedSoportes.filter((s) => r.eett.soportesExigidos.includes(s)).length}/${r.eett.soportesExigidos.length} sop.`;
       const warnTxt = r.missingAdditionalAuth ? ' · SIN AUT. ADIC.' : '';
-      return [
+      const rawRow = [
         codeLabel,
         cleanControlledText(r.item.descripcion),
         r.item.unidad,
@@ -348,6 +350,11 @@ export function buildValuacionT2301PdfBlob(
         fmtMoney(r.amtThisPeriod, period.moneda),
         `${hitoTxt}\n${sopTxt}${warnTxt}`,
       ];
+      if (!r.isNewPartida) return rawRow;
+      return rawRow.map((content) => ({
+        content,
+        styles: { fillColor: [254, 240, 138] as [number, number, number], textColor: [113, 63, 18] as [number, number, number] },
+      }));
     }),
     columnStyles: {
       0: { cellWidth: 16, fontStyle: 'bold' },
@@ -1213,8 +1220,8 @@ export async function exportValuacionT2301Excel(
     const row = ws2.getRow(rIdx);
     row.values = [
       r.item.capituloCodigo,
-      r.item.codigo,
-      r.item.codigoTablaPdf ?? r.eett.codigoDocumentoAlcance,
+      r.isNewPartida ? `${r.item.codigo} [NUEVA]` : r.item.codigo,
+      r.isNewPartida ? (r.refEvaluacion ?? 'NUEVA EETT') : r.item.codigoTablaPdf ?? r.eett.codigoDocumentoAlcance,
       r.item.descripcion,
       r.item.unidad,
       r.qtyContractual,
@@ -1230,10 +1237,16 @@ export async function exportValuacionT2301Excel(
       { formula: `K${rIdx}*G${rIdx}`, result: r.amtAccumulated },
       { formula: `H${rIdx}-P${rIdx}`, result: r.amtBalance },
       `${validSop}/${r.eett.soportesExigidos.length}`,
-      statusText,
+      r.isNewPartida && statusText === 'OK' ? 'NUEVA EETT' : statusText,
     ];
     row.height = estimateExcelRowHeight([r.item.descripcion], [48], 16, 11.2);
-    const baseBg = r.qtyThisPeriod > 0 ? C_SKY_TINT : idx % 2 === 1 ? C_ZEBRA : 'FFFFFFFF';
+    const baseBg = r.isNewPartida
+      ? 'FFFEF08A'
+      : r.qtyThisPeriod > 0
+        ? C_SKY_TINT
+        : idx % 2 === 1
+          ? C_ZEBRA
+          : 'FFFFFFFF';
 
     row.eachCell((c, col) => {
       c.border = thinBorder;
@@ -1241,9 +1254,9 @@ export async function exportValuacionT2301Excel(
         name: 'Calibri',
         size: 8.5,
         bold: col === 2 || col === 15,
-        color: { argb: C_TEXT },
+        color: { argb: r.isNewPartida && (col === 2 || col === 3) ? 'FF713F12' : C_TEXT },
       };
-      c.fill = fillSolid(col === 7 || col === 10 ? C_INPUT : baseBg);
+      c.fill = fillSolid(r.isNewPartida ? baseBg : col === 7 || col === 10 ? C_INPUT : baseBg);
       c.alignment = {
         horizontal:
           col === 1 || col === 2 || col === 3 || col === 5 || col === 18
@@ -1963,19 +1976,20 @@ export async function exportValuacionT2301Docx(
                 ],
               }),
               ...(activeRows.length > 0
-                ? activeRows.map(
-                    (r) =>
-                      new TableRow({
-                        children: [
-                          makeDocxCell(r.item.codigo, { bold: true, size: 15 }),
-                          makeDocxCell(r.item.descripcion, { size: 14 }),
-                          makeDocxCell(r.item.unidad, { align: AlignmentType.CENTER, size: 14 }),
-                          makeDocxCell(fmtQty(r.qtyThisPeriod), { align: AlignmentType.RIGHT, size: 15 }),
-                          makeDocxCell(fmtQty(r.qtyAccumulated), { align: AlignmentType.RIGHT, size: 15 }),
-                          makeDocxCell(fmtMoney(r.amtThisPeriod, period.moneda), { bold: true, align: AlignmentType.RIGHT, size: 15 }),
-                        ],
-                      })
-                  )
+                ? activeRows.map((r) => {
+                    const bg = r.isNewPartida ? 'FEF08A' : undefined;
+                    const color = r.isNewPartida ? '713F12' : undefined;
+                    return new TableRow({
+                      children: [
+                        makeDocxCell(r.isNewPartida ? `${r.item.codigo} [NUEVA]` : r.item.codigo, { bold: true, size: 15, bg, color }),
+                        makeDocxCell(r.item.descripcion, { size: 14, bg, color }),
+                        makeDocxCell(r.item.unidad, { align: AlignmentType.CENTER, size: 14, bg, color }),
+                        makeDocxCell(fmtQty(r.qtyThisPeriod), { align: AlignmentType.RIGHT, size: 15, bg, color }),
+                        makeDocxCell(fmtQty(r.qtyAccumulated), { align: AlignmentType.RIGHT, size: 15, bg, color }),
+                        makeDocxCell(fmtMoney(r.amtThisPeriod, period.moneda), { bold: true, align: AlignmentType.RIGHT, size: 15, bg, color }),
+                      ],
+                    });
+                  })
                 : [
                     new TableRow({
                       children: [

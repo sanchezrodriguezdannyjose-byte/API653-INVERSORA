@@ -12,6 +12,7 @@ import {
   ALL_COMPUTOS_METRICOS_ITEMS,
   COMPUTOS_METRICOS_CHAPTERS,
 } from '../data/computosMetricosData';
+import { useLivePartidasCatalog } from '../utils/livePartidasCatalog';
 import {
   buildActivityPresetFromGtec,
   getGtecProfileForChapter,
@@ -91,9 +92,11 @@ export function AddActivityModal({
   const [gtecPartida, setGtecPartida] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
+  const livePartidasCatalog = useLivePartidasCatalog();
+
   const gtecChapterItems = useMemo(
-    () => ALL_COMPUTOS_METRICOS_ITEMS.filter((it) => it.capituloCodigo === gtecChapter),
-    [gtecChapter]
+    () => livePartidasCatalog.items.filter((it) => it.capituloCodigo === gtecChapter),
+    [gtecChapter, livePartidasCatalog.items]
   );
 
   const handleApplyGtecPreset = () => {
@@ -280,7 +283,7 @@ export function AddActivityModal({
                 aria-label="Capítulo GTEC-IM-ET-2023-009"
                 className="w-full rounded border border-sky-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
               >
-                {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+                {livePartidasCatalog.chapters.map((ch) => (
                   <option key={ch.codigo} value={ch.codigo}>
                     {ch.codigo} — {ch.titulo} ({ch.items.length})
                   </option>
@@ -290,12 +293,18 @@ export function AddActivityModal({
                 value={gtecPartida}
                 onChange={(e) => setGtecPartida(e.target.value)}
                 aria-label="Partida específica GTEC"
-                className="w-full rounded border border-sky-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                className={`w-full rounded border px-2.5 py-1.5 text-xs ${
+                  gtecPartida && livePartidasCatalog.isNewCode(gtecPartida)
+                    ? 'border-yellow-500 bg-yellow-100 font-semibold text-yellow-950'
+                    : 'border-sky-300 bg-white text-slate-900'
+                }`}
               >
                 <option value="">Capítulo {gtecChapter} completo</option>
                 {gtecChapterItems.map((it) => (
                   <option key={it.codigo} value={it.codigo}>
-                    {it.codigo} — {it.descripcion.slice(0, 72)} ({it.unidad})
+                    {it.codigo}
+                    {livePartidasCatalog.isNewCode(it.codigo) ? ' [NUEVA]' : ''} —{' '}
+                    {it.descripcion.slice(0, 72)} ({it.unidad})
                   </option>
                 ))}
               </select>

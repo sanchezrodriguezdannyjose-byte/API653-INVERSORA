@@ -42,6 +42,13 @@ import {
 } from '../../data/computosMetricosData';
 import { PARTIDA_EETT_MAP } from '../../data/t2301EettValuacionesData';
 import {
+  NEW_PARTIDA_YELLOW_BADGE,
+  NEW_PARTIDA_YELLOW_ROW,
+  getLiveAllComputosItems,
+  getLiveNewPartidaEettDetail,
+  useLivePartidasCatalog,
+} from '../../utils/livePartidasCatalog';
+import {
   LIBRO_OBRAS_COLUMN_RATIOS,
   LIBRO_OBRAS_PAGE_MAX,
   LIBRO_OBRAS_PAGE_MIN,
@@ -747,7 +754,7 @@ function LibroObrasExactSheet({
 function buildDocumentedPartidaDescription(
   item: (typeof ALL_COMPUTOS_METRICOS_ITEMS)[number]
 ): string {
-  const eett = PARTIDA_EETT_MAP[item.codigo];
+  const eett = PARTIDA_EETT_MAP[item.codigo] ?? getLiveNewPartidaEettDetail(item.codigo);
   return buildDetailedPartidaDescription({
     descripcion: item.descripcion,
     alcanceTecnico: item.alcanceTecnico,
@@ -779,7 +786,7 @@ function migrateLegacyResumenRecord(rec: LibroObrasRecord): {
     const existingEntry = (rec.partidaEntries ?? []).find(
       (e) => e.codigo.toLowerCase() === code.toLowerCase()
     );
-    const match = ALL_COMPUTOS_METRICOS_ITEMS.find(
+    const match = getLiveAllComputosItems().find(
       (it) =>
         it.codigo.toLowerCase() === code.toLowerCase() ||
         (it.codigoTablaPdf && it.codigoTablaPdf.toLowerCase() === code.toLowerCase())
@@ -1209,15 +1216,16 @@ export function LibroObrasModuleView() {
     });
   };
 
-  // Partida lookup, chapter selector & editable brief descriptions
+  // Partida lookup, chapter selector & editable brief descriptions (linked live to new EETT partidas)
+  const livePartidasCatalog = useLivePartidasCatalog();
   const partidaMap = useMemo(() => {
     const map = new Map<string, (typeof ALL_COMPUTOS_METRICOS_ITEMS)[number]>();
-    ALL_COMPUTOS_METRICOS_ITEMS.forEach((item) => {
+    livePartidasCatalog.items.forEach((item) => {
       map.set(item.codigo.toLowerCase(), item);
       if (item.codigoTablaPdf) map.set(item.codigoTablaPdf.toLowerCase(), item);
     });
     return map;
-  }, []);
+  }, [livePartidasCatalog.items]);
 
   // Normalize saved partida entries (always expanding to FULL documented scope & norms)
   const activePartidaEntries: LibroObrasPartidaEntry[] = useMemo(() => {
@@ -1275,7 +1283,7 @@ export function LibroObrasModuleView() {
     const tokens = q ? q.split(/[,;\s]+/).filter(Boolean) : [];
     const lastToken = tokens.length > 0 ? tokens[tokens.length - 1] : '';
 
-    return ALL_COMPUTOS_METRICOS_ITEMS.filter((item) => {
+    return livePartidasCatalog.items.filter((item) => {
       if (selectedChapterFilter !== 'Todos' && item.capituloCodigo !== selectedChapterFilter) {
         return false;
       }
@@ -1284,7 +1292,7 @@ export function LibroObrasModuleView() {
         .toLowerCase()
         .includes(lastToken);
     });
-  }, [selectedChapterFilter, partidaInput]);
+  }, [selectedChapterFilter, partidaInput, livePartidasCatalog.items]);
 
   const syncPartidaEntries = useCallback(
     (nextEntries: LibroObrasPartidaEntry[]) => {
@@ -3145,7 +3153,7 @@ export function LibroObrasModuleView() {
                   className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-900 focus:border-[#0F3D56] focus:outline-none"
                 >
                   <option value="Todos">Todos los capítulos (6.1–6.20)</option>
-                  {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+                  {livePartidasCatalog.chapters.map((ch) => (
                     <option key={ch.codigo} value={ch.codigo}>
                       {ch.codigo} — {ch.titulo}
                     </option>
@@ -3195,15 +3203,21 @@ export function LibroObrasModuleView() {
               {(selectedChapterFilter !== 'Todos' || partidaInput.trim().length > 0) && (
                 <div className="max-h-44 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100">
                   {chapterFilteredPartidas.length > 0 ? (
-                    chapterFilteredPartidas.slice(0, 30).map((item) => {
+                    chapterFilteredPartidas.slice(0, 40).map((item) => {
                       const isAdded = activePartidaCodeSet.has(item.codigo.toLowerCase());
+                      const isNew = livePartidasCatalog.isNewCode(item.codigo);
+                      const eettDetail = PARTIDA_EETT_MAP[item.codigo] ?? getLiveNewPartidaEettDetail(item.codigo);
                       return (
                         <button
                           key={item.codigo}
                           type="button"
                           onClick={() => handleTogglePartidaItem(item)}
                           className={`flex w-full items-start justify-between gap-2 px-2.5 py-2 text-left text-[11px] transition-colors ${
-                            isAdded ? 'bg-sky-50/90' : 'hover:bg-slate-50'
+                            isNew
+                              ? NEW_PARTIDA_YELLOW_ROW
+                              : isAdded
+                                ? 'bg-sky-50/90'
+                                : 'hover:bg-slate-50'
                           }`}
                         >
                           <div className="flex min-w-0 items-start gap-2">
@@ -3217,20 +3231,25 @@ export function LibroObrasModuleView() {
                               {isAdded && <Check className="h-2.5 w-2.5 stroke-[3]" />}
                             </span>
                             <div className="min-w-0">
-                              <div>
-                                <span className="font-mono font-bold text-[#0F3D56]">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`font-mono font-bold ${isNew ? 'text-yellow-950' : 'text-[#0F3D56]'}`}>
                                   {item.codigo}
                                 </span>
-                                <span className="ml-1.5 text-slate-800">
+                                {isNew && (
+                                  <span className={`rounded px-1 py-0.5 text-[9px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}>
+                                    NUEVA
+                                  </span>
+                                )}
+                                <span className="text-slate-800">
                                   {normalizeFullPartidaDescription(item.descripcion)}
                                 </span>
                               </div>
-                              {PARTIDA_EETT_MAP[item.codigo]?.alcanceCompleto && (
-                                <div className="mt-0.5 text-[10px] leading-snug text-slate-500">
-                                  {PARTIDA_EETT_MAP[item.codigo].alcanceCompleto}
-                                  {PARTIDA_EETT_MAP[item.codigo].normasAplicables.length > 0 && (
+                              {eettDetail?.alcanceCompleto && (
+                                <div className="mt-0.5 text-[10px] leading-snug text-slate-600">
+                                  {eettDetail.alcanceCompleto}
+                                  {eettDetail.normasAplicables.length > 0 && (
                                     <span className="ml-1 font-medium text-[#0F3D56]/80">
-                                      ({PARTIDA_EETT_MAP[item.codigo].normasAplicables.join(', ')})
+                                      ({eettDetail.normasAplicables.join(', ')})
                                     </span>
                                   )}
                                 </div>
@@ -3263,21 +3282,35 @@ export function LibroObrasModuleView() {
                         ? Math.round(entry.faseNumero)
                         : 1;
                     const isCulminada = entry.culminada === true;
+                    const isNewEntry = livePartidasCatalog.isNewCode(entry.codigo);
                     return (
                       <div
                         key={entry.codigo}
                         className={`flex flex-col gap-1.5 rounded-md border p-2 ${
-                          isCulminada
-                            ? 'border-emerald-200 bg-emerald-50/40'
-                            : 'border-sky-200 bg-white'
+                          isNewEntry
+                            ? 'border-yellow-500 border-l-4 bg-yellow-100/90'
+                            : isCulminada
+                              ? 'border-emerald-200 bg-emerald-50/40'
+                              : 'border-sky-200 bg-white'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="shrink-0 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-[#0F3D56]">
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10.5px] font-bold ${
+                                isNewEntry
+                                  ? 'bg-yellow-300 text-yellow-950'
+                                  : 'bg-sky-50 text-[#0F3D56]'
+                              }`}
+                            >
                               Partida {entry.codigo}
                               {entry.unidad ? ` · ${entry.unidad}` : ''}
                             </span>
+                            {isNewEntry && (
+                              <span className={`rounded px-1 py-0.5 text-[9px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}>
+                                NUEVA EETT
+                              </span>
+                            )}
                             <div className="inline-flex items-center overflow-hidden rounded border border-slate-200 bg-slate-50">
                               <button
                                 type="button"

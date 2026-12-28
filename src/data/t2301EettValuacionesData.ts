@@ -8,6 +8,12 @@ import {
   COMPUTOS_METRICOS_PDF_PATH,
   ComputoMetricItem,
 } from './computosMetricosData';
+import {
+  getLiveAllComputosItems,
+  getLiveComputosChapters,
+  getLiveNewPartidaEettDetail,
+  getLiveNewPartidaMap,
+} from '../utils/livePartidasCatalog';
 
 // =====================================================================
 // DOCUMENT METADATA & APPROVAL MATRIX (GTEC-IM-ET-2023-009 Rev. 4)
@@ -1138,6 +1144,8 @@ export interface PartidaValuationRow {
   eligibleForPayment: boolean;
   nota: string;
   autorizacionAdicionalRef: string;
+  isNewPartida?: boolean;
+  refEvaluacion?: string;
 }
 
 export interface ChapterValuationSummary {
@@ -1193,8 +1201,25 @@ export function computeValuationPeriod(
   const period = ordered.find((p) => p.id === periodId) ?? ordered[0];
   const prevPeriods = ordered.filter((p) => p.numero < period.numero);
 
-  const rows: PartidaValuationRow[] = ALL_COMPUTOS_METRICOS_ITEMS.map((item) => {
-    const eett = PARTIDA_EETT_MAP[item.codigo];
+  const liveItems = getLiveAllComputosItems();
+  const liveChapters = getLiveComputosChapters();
+  const newPartidaMap = getLiveNewPartidaMap();
+
+  const rows: PartidaValuationRow[] = liveItems.map((item) => {
+    const newEntry = newPartidaMap.get(item.codigo);
+    const eett: PartidaEettDetail =
+      PARTIDA_EETT_MAP[item.codigo] ??
+      (getLiveNewPartidaEettDetail(item.codigo) as PartidaEettDetail | null) ?? {
+        codigo: item.codigo,
+        codigoDocumentoAlcance: item.codigo,
+        paginaAlcanceRef: `Secc. ${item.capituloCodigo}`,
+        alcanceCompleto: item.alcanceTecnico || item.descripcion,
+        medicion: `Por ${item.unidad} ejecutada y aprobada.`,
+        formaPago: item.formaPagoNota || `Por ${item.unidad} liquidada.`,
+        hitosPago: [{ id: 'h100', label: '100% ejecutada', pct: 100 }],
+        soportesExigidos: ['Cómputos métricos firmados', 'Informe fotográfico'],
+        normasAplicables: ['GTEC-IM-ET-2023-009 Rev. 4'],
+      };
     const unitPrice = Math.max(0, Number(store.unitPrices[item.codigo] ?? 0) || 0);
     const qtyContractual = Number(item.cantidad) || 0;
 
@@ -1271,10 +1296,12 @@ export function computeValuationPeriod(
       eligibleForPayment,
       nota: entry?.nota ?? '',
       autorizacionAdicionalRef,
+      isNewPartida: Boolean(newEntry),
+      refEvaluacion: newEntry?.refEvaluacion,
     };
   });
 
-  const chapters: ChapterValuationSummary[] = COMPUTOS_METRICOS_CHAPTERS.map((ch) => {
+  const chapters: ChapterValuationSummary[] = liveChapters.map((ch) => {
     const chRows = rows.filter((r) => r.item.capituloCodigo === ch.codigo);
     const amtContractual = chRows.reduce((s, r) => s + r.amtContractual, 0);
     const amtPrevious = chRows.reduce((s, r) => s + r.amtPrevious, 0);
@@ -1415,7 +1442,7 @@ export function parseUnitPricesFromCsv(rawText: string): {
   prices: Record<string, number>;
   matchedCount: number;
 } {
-  const validCodes = new Set(ALL_COMPUTOS_METRICOS_ITEMS.map((i) => i.codigo));
+  const validCodes = new Set(getLiveAllComputosItems().map((i) => i.codigo));
   const prices: Record<string, number> = {};
   let matchedCount = 0;
 

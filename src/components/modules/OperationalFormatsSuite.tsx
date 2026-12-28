@@ -23,6 +23,10 @@ import {
   COMPUTOS_METRICOS_CHAPTERS,
 } from '../../data/computosMetricosData';
 import {
+  NEW_PARTIDA_YELLOW_BADGE,
+  useLivePartidasCatalog,
+} from '../../utils/livePartidasCatalog';
+import {
   GtecChapterProfile,
   buildAutoPopulatedPackageForGtec,
   buildGtecPartidaFormatPacketPdfBlob,
@@ -464,9 +468,11 @@ export function OperationalFormatsSuite({
     }
   };
 
+  const livePartidasCatalog = useLivePartidasCatalog();
+
   const chapterItems = useMemo(
-    () => ALL_COMPUTOS_METRICOS_ITEMS.filter((it) => it.capituloCodigo === selectedGtecChapter),
-    [selectedGtecChapter]
+    () => livePartidasCatalog.items.filter((it) => it.capituloCodigo === selectedGtecChapter),
+    [selectedGtecChapter, livePartidasCatalog.items]
   );
 
   const activeGtecProfile = useMemo<GtecChapterProfile>(
@@ -778,7 +784,7 @@ export function OperationalFormatsSuite({
               }}
               className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-600 focus:outline-none"
             >
-              {COMPUTOS_METRICOS_CHAPTERS.map((ch) => (
+              {livePartidasCatalog.chapters.map((ch) => (
                 <option key={ch.codigo} value={ch.codigo}>
                   {ch.codigo} — {ch.titulo} ({ch.items.length} part.)
                 </option>
@@ -787,20 +793,33 @@ export function OperationalFormatsSuite({
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600">
-              Partida Específica ({chapterItems.length} en Cap. {selectedGtecChapter})
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                Partida Específica ({chapterItems.length} en Cap. {selectedGtecChapter})
+              </label>
+              {selectedGtecPartida && livePartidasCatalog.isNewCode(selectedGtecPartida) && (
+                <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}>
+                  NUEVA EETT
+                </span>
+              )}
+            </div>
             <select
               value={selectedGtecPartida}
               onChange={(e) => setSelectedGtecPartida(e.target.value)}
-              className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-600 focus:outline-none"
+              className={`mt-0.5 w-full rounded-md border px-2.5 py-1.5 text-xs focus:outline-none ${
+                selectedGtecPartida && livePartidasCatalog.isNewCode(selectedGtecPartida)
+                  ? 'border-yellow-500 bg-yellow-100 font-semibold text-yellow-950 focus:border-yellow-600'
+                  : 'border-slate-300 bg-white text-slate-900 focus:border-sky-600'
+              }`}
             >
               <option value="">
                 Todo el Capítulo {selectedGtecChapter} (Alcance integral)
               </option>
               {chapterItems.map((it) => (
                 <option key={it.codigo} value={it.codigo}>
-                  {it.codigo} — {it.descripcion.slice(0, 88)} ({it.unidad})
+                  {it.codigo}
+                  {livePartidasCatalog.isNewCode(it.codigo) ? ' [NUEVA]' : ''} —{' '}
+                  {it.descripcion.slice(0, 88)} ({it.unidad})
                 </option>
               ))}
             </select>

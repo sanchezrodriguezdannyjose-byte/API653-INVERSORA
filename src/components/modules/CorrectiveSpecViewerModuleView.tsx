@@ -31,6 +31,11 @@ import {
   ComputoMetricItem,
 } from '../../data/computosMetricosData';
 import {
+  NEW_PARTIDA_YELLOW_BADGE,
+  NEW_PARTIDA_YELLOW_ROW,
+  useLivePartidasCatalog,
+} from '../../utils/livePartidasCatalog';
+import {
   GTEC_CHAPTER_PROFILES,
   GtecChapterProfile,
   buildGtecPartidaFormatPacketPdfBlob,
@@ -125,18 +130,20 @@ export function CorrectiveSpecViewerModuleView({
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [isAdvancedSearchOpen, setIsAdvancedSearchOpen] = useState<boolean>(false);
 
+  const liveCatalog = useLivePartidasCatalog();
+
   const uniqueUnits = useMemo(() => {
     const set = new Set<string>();
-    ALL_COMPUTOS_METRICOS_ITEMS.forEach((it) => {
+    liveCatalog.items.forEach((it) => {
       if (it.unidad.trim()) set.add(it.unidad.trim());
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
-  }, []);
+  }, [liveCatalog.items]);
 
   const filteredChapters = useMemo<FilteredChapterBlock[]>(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    return COMPUTOS_METRICOS_CHAPTERS.map((chapter) => {
+    return liveCatalog.chapters.map((chapter) => {
       const profile = getGtecProfileForChapter(chapter.codigo);
 
       if (chapterFilter !== 'Todos' && chapter.codigo !== chapterFilter) {
@@ -206,6 +213,7 @@ export function CorrectiveSpecViewerModuleView({
     coatingFilter,
     ndtFilter,
     unitFilter,
+    liveCatalog.chapters,
   ]);
 
   const totalFilteredItems = useMemo(
@@ -411,7 +419,7 @@ export function CorrectiveSpecViewerModuleView({
           <div>
             <div className="text-[11px] font-medium text-slate-500">Partidas Visibles</div>
             <div className="mt-0.5 font-mono text-base font-bold text-sky-800 tabular-nums">
-              {totalFilteredItems} / {ALL_COMPUTOS_METRICOS_ITEMS.length}
+              {totalFilteredItems} / {liveCatalog.items.length}
             </div>
           </div>
           <div>
@@ -532,8 +540,10 @@ export function CorrectiveSpecViewerModuleView({
                   onChange={(e) => setChapterFilter(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-sky-600 focus:outline-none"
                 >
-                  <option value="Todos">Todos los capítulos (6.1 – 6.20 · 109 partidas)</option>
-                  {COMPUTOS_METRICOS_CHAPTERS.map((chap) => (
+                  <option value="Todos">
+                    Todos los capítulos (6.1 – 6.20 · {liveCatalog.items.length} partidas)
+                  </option>
+                  {liveCatalog.chapters.map((chap) => (
                     <option key={chap.codigo} value={chap.codigo}>
                       Cap. {chap.codigo} — {chap.titulo} ({chap.items.length})
                     </option>
@@ -653,7 +663,7 @@ export function CorrectiveSpecViewerModuleView({
                   <Filter className="h-3.5 w-3.5 text-sky-700" />
                   <span>
                     Mostrando <strong className="text-slate-900">{totalFilteredItems}</strong> de{' '}
-                    {ALL_COMPUTOS_METRICOS_ITEMS.length} partidas en{' '}
+                    {liveCatalog.items.length} partidas en{' '}
                     <strong className="text-slate-900">{filteredChapters.length}</strong> capítulos
                   </span>
                 </div>
@@ -736,7 +746,7 @@ export function CorrectiveSpecViewerModuleView({
                 Especificación Técnica y Cómputos Métricos {COMPUTOS_DOCUMENT_META.codigoDocumento} ({COMPUTOS_DOCUMENT_META.revision})
               </h3>
               <p className="text-xs leading-relaxed text-slate-600">
-                Para evitar bloqueos de cookies en navegadores móviles y visores embebidos, abra el documento en el visor integrado de páginas o descárguelo directamente como PDF verificado ({COMPUTOS_METRICOS_CHAPTERS.length} capítulos · {ALL_COMPUTOS_METRICOS_ITEMS.length} partidas).
+                Para evitar bloqueos de cookies en navegadores móviles y visores embebidos, abra el documento en el visor integrado de páginas o descárguelo directamente como PDF verificado ({liveCatalog.chapters.length} capítulos · {liveCatalog.items.length} partidas).
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1006,16 +1016,32 @@ export function CorrectiveSpecViewerModuleView({
                         <tbody className="divide-y divide-slate-200">
                           {items.map((item) => {
                             const isSelected = activeSelection.item.codigo === item.codigo;
+                            const isNew = liveCatalog.isNewCode(item.codigo);
                             return (
                               <tr
                                 key={item.codigo}
                                 onClick={() => setSelectedPartidaCode(item.codigo)}
                                 className={`cursor-pointer transition-colors ${
-                                  isSelected ? 'bg-sky-50' : 'hover:bg-slate-50'
+                                  isNew
+                                    ? NEW_PARTIDA_YELLOW_ROW
+                                    : isSelected
+                                      ? 'bg-sky-50'
+                                      : 'hover:bg-slate-50'
                                 }`}
                               >
-                                <td className="whitespace-nowrap px-4 py-2.5 align-top font-mono font-bold text-sky-800">
+                                <td
+                                  className={`whitespace-nowrap px-4 py-2.5 align-top font-mono font-bold ${
+                                    isNew ? 'text-yellow-950' : 'text-sky-800'
+                                  }`}
+                                >
                                   <div>{item.codigo}</div>
+                                  {isNew && (
+                                    <span
+                                      className={`mt-0.5 inline-block rounded px-1 py-0.5 text-[9px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}
+                                    >
+                                      NUEVA
+                                    </span>
+                                  )}
                                   {item.codigoTablaPdf && (
                                     <div className="mt-0.5 text-[10px] font-normal text-slate-500">
                                       PDF {item.codigoTablaPdf}
@@ -1054,12 +1080,27 @@ export function CorrectiveSpecViewerModuleView({
           <aside className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 xl:sticky xl:top-20 xl:col-span-5">
             <div className="border-b border-slate-200 pb-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 tabular-nums">
-                <span className="font-mono font-bold text-sky-800">
-                  Partida {activeSelection.item.codigo}
-                  {activeSelection.item.codigoTablaPdf
-                    ? ` (Tabla PDF ${activeSelection.item.codigoTablaPdf})`
-                    : ''}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`font-mono font-bold ${
+                      liveCatalog.isNewCode(activeSelection.item.codigo)
+                        ? 'rounded bg-yellow-200 px-1.5 py-0.5 text-yellow-950'
+                        : 'text-sky-800'
+                    }`}
+                  >
+                    Partida {activeSelection.item.codigo}
+                    {activeSelection.item.codigoTablaPdf
+                      ? ` (Tabla PDF ${activeSelection.item.codigoTablaPdf})`
+                      : ''}
+                  </span>
+                  {liveCatalog.isNewCode(activeSelection.item.codigo) && (
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}
+                    >
+                      NUEVA EETT
+                    </span>
+                  )}
+                </div>
                 <span>
                   Cap. {activeSelection.chapter.codigo} · {activeSelection.profile.modality}
                 </span>

@@ -85,6 +85,10 @@ import {
   getGtecChaptersForArchetype,
 } from '../data/gtecCorrectiveIntegration';
 import { ALL_COMPUTOS_METRICOS_ITEMS } from '../data/computosMetricosData';
+import {
+  NEW_PARTIDA_YELLOW_BADGE,
+  useLivePartidasCatalog,
+} from '../utils/livePartidasCatalog';
 import { createDefaultPackage, loadOperationalPackages } from '../utils/operationalFormatsData';
 
 interface OrderDetailModalProps {
@@ -176,6 +180,7 @@ export function OrderDetailModal({
   initialFullView = false,
   onClose,
 }: OrderDetailModalProps) {
+  const livePartidasCatalog = useLivePartidasCatalog();
   const [activeTab, setActiveTab] = useState<ModalTab>('procedimiento');
   const [viewAllSections, setViewAllSections] = useState<boolean>(Boolean(initialFullView));
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
@@ -1174,21 +1179,36 @@ export function OrderDetailModal({
                   </div>
                   <div className="mt-3 space-y-2">
                     {linkedGtecChapters.map(({ chapter, profile }) => {
-                      const partCount = ALL_COMPUTOS_METRICOS_ITEMS.filter(
+                      const chItems = livePartidasCatalog.items.filter(
                         (i) => i.capituloCodigo === chapter.codigo
+                      );
+                      const partCount = chItems.length;
+                      const newInChapter = chItems.filter((i) =>
+                        livePartidasCatalog.isNewCode(i.codigo)
                       ).length;
                       return (
                         <div
                           key={chapter.codigo}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-200 bg-white px-3 py-2 text-xs"
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs ${
+                            newInChapter > 0
+                              ? 'border-yellow-400 border-l-4 border-l-yellow-500 bg-yellow-50/90'
+                              : 'border-sky-200 bg-white'
+                          }`}
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="font-bold text-slate-900">
+                            <div className="flex flex-wrap items-center gap-1.5 font-bold text-slate-900">
                               <span className="font-mono text-sky-700">Cap. {chapter.codigo}</span> —{' '}
                               {profile.tituloCorto}{' '}
                               <span className="font-mono text-[11px] font-normal text-slate-500">
                                 ({partCount} partidas)
                               </span>
+                              {newInChapter > 0 && (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${NEW_PARTIDA_YELLOW_BADGE}`}
+                                >
+                                  +{newInChapter} nueva{newInChapter === 1 ? '' : 's'}
+                                </span>
+                              )}
                             </div>
                             <div className="mt-0.5 text-[11px] text-slate-600">
                               PIE: {profile.criteriosQcPie.join(' · ')}
