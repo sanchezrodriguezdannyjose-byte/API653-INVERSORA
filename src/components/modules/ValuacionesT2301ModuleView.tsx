@@ -62,6 +62,7 @@ import { formatControlledDateSlash } from '../../utils/controlledDocPdfHeader';
 import { downloadPdfWithSession, openPdfWithSession } from '../../utils/offlineCache';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 import { useProcuraCloud } from '../../context/ProcuraCloudContext';
+import { useSgmGlobalCloud } from '../../context/SgmGlobalCloudSyncContext';
 import { ControlledDocHeader } from '../ControlledDocHeader';
 
 type ValuationTabId =
@@ -115,6 +116,7 @@ export function ValuacionesT2301ModuleView({
   onPopupOpenChange,
 }: ValuacionesT2301ModuleViewProps = {}) {
   const { authReady, isAuthorizedOnline, authBusy, signInWithGoogle } = useProcuraCloud();
+  const { serverConnected } = useSgmGlobalCloud();
   const [store, setStore] = useState<ValuationStore>(() => loadValuationStore());
   const [activeTab, setActiveTab] = useState<ValuationTabId>('valuacion');
   const [chapterFilter, setChapterFilter] = useState<string>('Todos');
@@ -739,13 +741,13 @@ export function ValuacionesT2301ModuleView({
         </div>
       </div>
 
-      {/* Cloud sync sign-in notice when offline/signed out */}
-      {authReady && !isAuthorizedOnline && (
+      {/* Cloud sync sign-in notice only when direct server sync is unavailable and signed out */}
+      {!serverConnected && authReady && !isAuthorizedOnline && (
         <div className="print:hidden flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs text-[#0F3D56]">
           <div className="flex items-center gap-2">
             <Cloud className="h-4 w-4 shrink-0" />
             <span>
-              Inicia sesión con tu cuenta autorizada de Google para sincronizar y consultar las valuaciones desde cualquier dispositivo.
+              La sincronización directa no está disponible en este momento. Inicia sesión con tu cuenta autorizada de Google para respaldar y consultar las valuaciones en la nube.
             </span>
           </div>
           <button

@@ -98,6 +98,7 @@ import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 import { useProcuraCloud } from '../../context/ProcuraCloudContext';
 import { useSgmGlobalCloud } from '../../context/SgmGlobalCloudSyncContext';
 import { deleteSgmLibroObrasPage } from '../../utils/firebaseLibroObrasAndValuacionesSync';
+import { deleteServerLibroObrasPage } from '../../utils/serverSharedSync';
 import { DigitalSignatureRecord } from '../../data/cierreT2307Data';
 import { SignatureModalTarget, SignaturePadModal } from '../SignaturePadModal';
 import {
@@ -849,7 +850,7 @@ function isPristineBlankDraft(
 export function LibroObrasModuleView() {
   const { authReady, isAuthorizedOnline, canWriteOnline, authBusy, signInWithGoogle } =
     useProcuraCloud();
-  const { syncStatus, pendingCount, cloudError, syncStoreKeysNow, forceSyncNow } =
+  const { syncStatus, pendingCount, cloudError, serverConnected, syncStoreKeysNow, forceSyncNow } =
     useSgmGlobalCloud();
   const initialLoadRef = useRef<{ records: LibroObrasRecord[]; changed: boolean } | null>(null);
   if (initialLoadRef.current === null) {
@@ -1163,9 +1164,7 @@ export function LibroObrasModuleView() {
     savedRecordsRef.current = nextList;
     saveLibroObrasRecords(nextList);
     setSavedRecords(nextList);
-    if (canWriteOnline) {
-      void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
-    }
+    void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
     const lastNum = advanceLibroPageNumber(startNum, renumbered.length - 1);
     setFeedback({
       type: 'success',
@@ -1180,9 +1179,7 @@ export function LibroObrasModuleView() {
       record.opacidadMarcaAgua
     );
     setPermanentWmPrefs(saved);
-    if (canWriteOnline) {
-      void syncStoreKeysNow(['libro_obras_config']);
-    }
+    void syncStoreKeysNow(['libro_obras_config']);
     setFeedback({
       type: 'success',
       text: 'Ajustes de marcas de agua guardados como predeterminado permanente para todas las páginas nuevas.',
@@ -1527,14 +1524,13 @@ export function LibroObrasModuleView() {
   const handleSaveRecord = () => {
     const stamped = persistRecordNow(record);
     setRecord(stamped);
-    if (canWriteOnline) {
-      void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
-    }
+    void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
     setFeedback({
       type: 'success',
-      text: canWriteOnline
-        ? `Página ${stamped.folioNumero || 'S/N'} guardada y sincronizando en la nube para todos los dispositivos.`
-        : `Página ${stamped.folioNumero || 'S/N'} guardada en este dispositivo. Inicia sesión con Google para sincronizarla en la nube.`,
+      text:
+        serverConnected || canWriteOnline
+          ? `Página ${stamped.folioNumero || 'S/N'} guardada y sincronizando automáticamente con todos los dispositivos.`
+          : `Página ${stamped.folioNumero || 'S/N'} guardada en este dispositivo. Se sincronizará automáticamente al reconectar.`,
     });
   };
 
@@ -1740,9 +1736,7 @@ export function LibroObrasModuleView() {
     saveLibroObrasFolioAnchor(lastGenerated.folioNumero);
     setSavedRecords(finalList);
     setRecord(lastGenerated);
-    if (canWriteOnline) {
-      void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
-    }
+    void syncStoreKeysNow(['libro_obras_pages', 'libro_obras_config']);
     setLastAutoSavedAt(
       new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
     );
@@ -1938,6 +1932,7 @@ export function LibroObrasModuleView() {
     savedRecordsRef.current = nextList;
     saveLibroObrasRecords(nextList);
     setSavedRecords(nextList);
+    void deleteServerLibroObrasPage(id);
     if (canWriteOnline) {
       void deleteSgmLibroObrasPage(id);
     }
@@ -1952,9 +1947,10 @@ export function LibroObrasModuleView() {
     }
     setFeedback({
       type: 'success',
-      text: canWriteOnline
-        ? 'Página eliminada de este dispositivo y de la nube.'
-        : 'Página eliminada del historial local.',
+      text:
+        serverConnected || canWriteOnline
+          ? 'Página eliminada de este dispositivo y de todos los equipos conectados.'
+          : 'Página eliminada del historial local.',
     });
   };
 
@@ -2328,7 +2324,7 @@ export function LibroObrasModuleView() {
                     · Guardado automático {lastAutoSavedAt}
                   </span>
                 )}
-                {isAuthorizedOnline && (
+                {(serverConnected || isAuthorizedOnline) && (
                   <span
                     className={`ml-2 inline-flex items-center gap-1 font-semibold ${
                       syncStatus === 'error'
@@ -2339,16 +2335,20 @@ export function LibroObrasModuleView() {
                     }`}
                   >
                     <Cloud className="h-3 w-3" />
-                    {!canWriteOnline
-                      ? 'Solo lectura en la nube'
-                      : syncStatus === 'error'
-                        ? 'Error al sincronizar'
-                        : syncStatus === 'syncing' || pendingCount > 0
-                          ? 'Sincronizando…'
-                          : 'Sincronizado en la nube'}
+                    {syncStatus === 'error'
+                      ? 'Error al sincronizar'
+                      : syncStatus === 'syncing' || pendingCount > 0
+                        ? 'Sincronizando…'
+                        : isAuthorizedOnline && canWriteOnline && serverConnected
+                          ? 'Sincronizado (servidor + nube)'
+                          : serverConnected
+                            ? 'Sincronizado en todos los dispositivos'
+                            : !canWriteOnline
+                              ? 'Solo lectura en la nube'
+                              : 'Sincronizado en la nube'}
                   </span>
                 )}
-                {isAuthorizedOnline && canWriteOnline && (
+                {(serverConnected || (isAuthorizedOnline && canWriteOnline)) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -2357,11 +2357,11 @@ export function LibroObrasModuleView() {
                         type: cloudError ? 'error' : 'success',
                         text: cloudError
                           ? `Error al sincronizar: ${cloudError}`
-                          : 'Sincronización manual iniciada con la nube para todos los dispositivos.',
+                          : 'Sincronización manual iniciada para todos los dispositivos.',
                       });
                     }}
                     className="ml-1.5 inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#0F3D56] hover:bg-sky-100"
-                    title="Forzar sincronización inmediata con la nube"
+                    title="Forzar sincronización inmediata con todos los dispositivos"
                   >
                     <RefreshCw
                       className={`h-2.5 w-2.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -2467,13 +2467,13 @@ export function LibroObrasModuleView() {
         </div>
       </header>
 
-      {/* CLOUD ACCESS BANNER (only when not signed in for cross-device sync) */}
-      {authReady && !isAuthorizedOnline && (
+      {/* CLOUD ACCESS BANNER (only if direct server sync is unavailable and signed out) */}
+      {!serverConnected && authReady && !isAuthorizedOnline && (
         <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs text-[#0F3D56]">
           <div className="flex items-center gap-2">
             <Cloud className="h-4 w-4 shrink-0" />
             <span>
-              Inicia sesión con tu cuenta autorizada de Google para que las páginas guardadas y marcas de agua se vean en cualquier dispositivo.
+              La sincronización directa no está disponible en este momento. Inicia sesión con tu cuenta autorizada de Google para respaldar y ver las páginas en la nube.
             </span>
           </div>
           <button

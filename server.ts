@@ -3917,6 +3917,394 @@ async function startServer(): Promise<void> {
     });
   });
 
+  /* ============================================================================
+   * DIRECT MULTI-DEVICE SHARED SYNC (/api/shared-sync/*)
+   * Works automatically on any phone, tablet, or desktop without Google Sign-In.
+   * ============================================================================ */
+  const SHARED_SYNC_DIR = path.resolve(os.tmpdir(), 'sgm_api653_shared_sync');
+  const SHARED_LIBRO_FILE = path.join(SHARED_SYNC_DIR, 'libro_obras_pages.json');
+  const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+  const ALLOWED_SHARED_STORE_KEYS = new Set<string>([
+    'workspace_config',
+    'work_orders',
+    'custom_activities',
+    'personnel',
+    'attendance',
+    'siaho_incidents',
+    'siaho_unsafe_acts',
+    'siaho_epp',
+    'siaho_daily_talks',
+    'tank_evaluations',
+    'qa_reports',
+    'operational_formats',
+    'scada_alarms',
+    'consumable_logs',
+    'replenishment_orders',
+    'material_receipts',
+    'normative_procurement',
+    'corrective_reports',
+    'hydrostatic_reports',
+    'tpm_audit',
+    'archive_folders',
+    'archive_files',
+    'archive_movements',
+    'libro_obras_config',
+    't2301_valuaciones',
+  ]);
+
+  interface SharedLibroStore {
+    pages: Record<string, Record<string, unknown>>;
+    deletedIds: Record<string, string>;
+    version: number;
+    updatedAtIso: string;
+  }
+
+  interface SharedGenericStore {
+    data: unknown;
+    version: number;
+    updatedAtIso: string;
+  }
+
+  const sseSyncClients = new Set<Response>();
+
+  const ensureSharedSyncDir = (): void => {
+    try {
+      if (!fs.existsSync(SHARED_SYNC_DIR)) {
+        fs.mkdirSync(SHARED_SYNC_DIR, { recursive: true, mode: 0o700 });
+      }
+    } catch {
+      // Fallback to in-memory only if tmpdir creation fails
+    }
+  };
+
+  const writeJsonAtomic = (filePath: string, value: unknown): void => {
+    ensureSharedSyncDir();
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(value), { mode: 0o600 });
+    fs.renameSync(tmpPath, filePath);
+  };
+
+  const broadcastSharedSyncEvent = (payload: {
+    keys: string[];
+    clientId?: string;
+    version: number;
+    updatedAtIso: string;
+  }): void => {
+    const chunk = `data: ${JSON.stringify({ type: 'store-updated', ...payload })}\n\n`;
+    sseSyncClients.forEach((clientRes) => {
+      try {
+        clientRes.write(chunk);
+      } catch {
+        sseSyncClients.delete(clientRes);
+      }
+    });
+  };
+
+  const loadSharedLibroStore = (): SharedLibroStore => {
+    try {
+      if (fs.existsSync(SHARED_LIBRO_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(SHARED_LIBRO_FILE, 'utf8')) as Partial<SharedLibroStore>;
+        if (parsed && typeof parsed === 'object' && parsed.pages && typeof parsed.pages === 'object') {
+          return {
+            pages: parsed.pages,
+            deletedIds:
+              parsed.deletedIds && typeof parsed.deletedIds === 'object' ? parsed.deletedIds : {},
+            version: typeof parsed.version === 'number' ? parsed.version : 1,
+            updatedAtIso:
+              typeof parsed.updatedAtIso === 'string' ? parsed.updatedAtIso : new Date().toISOString(),
+          };
+        }
+      }
+    } catch {
+      // Return empty store if unreadable
+    }
+    return {
+      pages: {},
+      deletedIds: {},
+      version: 0,
+      updatedAtIso: '',
+    };
+  };
+
+  let sharedLibroMem: SharedLibroStore = loadSharedLibroStore();
+
+  const saveSharedLibroStore = (next: SharedLibroStore): void => {
+    sharedLibroMem = next;
+    try {
+      writeJsonAtomic(SHARED_LIBRO_FILE, next);
+    } catch {
+      // Keep running in memory if disk write fails
+    }
+  };
+
+  const genericStoreMem = new Map<string, SharedGenericStore>();
+
+  const getSharedStoreFilePath = (storeKey: string): string =>
+    path.join(SHARED_SYNC_DIR, `store_${storeKey}.json`);
+
+  const loadSharedGenericStore = (storeKey: string): SharedGenericStore | null => {
+    const cached = genericStoreMem.get(storeKey);
+    if (cached) return cached;
+    try {
+      const filePath = getSharedStoreFilePath(storeKey);
+      if (fs.existsSync(filePath)) {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<SharedGenericStore>;
+        if (parsed && typeof parsed === 'object' && 'data' in parsed) {
+          const loaded: SharedGenericStore = {
+            data: parsed.data,
+            version: typeof parsed.version === 'number' ? parsed.version : 1,
+            updatedAtIso:
+              typeof parsed.updatedAtIso === 'string' ? parsed.updatedAtIso : new Date().toISOString(),
+          };
+          genericStoreMem.set(storeKey, loaded);
+          return loaded;
+        }
+      }
+    } catch {
+      // Ignore corrupt store file
+    }
+    return null;
+  };
+
+  const saveSharedGenericStore = (storeKey: string, next: SharedGenericStore): void => {
+    genericStoreMem.set(storeKey, next);
+    try {
+      writeJsonAtomic(getSharedStoreFilePath(storeKey), next);
+    } catch {
+      // Keep running in memory if disk write fails
+    }
+  };
+
+  const sortSharedLibroPages = (pagesMap: Record<string, Record<string, unknown>>) =>
+    Object.values(pagesMap)
+      .filter((p) => p && typeof p === 'object' && typeof p.id === 'string')
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+
+  app.get('/api/shared-sync/events', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    res.write(`data: ${JSON.stringify({ type: 'connected', ts: new Date().toISOString() })}\n\n`);
+
+    sseSyncClients.add(res);
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(keepAlive);
+        sseSyncClients.delete(res);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      sseSyncClients.delete(res);
+    });
+  });
+
+  app.get('/api/shared-sync/snapshot', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const versions: Record<string, { version: number; updatedAtIso: string }> = {
+      libro_obras_pages: {
+        version: sharedLibroMem.version,
+        updatedAtIso: sharedLibroMem.updatedAtIso,
+      },
+    };
+    ALLOWED_SHARED_STORE_KEYS.forEach((key) => {
+      const store = loadSharedGenericStore(key);
+      if (store) {
+        versions[key] = { version: store.version, updatedAtIso: store.updatedAtIso };
+      }
+    });
+    res.status(200).json({ ok: true, versions });
+  });
+
+  app.get('/api/shared-sync/libro-obras', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      ok: true,
+      pages: sortSharedLibroPages(sharedLibroMem.pages),
+      deletedIds: sharedLibroMem.deletedIds,
+      version: sharedLibroMem.version,
+      updatedAtIso: sharedLibroMem.updatedAtIso,
+    });
+  });
+
+  app.post('/api/shared-sync/libro-obras', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      pages?: unknown;
+      clientId?: unknown;
+    };
+    const incoming = Array.isArray(body.pages) ? body.pages : [];
+    const clientId = typeof body.clientId === 'string' ? body.clientId.slice(0, 80) : undefined;
+    const nowIso = new Date().toISOString();
+
+    const nextPages: Record<string, Record<string, unknown>> = { ...sharedLibroMem.pages };
+    const nextDeleted: Record<string, string> = { ...sharedLibroMem.deletedIds };
+    let changed = false;
+
+    for (const raw of incoming.slice(0, 500)) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const item = raw as Record<string, unknown>;
+      const id = typeof item.id === 'string' ? item.id.trim() : '';
+      if (!SAFE_ID_RE.test(id)) continue;
+
+      const incomingTs = typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : nowIso;
+      const deletedTs = nextDeleted[id];
+      if (deletedTs && incomingTs <= deletedTs) {
+        continue;
+      }
+
+      const existing = nextPages[id];
+      const existingTs =
+        existing && typeof existing.updatedAt === 'string' ? existing.updatedAt : '';
+      if (!existing || incomingTs > existingTs) {
+        nextPages[id] = { ...item, id, updatedAt: incomingTs };
+        if (deletedTs) delete nextDeleted[id];
+        changed = true;
+      }
+    }
+
+    // Keep at most 500 newest pages
+    const sorted = sortSharedLibroPages(nextPages);
+    if (sorted.length > 500) {
+      const trimmed: Record<string, Record<string, unknown>> = {};
+      sorted.slice(0, 500).forEach((p) => {
+        trimmed[String(p.id)] = p;
+      });
+      Object.keys(nextPages).forEach((k) => delete nextPages[k]);
+      Object.assign(nextPages, trimmed);
+    }
+
+    if (changed) {
+      const nextStore: SharedLibroStore = {
+        pages: nextPages,
+        deletedIds: nextDeleted,
+        version: sharedLibroMem.version + 1,
+        updatedAtIso: nowIso,
+      };
+      saveSharedLibroStore(nextStore);
+      broadcastSharedSyncEvent({
+        keys: ['libro_obras_pages'],
+        clientId,
+        version: nextStore.version,
+        updatedAtIso: nowIso,
+      });
+    }
+
+    res.status(200).json({
+      ok: true,
+      changed,
+      pages: sortSharedLibroPages(sharedLibroMem.pages),
+      deletedIds: sharedLibroMem.deletedIds,
+      version: sharedLibroMem.version,
+      updatedAtIso: sharedLibroMem.updatedAtIso,
+    });
+  });
+
+  app.delete('/api/shared-sync/libro-obras/:pageId', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const pageId = String(req.params.pageId || '').trim();
+    if (!SAFE_ID_RE.test(pageId)) {
+      res.status(400).json({ ok: false, error: 'ID de página inválido.' });
+      return;
+    }
+    const clientId =
+      typeof req.query.clientId === 'string' ? req.query.clientId.slice(0, 80) : undefined;
+    const nowIso = new Date().toISOString();
+    const nextPages: Record<string, Record<string, unknown>> = { ...sharedLibroMem.pages };
+    delete nextPages[pageId];
+    const nextDeleted: Record<string, string> = {
+      ...sharedLibroMem.deletedIds,
+      [pageId]: nowIso,
+    };
+
+    const nextStore: SharedLibroStore = {
+      pages: nextPages,
+      deletedIds: nextDeleted,
+      version: sharedLibroMem.version + 1,
+      updatedAtIso: nowIso,
+    };
+    saveSharedLibroStore(nextStore);
+    broadcastSharedSyncEvent({
+      keys: ['libro_obras_pages'],
+      clientId,
+      version: nextStore.version,
+      updatedAtIso: nowIso,
+    });
+
+    res.status(200).json({
+      ok: true,
+      pageId,
+      version: nextStore.version,
+      updatedAtIso: nowIso,
+    });
+  });
+
+  app.get('/api/shared-sync/store/:storeKey', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const storeKey = String(req.params.storeKey || '').trim();
+    if (!ALLOWED_SHARED_STORE_KEYS.has(storeKey)) {
+      res.status(400).json({ ok: false, error: 'Clave de sincronización inválida.' });
+      return;
+    }
+    const current = loadSharedGenericStore(storeKey);
+    if (!current) {
+      res.status(200).json({ ok: true, storeKey, exists: false, data: null, version: 0, updatedAtIso: '' });
+      return;
+    }
+    res.status(200).json({
+      ok: true,
+      storeKey,
+      exists: true,
+      data: current.data,
+      version: current.version,
+      updatedAtIso: current.updatedAtIso,
+    });
+  });
+
+  app.put('/api/shared-sync/store/:storeKey', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const storeKey = String(req.params.storeKey || '').trim();
+    if (!ALLOWED_SHARED_STORE_KEYS.has(storeKey)) {
+      res.status(400).json({ ok: false, error: 'Clave de sincronización inválida.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      data?: unknown;
+      updatedAtIso?: unknown;
+      clientId?: unknown;
+    };
+    if (!('data' in body)) {
+      res.status(400).json({ ok: false, error: 'Falta el campo data.' });
+      return;
+    }
+    const clientId = typeof body.clientId === 'string' ? body.clientId.slice(0, 80) : undefined;
+    const nowIso = new Date().toISOString();
+    const current = loadSharedGenericStore(storeKey);
+    const nextStore: SharedGenericStore = {
+      data: body.data,
+      version: (current?.version ?? 0) + 1,
+      updatedAtIso: nowIso,
+    };
+    saveSharedGenericStore(storeKey, nextStore);
+    broadcastSharedSyncEvent({
+      keys: [storeKey],
+      clientId,
+      version: nextStore.version,
+      updatedAtIso: nowIso,
+    });
+    res.status(200).json({
+      ok: true,
+      storeKey,
+      version: nextStore.version,
+      updatedAtIso: nowIso,
+    });
+  });
+
   app.get('/api/export-project-manifest', (req: Request, res: Response) => {
     const token = extractBearerToken(req);
     if (!verifyDeploySessionToken(token)) {

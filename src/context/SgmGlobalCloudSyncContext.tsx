@@ -208,6 +208,16 @@ import {
   subscribeSgmLibroObrasConfig,
   subscribeSgmT2301Valuaciones,
 } from '../utils/firebaseLibroObrasAndValuacionesSync';
+import {
+  SERVER_SHARED_GENERIC_KEYS,
+  fetchServerLibroObrasPages,
+  fetchServerSharedStore,
+  fetchServerSyncSnapshot,
+  mergeServerAndLocalLibroPages,
+  pushServerLibroObrasPages,
+  pushServerSharedStore,
+  subscribeServerSyncEvents,
+} from '../utils/serverSharedSync';
 import type { ProgramStartState } from '../components/ProgramStartModal';
 import { useProcuraCloud } from './ProcuraCloudContext';
 import { useSgmWorkspace } from './SgmWorkspaceContext';
@@ -243,6 +253,7 @@ export interface SgmAppCloudBridge {
 
 export interface SgmGlobalCloudContextValue {
   syncStatus: SgmCloudSyncStatus;
+  serverConnected: boolean;
   lastSyncedAtIso: string | null;
   lastRemoteEditor: string | null;
   pendingCount: number;
@@ -295,7 +306,8 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
   } = useProcuraCloud();
   const { fieldStateMap, replaceFieldStateMap } = useSgmWorkspace();
 
-  const [syncStatus, setSyncStatus] = useState<SgmCloudSyncStatus>('offline');
+  const [syncStatus, setSyncStatus] = useState<SgmCloudSyncStatus>('idle');
+  const [serverConnected, setServerConnected] = useState<boolean>(false);
   const [lastSyncedAtIso, setLastSyncedAtIso] = useState<string | null>(null);
   const [lastRemoteEditor, setLastRemoteEditor] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState<number>(0);
@@ -371,6 +383,11 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
   const flushTimerRef = useRef<number | null>(null);
   const flushingPromiseRef = useRef<Promise<void> | null>(null);
   const initialConnectSeededRef = useRef(false);
+
+  const serverDirtyKeysRef = useRef<Set<SgmStoreKey>>(new Set());
+  const serverFlushTimerRef = useRef<number | null>(null);
+  const serverFlushingRef = useRef<Promise<void> | null>(null);
+  const serverInitDoneRef = useRef(false);
 
   const isCloudActive = Boolean(authReady && isAuthorizedOnline && member?.uid);
 
@@ -838,8 +855,540 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
     [flushDirtyQueue]
   );
 
+  const readLocalStoreForServer = useCallback(
+    (key: SgmStoreKey): unknown => {
+      const bridge = bridgeRef.current;
+      switch (key) {
+        case 'workspace_config':
+          return buildCurrentWorkspaceConfigPayload();
+        case 'work_orders':
+          return fieldStateMapRef.current;
+        case 'custom_activities':
+          return bridge?.customActivities ?? [];
+        case 'personnel':
+          return bridge?.personnelRoster ?? loadPersonnelRoster();
+        case 'attendance':
+          return bridge?.attendanceRecords ?? [];
+        case 'siaho_incidents':
+          return bridge?.siahoIncidents ?? [];
+        case 'siaho_unsafe_acts':
+          return bridge?.siahoUnsafeActs ?? [];
+        case 'siaho_epp':
+          return bridge?.siahoEppInspections ?? [];
+        case 'siaho_daily_talks':
+          return loadSiahoDailyTalks();
+        case 'tank_evaluations':
+          return bridge?.tankApi653Evaluations ?? createDefaultTankEvaluationsMap();
+        case 'qa_reports':
+          return bridge?.qaReports ?? [];
+        case 'operational_formats':
+          return loadOperationalPackages();
+        case 'scada_alarms':
+          return loadScadaAlarmHistory();
+        case 'consumable_logs':
+          return bridge?.bitacoraLogs ?? loadBitacoraConsumptionLogs();
+        case 'replenishment_orders':
+          return loadReplenishmentOrders();
+        case 'material_receipts':
+          return loadMaterialReceiptLogs();
+        case 'normative_procurement':
+          return loadNormativeProcurementItems();
+        case 'corrective_reports':
+          return loadCorrectiveReportsHistory();
+        case 'hydrostatic_reports':
+          return loadHydrostaticReports();
+        case 'tpm_audit': {
+          const roster = bridge?.personnelRoster ?? loadPersonnelRoster();
+          return loadTpmAuditState(roster);
+        }
+        case 'archive_folders':
+          return loadLocalArchiveFolders();
+        case 'archive_files':
+          return loadLocalArchiveFiles();
+        case 'archive_movements':
+          return loadArchiveMovements();
+        case 'libro_obras_config': {
+          const perm = loadPermanentWatermarkDefaults();
+          const currentWm = loadLibroObrasWatermarksConfig();
+          const anchor = loadLibroObrasFolioAnchor() ?? 0;
+          const activePage = loadLibroObrasRecords()[0];
+          return {
+            config: perm?.config ?? currentWm,
+            mostrarMarcasDeAgua:
+              perm?.mostrarMarcasDeAgua ?? activePage?.mostrarMarcasDeAgua ?? true,
+            opacidadMarcaAgua:
+              perm?.opacidadMarcaAgua ?? activePage?.opacidadMarcaAgua ?? 0.25,
+            hasPermanentDefaults: Boolean(perm),
+            permanentSavedAt: perm?.savedAt ?? '',
+            folioAnchor: anchor,
+          };
+        }
+        case 't2301_valuaciones':
+          return loadValuationStore();
+        default:
+          return null;
+      }
+    },
+    [buildCurrentWorkspaceConfigPayload]
+  );
+
+  const hasMeaningfulLocalStoreData = useCallback((key: SgmStoreKey, data: unknown): boolean => {
+    if (!data) return false;
+    if (Array.isArray(data)) return data.length > 0;
+    if (typeof data !== 'object') return false;
+    const obj = data as Record<string, unknown>;
+    if (key === 'libro_obras_config') {
+      const cfg = obj.config as { civ?: { dataUrl?: string | null }; fjja?: { dataUrl?: string | null } } | undefined;
+      return Boolean(obj.hasPermanentDefaults || cfg?.civ?.dataUrl || cfg?.fjja?.dataUrl || Number(obj.folioAnchor || 0) > 0);
+    }
+    if (key === 't2301_valuaciones') {
+      const unitPrices = obj.unitPrices as Record<string, unknown> | undefined;
+      const periods = Array.isArray(obj.periods) ? (obj.periods as Array<Record<string, unknown>>) : [];
+      return Boolean(
+        (unitPrices && Object.keys(unitPrices).length > 0) ||
+          periods.some(
+            (p) =>
+              (p.entries && typeof p.entries === 'object' && Object.keys(p.entries as object).length > 0) ||
+              (Array.isArray(p.resolvedDiscrepancies) && p.resolvedDiscrepancies.length > 0) ||
+              (typeof p.observaciones === 'string' && p.observaciones.trim().length > 0)
+          )
+      );
+    }
+    return Object.keys(obj).length > 0;
+  }, []);
+
+  const applyServerStorePayload = useCallback((key: SgmStoreKey, data: unknown) => {
+    if (!data || typeof data !== 'object') return;
+    const bridge = bridgeRef.current;
+    switch (key) {
+      case 'workspace_config': {
+        const cfg = data as Partial<SgmWorkspaceConfigPayload>;
+        runWithoutCloudNotify(() => {
+          if (cfg.realHhOverrides) saveRealHhOverrides(cfg.realHhOverrides);
+          if (cfg.dailyHhOverrides) saveDailyHhOverrides(cfg.dailyHhOverrides as DailyHhOverrideMap);
+          if (cfg.procurementMap) saveProcurementState(cfg.procurementMap);
+          if (cfg.budgetRates) saveBudgetRates(cfg.budgetRates as BudgetRates);
+          if (cfg.brochureProfile) saveBrochureProfile(cfg.brochureProfile);
+          if (cfg.brochureTextOverrides) saveBrochureTextOverrides(cfg.brochureTextOverrides);
+          if (Array.isArray(cfg.archiveDeletedSystemFolderIds)) {
+            saveDeletedSystemFolderIds(new Set(cfg.archiveDeletedSystemFolderIds));
+          }
+        });
+        if (bridge && cfg.programStartState && Array.isArray(cfg.hiddenModules) && Array.isArray(cfg.hiddenExtraTiles)) {
+          const nextFp = canonicalJson({
+            programStartState: cfg.programStartState,
+            hiddenModules: cfg.hiddenModules,
+            hiddenExtraTiles: cfg.hiddenExtraTiles,
+          });
+          if (lastReactFpsRef.current.get('workspace_config') !== nextFp) {
+            remoteHydratingKeysRef.current.add('workspace_config');
+            lastReactFpsRef.current.set('workspace_config', nextFp);
+            bridge.applyRemoteProgramStartState(cfg.programStartState);
+            bridge.applyRemoteHiddenModules(cfg.hiddenModules);
+            bridge.applyRemoteHiddenExtraTiles(cfg.hiddenExtraTiles);
+          }
+        }
+        emitCloudStoreUpdated([...WORKSPACE_CONFIG_MIRROR_KEYS, 'archive_folders']);
+        break;
+      }
+      case 'work_orders': {
+        const map = data as FieldStateMap;
+        const nextFp = canonicalJson(map);
+        if (lastReactFpsRef.current.get('work_orders') !== nextFp) {
+          remoteHydratingKeysRef.current.add('work_orders');
+          lastReactFpsRef.current.set('work_orders', nextFp);
+          replaceFieldStateMapRef.current(map);
+          emitCloudStoreUpdated(['work_orders']);
+        }
+        break;
+      }
+      case 'custom_activities': {
+        if (!Array.isArray(data)) break;
+        const list = data as CustomActivityRecord[];
+        const nextFp = canonicalJson(list);
+        if (bridge && lastReactFpsRef.current.get('custom_activities') !== nextFp) {
+          remoteHydratingKeysRef.current.add('custom_activities');
+          lastReactFpsRef.current.set('custom_activities', nextFp);
+          bridge.applyRemoteCustomActivities(list);
+          emitCloudStoreUpdated(['custom_activities']);
+        }
+        break;
+      }
+      case 'personnel': {
+        if (!Array.isArray(data)) break;
+        const list = data as PersonnelMember[];
+        runWithoutCloudNotify(() => savePersonnelRoster(list));
+        if (bridge) {
+          const nextFp = canonicalJson(list);
+          if (lastReactFpsRef.current.get('personnel') !== nextFp) {
+            remoteHydratingKeysRef.current.add('personnel');
+            lastReactFpsRef.current.set('personnel', nextFp);
+            bridge.applyRemotePersonnelRoster(list);
+          }
+        }
+        emitCloudStoreUpdated(['personnel']);
+        break;
+      }
+      case 'attendance': {
+        if (!Array.isArray(data)) break;
+        const list = data as PersonnelAttendanceRecord[];
+        runWithoutCloudNotify(() => saveAttendanceRecords(list));
+        if (bridge) {
+          remoteHydratingKeysRef.current.add('attendance');
+          lastReactFpsRef.current.set('attendance', canonicalJson(list));
+          bridge.applyRemoteAttendanceRecords(list);
+        }
+        emitCloudStoreUpdated(['attendance']);
+        break;
+      }
+      case 'siaho_incidents': {
+        if (!Array.isArray(data)) break;
+        const list = data as SiahoIncidentRecord[];
+        runWithoutCloudNotify(() => saveSiahoIncidents(list));
+        if (bridge) {
+          remoteHydratingKeysRef.current.add('siaho_incidents');
+          lastReactFpsRef.current.set('siaho_incidents', canonicalJson(list));
+          bridge.applyRemoteSiahoIncidents(list);
+        }
+        emitCloudStoreUpdated(['siaho_incidents']);
+        break;
+      }
+      case 'siaho_unsafe_acts': {
+        if (!Array.isArray(data)) break;
+        const list = data as UnsafeActRecord[];
+        runWithoutCloudNotify(() => saveUnsafeActs(list));
+        if (bridge) {
+          remoteHydratingKeysRef.current.add('siaho_unsafe_acts');
+          lastReactFpsRef.current.set('siaho_unsafe_acts', canonicalJson(list));
+          bridge.applyRemoteSiahoUnsafeActs(list);
+        }
+        emitCloudStoreUpdated(['siaho_unsafe_acts']);
+        break;
+      }
+      case 'siaho_epp': {
+        if (!Array.isArray(data)) break;
+        const list = data as EppInspectionRecord[];
+        runWithoutCloudNotify(() => saveEppInspections(list));
+        if (bridge) {
+          remoteHydratingKeysRef.current.add('siaho_epp');
+          lastReactFpsRef.current.set('siaho_epp', canonicalJson(list));
+          bridge.applyRemoteSiahoEppInspections(list);
+        }
+        emitCloudStoreUpdated(['siaho_epp']);
+        break;
+      }
+      case 'siaho_daily_talks':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveSiahoDailyTalks(data as ReturnType<typeof loadSiahoDailyTalks>));
+          emitCloudStoreUpdated(['siaho_daily_talks']);
+        }
+        break;
+      case 'tank_evaluations': {
+        const map = data as TankApi653EvaluationsMap;
+        runWithoutCloudNotify(() => saveTankApi653Evaluations(map));
+        if (bridge) {
+          remoteHydratingKeysRef.current.add('tank_evaluations');
+          lastReactFpsRef.current.set('tank_evaluations', canonicalJson(map));
+          bridge.applyRemoteTankApi653Evaluations(map);
+        }
+        emitCloudStoreUpdated(['tank_evaluations']);
+        break;
+      }
+      case 'qa_reports': {
+        if (!Array.isArray(data)) break;
+        const list = data as QaQualityReportRecord[];
+        runWithoutCloudNotify(() => saveQaQualityReports(list));
+        if (bridge) {
+          remoteHydratingKeysRef.current.add('qa_reports');
+          lastReactFpsRef.current.set('qa_reports', canonicalJson(list));
+          bridge.applyRemoteQaReports(list);
+        }
+        emitCloudStoreUpdated(['qa_reports']);
+        break;
+      }
+      case 'operational_formats':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveOperationalPackages(data as ReturnType<typeof loadOperationalPackages>));
+          emitCloudStoreUpdated(['operational_formats']);
+        }
+        break;
+      case 'scada_alarms':
+        runWithoutCloudNotify(() => saveScadaAlarmHistory(data as ReturnType<typeof loadScadaAlarmHistory>));
+        emitCloudStoreUpdated(['scada_alarms']);
+        break;
+      case 'consumable_logs': {
+        if (!Array.isArray(data)) break;
+        const list = data as DailyConsumptionLogEntry[];
+        runWithoutCloudNotify(() => saveBitacoraConsumptionLogs(list));
+        if (bridge) {
+          remoteHydratingKeysRef.current.add('consumable_logs');
+          lastReactFpsRef.current.set('consumable_logs', canonicalJson(list));
+          bridge.applyRemoteBitacoraLogs(list);
+        }
+        emitCloudStoreUpdated(['consumable_logs']);
+        break;
+      }
+      case 'replenishment_orders':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveReplenishmentOrders(data as ReturnType<typeof loadReplenishmentOrders>));
+          emitCloudStoreUpdated(['replenishment_orders']);
+        }
+        break;
+      case 'material_receipts':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveMaterialReceiptLogs(data as ReturnType<typeof loadMaterialReceiptLogs>));
+          emitCloudStoreUpdated(['material_receipts']);
+        }
+        break;
+      case 'normative_procurement':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveNormativeProcurementItems(data as ReturnType<typeof loadNormativeProcurementItems>));
+          emitCloudStoreUpdated(['normative_procurement']);
+        }
+        break;
+      case 'corrective_reports':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveCorrectiveReportsHistory(data as ReturnType<typeof loadCorrectiveReportsHistory>));
+          emitCloudStoreUpdated(['corrective_reports']);
+        }
+        break;
+      case 'hydrostatic_reports':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveHydrostaticReports(data as ReturnType<typeof loadHydrostaticReports>));
+          emitCloudStoreUpdated(['hydrostatic_reports']);
+        }
+        break;
+      case 'tpm_audit':
+        runWithoutCloudNotify(() => saveTpmAuditState(data as ReturnType<typeof loadTpmAuditState>));
+        emitCloudStoreUpdated(['tpm_audit']);
+        break;
+      case 'archive_folders':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveLocalArchiveFolders(data as ReturnType<typeof loadLocalArchiveFolders>));
+          emitCloudStoreUpdated(['archive_folders']);
+        }
+        break;
+      case 'archive_files':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveLocalArchiveFiles(data as ReturnType<typeof loadLocalArchiveFiles>));
+          emitCloudStoreUpdated(['archive_files']);
+        }
+        break;
+      case 'archive_movements':
+        if (Array.isArray(data)) {
+          runWithoutCloudNotify(() => saveArchiveMovements(data as ReturnType<typeof loadArchiveMovements>));
+          emitCloudStoreUpdated(['archive_movements']);
+        }
+        break;
+      case 'libro_obras_config': {
+        const payload = data as {
+          config?: ReturnType<typeof loadLibroObrasWatermarksConfig>;
+          mostrarMarcasDeAgua?: boolean;
+          opacidadMarcaAgua?: number;
+          hasPermanentDefaults?: boolean;
+          folioAnchor?: number;
+        };
+        if (payload.config) {
+          runWithoutCloudNotify(() => {
+            if (payload.hasPermanentDefaults) {
+              savePermanentWatermarkDefaults(
+                payload.config!,
+                typeof payload.mostrarMarcasDeAgua === 'boolean' ? payload.mostrarMarcasDeAgua : true,
+                typeof payload.opacidadMarcaAgua === 'number' ? payload.opacidadMarcaAgua : 0.25
+              );
+            } else {
+              saveLibroObrasWatermarksConfig(payload.config!);
+            }
+            if (typeof payload.folioAnchor === 'number' && payload.folioAnchor > 0) {
+              saveLibroObrasFolioAnchor(payload.folioAnchor);
+            }
+          });
+          emitCloudStoreUpdated(['libro_obras_config']);
+        }
+        break;
+      }
+      case 't2301_valuaciones':
+        runWithoutCloudNotify(() => saveValuationStore(data as ReturnType<typeof loadValuationStore>));
+        emitCloudStoreUpdated(['t2301_valuaciones']);
+        break;
+      default:
+        break;
+    }
+  }, []);
+
+  const pullServerKeys = useCallback(
+    async (keys: SgmStoreKey[], allowSeedFromLocal = false) => {
+      for (const rawKey of keys) {
+        const key = normalizeWorkspaceSyncKey(rawKey);
+        if (key === 'libro_obras_pages') {
+          const resp = await fetchServerLibroObrasPages();
+          if (!resp?.ok) continue;
+          const localPages = loadLibroObrasRecords();
+          const { merged, hasLocalNewer } = mergeServerAndLocalLibroPages(
+            resp.pages,
+            localPages,
+            resp.deletedIds || {}
+          );
+          if (merged.length > 0 || Object.keys(resp.deletedIds || {}).length > 0) {
+            runWithoutCloudNotify(() => saveLibroObrasRecords(merged));
+            emitCloudStoreUpdated(['libro_obras_pages']);
+          }
+          if (allowSeedFromLocal && hasLocalNewer) {
+            const compacted = await prepareLibroObrasRecordsForCloud(merged);
+            await pushServerLibroObrasPages(compacted);
+          }
+          setLastSyncedAtIso(new Date().toISOString());
+          setSyncStatus((prev) => (prev === 'syncing' ? prev : 'synced'));
+          continue;
+        }
+        if (!SERVER_SHARED_GENERIC_KEYS.has(key)) continue;
+        if (serverDirtyKeysRef.current.has(key)) continue;
+        const resp = await fetchServerSharedStore(key);
+        if (!resp?.ok) continue;
+        if (resp.exists && resp.data != null) {
+          applyServerStorePayload(key, resp.data);
+          setLastSyncedAtIso(new Date().toISOString());
+          setSyncStatus((prev) => (prev === 'syncing' ? prev : 'synced'));
+        } else if (allowSeedFromLocal) {
+          const localData = readLocalStoreForServer(key);
+          if (hasMeaningfulLocalStoreData(key, localData)) {
+            await pushServerSharedStore(key, localData);
+          }
+        }
+      }
+    },
+    [applyServerStorePayload, hasMeaningfulLocalStoreData, readLocalStoreForServer]
+  );
+
+  const flushServerDirtyQueue = useCallback(async () => {
+    if (serverDirtyKeysRef.current.size === 0) return;
+    if (serverFlushingRef.current) {
+      await serverFlushingRef.current;
+      if (serverDirtyKeysRef.current.size === 0) return;
+    }
+
+    const keysToPush = Array.from(serverDirtyKeysRef.current);
+    serverDirtyKeysRef.current.clear();
+    setSyncStatus('syncing');
+
+    const run = (async () => {
+      try {
+        for (const key of keysToPush) {
+          if (key === 'libro_obras_pages') {
+            const localPages = loadLibroObrasRecords();
+            const compacted = await prepareLibroObrasRecordsForCloud(localPages);
+            const resp = await pushServerLibroObrasPages(compacted);
+            if (resp?.ok) {
+              setServerConnected(true);
+              const { merged } = mergeServerAndLocalLibroPages(
+                resp.pages,
+                loadLibroObrasRecords(),
+                resp.deletedIds || {}
+              );
+              runWithoutCloudNotify(() => saveLibroObrasRecords(merged));
+              emitCloudStoreUpdated(['libro_obras_pages']);
+            }
+          } else if (SERVER_SHARED_GENERIC_KEYS.has(key)) {
+            const data = readLocalStoreForServer(key);
+            if (data != null) {
+              const res = await pushServerSharedStore(key, data);
+              if (res) setServerConnected(true);
+            }
+          }
+        }
+        setLastSyncedAtIso(new Date().toISOString());
+        setSyncStatus('synced');
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : 'Error sincronizando con el servidor.');
+        setSyncStatus('error');
+      }
+    })();
+
+    serverFlushingRef.current = run;
+    try {
+      await run;
+    } finally {
+      serverFlushingRef.current = null;
+    }
+  }, [readLocalStoreForServer]);
+
+  const queueServerDirtyKeys = useCallback(
+    (keys: SgmStoreKey[], immediate = false) => {
+      let added = false;
+      keys.forEach((raw) => {
+        const key = normalizeWorkspaceSyncKey(raw);
+        if (key === 'libro_obras_pages' || SERVER_SHARED_GENERIC_KEYS.has(key)) {
+          serverDirtyKeysRef.current.add(key);
+          added = true;
+        }
+      });
+      if (!added) return;
+      if (serverFlushTimerRef.current) {
+        window.clearTimeout(serverFlushTimerRef.current);
+        serverFlushTimerRef.current = null;
+      }
+      if (immediate) {
+        void flushServerDirtyQueue();
+        return;
+      }
+      serverFlushTimerRef.current = window.setTimeout(() => {
+        serverFlushTimerRef.current = null;
+        void flushServerDirtyQueue();
+      }, 500);
+    },
+    [flushServerDirtyQueue]
+  );
+
+  // Direct Server Multi-Device Sync (ALWAYS active, NO Google Sign-In required)
+  useEffect(() => {
+    let active = true;
+    const bootstrap = async () => {
+      const snap = await fetchServerSyncSnapshot();
+      if (!active) return;
+      if (snap?.ok) {
+        setServerConnected(true);
+      }
+      const initialKeys: SgmStoreKey[] = [
+        'libro_obras_pages',
+        'libro_obras_config',
+        't2301_valuaciones',
+        ...(Object.keys(snap?.versions || {}).filter(
+          (k) =>
+            k !== 'libro_obras_pages' &&
+            k !== 'libro_obras_config' &&
+            k !== 't2301_valuaciones' &&
+            SERVER_SHARED_GENERIC_KEYS.has(k as SgmStoreKey)
+        ) as SgmStoreKey[]),
+      ];
+      await pullServerKeys(initialKeys, true);
+      if (active) {
+        serverInitDoneRef.current = true;
+        setSyncStatus((prev) => (prev === 'error' ? prev : 'synced'));
+      }
+    };
+    void bootstrap();
+
+    const unsubEvents = subscribeServerSyncEvents({
+      onConnectionChange: (connected) => {
+        if (active) setServerConnected(connected);
+      },
+      onKeysUpdated: (keys) => {
+        if (!active) return;
+        void pullServerKeys(keys, false);
+      },
+    });
+
+    return () => {
+      active = false;
+      unsubEvents();
+      if (serverFlushTimerRef.current) {
+        window.clearTimeout(serverFlushTimerRef.current);
+        serverFlushTimerRef.current = null;
+      }
+    };
+  }, [pullServerKeys]);
+
   const forceSyncNow = useCallback(async () => {
-    if (!canWriteOnlineRef.current || !actorRef.current) return;
     const allKeys: SgmStoreKey[] = [
       'workspace_config',
       'work_orders',
@@ -870,17 +1419,22 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       'libro_obras_config',
       't2301_valuaciones',
     ];
+    queueServerDirtyKeys(allKeys, true);
+    await pullServerKeys(['libro_obras_pages', 'libro_obras_config', 't2301_valuaciones'], false);
+    if (!canWriteOnlineRef.current || !actorRef.current) return;
     allKeys.forEach((k) => dirtyKeysRef.current.add(k));
     if (flushTimerRef.current) {
       window.clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
     }
     await flushDirtyQueue();
-  }, [flushDirtyQueue]);
+  }, [flushDirtyQueue, pullServerKeys, queueServerDirtyKeys]);
 
   const syncStoreKeysNow = useCallback(
     async (keys: SgmStoreKey[]) => {
-      if (!canWriteOnlineRef.current || !actorRef.current || keys.length === 0) return;
+      if (keys.length === 0) return;
+      queueServerDirtyKeys(keys, true);
+      if (!canWriteOnlineRef.current || !actorRef.current) return;
       keys.forEach((raw) => dirtyKeysRef.current.add(normalizeWorkspaceSyncKey(raw)));
       setPendingCount(dirtyKeysRef.current.size);
       if (flushTimerRef.current) {
@@ -889,20 +1443,28 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       }
       await flushDirtyQueue();
     },
-    [flushDirtyQueue]
+    [flushDirtyQueue, queueServerDirtyKeys]
   );
 
-  // Listen to all standalone store mutations (formats, archive, evidences, corrective)
+  // Listen to all standalone store mutations (push to server always, and Firestore when signed in)
   useEffect(() => {
     return subscribeLocalStoreChanged((storeKey) => {
+      queueServerDirtyKeys([storeKey]);
       if (!canWriteOnlineRef.current) return;
       queueDirtyKeys([storeKey]);
     });
-  }, [queueDirtyKeys]);
+  }, [queueDirtyKeys, queueServerDirtyKeys]);
 
-  // Flush pending cloud writes when user switches tab / closes window
+  // Flush pending writes when user switches tab / closes window
   useEffect(() => {
     const handleBackgroundFlush = () => {
+      if (serverDirtyKeysRef.current.size > 0) {
+        if (serverFlushTimerRef.current) {
+          window.clearTimeout(serverFlushTimerRef.current);
+          serverFlushTimerRef.current = null;
+        }
+        void flushServerDirtyQueue();
+      }
       if (dirtyKeysRef.current.size > 0 && canWriteOnlineRef.current) {
         if (flushTimerRef.current) {
           window.clearTimeout(flushTimerRef.current);
@@ -922,9 +1484,9 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       window.removeEventListener('pagehide', handleBackgroundFlush);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [flushDirtyQueue]);
+  }, [flushDirtyQueue, flushServerDirtyQueue]);
 
-  // Watch SgmWorkspace fieldStateMap changes & push diffs to sgm_work_orders
+  // Watch SgmWorkspace fieldStateMap changes & push diffs to server + Firestore
   useEffect(() => {
     const fp = canonicalJson(fieldStateMap);
     const prevFp = lastReactFpsRef.current.get('work_orders');
@@ -935,10 +1497,13 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
       remoteHydratingKeysRef.current.delete('work_orders');
       return;
     }
+    if (serverInitDoneRef.current) {
+      queueServerDirtyKeys(['work_orders']);
+    }
     if (initialConnectSeededRef.current && canWriteOnlineRef.current) {
       queueDirtyKeys(['work_orders']);
     }
-  }, [fieldStateMap, queueDirtyKeys]);
+  }, [fieldStateMap, queueDirtyKeys, queueServerDirtyKeys]);
 
   const registerAppBridge = useCallback(
     (nextBridge: SgmAppCloudBridge | null) => {
@@ -982,11 +1547,16 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
         }
       });
 
-      if (changedKeys.length > 0 && initialConnectSeededRef.current && canWriteOnlineRef.current) {
-        queueDirtyKeys(changedKeys);
+      if (changedKeys.length > 0) {
+        if (serverInitDoneRef.current) {
+          queueServerDirtyKeys(changedKeys);
+        }
+        if (initialConnectSeededRef.current && canWriteOnlineRef.current) {
+          queueDirtyKeys(changedKeys);
+        }
       }
     },
-    [queueDirtyKeys]
+    [queueDirtyKeys, queueServerDirtyKeys]
   );
 
   // Master Firestore Real-Time Listeners for all 24 SGM Collections
@@ -994,7 +1564,6 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
     if (!isCloudActive) {
       initialConnectSeededRef.current = false;
       previousLibroObrasCloudIdsRef.current = new Set();
-      setSyncStatus('offline');
       return;
     }
 
@@ -1863,6 +2432,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
   const value = useMemo<SgmGlobalCloudContextValue>(
     () => ({
       syncStatus,
+      serverConnected,
       lastSyncedAtIso,
       lastRemoteEditor,
       pendingCount,
@@ -1873,6 +2443,7 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
     }),
     [
       syncStatus,
+      serverConnected,
       lastSyncedAtIso,
       lastRemoteEditor,
       pendingCount,
