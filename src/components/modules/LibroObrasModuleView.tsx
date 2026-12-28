@@ -42,6 +42,8 @@ import {
 import { PARTIDA_EETT_MAP } from '../../data/t2301EettValuacionesData';
 import {
   LIBRO_OBRAS_COLUMN_RATIOS,
+  LIBRO_OBRAS_PAGE_MAX,
+  LIBRO_OBRAS_PAGE_MIN,
   LIBRO_OBRAS_TOTAL_BODY_ROWS,
   LibroObrasCustomWatermarkSlot,
   LibroObrasPartidaEntry,
@@ -49,6 +51,7 @@ import {
   LibroObrasRecord,
   LibroObrasWatermarksConfig,
   WatermarkRotationDeg,
+  advanceLibroPageNumber,
   buildDetailedPartidaDescription,
   buildLibroObrasAutoFillFromPartidas,
   buildLibroObrasDocxFilename,
@@ -60,6 +63,7 @@ import {
   extractPartidaCodesFromResumen,
   formatLibroDateBox,
   getNextBusinessDayYmd,
+  getNextLibroPageNumber,
   isLibroObrasPageContentEmpty,
   listBusinessDaysBetween,
   loadLibroObrasFolioAnchor,
@@ -133,16 +137,109 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function nextSequentialFolio(records: LibroObrasRecord[], currentFolio?: string): string {
-  const numericFolios = records
-    .map((r) => parseInt((r.folioNumero || '').replace(/\D/g, ''), 10))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  const currentNum = parseInt(((currentFolio || '').replace(/\D/g, '')), 10);
-  if (Number.isFinite(currentNum) && currentNum > 0) numericFolios.push(currentNum);
+function nextSequentialFolio(
+  records: LibroObrasRecord[],
+  currentFolio?: string
+): { folio: string; startedNewBook: boolean } {
+  const currentNum = parseInt((currentFolio || '').replace(/\D/g, ''), 10);
+  if (Number.isFinite(currentNum) && currentNum > 0) {
+    const step = getNextLibroPageNumber(currentNum);
+    return { folio: String(step.page), startedNewBook: step.startedNewBook };
+  }
   const anchor = loadLibroObrasFolioAnchor();
-  if (anchor !== null) numericFolios.push(anchor);
-  if (numericFolios.length === 0) return '52';
-  return String(Math.max(...numericFolios) + 1);
+  if (anchor !== null && anchor > 0) {
+    const step = getNextLibroPageNumber(anchor);
+    return { folio: String(step.page), startedNewBook: step.startedNewBook };
+  }
+  const latestNum = records
+    .map((r) => parseInt((r.folioNumero || '').replace(/\D/g, ''), 10))
+    .find((n) => Number.isFinite(n) && n > 0);
+  if (latestNum !== undefined) {
+    const step = getNextLibroPageNumber(latestNum);
+    return { folio: String(step.page), startedNewBook: step.startedNewBook };
+  }
+  return { folio: String(LIBRO_OBRAS_PAGE_MIN), startedNewBook: false };
+}
+
+/**
+ * Finds an already-saved next page belonging to the SAME physical book.
+ * Never returns pages from a previous book after wrapping from page 76 → 32.
+ */
+function findExistingNextPageInSameBook(
+  records: LibroObrasRecord[],
+  current: LibroObrasRecord,
+  targetPageNum: number,
+  startedNewBook: boolean
+): LibroObrasRecord | undefined {
+  if (startedNewBook) return undefined;
+  const curDate = (current.fechaObra || '').trim();
+  const candidates = records.filter((item) => {
+    if (item.id === current.id) return false;
+    const n = parseInt((item.folioNumero || '').replace(/\D/g, ''), 10);
+    if (!Number.isFinite(n) || n !== targetPageNum) return false;
+    const itemDate = (item.fechaObra || '').trim();
+    // Avoid colliding with an older volume's page with the same number
+    if (curDate && itemDate && itemDate < curDate) return false;
+    return true;
+  });
+  if (candidates.length === 0) return undefined;
+  return candidates.sort((a, b) => {
+    const ad = (a.fechaObra || '').trim();
+    const bd = (b.fechaObra || '').trim();
+    if (ad && bd && ad !== bd) return ad.localeCompare(bd);
+    return b.updatedAt.localeCompare(a.updatedAt);
+  })[0];
+}
+
+/**
+ * Finds the immediately preceding saved page, seamlessly crossing back
+ * from page 32 of a new book to page 76 of the previous book when applicable.
+ */
+function findPrevSavedPageAcrossBooks(
+  records: LibroObrasRecord[],
+  current: LibroObrasRecord
+): LibroObrasRecord | undefined {
+  const currentNum = parseInt((current.folioNumero || '').replace(/\D/g, ''), 10);
+  if (!Number.isFinite(currentNum) || currentNum < 1) return undefined;
+  const curDate = (current.fechaObra || '').trim();
+
+  const lowerInSameBook = records
+    .filter((item) => item.id !== current.id)
+    .map((item) => ({
+      item,
+      num: parseInt((item.folioNumero || '').replace(/\D/g, ''), 10),
+      date: (item.fechaObra || '').trim(),
+    }))
+    .filter((entry) => {
+      if (!Number.isFinite(entry.num) || entry.num >= currentNum) return false;
+      if (curDate && entry.date && entry.date > curDate) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      if (a.date && b.date && a.date !== b.date) return b.date.localeCompare(a.date);
+      return b.num - a.num;
+    });
+
+  if (lowerInSameBook.length > 0) return lowerInSameBook[0].item;
+
+  // Cross back to the end of the previous book (page 76 or earlier chronological date)
+  const prevBookCandidates = records
+    .filter((item) => item.id !== current.id)
+    .map((item) => ({
+      item,
+      num: parseInt((item.folioNumero || '').replace(/\D/g, ''), 10),
+      date: (item.fechaObra || '').trim(),
+    }))
+    .filter((entry) => {
+      if (curDate && entry.date) return entry.date < curDate;
+      return currentNum === LIBRO_OBRAS_PAGE_MIN && entry.num === LIBRO_OBRAS_PAGE_MAX;
+    })
+    .sort((a, b) => {
+      if (a.date && b.date && a.date !== b.date) return b.date.localeCompare(a.date);
+      return b.item.updatedAt.localeCompare(a.item.updatedAt);
+    });
+
+  return prevBookCandidates[0]?.item;
 }
 
 interface SheetPreviewProps {
@@ -947,6 +1044,17 @@ export function LibroObrasModuleView() {
 
   const handleFolioChange = useCallback(
     (nextVal: string) => {
+      const numeric = parseInt(nextVal.replace(/\D/g, ''), 10);
+      if (Number.isFinite(numeric) && numeric > LIBRO_OBRAS_PAGE_MAX) {
+        const wrapped = String(LIBRO_OBRAS_PAGE_MIN);
+        updateField('folioNumero', wrapped);
+        saveLibroObrasFolioAnchor(wrapped);
+        setFeedback({
+          type: 'success',
+          text: `Cada libro llega hasta la página ${LIBRO_OBRAS_PAGE_MAX}. Se reinició la numeración en la Página ${LIBRO_OBRAS_PAGE_MIN} (nuevo libro).`,
+        });
+        return;
+      }
       updateField('folioNumero', nextVal);
       saveLibroObrasFolioAnchor(nextVal);
     },
@@ -954,27 +1062,31 @@ export function LibroObrasModuleView() {
   );
 
   const handleRenumberCorrelativeFromCurrent = () => {
-    const startNum = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
-    if (!Number.isFinite(startNum) || startNum <= 0) {
+    const rawStart = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
+    if (!Number.isFinite(rawStart) || rawStart <= 0) {
       setFeedback({
         type: 'error',
-        text: 'Escribe un número de página válido (ej. 52) para iniciar la numeración correlativa.',
+        text: `Escribe un número de página válido (${LIBRO_OBRAS_PAGE_MIN}–${LIBRO_OBRAS_PAGE_MAX}) para iniciar la numeración correlativa.`,
       });
       return;
     }
+    const startNum =
+      rawStart > LIBRO_OBRAS_PAGE_MAX ? LIBRO_OBRAS_PAGE_MIN : rawStart;
     saveLibroObrasFolioAnchor(startNum);
     if (savedRecords.length === 0) {
+      const nextPreview = getNextLibroPageNumber(startNum).page;
+      updateField('folioNumero', String(startNum));
       setFeedback({
         type: 'success',
-        text: `Numeración correlativa fijada desde la Página ${startNum}. La próxima será ${startNum + 1}.`,
+        text: `Numeración correlativa fijada desde la Página ${startNum}. La próxima será ${nextPreview} (al pasar de ${LIBRO_OBRAS_PAGE_MAX} vuelve a ${LIBRO_OBRAS_PAGE_MIN}).`,
       });
       return;
     }
-    // Order oldest→newest so pages flow sequentially forward (e.g. 52, 53, 54...)
+    // Order oldest→newest so pages flow sequentially within the 32–76 book cycle
     const ordered = [...savedRecords].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
     const renumbered = ordered.map((item, idx) => ({
       ...item,
-      folioNumero: String(startNum + idx),
+      folioNumero: String(advanceLibroPageNumber(startNum, idx)),
       updatedAt: new Date().toISOString(),
     }));
     const currentExists = renumbered.some((item) => item.id === record.id);
@@ -985,9 +1097,10 @@ export function LibroObrasModuleView() {
     const nextList = [...renumbered].reverse();
     saveLibroObrasRecords(nextList);
     setSavedRecords(nextList);
+    const lastNum = advanceLibroPageNumber(startNum, renumbered.length - 1);
     setFeedback({
       type: 'success',
-      text: `Páginas renumeradas correlativamente desde ${startNum} hasta ${startNum + renumbered.length - 1}.`,
+      text: `Páginas renumeradas correlativamente desde ${startNum} hasta ${lastNum} (ciclo de libro ${LIBRO_OBRAS_PAGE_MIN}–${LIBRO_OBRAS_PAGE_MAX}).`,
     });
   };
 
@@ -1431,11 +1544,10 @@ export function LibroObrasModuleView() {
       currentPrepared,
       ...savedRecords.filter((item) => item.id !== currentPrepared.id),
     ];
-    const startPageNum = parseInt((currentPrepared.folioNumero || '').replace(/\D/g, ''), 10);
-    let nextPageNum =
-      Number.isFinite(startPageNum) && startPageNum > 0
-        ? startPageNum + 1
-        : parseInt(nextSequentialFolio(existingList, currentPrepared.folioNumero), 10);
+    const startStep = nextSequentialFolio(existingList, currentPrepared.folioNumero);
+    let nextPageNum = parseInt(startStep.folio, 10);
+    let wrappedIntoNewBook = startStep.startedNewBook;
+    let startedNewBookDuringBatch = startStep.startedNewBook;
 
     const mergedById = new Map<string, LibroObrasRecord>();
     existingList.forEach((item) => mergedById.set(item.id, item));
@@ -1447,14 +1559,24 @@ export function LibroObrasModuleView() {
     for (const dateYmd of targetDays) {
       const pageStr = String(nextPageNum);
       const isFinalTargetDay = dateYmd === normalizedEnd;
-      const existingAtNum = Array.from(mergedById.values()).find(
-        (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === nextPageNum
-      );
+      const existingAtNum = wrappedIntoNewBook
+        ? undefined
+        : findExistingNextPageInSameBook(
+            Array.from(mergedById.values()),
+            prevRecord,
+            nextPageNum,
+            false
+          );
 
       if (existingAtNum && !isLibroObrasPageContentEmpty(existingAtNum)) {
         skippedExisting += 1;
         prevRecord = existingAtNum;
-        nextPageNum += 1;
+        const step = getNextLibroPageNumber(nextPageNum);
+        nextPageNum = step.page;
+        if (step.startedNewBook) {
+          wrappedIntoNewBook = true;
+          startedNewBookDuringBatch = true;
+        }
         continue;
       }
 
@@ -1510,7 +1632,12 @@ export function LibroObrasModuleView() {
       mergedById.set(pageRecord.id, pageRecord);
       generatedPages.push(pageRecord);
       prevRecord = pageRecord;
-      nextPageNum += 1;
+      const step = getNextLibroPageNumber(nextPageNum);
+      nextPageNum = step.page;
+      if (step.startedNewBook) {
+        wrappedIntoNewBook = true;
+        startedNewBookDuringBatch = true;
+      }
 
       // Stop automatically if no active partidas remain after finishing them
       if (carriedEntries.length === 0) break;
@@ -1538,32 +1665,36 @@ export function LibroObrasModuleView() {
     setLastAutoSavedAt(
       new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
     );
+    const newBookNote = startedNewBookDuringBatch
+      ? ` Se pasó al siguiente libro reiniciando desde la Página ${LIBRO_OBRAS_PAGE_MIN}.`
+      : '';
     setFeedback({
       type: 'success',
-      text: `Se generaron ${generatedPages.length} página(s) (${generatedPages[0].folioNumero}–${lastGenerated.folioNumero}) hasta ${formatLibroDateBox(lastGenerated.fechaObra).replace(/\s+/g, '')}. En la última quedaron marcadas como Culminada; pulsa "Siguiente página" para iniciar nuevas partidas.`,
+      text: `Se generaron ${generatedPages.length} página(s) (${generatedPages[0].folioNumero}–${lastGenerated.folioNumero}) hasta ${formatLibroDateBox(lastGenerated.fechaObra).replace(/\s+/g, '')}.${newBookNote} En la última quedaron marcadas como Culminada; pulsa "Siguiente página" para iniciar nuevas partidas.`,
     });
   };
 
   const handleGoToNextPage = () => {
-    // Save current page automatically, then open saved (N + 1) if it exists or create a new correlative page
-    const currentNum = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
+    // Save current page automatically, then advance inside the 32–76 physical book cycle
     const savedCurrent = persistRecordNow(record);
     const nextListSnapshot = [
       savedCurrent,
       ...savedRecords.filter((item) => item.id !== savedCurrent.id),
     ];
 
-    const targetPageNum =
-      Number.isFinite(currentNum) && currentNum > 0
-        ? currentNum + 1
-        : parseInt(nextSequentialFolio(nextListSnapshot, savedCurrent.folioNumero), 10);
-    const targetPageStr = String(targetPageNum);
+    const step = nextSequentialFolio(nextListSnapshot, savedCurrent.folioNumero);
+    const targetPageNum = parseInt(step.folio, 10);
+    const targetPageStr = step.folio;
+    const startedNewBook = step.startedNewBook;
     saveLibroObrasFolioAnchor(targetPageStr);
 
     const nextBusinessDate = getNextBusinessDayYmd(savedCurrent.fechaObra, nextListSnapshot);
 
-    const existingNext = nextListSnapshot.find(
-      (item) => parseInt((item.folioNumero || '').replace(/\D/g, ''), 10) === targetPageNum
+    const existingNext = findExistingNextPageInSameBook(
+      nextListSnapshot,
+      savedCurrent,
+      targetPageNum,
+      startedNewBook
     );
     if (existingNext) {
       const normalizedExistingDate = existingNext.fechaObra
@@ -1612,6 +1743,9 @@ export function LibroObrasModuleView() {
       ...phaseCarry.patch,
     };
     setRecord(fresh);
+    const bookNote = startedNewBook
+      ? ` Nuevo libro iniciado en Página ${LIBRO_OBRAS_PAGE_MIN}.`
+      : '';
     const phaseNote =
       phaseCarry.culminatingTodayCount > 0
         ? ` Continuaron ${phaseCarry.carriedCount} partida(s) (${phaseCarry.culminatingTodayCount} culmina(n) en esta fecha).`
@@ -1622,49 +1756,43 @@ export function LibroObrasModuleView() {
             : '';
     setFeedback({
       type: 'success',
-      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada automáticamente. Siguiente Página ${targetPageStr} (${formatLibroDateBox(nextBusinessDate).replace(/\s+/g, '')}) lista.${phaseNote}`,
+      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada automáticamente.${bookNote} Siguiente Página ${targetPageStr} (${formatLibroDateBox(nextBusinessDate).replace(/\s+/g, '')}) lista.${phaseNote}`,
     });
   };
 
   const handleGoToPrevPage = () => {
-    const currentNum = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
-    if (!Number.isFinite(currentNum) || currentNum <= 1) return;
     const savedCurrent = persistRecordNow(record);
     const listSnapshot = [
       savedCurrent,
       ...savedRecords.filter((item) => item.id !== savedCurrent.id),
     ];
-    const lowerPages = listSnapshot
-      .map((item) => ({
-        item,
-        num: parseInt((item.folioNumero || '').replace(/\D/g, ''), 10),
-      }))
-      .filter((entry) => Number.isFinite(entry.num) && entry.num < currentNum)
-      .sort((a, b) => b.num - a.num);
+    const prevRecord = findPrevSavedPageAcrossBooks(listSnapshot, savedCurrent);
 
-    if (lowerPages.length === 0) {
+    if (!prevRecord) {
       setFeedback({
         type: 'error',
-        text: `No hay una página anterior guardada antes de la Página ${currentNum}.`,
+        text: `No hay una página anterior guardada antes de la Página ${savedCurrent.folioNumero || 'S/N'}.`,
       });
       return;
     }
-    setRecord(lowerPages[0].item);
+    setRecord(prevRecord);
     setFeedback({
       type: 'success',
-      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${lowerPages[0].item.folioNumero}.`,
+      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${prevRecord.folioNumero}.`,
     });
   };
 
   const handleNewFolio = () => {
-    // Automatically save current page before advancing to the next correlative page
+    // Automatically save current page before advancing inside the 32–76 physical book cycle
     const prevPage = record.folioNumero;
     const savedCurrent = persistRecordNow(record);
     const nextListSnapshot = [
       savedCurrent,
       ...savedRecords.filter((item) => item.id !== savedCurrent.id),
     ];
-    const pageStr = nextSequentialFolio(nextListSnapshot, savedCurrent.folioNumero);
+    const step = nextSequentialFolio(nextListSnapshot, savedCurrent.folioNumero);
+    const pageStr = step.folio;
+    const startedNewBook = step.startedNewBook;
     const nextBusinessDate = getNextBusinessDayYmd(savedCurrent.fechaObra, nextListSnapshot);
     saveLibroObrasFolioAnchor(pageStr);
     const phaseCarry = buildCarriedOverPageFields(savedCurrent, nextBusinessDate);
@@ -1677,6 +1805,9 @@ export function LibroObrasModuleView() {
       ...phaseCarry.patch,
     };
     setRecord(fresh);
+    const bookNote = startedNewBook
+      ? ` Nuevo libro iniciado en Página ${LIBRO_OBRAS_PAGE_MIN}.`
+      : '';
     const phaseNote =
       phaseCarry.culminatingTodayCount > 0
         ? ` Continuaron ${phaseCarry.carriedCount} partida(s) (${phaseCarry.culminatingTodayCount} culmina(n) en esta fecha).`
@@ -1687,7 +1818,7 @@ export function LibroObrasModuleView() {
             : '';
     setFeedback({
       type: 'success',
-      text: `Página ${prevPage || 'S/N'} guardada automáticamente. Nueva Página ${pageStr} (${formatLibroDateBox(nextBusinessDate).replace(/\s+/g, '')}) lista.${phaseNote}`,
+      text: `Página ${prevPage || 'S/N'} guardada automáticamente.${bookNote} Nueva Página ${pageStr} (${formatLibroDateBox(nextBusinessDate).replace(/\s+/g, '')}) lista.${phaseNote}`,
     });
   };
 
@@ -1732,13 +1863,7 @@ export function LibroObrasModuleView() {
     setFeedback({ type: 'success', text: 'Página eliminada del historial local.' });
   };
 
-  const currentPageNum = parseInt((record.folioNumero || '').replace(/\D/g, ''), 10);
-  const hasPrevSavedPage =
-    Number.isFinite(currentPageNum) &&
-    savedRecords.some((item) => {
-      const n = parseInt((item.folioNumero || '').replace(/\D/g, ''), 10);
-      return Number.isFinite(n) && n < currentPageNum;
-    });
+  const hasPrevSavedPage = Boolean(findPrevSavedPageAcrossBooks(savedRecords, record));
 
   const handleDownloadPdf = async () => {
     setIsExportingPdf(true);
@@ -2320,13 +2445,13 @@ export function LibroObrasModuleView() {
               <div>
                 <div className="mb-1 flex items-center justify-between gap-1">
                   <label className="text-[11px] font-semibold text-slate-700">
-                    Página N°
+                    Página N° <span className="font-mono text-[9.5px] font-normal text-slate-500">({LIBRO_OBRAS_PAGE_MIN}–{LIBRO_OBRAS_PAGE_MAX})</span>
                   </label>
                   <button
                     type="button"
                     onClick={handleRenumberCorrelativeFromCurrent}
                     className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9.5px] font-bold text-[#0F3D56] hover:bg-sky-50"
-                    title="Fijar inicio y renumerar páginas correlativamente desde este número"
+                    title="Fijar inicio y renumerar páginas correlativamente (al pasar de 76 vuelve a 32)"
                   >
                     <ListOrdered className="h-3 w-3" />
                     <span>Correlativo</span>
@@ -2336,7 +2461,7 @@ export function LibroObrasModuleView() {
                   type="text"
                   value={record.folioNumero}
                   onChange={(e) => handleFolioChange(e.target.value)}
-                  placeholder="52"
+                  placeholder="32"
                   className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-bold tabular-nums text-slate-900 focus:border-[#0F3D56] focus:outline-none"
                 />
               </div>

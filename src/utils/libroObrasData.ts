@@ -54,6 +54,44 @@ export const LIBRO_OBRAS_COLUMN_RATIOS = {
 
 export const LIBRO_OBRAS_TOTAL_BODY_ROWS = 16;
 
+export const LIBRO_OBRAS_PAGE_MIN = 32;
+export const LIBRO_OBRAS_PAGE_MAX = 76;
+
+/**
+ * Returns the next correlative page number within the 32–76 physical book range.
+ * Passing page 76 (or any number >= 76) wraps back to page 32 to start a new book.
+ */
+export function getNextLibroPageNumber(current: number): {
+  page: number;
+  startedNewBook: boolean;
+} {
+  if (!Number.isFinite(current) || current < 1) {
+    return { page: LIBRO_OBRAS_PAGE_MIN, startedNewBook: false };
+  }
+  const intVal = Math.floor(current);
+  if (intVal >= LIBRO_OBRAS_PAGE_MAX) {
+    return { page: LIBRO_OBRAS_PAGE_MIN, startedNewBook: true };
+  }
+  return { page: intVal + 1, startedNewBook: false };
+}
+
+/**
+ * Advances a starting page number by `offset` steps inside the 32–76 book cycle
+ * (e.g. start = 75: 0→75, 1→76, 2→32, 3→33).
+ */
+export function advanceLibroPageNumber(start: number, offset: number): number {
+  let page =
+    Number.isFinite(start) && start >= 1 ? Math.floor(start) : LIBRO_OBRAS_PAGE_MIN;
+  if (page > LIBRO_OBRAS_PAGE_MAX) {
+    page = LIBRO_OBRAS_PAGE_MIN;
+  }
+  const steps = Math.max(0, Math.floor(offset));
+  for (let i = 0; i < steps; i += 1) {
+    page = page >= LIBRO_OBRAS_PAGE_MAX ? LIBRO_OBRAS_PAGE_MIN : page + 1;
+  }
+  return page;
+}
+
 export function createBlankLibroObrasRecord(
   folioNumero = '52',
   wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number }
