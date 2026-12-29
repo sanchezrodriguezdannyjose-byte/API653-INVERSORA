@@ -947,20 +947,20 @@ export function buildLibroObrasWatermarkSvgString(
   const centerStripSvg = includeCenterStrip
     ? `
     <!-- 1. Subtle architectural rectangular watermark band behind center column (Col 2) -->
-    <g fill="${softBlockGray}" opacity="0.42">
-      <rect x="330" y="95" width="38" height="475" rx="2"/>
-      <rect x="392" y="135" width="26" height="395" rx="2"/>
-      <rect x="442" y="135" width="112" height="24" rx="2"/>
-      <rect x="442" y="485" width="112" height="28" rx="2"/>
-      <rect x="488" y="185" width="66" height="275" rx="2" opacity="0.55"/>
+    <g fill="${softBlockGray}" opacity="0.46">
+      <rect x="332" y="128" width="52" height="424" rx="2"/>
+      <rect x="398" y="128" width="38" height="424" rx="2"/>
+      <rect x="448" y="128" width="124" height="22" rx="2"/>
+      <rect x="448" y="530" width="124" height="22" rx="2"/>
+      <rect x="488" y="168" width="84" height="344" rx="2" opacity="0.58"/>
     </g>
 
     <!-- 3. Center-Right vertical rotated text strip: FUNDACIÓN JUAN JOSÉ AGUERREVERE -->
-    <g transform="translate(620, 340) rotate(90)">
-      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" fill="${fillGray}" letter-spacing="2.8" text-anchor="middle" x="0" y="-22" opacity="0.82">
+    <g transform="translate(622, 340) rotate(90)">
+      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="${fillGray}" letter-spacing="2.8" text-anchor="middle" x="0" y="-20" opacity="0.88">
         FUNDACIÓN
       </text>
-      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="23" font-weight="700" fill="${fillGray}" letter-spacing="1.6" text-anchor="middle" x="0" y="6" opacity="0.82">
+      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="${fillGray}" letter-spacing="1.4" text-anchor="middle" x="0" y="6" opacity="0.88">
         JUAN JOSÉ AGUERREVERE
       </text>
     </g>`
@@ -968,26 +968,26 @@ export function buildLibroObrasWatermarkSvgString(
 
   const civSvg = includeDefaultCiv
     ? `
-    <!-- 2. Left Watermark: Colegio de Ingenieros de Venezuela (rotated 90° CW) -->
-    <g transform="translate(232, 340) rotate(90)">
-      <circle cx="0" cy="0" r="218" fill="none" stroke="${strokeGray}" stroke-width="26"/>
-      <circle cx="0" cy="0" r="186" fill="none" stroke="${strokeGray}" stroke-width="5"/>
-      <circle cx="0" cy="0" r="142" fill="none" stroke="${strokeGray}" stroke-width="3" opacity="0.7"/>
-      <path d="M -178 -62 L 178 -62" stroke="${strokeGray}" stroke-width="5" opacity="0.55"/>
-      <path d="M -178 62 L 178 62" stroke="${strokeGray}" stroke-width="5" opacity="0.55"/>
-      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="38" font-weight="800" fill="${fillGray}" letter-spacing="7" text-anchor="middle" x="0" y="-92">
+    <!-- 2. Left Watermark: Colegio de Ingenieros de Venezuela (rotated 90° CW, equal vertical height) -->
+    <g transform="translate(262, 340) rotate(90)">
+      <circle cx="0" cy="0" r="212" fill="none" stroke="${strokeGray}" stroke-width="26"/>
+      <circle cx="0" cy="0" r="181" fill="none" stroke="${strokeGray}" stroke-width="5"/>
+      <circle cx="0" cy="0" r="138" fill="none" stroke="${strokeGray}" stroke-width="3" opacity="0.72"/>
+      <path d="M -174 -60 L 174 -60" stroke="${strokeGray}" stroke-width="5" opacity="0.55"/>
+      <path d="M -174 60 L 174 60" stroke="${strokeGray}" stroke-width="5" opacity="0.55"/>
+      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="37" font-weight="800" fill="${fillGray}" letter-spacing="7" text-anchor="middle" x="0" y="-89">
         COLEGIO
       </text>
-      <text font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="700" fill="${fillGray}" letter-spacing="6" text-anchor="middle" x="0" y="-12">
+      <text font-family="Arial, Helvetica, sans-serif" font-size="39" font-weight="700" fill="${fillGray}" letter-spacing="6" text-anchor="middle" x="0" y="-11">
         DE
       </text>
-      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="60" font-weight="900" fill="${fillGray}" letter-spacing="3" text-anchor="middle" x="0" y="42">
+      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="58" font-weight="900" fill="${fillGray}" letter-spacing="3" text-anchor="middle" x="0" y="41">
         INGENIEROS
       </text>
-      <text font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700" fill="${fillGray}" letter-spacing="8" text-anchor="middle" x="0" y="96">
+      <text font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="700" fill="${fillGray}" letter-spacing="8" text-anchor="middle" x="0" y="94">
         DE
       </text>
-      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" fill="${fillGray}" letter-spacing="4" text-anchor="middle" x="0" y="148">
+      <text font-family="Arial Narrow, Helvetica, Arial, sans-serif" font-size="42" font-weight="800" fill="${fillGray}" letter-spacing="4" text-anchor="middle" x="0" y="144">
         VENEZUELA
       </text>
     </g>`
@@ -995,19 +995,19 @@ export function buildLibroObrasWatermarkSvgString(
 
   const fjjaSvg = includeDefaultFjja
     ? `
-    <!-- 4. Right Watermark: Fundación Juan José Aguerrevere geometric circular monogram (behind Col 3) -->
-    <g transform="translate(805, 360) rotate(90)">
-      <path d="M 184 0 A 184 184 0 1 1 58 -174" fill="none" stroke="${strokeGray}" stroke-width="34" stroke-linecap="butt"/>
-      <path d="M 28 -182 A 184 184 0 0 1 184 0" fill="none" stroke="${strokeGray}" stroke-width="14" stroke-linecap="butt" opacity="0.5"/>
+    <!-- 4. Right Watermark: Fundación Juan José Aguerrevere geometric circular monogram (equal vertical height r=212) -->
+    <g transform="translate(804, 340) rotate(90)">
+      <path d="M 212 0 A 212 212 0 1 1 67 -201" fill="none" stroke="${strokeGray}" stroke-width="38" stroke-linecap="butt"/>
+      <path d="M 32 -210 A 212 212 0 0 1 212 0" fill="none" stroke="${strokeGray}" stroke-width="15" stroke-linecap="butt" opacity="0.5"/>
       <g fill="${fillGray}">
-        <rect x="-108" y="-92" width="216" height="26"/>
-        <rect x="-108" y="-92" width="26" height="178"/>
-        <rect x="82" y="-92" width="26" height="118"/>
-        <rect x="-56" y="-36" width="112" height="26"/>
-        <rect x="-56" y="-36" width="26" height="122"/>
-        <rect x="0" y="20" width="108" height="26"/>
-        <rect x="-108" y="60" width="164" height="26"/>
-        <rect x="30" y="60" width="78" height="26"/>
+        <rect x="-124" y="-106" width="248" height="30"/>
+        <rect x="-124" y="-106" width="30" height="205"/>
+        <rect x="94" y="-106" width="30" height="136"/>
+        <rect x="-64" y="-42" width="128" height="30"/>
+        <rect x="-64" y="-42" width="30" height="140"/>
+        <rect x="0" y="24" width="124" height="30"/>
+        <rect x="-124" y="68" width="188" height="30"/>
+        <rect x="34" y="68" width="90" height="30"/>
       </g>
     </g>`
     : '';
@@ -1126,10 +1126,10 @@ export async function rasterizeLibroObrasWatermarkToPng(
   };
 
   if (hasCustomCiv) {
-    await drawCustomSlot(config.civ, 232, 340, 440);
+    await drawCustomSlot(config.civ, 262, 340, 450);
   }
   if (hasCustomFjja) {
-    await drawCustomSlot(config.fjja, 805, 360, 390);
+    await drawCustomSlot(config.fjja, 804, 340, 450);
   }
 
   const pngDataUrl = canvas.toDataURL('image/png');

@@ -91,6 +91,7 @@ import {
 import {
   buildLibroObrasDocxBlob,
   buildLibroObrasPdfBlob,
+  buildLibroObrasRangeDocxBlob,
 } from '../../utils/libroObrasExports';
 import {
   ArchiveFileRecord,
@@ -394,8 +395,18 @@ function LibroObrasExactSheet({
         </h2>
         <div className="flex items-center gap-2">
           <span className="text-[13px] font-bold leading-none">Fecha:</span>
-          <div className="flex h-[26px] w-[158px] items-center justify-center border-[2px] border-[#111827] bg-white px-2 text-[13px] tabular-nums tracking-wide">
-            {topDateStr || '\u00A0'}
+          <div className="flex h-[26px] w-[158px] items-center justify-center border-[1.75px] border-[#1f2937] bg-white px-2 text-[13px] tabular-nums tracking-wide shadow-[4px_4px_0_#1f2937]">
+            {topDateStr ? (
+              topDateStr
+            ) : (
+              <div className="flex w-full items-center justify-around text-slate-400">
+                <span className="w-6" />
+                <span>/</span>
+                <span className="w-6" />
+                <span>/</span>
+                <span className="w-8" />
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -424,9 +435,9 @@ function LibroObrasExactSheet({
                 alt=""
                 className="absolute object-contain mix-blend-multiply"
                 style={{
-                  left: `${((232 + (watermarksConfig.civ.offsetX || 0)) / 1000) * 100}%`,
+                  left: `${((262 + (watermarksConfig.civ.offsetX || 0)) / 1000) * 100}%`,
                   top: `${((340 + (watermarksConfig.civ.offsetY || 0)) / 680) * 100}%`,
-                  width: `${((440 * (watermarksConfig.civ.scale || 1)) / 1000) * 100}%`,
+                  width: `${((450 * (watermarksConfig.civ.scale || 1)) / 1000) * 100}%`,
                   opacity: record.opacidadMarcaAgua,
                   transform: `translate(-50%, -50%) scale(${watermarksConfig.civ.scaleX ?? 1}, ${watermarksConfig.civ.scaleY ?? 1}) rotate(${watermarksConfig.civ.rotationDeg || 0}deg)`,
                 }}
@@ -439,9 +450,9 @@ function LibroObrasExactSheet({
                 alt=""
                 className="absolute object-contain mix-blend-multiply"
                 style={{
-                  left: `${((805 + (watermarksConfig.fjja.offsetX || 0)) / 1000) * 100}%`,
-                  top: `${((360 + (watermarksConfig.fjja.offsetY || 0)) / 680) * 100}%`,
-                  width: `${((390 * (watermarksConfig.fjja.scale || 1)) / 1000) * 100}%`,
+                  left: `${((804 + (watermarksConfig.fjja.offsetX || 0)) / 1000) * 100}%`,
+                  top: `${((340 + (watermarksConfig.fjja.offsetY || 0)) / 680) * 100}%`,
+                  width: `${((450 * (watermarksConfig.fjja.scale || 1)) / 1000) * 100}%`,
                   opacity: record.opacidadMarcaAgua,
                   transform: `translate(-50%, -50%) scale(${watermarksConfig.fjja.scaleX ?? 1}, ${watermarksConfig.fjja.scaleY ?? 1}) rotate(${watermarksConfig.fjja.rotationDeg || 0}deg)`,
                 }}
@@ -458,7 +469,7 @@ function LibroObrasExactSheet({
             <col style={{ width: col3HalfPct }} />
           </colgroup>
           <thead>
-            <tr className="h-[7.2%] bg-[#EAECEF]">
+            <tr className="h-[7.2%] bg-white">
               <th className="border-b-[1.5px] border-r-[1.5px] border-[#111827] px-1 text-center text-[12px] font-bold leading-tight">
                 Movimiento de Personal
               </th>
@@ -494,7 +505,7 @@ function LibroObrasExactSheet({
                 );
               } else if (i === 4) {
                 col1Cell = (
-                  <td className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-[#EAECEF] px-1 text-center text-[11px] font-bold">
+                  <td className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-white px-1 text-center text-[11px] font-bold">
                     Personal de Inspección
                   </td>
                 );
@@ -514,7 +525,7 @@ function LibroObrasExactSheet({
                 col1Cell = (
                   <td
                     rowSpan={2}
-                    className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-[#EAECEF] px-1 text-center text-[11px] font-bold leading-snug"
+                    className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-white px-1 text-center text-[11px] font-bold leading-snug"
                   >
                     <div>Movimiento de</div>
                     <div>Maquinaria y Equipo</div>
@@ -585,7 +596,7 @@ function LibroObrasExactSheet({
               } else if (i === 9) {
                 col3Cells = (
                   <>
-                    <td className="border-b border-r border-[#111827] bg-[#EAECEF] pl-2 pr-1 text-left text-[10.8px] font-bold">
+                    <td className="border-b border-r border-[#111827] bg-white pl-2 pr-1 text-left text-[10.8px] font-bold">
                       Estado del Tiempo:
                     </td>
                     <td className="border-b border-[#111827] px-1.5 text-center text-[11px]">
@@ -596,7 +607,7 @@ function LibroObrasExactSheet({
               } else if (i === 10) {
                 col3Cells = (
                   <>
-                    <td className="border-b border-r border-[#111827] bg-[#EAECEF] pl-2 pr-1 text-left text-[10.8px] font-bold">
+                    <td className="border-b border-r border-[#111827] bg-white pl-2 pr-1 text-left text-[10.8px] font-bold">
                       Horas Trabajadas:
                     </td>
                     <td className="border-b border-[#111827] px-1.5 text-center text-[11px] tabular-nums">
@@ -607,10 +618,10 @@ function LibroObrasExactSheet({
               } else if (i === 11) {
                 col3Cells = (
                   <>
-                    <td className="border-b border-r border-[#111827] bg-[#EAECEF] px-1 text-center text-[10.8px] font-bold">
+                    <td className="border-b border-r border-[#111827] bg-white px-1 text-center text-[10.8px] font-bold">
                       Control de Calidad
                     </td>
-                    <td className="border-b border-[#111827] bg-[#EAECEF] px-1 text-center text-[10.8px] font-bold">
+                    <td className="border-b border-[#111827] bg-white px-1 text-center text-[10.8px] font-bold">
                       Revisado Por:
                     </td>
                   </>
@@ -642,7 +653,7 @@ function LibroObrasExactSheet({
             <tr className="h-[3.5%]">
               <td
                 colSpan={2}
-                className="border-b border-r-[1.5px] border-[#111827] bg-[#EAECEF] px-2 text-center text-[11px] font-bold"
+                className="border-b border-r-[1.5px] border-[#111827] bg-white px-2 text-center text-[11px] font-bold"
               >
                 Resumen de Actividades por Partida
               </td>
@@ -899,6 +910,9 @@ export function LibroObrasModuleView() {
   const skipNextAutoSaveRef = useRef(true);
   const [wmUploadingSlot, setWmUploadingSlot] = useState<'civ' | 'fjja' | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingRangeDocx, setIsExportingRangeDocx] = useState(false);
+  const [docxRangeStart, setDocxRangeStart] = useState<string>('32');
+  const [docxRangeEnd, setDocxRangeEnd] = useState<string>('44');
   const [isExportingDocx, setIsExportingDocx] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
   const [fullScreenOpen, setFullScreenOpen] = useState(false);
@@ -1977,6 +1991,52 @@ export function LibroObrasModuleView() {
     }
   };
 
+  const handleDownloadRangeDocx = async (overrideStart?: number, overrideEnd?: number) => {
+    const rawStart = overrideStart ?? parseInt(docxRangeStart, 10);
+    const rawEnd = overrideEnd ?? parseInt(docxRangeEnd, 10);
+    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawStart < 1 || rawEnd < 1) {
+      setFeedback({
+        type: 'error',
+        text: 'Indica un rango válido de páginas numéricas (por ejemplo, de la 32 a la 44).',
+      });
+      return;
+    }
+    const start = Math.min(rawStart, rawEnd);
+    const end = Math.max(rawStart, rawEnd);
+    setDocxRangeStart(String(start));
+    setDocxRangeEnd(String(end));
+    setIsExportingRangeDocx(true);
+    try {
+      const mergedRecords = [
+        record,
+        ...savedRecords.filter((item) => item.id !== record.id),
+      ];
+      const blob = await buildLibroObrasRangeDocxBlob(
+        mergedRecords,
+        start,
+        end,
+        watermarksConfig,
+        {
+          mostrarMarcasDeAgua: record.mostrarMarcasDeAgua,
+          opacidadMarcaAgua: record.opacidadMarcaAgua,
+        }
+      );
+      const filename = `Libro_de_Obras_Paginas_${start}_al_${end}.docx`;
+      triggerBlobDownload(blob, filename);
+      setFeedback({
+        type: 'success',
+        text: `Word en blanco numerado del ${start} al ${end} descargado (${end - start + 1} páginas): ${filename}`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo generar el archivo Word numerado.',
+      });
+    } finally {
+      setIsExportingRangeDocx(false);
+    }
+  };
+
   const handleDownloadDocx = async () => {
     setIsExportingDocx(true);
     try {
@@ -2425,6 +2485,21 @@ export function LibroObrasModuleView() {
 
           <button
             type="button"
+            disabled={isExportingRangeDocx}
+            onClick={() => void handleDownloadRangeDocx(32, 44)}
+            title="Descargar un solo documento Word (.docx) en blanco numerado de la 32 a la 44 listo para llenar"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F3D56] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0c3145] disabled:opacity-60"
+          >
+            {isExportingRangeDocx ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileDown className="h-3.5 w-3.5" />
+            )}
+            <span>Word 32–44</span>
+          </button>
+
+          <button
+            type="button"
             disabled={isExportingDocx}
             onClick={handleDownloadDocx}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#1d4ed8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1e40af] disabled:opacity-60"
@@ -2648,6 +2723,55 @@ export function LibroObrasModuleView() {
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+
+            {/* Descarga Word (.docx) por rango numerado (por defecto 32 a 44) */}
+            <div className="mt-3 flex flex-wrap items-end justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+              <div>
+                <div className="text-[11px] font-bold text-slate-800">
+                  Descargar lote numerado en Word (.docx)
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Páginas totalmente en blanco (sin fecha, texto ni firmas), numeradas y editables en Word para llenar de nuevo.
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                  <span>Desde</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={docxRangeStart}
+                    onChange={(e) => setDocxRangeStart(e.target.value)}
+                    className="w-14 rounded border border-slate-300 bg-white px-2 py-1 text-center text-xs font-bold tabular-nums text-slate-900"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                  <span>Hasta</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={docxRangeEnd}
+                    onChange={(e) => setDocxRangeEnd(e.target.value)}
+                    className="w-14 rounded border border-slate-300 bg-white px-2 py-1 text-center text-xs font-bold tabular-nums text-slate-900"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={isExportingRangeDocx}
+                  onClick={() => void handleDownloadRangeDocx()}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#0F3D56] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0c3145] disabled:opacity-60"
+                >
+                  {isExportingRangeDocx ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <FileDown className="h-3 w-3" />
+                  )}
+                  <span>Word {docxRangeStart || '32'}–{docxRangeEnd || '44'}</span>
+                </button>
               </div>
             </div>
 

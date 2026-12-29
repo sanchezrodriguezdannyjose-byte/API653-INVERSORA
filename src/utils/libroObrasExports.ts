@@ -4,10 +4,12 @@ import {
   Document,
   Header,
   HorizontalPositionRelativeFrom,
+  ISectionOptions,
   ImageRun,
   Packer,
   PageOrientation,
   Paragraph,
+  SectionType,
   ShadingType,
   Table,
   TableCell,
@@ -24,17 +26,18 @@ import {
   LIBRO_OBRAS_TOTAL_BODY_ROWS,
   LibroObrasRecord,
   LibroObrasWatermarksConfig,
+  createBlankLibroObrasRecord,
   formatLibroDateBox,
   imageDataUrlToPngBytes,
   rasterizeLibroObrasWatermarkToPng,
   wrapTextLinesByWidth,
 } from './libroObrasData';
 
-const HEADER_FILL_HEX = 'EAECEF';
+const HEADER_FILL_HEX = 'FFFFFF';
 const BORDER_DARK = '111827';
 const BORDER_RULE = '6B7280';
 
-const PDF_HEADER_FILL_RGB: [number, number, number] = [234, 236, 239];
+const PDF_HEADER_FILL_RGB: [number, number, number] = [255, 255, 255];
 const PDF_BORDER_DARK_RGB: [number, number, number] = [17, 24, 39];
 const PDF_RULE_GRAY_RGB: [number, number, number] = [107, 114, 128];
 
@@ -70,16 +73,12 @@ function wrapTextForPdf(
  * Resumen de Actividades por Partida, 3 signature boxes, top/bottom Fecha boxes,
  * and dual CIV + Fundación Juan José Aguerrevere watermarks behind the entire table.
  */
-export async function buildLibroObrasPdfBlob(
+async function renderLibroObrasPageIntoDoc(
+  doc: jsPDF,
   record: LibroObrasRecord,
-  watermarksConfig?: LibroObrasWatermarksConfig
-): Promise<Blob> {
-  const doc = new jsPDF({
-    orientation: 'landscape',
-    unit: 'mm',
-    format: 'letter',
-    compress: true,
-  });
+  watermarksConfig?: LibroObrasWatermarksConfig,
+  watermarkCache?: Map<number, string>
+): Promise<void> {
 
   // Letter Landscape = 279.4mm x 215.9mm
   const pageW = 279.4;
@@ -118,40 +117,28 @@ export async function buildLibroObrasPdfBlob(
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, pageW, pageH, 'F');
 
-  // ------------------------------------------------------------------
-  // 1. LIGHT GRAY HEADER & SUBHEADER SHADINGS (drawn BEFORE watermark so
-  //    the semi-transparent watermark shows organically through both white
-  //    cells AND light gray bands, just like the real printed sheet!)
-  // ------------------------------------------------------------------
+  // Keep all header/subheader boxes completely white (no fill color) to match the printed sheet
   doc.setFillColor(...PDF_HEADER_FILL_RGB);
-  // Top table header row (all 3 cols)
-  doc.rect(tableX, tableY, tableW, headerH, 'F');
-  // Row 5 (index 4): Personal de Inspección (Col 1)
-  doc.rect(col1X, tableY + headerH + 4 * rowH, col1W, rowH, 'F');
-  // Rows 10–11 (indices 9..10): Movimiento de Maquinaria y Equipo (Col 1, 2-row span)
-  doc.rect(col1X, tableY + headerH + 9 * rowH, col1W, rowH * 2, 'F');
-  // Row 10 left half (Col 3): Estado del Tiempo:
-  doc.rect(col3X, tableY + headerH + 9 * rowH, col3HalfW, rowH, 'F');
-  // Row 11 left half (Col 3): Horas Trabajadas:
-  doc.rect(col3X, tableY + headerH + 10 * rowH, col3HalfW, rowH, 'F');
-  // Row 12 full (Col 3): Control de Calidad | Revisado Por:
-  doc.rect(col3X, tableY + headerH + 11 * rowH, col3W, rowH, 'F');
-  // Resumen de Actividades por Partida header (Col 1 + Col 2 merged)
-  doc.rect(col1X, bodyEndY, col1W + col2W, resumenHeaderH, 'F');
 
   // ------------------------------------------------------------------
   // 2. DUAL INSTITUTIONAL WATERMARKS (CIV + Fundación Juan José Aguerrevere)
   // ------------------------------------------------------------------
   if (record.mostrarMarcasDeAgua) {
     try {
-      const wm = await rasterizeLibroObrasWatermarkToPng(
-        record.opacidadMarcaAgua || 0.25,
-        2200,
-        1496,
-        watermarksConfig
-      );
+      const opacityKey = Math.round((record.opacidadMarcaAgua || 0.25) * 1000);
+      let wmDataUrl = watermarkCache?.get(opacityKey);
+      if (!wmDataUrl) {
+        const wm = await rasterizeLibroObrasWatermarkToPng(
+          record.opacidadMarcaAgua || 0.25,
+          2200,
+          1496,
+          watermarksConfig
+        );
+        wmDataUrl = wm.dataUrl;
+        watermarkCache?.set(opacityKey, wmDataUrl);
+      }
       doc.addImage(
-        wm.dataUrl,
+        wmDataUrl,
         'PNG',
         tableX + 1,
         tableY + headerH * 0.35,
@@ -171,24 +158,33 @@ export async function buildLibroObrasPdfBlob(
   doc.setFontSize(13.5);
   doc.text('XVI. CONTROL DIARIO DE OBRA', tableX, titleY);
 
-  // Top Fecha box
+  // Top Fecha box with solid hard offset drop-shadow (matches printed Libro de Obras photo)
   const fechaBoxW = 46;
   const fechaBoxH = 7.4;
-  const fechaBoxX = tableX + tableW - fechaBoxW;
-  const fechaBoxY = titleY - 5.4;
+  const fechaBoxX = tableX + tableW - fechaBoxW - 1.4;
+  const fechaBoxY = titleY - 5.6;
   doc.setFont('times', 'bold');
   doc.setFontSize(10.5);
   doc.text('Fecha:', fechaBoxX - 3, titleY - 0.3, { align: 'right' });
 
+  // Solid dark offset shadow peeking right and bottom
+  doc.setFillColor(30, 41, 59);
+  doc.rect(fechaBoxX + 1.4, fechaBoxY + 1.35, fechaBoxW, fechaBoxH, 'F');
+  // Crisp white bordered foreground box
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(...PDF_BORDER_DARK_RGB);
-  doc.setLineWidth(0.6);
-  doc.rect(fechaBoxX, fechaBoxY, fechaBoxW, fechaBoxH, 'S');
+  doc.setLineWidth(0.55);
+  doc.rect(fechaBoxX, fechaBoxY, fechaBoxW, fechaBoxH, 'FD');
   const topDateStr = formatLibroDateBox(record.fechaObra);
+  doc.setFont('times', 'normal');
+  doc.setFontSize(10.5);
   if (topDateStr) {
-    doc.setFont('times', 'normal');
-    doc.setFontSize(10.5);
     doc.text(topDateStr, fechaBoxX + fechaBoxW / 2, fechaBoxY + 5.1, { align: 'center' });
+  } else {
+    doc.setTextColor(107, 114, 128);
+    doc.text('/', fechaBoxX + fechaBoxW * 0.31, fechaBoxY + 5.0, { align: 'center' });
+    doc.text('/', fechaBoxX + fechaBoxW * 0.61, fechaBoxY + 5.0, { align: 'center' });
+    doc.setTextColor(17, 24, 39);
   }
 
   // Left vertical rotated folio number (rotated 90° clockwise like the photo: angle -90 in jsPDF)
@@ -530,20 +526,73 @@ export async function buildLibroObrasPdfBlob(
       maxWidth: col3W - 4,
     });
   }
+}
+
+export async function buildLibroObrasPdfBlob(
+  record: LibroObrasRecord,
+  watermarksConfig?: LibroObrasWatermarksConfig
+): Promise<Blob> {
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'letter',
+    compress: true,
+  });
+  await renderLibroObrasPageIntoDoc(doc, record, watermarksConfig);
+  return doc.output('blob');
+}
+
+/**
+ * Generates a single multi-page Letter Landscape PDF numbered sequentially
+ * from `fromPage` through `toPage` (inclusive, e.g. 32 to 44).
+ * Every page is exported completely blank (no dates, text, or signatures)
+ * with the exact shaded Fecha box and watermark preferences, ready to fill from scratch.
+ */
+export async function buildLibroObrasRangePdfBlob(
+  _records: LibroObrasRecord[],
+  fromPage: number,
+  toPage: number,
+  watermarksConfig?: LibroObrasWatermarksConfig,
+  wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number }
+): Promise<Blob> {
+  const start = Math.max(1, Math.min(Math.round(fromPage), Math.round(toPage)));
+  const end = Math.max(start, Math.min(start + 100, Math.round(Math.max(fromPage, toPage))));
+
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'letter',
+    compress: true,
+  });
+
+  const watermarkCache = new Map<number, string>();
+  for (let pageNum = start; pageNum <= end; pageNum += 1) {
+    if (pageNum > start) {
+      doc.addPage('letter', 'landscape');
+    }
+    const pageRecord: LibroObrasRecord = {
+      ...createBlankLibroObrasRecord(String(pageNum), wmDefaults),
+      fechaObra: '',
+      fechaFirma: '',
+    };
+    await renderLibroObrasPageIntoDoc(doc, pageRecord, watermarksConfig, watermarkCache);
+  }
 
   return doc.output('blob');
 }
 
 /**
- * Generates an editable Microsoft Word (.docx) replica of
- * "XVI. CONTROL DIARIO DE OBRA" (Libro de Obras), Letter Landscape,
- * embedding the exact dual CIV + Fundación Juan José Aguerrevere watermarks
- * as a behind-document floating image anchored right behind the table.
+ * Builds one editable Letter Landscape Word section for
+ * "XVI. CONTROL DIARIO DE OBRA" (Libro de Obras), embedding the equalized dual
+ * CIV + Fundación Juan José Aguerrevere watermarks behind the table and the
+ * vertical rotated folio number on the far left margin.
  */
-export async function buildLibroObrasDocxBlob(
+async function buildLibroObrasDocxSection(
   record: LibroObrasRecord,
-  watermarksConfig?: LibroObrasWatermarksConfig
-): Promise<Blob> {
+  watermarksConfig?: LibroObrasWatermarksConfig,
+  watermarkCache?: Map<number, Uint8Array>,
+  isSubsequentSection = false
+): Promise<ISectionOptions> {
   // Letter Landscape in twips (11in x 8.5in = 15840 x 12240 twips)
   const marginLeft = 720; // 0.5 in
   const marginRight = 540; // 0.375 in
@@ -572,19 +621,25 @@ export async function buildLibroObrasDocxBlob(
   const headerChildren: Paragraph[] = [];
   if (record.mostrarMarcasDeAgua) {
     try {
-      const wm = await rasterizeLibroObrasWatermarkToPng(
-        record.opacidadMarcaAgua || 0.25,
-        1920,
-        1305,
-        watermarksConfig
-      );
+      const opacityKey = Math.round((record.opacidadMarcaAgua || 0.25) * 1000);
+      let wmBytes = watermarkCache?.get(opacityKey);
+      if (!wmBytes) {
+        const wm = await rasterizeLibroObrasWatermarkToPng(
+          record.opacidadMarcaAgua || 0.25,
+          1920,
+          1305,
+          watermarksConfig
+        );
+        wmBytes = wm.bytes;
+        watermarkCache?.set(opacityKey, wmBytes);
+      }
       headerChildren.push(
         new Paragraph({
           spacing: { before: 0, after: 0 },
           children: [
             new ImageRun({
               type: 'png',
-              data: wm.bytes,
+              data: wmBytes,
               transformation: {
                 width: 960,
                 height: 615,
@@ -746,20 +801,33 @@ export async function buildLibroObrasDocxBlob(
           new TableCell({
             width: { size: 2700, type: WidthType.DXA },
             borders: {
-              top: darkBorder(10),
-              bottom: darkBorder(10),
-              left: darkBorder(10),
-              right: darkBorder(10),
+              top: darkBorder(8),
+              left: darkBorder(8),
+              bottom: darkBorder(22),
+              right: darkBorder(22),
             },
             verticalAlign: VerticalAlign.CENTER,
             margins: { top: 40, bottom: 40, left: 80, right: 80 },
             children: [
-              makeLineParagraph(topDateStr || ' ', {
-                size: 20,
-                align: AlignmentType.CENTER,
-                spaceBefore: 0,
-                spaceAfter: 0,
-              }),
+              topDateStr
+                ? makeLineParagraph(topDateStr, {
+                    size: 20,
+                    align: AlignmentType.CENTER,
+                    spaceBefore: 0,
+                    spaceAfter: 0,
+                  })
+                : new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 0, after: 0, line: 220 },
+                    children: [
+                      new TextRun({
+                        text: '      /      /      ',
+                        font: 'Times New Roman',
+                        size: 20,
+                        color: '9CA3AF',
+                      }),
+                    ],
+                  }),
             ],
           }),
         ],
@@ -1287,39 +1355,97 @@ export async function buildLibroObrasDocxBlob(
     rows,
   });
 
+  return {
+    properties: {
+      ...(isSubsequentSection ? { type: SectionType.NEXT_PAGE } : {}),
+      page: {
+        size: {
+          width: 12240,
+          height: 15840,
+          orientation: PageOrientation.LANDSCAPE,
+        },
+        margin: {
+          top: marginTop,
+          right: marginRight,
+          bottom: marginBottom,
+          left: marginLeft,
+          header: 180,
+          footer: 180,
+        },
+      },
+    },
+    headers: {
+      default: new Header({
+        children: headerChildren.length > 0 ? headerChildren : [new Paragraph('')],
+      }),
+    },
+    children: [
+      topHeaderTable,
+      new Paragraph({
+        spacing: { before: 30, after: 30, line: 80 },
+        children: [new TextRun({ text: '', size: 4 })],
+      }),
+      mainTable,
+    ],
+  };
+}
+
+/**
+ * Generates an editable Microsoft Word (.docx) replica of
+ * "XVI. CONTROL DIARIO DE OBRA" (Libro de Obras), Letter Landscape,
+ * embedding the equalized dual CIV + Fundación Juan José Aguerrevere watermarks
+ * as a behind-document floating image anchored right behind the table.
+ */
+export async function buildLibroObrasDocxBlob(
+  record: LibroObrasRecord,
+  watermarksConfig?: LibroObrasWatermarksConfig
+): Promise<Blob> {
+  const section = await buildLibroObrasDocxSection(record, watermarksConfig);
   const doc = new Document({
     title: `Libro de Obras — XVI. Control Diario de Obra (Página ${record.folioNumero || 'S/N'})`,
-    sections: [
-      {
-        properties: {
-          page: {
-            size: {
-              width: 12240,
-              height: 15840,
-              orientation: PageOrientation.LANDSCAPE,
-            },
-            margin: {
-              top: marginTop,
-              right: marginRight,
-              bottom: marginBottom,
-              left: marginLeft,
-              header: 180,
-              footer: 180,
-            },
-          },
-        },
-        headers: {
-          default: new Header({
-            children: headerChildren.length > 0 ? headerChildren : [new Paragraph('')],
-          }),
-        },
-        children: [
-          topHeaderTable,
-          new Paragraph({ spacing: { before: 40, after: 40 }, children: [] }),
-          mainTable,
-        ],
-      },
-    ],
+    sections: [section],
+  });
+  return Packer.toBlob(doc);
+}
+
+/**
+ * Generates a single multi-page editable Microsoft Word (.docx) document
+ * numbered sequentially from `fromPage` through `toPage` (inclusive, e.g. 32 to 44).
+ * Every page is exported completely blank (no dates, text, or signatures)
+ * with the offset-shaded Fecha box, equalized watermarks, and pure white headers,
+ * ready to fill from scratch in Word or print.
+ */
+export async function buildLibroObrasRangeDocxBlob(
+  _records: LibroObrasRecord[],
+  fromPage: number,
+  toPage: number,
+  watermarksConfig?: LibroObrasWatermarksConfig,
+  wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number }
+): Promise<Blob> {
+  const start = Math.max(1, Math.min(Math.round(fromPage), Math.round(toPage)));
+  const end = Math.max(start, Math.min(start + 100, Math.round(Math.max(fromPage, toPage))));
+
+  const watermarkCache = new Map<number, Uint8Array>();
+  const sections: ISectionOptions[] = [];
+
+  for (let pageNum = start; pageNum <= end; pageNum += 1) {
+    const pageRecord: LibroObrasRecord = {
+      ...createBlankLibroObrasRecord(String(pageNum), wmDefaults),
+      fechaObra: '',
+      fechaFirma: '',
+    };
+    const section = await buildLibroObrasDocxSection(
+      pageRecord,
+      watermarksConfig,
+      watermarkCache,
+      pageNum > start
+    );
+    sections.push(section);
+  }
+
+  const doc = new Document({
+    title: `Libro de Obras — Páginas ${start} al ${end} (En blanco)`,
+    sections,
   });
 
   return Packer.toBlob(doc);
