@@ -70,7 +70,6 @@ import {
   createBlankLibroObrasRecord,
   extractPartidaCodesFromResumen,
   formatLibroDateBox,
-  getNextBusinessDayYmd,
   getNextLibroPageNumber,
   isLibroObrasPageContentEmpty,
   listBusinessDaysBetween,
@@ -1595,9 +1594,14 @@ export function LibroObrasModuleView() {
     const normalizedEnd = normalizeToNextBusinessDayYmd(advanceUntilDate).ymd;
     setAdvanceUntilDate(normalizedEnd);
 
-    const baseDate = record.fechaObra
-      ? normalizeToNextBusinessDayYmd(record.fechaObra).ymd
-      : normalizeToNextBusinessDayYmd(new Date().toISOString().slice(0, 10)).ymd;
+    if (!record.fechaObra.trim()) {
+      setFeedback({
+        type: 'error',
+        text: 'Ingresa primero de forma manual la fecha de la página actual antes de generar páginas hasta una fecha límite.',
+      });
+      return;
+    }
+    const baseDate = normalizeToNextBusinessDayYmd(record.fechaObra).ymd;
     const targetDays = listBusinessDaysBetween(baseDate, normalizedEnd, 60);
     if (targetDays.length === 0) {
       setFeedback({
@@ -1771,8 +1775,6 @@ export function LibroObrasModuleView() {
     const startedNewBook = step.startedNewBook;
     saveLibroObrasFolioAnchor(targetPageStr);
 
-    const nextBusinessDate = getNextBusinessDayYmd(savedCurrent.fechaObra, nextListSnapshot);
-
     const existingNext = findExistingNextPageInSameBook(
       nextListSnapshot,
       savedCurrent,
@@ -1780,14 +1782,14 @@ export function LibroObrasModuleView() {
       startedNewBook
     );
     if (existingNext) {
-      const normalizedExistingDate = existingNext.fechaObra
+      const normalizedExistingDate = existingNext.fechaObra.trim()
         ? normalizeToNextBusinessDayYmd(existingNext.fechaObra)
-        : { ymd: nextBusinessDate, shiftedFromWeekend: false };
-      const shouldFillDate =
-        !existingNext.fechaObra.trim() || normalizedExistingDate.shiftedFromWeekend;
+        : { ymd: '', shiftedFromWeekend: false };
+      const shouldNormalizeWeekend =
+        Boolean(existingNext.fechaObra.trim()) && normalizedExistingDate.shiftedFromWeekend;
       const shouldSeedPhases = isLibroObrasPageContentEmpty(existingNext);
       const phaseCarry = shouldSeedPhases
-        ? buildCarriedOverPageFields(savedCurrent, normalizedExistingDate.ymd)
+        ? buildCarriedOverPageFields(savedCurrent, normalizedExistingDate.ymd || undefined)
         : {
             patch: {},
             carriedCount: 0,
@@ -1796,33 +1798,32 @@ export function LibroObrasModuleView() {
           };
       const targetRecord: LibroObrasRecord = {
         ...existingNext,
-        ...(shouldFillDate ? { fechaObra: normalizedExistingDate.ymd } : {}),
+        ...(shouldNormalizeWeekend ? { fechaObra: normalizedExistingDate.ymd } : {}),
         ...phaseCarry.patch,
       };
       setRecord(targetRecord);
-      const dateStr = formatLibroDateBox(targetRecord.fechaObra).replace(/\s+/g, '');
       const phaseNote =
         phaseCarry.culminatingTodayCount > 0
-          ? ` ${phaseCarry.culminatingTodayCount} partida(s) culminan hoy.`
+          ? ` ${phaseCarry.culminatingTodayCount} partida(s) culminan en la fecha indicada.`
           : phaseCarry.carriedCount > 0
             ? ` Continuaron ${phaseCarry.carriedCount} partida(s) en siguiente fase.`
             : '';
       setFeedback({
         type: 'success',
-        text: shouldFillDate
-          ? `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${existingNext.folioNumero} con fecha hábil ${dateStr}.${phaseNote}`
-          : `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${existingNext.folioNumero}.${phaseNote}`,
+        text: targetRecord.fechaObra.trim()
+          ? `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${existingNext.folioNumero}.${phaseNote}`
+          : `Página ${savedCurrent.folioNumero || 'S/N'} guardada. Abierta Página ${existingNext.folioNumero} (sin fecha — ingrésala manualmente).${phaseNote}`,
       });
       return;
     }
 
-    const phaseCarry = buildCarriedOverPageFields(savedCurrent, nextBusinessDate);
+    const phaseCarry = buildCarriedOverPageFields(savedCurrent, undefined);
     const fresh: LibroObrasRecord = {
       ...createBlankLibroObrasRecord(targetPageStr, {
         mostrarMarcasDeAgua: savedCurrent.mostrarMarcasDeAgua,
         opacidadMarcaAgua: savedCurrent.opacidadMarcaAgua,
       }),
-      fechaObra: nextBusinessDate,
+      fechaObra: '',
       ...phaseCarry.patch,
     };
     setRecord(fresh);
@@ -1830,16 +1831,14 @@ export function LibroObrasModuleView() {
       ? ` Nuevo libro iniciado en Página ${LIBRO_OBRAS_PAGE_MIN}.`
       : '';
     const phaseNote =
-      phaseCarry.culminatingTodayCount > 0
-        ? ` Continuaron ${phaseCarry.carriedCount} partida(s) (${phaseCarry.culminatingTodayCount} culmina(n) en esta fecha).`
-        : phaseCarry.carriedCount > 0
-          ? ` Continuaron ${phaseCarry.carriedCount} partida(s) en siguiente fase.`
-          : phaseCarry.hadPreviousPartidas
-            ? ' Las partidas anteriores ya culminaron: puedes iniciar nuevas partidas.'
-            : '';
+      phaseCarry.carriedCount > 0
+        ? ` Continuaron ${phaseCarry.carriedCount} partida(s) en siguiente fase.`
+        : phaseCarry.hadPreviousPartidas
+          ? ' Las partidas anteriores ya culminaron: puedes iniciar nuevas partidas.'
+          : '';
     setFeedback({
       type: 'success',
-      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada automáticamente.${bookNote} Siguiente Página ${targetPageStr} (${formatLibroDateBox(nextBusinessDate).replace(/\s+/g, '')}) lista.${phaseNote}`,
+      text: `Página ${savedCurrent.folioNumero || 'S/N'} guardada automáticamente.${bookNote} Siguiente Página ${targetPageStr} lista sin fecha (ingrésala manualmente).${phaseNote}`,
     });
   };
 
@@ -1876,15 +1875,14 @@ export function LibroObrasModuleView() {
     const step = nextSequentialFolio(nextListSnapshot, savedCurrent.folioNumero);
     const pageStr = step.folio;
     const startedNewBook = step.startedNewBook;
-    const nextBusinessDate = getNextBusinessDayYmd(savedCurrent.fechaObra, nextListSnapshot);
     saveLibroObrasFolioAnchor(pageStr);
-    const phaseCarry = buildCarriedOverPageFields(savedCurrent, nextBusinessDate);
+    const phaseCarry = buildCarriedOverPageFields(savedCurrent, undefined);
     const fresh: LibroObrasRecord = {
       ...createBlankLibroObrasRecord(pageStr, {
         mostrarMarcasDeAgua: savedCurrent.mostrarMarcasDeAgua,
         opacidadMarcaAgua: savedCurrent.opacidadMarcaAgua,
       }),
-      fechaObra: nextBusinessDate,
+      fechaObra: '',
       ...phaseCarry.patch,
     };
     setRecord(fresh);
@@ -1892,16 +1890,14 @@ export function LibroObrasModuleView() {
       ? ` Nuevo libro iniciado en Página ${LIBRO_OBRAS_PAGE_MIN}.`
       : '';
     const phaseNote =
-      phaseCarry.culminatingTodayCount > 0
-        ? ` Continuaron ${phaseCarry.carriedCount} partida(s) (${phaseCarry.culminatingTodayCount} culmina(n) en esta fecha).`
-        : phaseCarry.carriedCount > 0
-          ? ` Continuaron ${phaseCarry.carriedCount} partida(s) en siguiente fase.`
-          : phaseCarry.hadPreviousPartidas
-            ? ' Las partidas anteriores ya culminaron: puedes iniciar nuevas partidas.'
-            : '';
+      phaseCarry.carriedCount > 0
+        ? ` Continuaron ${phaseCarry.carriedCount} partida(s) en siguiente fase.`
+        : phaseCarry.hadPreviousPartidas
+          ? ' Las partidas anteriores ya culminaron: puedes iniciar nuevas partidas.'
+          : '';
     setFeedback({
       type: 'success',
-      text: `Página ${prevPage || 'S/N'} guardada automáticamente.${bookNote} Nueva Página ${pageStr} (${formatLibroDateBox(nextBusinessDate).replace(/\s+/g, '')}) lista.${phaseNote}`,
+      text: `Página ${prevPage || 'S/N'} guardada automáticamente.${bookNote} Nueva Página ${pageStr} lista sin fecha (ingrésala manualmente).${phaseNote}`,
     });
   };
 
@@ -2609,16 +2605,32 @@ export function LibroObrasModuleView() {
                   <label className="text-[11px] font-semibold text-slate-700">
                     Fecha
                   </label>
-                  <span className="text-[9.5px] font-semibold text-slate-500">
-                    Lun–Vie
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {record.fechaObra.trim() ? (
+                      <button
+                        type="button"
+                        onClick={() => handleFechaObraChange('')}
+                        className="text-[9.5px] font-semibold text-rose-600 hover:underline"
+                        title="Dejar sin fecha"
+                      >
+                        Quitar
+                      </button>
+                    ) : (
+                      <span className="text-[9.5px] font-semibold text-amber-700">
+                        Sin fecha
+                      </span>
+                    )}
+                    <span className="text-[9.5px] font-semibold text-slate-500">
+                      Manual · Lun–Vie
+                    </span>
+                  </div>
                 </div>
                 <input
                   type="date"
                   value={record.fechaObra}
                   onChange={(e) => handleFechaObraChange(e.target.value)}
                   className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none"
-                  title="Fecha correlativa automática sin sábados ni domingos"
+                  title="Inicia sin fecha: ingrésala manualmente (se omiten sábados y domingos)"
                 />
               </div>
               <div>
