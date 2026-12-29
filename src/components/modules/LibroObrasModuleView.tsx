@@ -99,6 +99,7 @@ import {
   buildLibroObrasDocxBlob,
   buildLibroObrasPdfBlob,
   buildLibroObrasRangeDocxBlob,
+  buildLibroObrasRangePdfBlob,
 } from '../../utils/libroObrasExports';
 import {
   ArchiveFileRecord,
@@ -1056,6 +1057,7 @@ export function LibroObrasModuleView() {
   const [wmUploadingSlot, setWmUploadingSlot] = useState<'civ' | 'fjja' | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingRangeDocx, setIsExportingRangeDocx] = useState(false);
+  const [isExportingRangePdf, setIsExportingRangePdf] = useState(false);
   const [docxRangeStart, setDocxRangeStart] = useState<string>('32');
   const [docxRangeEnd, setDocxRangeEnd] = useState<string>('44');
   const [cellLayout, setCellLayout] = useState<LibroObrasCellLayoutConfig>(() =>
@@ -2223,6 +2225,56 @@ export function LibroObrasModuleView() {
     }
   };
 
+  const handleDownloadRangePdf = async (overrideStart?: number, overrideEnd?: number) => {
+    const rawStart = overrideStart ?? parseInt(docxRangeStart, 10);
+    const rawEnd = overrideEnd ?? parseInt(docxRangeEnd, 10);
+    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawStart < 1 || rawEnd < 1) {
+      setFeedback({
+        type: 'error',
+        text: 'Indica un rango válido de páginas numéricas (por ejemplo, de la 32 a la 44).',
+      });
+      return;
+    }
+    const start = Math.min(rawStart, rawEnd);
+    const end = Math.max(rawStart, rawEnd);
+    setDocxRangeStart(String(start));
+    setDocxRangeEnd(String(end));
+    setIsExportingRangePdf(true);
+    try {
+      const mergedRecords = [
+        record,
+        ...savedRecords.filter((item) => item.id !== record.id),
+      ];
+      const blob = await buildLibroObrasRangePdfBlob(
+        mergedRecords,
+        start,
+        end,
+        watermarksConfig,
+        {
+          mostrarMarcasDeAgua: record.mostrarMarcasDeAgua,
+          opacidadMarcaAgua: record.opacidadMarcaAgua,
+        },
+        cellLayout
+      );
+      const filename = `Libro_de_Obras_Paginas_${start}_al_${end}.pdf`;
+      triggerBlobDownload(blob, filename);
+      setFeedback({
+        type: 'success',
+        text: `PDF en blanco listo para imprimir del ${start} al ${end} descargado (${end - start + 1} páginas): ${filename}`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo generar el PDF numerado para imprimir.',
+      });
+    } finally {
+      setIsExportingRangePdf(false);
+    }
+  };
+
   const handleDownloadDocx = async () => {
     setIsExportingDocx(true);
     try {
@@ -2686,6 +2738,21 @@ export function LibroObrasModuleView() {
 
           <button
             type="button"
+            disabled={isExportingRangePdf}
+            onClick={() => void handleDownloadRangePdf(32, 44)}
+            title="Descargar PDF en blanco numerado de la 32 a la 44 listo para imprimir con la estructura y marcas de agua actuales"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-60"
+          >
+            {isExportingRangePdf ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Printer className="h-3.5 w-3.5" />
+            )}
+            <span>PDF 32–44</span>
+          </button>
+
+          <button
+            type="button"
             disabled={isExportingDocx}
             onClick={handleDownloadDocx}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#1d4ed8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1e40af] disabled:opacity-60"
@@ -2912,14 +2979,14 @@ export function LibroObrasModuleView() {
               </div>
             </div>
 
-            {/* Descarga Word (.docx) por rango numerado (por defecto 32 a 44) */}
+            {/* Descarga por rango numerado en Word (.docx) y PDF listo para imprimir (por defecto 32 a 44) */}
             <div className="mt-3 flex flex-wrap items-end justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
               <div>
                 <div className="text-[11px] font-bold text-slate-800">
-                  Descargar lote numerado en Word (.docx)
+                  Descargar lote numerado en Word (.docx) o PDF para imprimir
                 </div>
                 <div className="text-[10px] text-slate-500">
-                  Páginas totalmente en blanco (sin fecha, texto ni firmas), numeradas y editables en Word para llenar de nuevo.
+                  Páginas totalmente en blanco (sin fecha, texto ni firmas), numeradas con la estructura y marcas de agua actuales.
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -2957,6 +3024,20 @@ export function LibroObrasModuleView() {
                     <FileDown className="h-3 w-3" />
                   )}
                   <span>Word {docxRangeStart || '32'}–{docxRangeEnd || '44'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isExportingRangePdf}
+                  onClick={() => void handleDownloadRangePdf()}
+                  title="Descargar PDF numerado en blanco listo para imprimir"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-900 disabled:opacity-60"
+                >
+                  {isExportingRangePdf ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Printer className="h-3 w-3" />
+                  )}
+                  <span>PDF {docxRangeStart || '32'}–{docxRangeEnd || '44'}</span>
                 </button>
               </div>
             </div>
