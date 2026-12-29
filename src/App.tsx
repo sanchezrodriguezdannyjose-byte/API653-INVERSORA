@@ -84,6 +84,7 @@ import type { PdfDocTab } from './components/PdfDocsModal';
 import { TankCircularProgress } from './components/TankCircularProgress';
 import { ModuleWindow } from './components/ModuleWindow';
 import { OfficialLogo } from './components/OfficialLogo';
+import { TechTankIntroSplash } from './components/TechTankIntroSplash';
 import type { QuickNavModuleItem } from './components/ExecutiveSystemHealthDashboard';
 import {
   getTodayLocalYmd,
@@ -3555,6 +3556,7 @@ function AppWorkspace() {
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-slate-50 text-slate-900 print:overflow-visible">
+      <TechTankIntroSplash durationMs={10000} />
       {/* Clean Single Top Navigation Header (No repetitive Row 2 buttons) */}
       <header className="no-print sticky top-0 z-30 border-b border-transparent bg-white/80 backdrop-blur-md supports-[backdrop-filter]:bg-white/75 shadow-[0_6px_24px_-16px_rgba(15,23,42,0.18)]">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:gap-4 sm:px-6">

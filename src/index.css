@@ -313,6 +313,71 @@
   animation: iosIconFloat 1.8s ease-in-out infinite;
 }
 
+@keyframes introOrbitCw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes introOrbitCcw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes introLaserScan {
+  0% {
+    transform: translateY(0px);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.95;
+  }
+  88% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(156px);
+    opacity: 0;
+  }
+}
+
+@keyframes introNodePulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+.animate-intro-orbit-cw {
+  transform-origin: center;
+  animation: introOrbitCw 24s linear infinite;
+}
+
+.animate-intro-orbit-ccw {
+  transform-origin: center;
+  animation: introOrbitCcw 18s linear infinite;
+}
+
+.animate-intro-laser {
+  animation: introLaserScan 2.6s ease-in-out infinite;
+}
+
+.animate-intro-node {
+  transform-origin: center;
+  animation: introNodePulse 2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sgm-tank-filter-btn,
   .sgm-tank-card-interactive {
@@ -335,7 +400,11 @@
   .animate-ios-pulse-ring,
   .animate-ios-tap,
   .animate-ios-sheet-rise,
-  .animate-ios-icon-float {
+  .animate-ios-icon-float,
+  .animate-intro-orbit-cw,
+  .animate-intro-orbit-ccw,
+  .animate-intro-laser,
+  .animate-intro-node {
     animation: none;
   }
 }
