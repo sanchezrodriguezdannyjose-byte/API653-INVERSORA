@@ -3556,7 +3556,7 @@ function AppWorkspace() {
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-slate-50 text-slate-900 print:overflow-visible">
       {/* Clean Single Top Navigation Header (No repetitive Row 2 buttons) */}
-      <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white">
+      <header className="no-print sticky top-0 z-30 border-b border-transparent bg-white/80 backdrop-blur-md supports-[backdrop-filter]:bg-white/75 shadow-[0_6px_24px_-16px_rgba(15,23,42,0.18)]">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:gap-4 sm:px-6">
           <button
             type="button"
@@ -3698,6 +3698,10 @@ function AppWorkspace() {
               </div>
             </div>
           )}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-slate-200/40 via-sky-400/55 to-teal-400/40"
+        />
       </header>
 
       {/* Main Home Screen — Complete Executive Workspace + All 3D Module Buttons */}

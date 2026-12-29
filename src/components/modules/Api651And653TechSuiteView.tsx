@@ -95,8 +95,13 @@ export function Api651And653TechSuiteView({
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-5 sm:py-5">
       {/* Top Technological Header */}
-      <header className="overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-sky-950 p-5 text-white shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="rounded-2xl bg-gradient-to-br from-sky-400/50 via-teal-300/20 to-indigo-400/45 p-[1px] shadow-[0_18px_40px_-22px_rgba(14,165,233,0.45)]">
+        <header className="relative overflow-hidden rounded-[calc(1rem-1px)] bg-gradient-to-br from-slate-950/92 via-slate-900/86 to-sky-950/88 p-5 text-white backdrop-blur-xl">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
+          />
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-300">
               API 651 · Puntas Franklin / ESE · API 653 Anexo C.2 · Resumen 4ª Ed.
@@ -160,6 +165,7 @@ export function Api651And653TechSuiteView({
           </div>
         </div>
       </header>
+      </div>
 
       {/* Main Navigation Tabs */}
       <nav
