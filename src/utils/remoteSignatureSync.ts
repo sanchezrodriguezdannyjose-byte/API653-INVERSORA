@@ -401,21 +401,24 @@ export function subscribeServerSignatureInviteByToken(
   let timerId: number | null = null;
   const poll = async () => {
     if (stopped) return;
-    try {
-      const updated = await getServerSignatureInviteByToken(token);
-      if (!stopped) {
-        onUpdate(updated);
-        if (updated?.status === 'signed' || updated?.status === 'revoked') {
-          return;
+    const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+    if (visible) {
+      try {
+        const updated = await getServerSignatureInviteByToken(token);
+        if (!stopped) {
+          onUpdate(updated);
+          if (updated?.status === 'signed' || updated?.status === 'revoked') {
+            return;
+          }
         }
+      } catch {
+        // Keep polling gently on transient hiccups
       }
-    } catch {
-      // Keep polling gently on transient hiccups
     }
     if (!stopped) {
       timerId = window.setTimeout(() => {
         void poll();
-      }, 2000);
+      }, visible ? 5000 : 15000);
     }
   };
   void poll();

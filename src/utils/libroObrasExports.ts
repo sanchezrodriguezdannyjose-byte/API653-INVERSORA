@@ -10,7 +10,6 @@ import {
   PageOrientation,
   Paragraph,
   SectionType,
-  ShadingType,
   Table,
   TableCell,
   TableLayoutType,
@@ -22,10 +21,11 @@ import {
 } from 'docx';
 import { jsPDF } from 'jspdf';
 import {
-  LIBRO_OBRAS_COLUMN_RATIOS,
   LIBRO_OBRAS_TOTAL_BODY_ROWS,
+  LibroObrasCellLayoutConfig,
   LibroObrasRecord,
   LibroObrasWatermarksConfig,
+  computeLibroObrasCellLayoutMetrics,
   createBlankLibroObrasRecord,
   formatLibroDateBox,
   imageDataUrlToPngBytes,
@@ -33,7 +33,6 @@ import {
   wrapTextLinesByWidth,
 } from './libroObrasData';
 
-const HEADER_FILL_HEX = 'FFFFFF';
 const BORDER_DARK = '111827';
 const BORDER_RULE = '6B7280';
 
@@ -77,12 +76,15 @@ async function renderLibroObrasPageIntoDoc(
   doc: jsPDF,
   record: LibroObrasRecord,
   watermarksConfig?: LibroObrasWatermarksConfig,
-  watermarkCache?: Map<number, string>
+  watermarkCache?: Map<number, string>,
+  cellLayout?: LibroObrasCellLayoutConfig
 ): Promise<void> {
 
   // Letter Landscape = 279.4mm x 215.9mm
   const pageW = 279.4;
   const pageH = 215.9;
+
+  const metrics = computeLibroObrasCellLayoutMetrics(cellLayout);
 
   // Left margin accommodates vertical rotated folio number ("32")
   const tableX = 16.5;
@@ -90,10 +92,10 @@ async function renderLibroObrasPageIntoDoc(
   const titleY = 12.2;
   const tableY = 16.8;
 
-  // Column widths (28.5% / 37.5% / 34.0%)
-  const col1W = tableW * LIBRO_OBRAS_COLUMN_RATIOS.col1;
-  const col2W = tableW * LIBRO_OBRAS_COLUMN_RATIOS.col2;
-  const col3W = tableW * LIBRO_OBRAS_COLUMN_RATIOS.col3;
+  // Dynamic column widths from user layout (default 28.5% / 37.5% / 34.0%)
+  const col1W = tableW * metrics.col1Ratio;
+  const col2W = tableW * metrics.col2Ratio;
+  const col3W = tableW * metrics.col3Ratio;
   const col3HalfW = col3W / 2;
 
   const col1X = tableX;
@@ -101,16 +103,18 @@ async function renderLibroObrasPageIntoDoc(
   const col3X = col2X + col2W;
   const col3MidX = col3X + col3HalfW;
 
-  // Vertical layout inside the main table (reclaims bottom margin after removing lower Fecha box)
-  const headerH = 11.2;
-  const rowH = 7.75; // 16 rows = 124.0mm
-  const bodyEndY = tableY + headerH + LIBRO_OBRAS_TOTAL_BODY_ROWS * rowH; // ~152.0mm
-  const resumenHeaderH = 6.2;
-  const resumenBodyH = 20.4;
-  const resumenEndY = resumenHeaderH + resumenBodyH; // 26.6mm
-  const sigTopY = bodyEndY + resumenEndY; // ~178.6mm
-  const sigTotalH = 28.0; // Total table bottom ≈ 206.6mm on 215.9mm Letter Landscape
-  const tableH = sigTopY + sigTotalH - tableY; // ~189.8mm
+  // Vertical layout inside the main table driven by user cell heights (scaled safely if taller than 1 page)
+  const rawTotalH = metrics.totalTableHeightMm;
+  const vScale = rawTotalH > 195 ? 195 / rawTotalH : 1;
+  const headerH = metrics.layout.headerHeightMm * vScale;
+  const rowH = metrics.layout.bodyRowHeightMm * vScale;
+  const bodyEndY = tableY + headerH + LIBRO_OBRAS_TOTAL_BODY_ROWS * rowH;
+  const resumenHeaderH = metrics.layout.resumenHeaderHeightMm * vScale;
+  const resumenBodyH = metrics.layout.resumenBodyHeightMm * vScale;
+  const resumenEndY = resumenHeaderH + resumenBodyH;
+  const sigTopY = bodyEndY + resumenEndY;
+  const sigTotalH = metrics.layout.signatureHeightMm * vScale;
+  const tableH = sigTopY + sigTotalH - tableY;
   const tableBottomY = tableY + tableH;
 
   // White paper base
@@ -530,7 +534,8 @@ async function renderLibroObrasPageIntoDoc(
 
 export async function buildLibroObrasPdfBlob(
   record: LibroObrasRecord,
-  watermarksConfig?: LibroObrasWatermarksConfig
+  watermarksConfig?: LibroObrasWatermarksConfig,
+  cellLayout?: LibroObrasCellLayoutConfig
 ): Promise<Blob> {
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -538,7 +543,7 @@ export async function buildLibroObrasPdfBlob(
     format: 'letter',
     compress: true,
   });
-  await renderLibroObrasPageIntoDoc(doc, record, watermarksConfig);
+  await renderLibroObrasPageIntoDoc(doc, record, watermarksConfig, undefined, cellLayout);
   return doc.output('blob');
 }
 
@@ -553,7 +558,8 @@ export async function buildLibroObrasRangePdfBlob(
   fromPage: number,
   toPage: number,
   watermarksConfig?: LibroObrasWatermarksConfig,
-  wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number }
+  wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number },
+  cellLayout?: LibroObrasCellLayoutConfig
 ): Promise<Blob> {
   const start = Math.max(1, Math.min(Math.round(fromPage), Math.round(toPage)));
   const end = Math.max(start, Math.min(start + 100, Math.round(Math.max(fromPage, toPage))));
@@ -575,7 +581,7 @@ export async function buildLibroObrasRangePdfBlob(
       fechaObra: '',
       fechaFirma: '',
     };
-    await renderLibroObrasPageIntoDoc(doc, pageRecord, watermarksConfig, watermarkCache);
+    await renderLibroObrasPageIntoDoc(doc, pageRecord, watermarksConfig, watermarkCache, cellLayout);
   }
 
   return doc.output('blob');
@@ -591,7 +597,8 @@ async function buildLibroObrasDocxSection(
   record: LibroObrasRecord,
   watermarksConfig?: LibroObrasWatermarksConfig,
   watermarkCache?: Map<number, Uint8Array>,
-  isSubsequentSection = false
+  isSubsequentSection = false,
+  cellLayout?: LibroObrasCellLayoutConfig
 ): Promise<ISectionOptions> {
   // Letter Landscape in twips (11in x 8.5in = 15840 x 12240 twips)
   const marginLeft = 720; // 0.5 in
@@ -600,22 +607,28 @@ async function buildLibroObrasDocxSection(
   const marginBottom = 380;
   const contentWidthTwips = 15840 - marginLeft - marginRight; // 14580 twips
 
-  // 4-column underlying grid: Col1 | Col2 | Col3a | Col3b
-  const w1 = Math.round(contentWidthTwips * LIBRO_OBRAS_COLUMN_RATIOS.col1);
-  const w2 = Math.round(contentWidthTwips * LIBRO_OBRAS_COLUMN_RATIOS.col2);
+  const metrics = computeLibroObrasCellLayoutMetrics(cellLayout);
+
+  // 4-column underlying grid driven by user cell widths: Col1 | Col2 | Col3a | Col3b
+  const w1 = Math.round(contentWidthTwips * metrics.col1Ratio);
+  const w2 = Math.round(contentWidthTwips * metrics.col2Ratio);
   const w3Total = contentWidthTwips - w1 - w2;
   const w3a = Math.floor(w3Total / 2);
   const w3b = w3Total - w3a;
 
+  // Map mm heights cleanly into Word twips (keeping default 189.8mm ≈ 10020 twips on 1 Letter Landscape page)
+  const baseTwipsPerMm = 52.8;
+  const rawTotalTwips = metrics.totalTableHeightMm * baseTwipsPerMm;
+  const twipsPerMm = rawTotalTwips > 10350 ? 10350 / metrics.totalTableHeightMm : baseTwipsPerMm;
+  const headerHeightTwips = Math.round(metrics.layout.headerHeightMm * twipsPerMm);
+  const bodyRowHeightTwips = Math.round(metrics.layout.bodyRowHeightMm * twipsPerMm);
+  const resumenHeaderHeightTwips = Math.round(metrics.layout.resumenHeaderHeightMm * twipsPerMm);
+  const resumenBodyHeightTwips = Math.round(metrics.layout.resumenBodyHeightMm * twipsPerMm);
+  const sigRowHeightTwips = Math.round((metrics.layout.signatureHeightMm * twipsPerMm) / 2);
+
   const darkBorder = (size = 8) => ({ style: BorderStyle.SINGLE, size, color: BORDER_DARK });
   const thinRule = { style: BorderStyle.SINGLE, size: 4, color: BORDER_RULE };
   const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
-
-  const shadeHeader = {
-    type: ShadingType.CLEAR,
-    fill: HEADER_FILL_HEX,
-    color: 'auto',
-  };
 
   // Pre-build optional floating watermark + folio in Word header so it sits behind the whole table
   const headerChildren: Paragraph[] = [];
@@ -848,24 +861,21 @@ async function buildLibroObrasDocxSection(
   const ccLines = wrapTextLinesByWidth(record.controlCalidad, 21);
   const revLines = wrapTextLinesByWidth(record.revisadoPor, 21);
 
-  const bodyRowHeightTwips = 400; // ~7.05mm each
   const rows: TableRow[] = [];
 
   // Header Row inside main table
   rows.push(
     new TableRow({
-      height: { value: 560, rule: 'exact' },
+      height: { value: headerHeightTwips, rule: 'exact' },
       children: [
         new TableCell({
           width: { size: w1, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           borders: { top: darkBorder(12), left: darkBorder(12), right: darkBorder(8), bottom: darkBorder(8) },
           children: [makeLineParagraph('Movimiento de Personal', { bold: true, size: 19, align: AlignmentType.CENTER })],
         }),
         new TableCell({
           width: { size: w2, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           borders: { top: darkBorder(12), left: darkBorder(8), right: darkBorder(8), bottom: darkBorder(8) },
           children: [
@@ -879,7 +889,6 @@ async function buildLibroObrasDocxSection(
         new TableCell({
           columnSpan: 2,
           width: { size: w3Total, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           borders: { top: darkBorder(12), left: darkBorder(8), right: darkBorder(12), bottom: darkBorder(8) },
           children: [makeLineParagraph('Observaciones', { bold: true, size: 19, align: AlignmentType.CENTER })],
@@ -912,7 +921,6 @@ async function buildLibroObrasDocxSection(
       rowCells.push(
         new TableCell({
           width: { size: w1, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(8), bottom: darkBorder(8) },
           children: [
@@ -944,7 +952,6 @@ async function buildLibroObrasDocxSection(
         new TableCell({
           rowSpan: 2,
           width: { size: w1, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(8), bottom: darkBorder(8) },
           children: [
@@ -1043,7 +1050,6 @@ async function buildLibroObrasDocxSection(
       rowCells.push(
         new TableCell({
           width: { size: w3a, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           margins: { left: 90, right: 40, top: 10, bottom: 10 },
           borders: { left: darkBorder(8), right: darkBorder(6), top: darkBorder(8), bottom: darkBorder(6) },
@@ -1066,7 +1072,6 @@ async function buildLibroObrasDocxSection(
       rowCells.push(
         new TableCell({
           width: { size: w3a, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           margins: { left: 90, right: 40, top: 10, bottom: 10 },
           borders: { left: darkBorder(8), right: darkBorder(6), top: darkBorder(6), bottom: darkBorder(6) },
@@ -1089,7 +1094,6 @@ async function buildLibroObrasDocxSection(
       rowCells.push(
         new TableCell({
           width: { size: w3a, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           borders: { left: darkBorder(8), right: darkBorder(6), top: darkBorder(6), bottom: darkBorder(6) },
           children: [
@@ -1102,7 +1106,6 @@ async function buildLibroObrasDocxSection(
         }),
         new TableCell({
           width: { size: w3b, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           borders: { left: darkBorder(6), right: darkBorder(12), top: darkBorder(6), bottom: darkBorder(6) },
           children: [
@@ -1155,12 +1158,11 @@ async function buildLibroObrasDocxSection(
   // Row 17: Resumen de Actividades por Partida Header + Col 3 blank split row
   rows.push(
     new TableRow({
-      height: { value: 370, rule: 'exact' },
+      height: { value: resumenHeaderHeightTwips, rule: 'exact' },
       children: [
         new TableCell({
           columnSpan: 2,
           width: { size: w1 + w2, type: WidthType.DXA },
-          shading: shadeHeader,
           verticalAlign: VerticalAlign.CENTER,
           borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(10), bottom: darkBorder(6) },
           children: [
@@ -1189,7 +1191,7 @@ async function buildLibroObrasDocxSection(
   const resumenRawCount = (record.resumenPartida || '').split(/\r?\n/).filter((l) => l.trim()).length;
   rows.push(
     new TableRow({
-      height: { value: 1120, rule: 'exact' },
+      height: { value: resumenBodyHeightTwips, rule: 'exact' },
       children: [
         new TableCell({
           columnSpan: 2,
@@ -1312,7 +1314,7 @@ async function buildLibroObrasDocxSection(
 
   rows.push(
     new TableRow({
-      height: { value: 780, rule: 'exact' },
+      height: { value: sigRowHeightTwips, rule: 'exact' },
       children: [
         new TableCell({
           columnSpan: 2,
@@ -1334,7 +1336,7 @@ async function buildLibroObrasDocxSection(
       ],
     }),
     new TableRow({
-      height: { value: 780, rule: 'exact' },
+      height: { value: sigRowHeightTwips, rule: 'exact' },
       children: [
         new TableCell({
           columnSpan: 2,
@@ -1398,9 +1400,10 @@ async function buildLibroObrasDocxSection(
  */
 export async function buildLibroObrasDocxBlob(
   record: LibroObrasRecord,
-  watermarksConfig?: LibroObrasWatermarksConfig
+  watermarksConfig?: LibroObrasWatermarksConfig,
+  cellLayout?: LibroObrasCellLayoutConfig
 ): Promise<Blob> {
-  const section = await buildLibroObrasDocxSection(record, watermarksConfig);
+  const section = await buildLibroObrasDocxSection(record, watermarksConfig, undefined, false, cellLayout);
   const doc = new Document({
     title: `Libro de Obras — XVI. Control Diario de Obra (Página ${record.folioNumero || 'S/N'})`,
     sections: [section],
@@ -1420,7 +1423,8 @@ export async function buildLibroObrasRangeDocxBlob(
   fromPage: number,
   toPage: number,
   watermarksConfig?: LibroObrasWatermarksConfig,
-  wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number }
+  wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number },
+  cellLayout?: LibroObrasCellLayoutConfig
 ): Promise<Blob> {
   const start = Math.max(1, Math.min(Math.round(fromPage), Math.round(toPage)));
   const end = Math.max(start, Math.min(start + 100, Math.round(Math.max(fromPage, toPage))));
@@ -1438,7 +1442,8 @@ export async function buildLibroObrasRangeDocxBlob(
       pageRecord,
       watermarksConfig,
       watermarkCache,
-      pageNum > start
+      pageNum > start,
+      cellLayout
     );
     sections.push(section);
   }

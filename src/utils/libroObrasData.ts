@@ -47,12 +47,127 @@ export const LIBRO_OBRAS_WATERMARKS_DEFAULT_KEY = 'sgm_libro_obras_watermarks_de
 export const LIBRO_OBRAS_FOLIO_ANCHOR_KEY = 'sgm_libro_obras_folio_anchor_v1';
 
 export const LIBRO_OBRAS_COLUMN_RATIOS = {
-  col1: 0.285, // Movimiento de Personal (28.5%)
-  col2: 0.375, // Descripción de la Labor Diaria (37.5%)
-  col3: 0.34, // Observaciones (34.0%)
+  col1: 0.335, // Movimiento de Personal (33.5%)
+  col2: 0.41, // Descripción de la Labor Diaria (41.0%)
+  col3: 0.255, // Observaciones (25.5%)
 } as const;
 
 export const LIBRO_OBRAS_TOTAL_BODY_ROWS = 16;
+
+export const LIBRO_OBRAS_LAYOUT_STORAGE_KEY = 'sgm_libro_obras_cell_layout_v2';
+
+export interface LibroObrasCellLayoutConfig {
+  /** Column 1 (Movimiento de Personal) width in % (default 33.5, range 16..45) */
+  col1Pct: number;
+  /** Column 2 (Descripción de la Labor Diaria) width in % (default 41.0, range 20..58) */
+  col2Pct: number;
+  /** Main header row height in mm (default 15.6, range 6..20) */
+  headerHeightMm: number;
+  /** Each of the 16 ruled body rows height in mm (default 7.75, range 4.5..10.5) */
+  bodyRowHeightMm: number;
+  /** Resumen de Actividades por Partida header height in mm (default 8.0, range 4..12) */
+  resumenHeaderHeightMm: number;
+  /** Resumen de Actividades por Partida body height in mm (default 12.5, range 10..40) */
+  resumenBodyHeightMm: number;
+  /** Total height of the bottom signature block in mm (default 32.0, range 16..42) */
+  signatureHeightMm: number;
+}
+
+export const LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM = 192.1;
+export const LIBRO_OBRAS_MAX_ONE_PAGE_HEIGHT_MM = 194.5;
+
+export function createDefaultLibroObrasCellLayout(): LibroObrasCellLayoutConfig {
+  return {
+    col1Pct: 33.5,
+    col2Pct: 41,
+    headerHeightMm: 15.6,
+    bodyRowHeightMm: 7.75,
+    resumenHeaderHeightMm: 8,
+    resumenBodyHeightMm: 12.5,
+    signatureHeightMm: 32,
+  };
+}
+
+function clampLayoutNumber(val: unknown, fallback: number, min: number, max: number, decimals = 2): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  const clamped = Math.min(max, Math.max(min, num));
+  const factor = 10 ** decimals;
+  return Math.round(clamped * factor) / factor;
+}
+
+export function normalizeLibroObrasCellLayout(
+  partial?: Partial<LibroObrasCellLayoutConfig> | null
+): LibroObrasCellLayoutConfig {
+  const base = createDefaultLibroObrasCellLayout();
+  let col1Pct = clampLayoutNumber(partial?.col1Pct, base.col1Pct, 16, 45, 1);
+  let col2Pct = clampLayoutNumber(partial?.col2Pct, base.col2Pct, 20, 58, 1);
+  // Ensure Column 3 (Observaciones / Estado / Firmas) always has at least 18% width
+  if (col1Pct + col2Pct > 82) {
+    col2Pct = Math.max(20, Math.round((82 - col1Pct) * 10) / 10);
+    if (col1Pct + col2Pct > 82) {
+      col1Pct = Math.round((82 - col2Pct) * 10) / 10;
+    }
+  }
+  return {
+    col1Pct,
+    col2Pct,
+    headerHeightMm: clampLayoutNumber(partial?.headerHeightMm, base.headerHeightMm, 6, 20, 1),
+    bodyRowHeightMm: clampLayoutNumber(partial?.bodyRowHeightMm, base.bodyRowHeightMm, 4.5, 10.5, 2),
+    resumenHeaderHeightMm: clampLayoutNumber(partial?.resumenHeaderHeightMm, base.resumenHeaderHeightMm, 4, 12, 1),
+    resumenBodyHeightMm: clampLayoutNumber(partial?.resumenBodyHeightMm, base.resumenBodyHeightMm, 10, 40, 1),
+    signatureHeightMm: clampLayoutNumber(partial?.signatureHeightMm, base.signatureHeightMm, 16, 42, 1),
+  };
+}
+
+export function computeLibroObrasCellLayoutMetrics(
+  layout?: Partial<LibroObrasCellLayoutConfig> | null
+) {
+  const norm = normalizeLibroObrasCellLayout(layout);
+  const col3Pct = Math.round((100 - norm.col1Pct - norm.col2Pct) * 10) / 10;
+  const totalTableHeightMm =
+    Math.round(
+      (norm.headerHeightMm +
+        LIBRO_OBRAS_TOTAL_BODY_ROWS * norm.bodyRowHeightMm +
+        norm.resumenHeaderHeightMm +
+        norm.resumenBodyHeightMm +
+        norm.signatureHeightMm) *
+        10
+    ) / 10;
+  return {
+    layout: norm,
+    col1Ratio: norm.col1Pct / 100,
+    col2Ratio: norm.col2Pct / 100,
+    col3Ratio: col3Pct / 100,
+    col3Pct,
+    totalTableHeightMm,
+    fitsOnePage: totalTableHeightMm <= LIBRO_OBRAS_MAX_ONE_PAGE_HEIGHT_MM,
+  };
+}
+
+export function loadLibroObrasCellLayout(): LibroObrasCellLayoutConfig {
+  if (typeof window === 'undefined') return createDefaultLibroObrasCellLayout();
+  try {
+    const raw = window.localStorage.getItem(LIBRO_OBRAS_LAYOUT_STORAGE_KEY);
+    if (!raw) return createDefaultLibroObrasCellLayout();
+    const parsed = JSON.parse(raw) as Partial<LibroObrasCellLayoutConfig>;
+    return normalizeLibroObrasCellLayout(parsed);
+  } catch {
+    return createDefaultLibroObrasCellLayout();
+  }
+}
+
+export function saveLibroObrasCellLayout(layout: LibroObrasCellLayoutConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      LIBRO_OBRAS_LAYOUT_STORAGE_KEY,
+      JSON.stringify(normalizeLibroObrasCellLayout(layout))
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export const LIBRO_OBRAS_PAGE_MIN = 32;
 export const LIBRO_OBRAS_PAGE_MAX = 76;

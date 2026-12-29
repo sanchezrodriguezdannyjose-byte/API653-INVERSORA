@@ -4121,6 +4121,55 @@ async function startServer(): Promise<void> {
     res.status(200).json({ ok: true, versions });
   });
 
+  app.get('/api/shared-sync/batch', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const versions: Record<string, { version: number; updatedAtIso: string }> = {
+      libro_obras_pages: {
+        version: sharedLibroMem.version,
+        updatedAtIso: sharedLibroMem.updatedAtIso,
+      },
+    };
+    const rawKeys = typeof req.query.keys === 'string' ? req.query.keys : '';
+    const requestedKeys = rawKeys
+      ? rawKeys
+          .split(',')
+          .map((k) => k.trim())
+          .filter(Boolean)
+      : null;
+    const requestedSet = requestedKeys ? new Set(requestedKeys) : null;
+
+    const stores: Record<string, { exists: boolean; data: unknown | null; version: number; updatedAtIso: string }> = {};
+    ALLOWED_SHARED_STORE_KEYS.forEach((key) => {
+      const store = loadSharedGenericStore(key);
+      if (store) {
+        versions[key] = { version: store.version, updatedAtIso: store.updatedAtIso };
+      }
+      if (!requestedSet || requestedSet.has(key)) {
+        stores[key] = store
+          ? { exists: true, data: store.data, version: store.version, updatedAtIso: store.updatedAtIso }
+          : { exists: false, data: null, version: 0, updatedAtIso: '' };
+      }
+    });
+
+    const includeLibro = !requestedSet || requestedSet.has('libro_obras_pages');
+    res.status(200).json({
+      ok: true,
+      versions,
+      ...(includeLibro
+        ? {
+            libroObras: {
+              ok: true,
+              pages: sortSharedLibroPages(sharedLibroMem.pages),
+              deletedIds: sharedLibroMem.deletedIds,
+              version: sharedLibroMem.version,
+              updatedAtIso: sharedLibroMem.updatedAtIso,
+            },
+          }
+        : {}),
+      stores,
+    });
+  });
+
   app.get('/api/shared-sync/libro-obras', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({

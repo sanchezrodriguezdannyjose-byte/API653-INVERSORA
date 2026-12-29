@@ -211,8 +211,10 @@ import {
 import {
   SERVER_SHARED_GENERIC_KEYS,
   fetchServerLibroObrasPages,
+  fetchServerSharedBatch,
   fetchServerSharedStore,
   fetchServerSyncSnapshot,
+  isServerSyncRateLimited,
   mergeServerAndLocalLibroPages,
   pushServerLibroObrasPages,
   pushServerSharedStore,
@@ -1218,8 +1220,60 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
 
   const pullServerKeys = useCallback(
     async (keys: SgmStoreKey[], allowSeedFromLocal = false) => {
-      for (const rawKey of keys) {
-        const key = normalizeWorkspaceSyncKey(rawKey);
+      if (isServerSyncRateLimited()) return;
+      const normalizedKeys = Array.from(
+        new Set(keys.map((k) => normalizeWorkspaceSyncKey(k)))
+      ).filter(
+        (key) => key === 'libro_obras_pages' || SERVER_SHARED_GENERIC_KEYS.has(key)
+      );
+      if (normalizedKeys.length === 0) return;
+
+      // Batch into a single HTTP request whenever pulling more than 1 key
+      if (normalizedKeys.length > 1) {
+        const batch = await fetchServerSharedBatch(normalizedKeys);
+        if (batch?.ok) {
+          setServerConnected(true);
+          for (const key of normalizedKeys) {
+            if (isServerSyncRateLimited()) break;
+            if (key === 'libro_obras_pages' && batch.libroObras?.ok) {
+              const localPages = loadLibroObrasRecords();
+              const { merged, hasLocalNewer } = mergeServerAndLocalLibroPages(
+                batch.libroObras.pages,
+                localPages,
+                batch.libroObras.deletedIds || {}
+              );
+              if (merged.length > 0 || Object.keys(batch.libroObras.deletedIds || {}).length > 0) {
+                runWithoutCloudNotify(() => saveLibroObrasRecords(merged));
+                emitCloudStoreUpdated(['libro_obras_pages']);
+              }
+              if (allowSeedFromLocal && hasLocalNewer) {
+                const compacted = await prepareLibroObrasRecordsForCloud(merged);
+                await pushServerLibroObrasPages(compacted);
+              }
+              continue;
+            }
+            if (!SERVER_SHARED_GENERIC_KEYS.has(key)) continue;
+            if (serverDirtyKeysRef.current.has(key)) continue;
+            const entry = batch.stores?.[key];
+            if (!entry) continue;
+            if (entry.exists && entry.data != null) {
+              applyServerStorePayload(key, entry.data);
+            } else if (allowSeedFromLocal) {
+              const localData = readLocalStoreForServer(key);
+              if (hasMeaningfulLocalStoreData(key, localData)) {
+                await pushServerSharedStore(key, localData);
+                await new Promise((r) => window.setTimeout(r, 150));
+              }
+            }
+          }
+          setLastSyncedAtIso(new Date().toISOString());
+          setSyncStatus((prev) => (prev === 'syncing' ? prev : 'synced'));
+          return;
+        }
+      }
+
+      for (const key of normalizedKeys) {
+        if (isServerSyncRateLimited()) break;
         if (key === 'libro_obras_pages') {
           const resp = await fetchServerLibroObrasPages();
           if (!resp?.ok) continue;
@@ -1343,24 +1397,69 @@ export function SgmGlobalCloudSyncProvider({ children }: { children: ReactNode }
   useEffect(() => {
     let active = true;
     const bootstrap = async () => {
+      // Single batched request replaces 26+ individual HTTP GETs on boot
+      const batch = await fetchServerSharedBatch();
+      if (!active) return;
+      if (batch?.ok) {
+        setServerConnected(true);
+        if (batch.libroObras?.ok) {
+          const localPages = loadLibroObrasRecords();
+          const { merged, hasLocalNewer } = mergeServerAndLocalLibroPages(
+            batch.libroObras.pages,
+            localPages,
+            batch.libroObras.deletedIds || {}
+          );
+          if (merged.length > 0 || Object.keys(batch.libroObras.deletedIds || {}).length > 0) {
+            runWithoutCloudNotify(() => saveLibroObrasRecords(merged));
+            emitCloudStoreUpdated(['libro_obras_pages']);
+          }
+          if (hasLocalNewer && !isServerSyncRateLimited()) {
+            const compacted = await prepareLibroObrasRecordsForCloud(merged);
+            await pushServerLibroObrasPages(compacted);
+          }
+        }
+        const storeEntries = Object.entries(batch.stores || {});
+        for (const [rawKey, entry] of storeEntries) {
+          if (!active || isServerSyncRateLimited()) break;
+          const key = normalizeWorkspaceSyncKey(rawKey as SgmStoreKey);
+          if (!SERVER_SHARED_GENERIC_KEYS.has(key) || serverDirtyKeysRef.current.has(key)) continue;
+          if (entry?.exists && entry.data != null) {
+            applyServerStorePayload(key, entry.data);
+          } else {
+            const localData = readLocalStoreForServer(key);
+            if (hasMeaningfulLocalStoreData(key, localData)) {
+              await pushServerSharedStore(key, localData);
+              await new Promise((r) => window.setTimeout(r, 150));
+            }
+          }
+        }
+        if (active) {
+          setLastSyncedAtIso(new Date().toISOString());
+          serverInitDoneRef.current = true;
+          setSyncStatus((prev) => (prev === 'error' ? prev : 'synced'));
+        }
+        return;
+      }
+
+      // Fallback when /batch is unavailable
       const snap = await fetchServerSyncSnapshot();
       if (!active) return;
       if (snap?.ok) {
         setServerConnected(true);
+        const initialKeys: SgmStoreKey[] = [
+          'libro_obras_pages',
+          'libro_obras_config',
+          't2301_valuaciones',
+          ...(Object.keys(snap.versions || {}).filter(
+            (k) =>
+              k !== 'libro_obras_pages' &&
+              k !== 'libro_obras_config' &&
+              k !== 't2301_valuaciones' &&
+              SERVER_SHARED_GENERIC_KEYS.has(k as SgmStoreKey)
+          ) as SgmStoreKey[]),
+        ];
+        await pullServerKeys(initialKeys, true);
       }
-      const initialKeys: SgmStoreKey[] = [
-        'libro_obras_pages',
-        'libro_obras_config',
-        't2301_valuaciones',
-        ...(Object.keys(snap?.versions || {}).filter(
-          (k) =>
-            k !== 'libro_obras_pages' &&
-            k !== 'libro_obras_config' &&
-            k !== 't2301_valuaciones' &&
-            SERVER_SHARED_GENERIC_KEYS.has(k as SgmStoreKey)
-        ) as SgmStoreKey[]),
-      ];
-      await pullServerKeys(initialKeys, true);
       if (active) {
         serverInitDoneRef.current = true;
         setSyncStatus((prev) => (prev === 'error' ? prev : 'synced'));

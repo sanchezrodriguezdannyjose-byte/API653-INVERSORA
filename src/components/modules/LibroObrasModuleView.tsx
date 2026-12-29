@@ -31,6 +31,7 @@ import {
   RotateCcw,
   RotateCw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -49,10 +50,11 @@ import {
   useLivePartidasCatalog,
 } from '../../utils/livePartidasCatalog';
 import {
-  LIBRO_OBRAS_COLUMN_RATIOS,
+  LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM,
   LIBRO_OBRAS_PAGE_MAX,
   LIBRO_OBRAS_PAGE_MIN,
   LIBRO_OBRAS_TOTAL_BODY_ROWS,
+  LibroObrasCellLayoutConfig,
   LibroObrasCustomWatermarkSlot,
   LibroObrasPartidaEntry,
   LibroObrasPermanentWatermarkPrefs,
@@ -60,6 +62,11 @@ import {
   LibroObrasWatermarksConfig,
   WatermarkRotationDeg,
   advanceLibroPageNumber,
+  computeLibroObrasCellLayoutMetrics,
+  createDefaultLibroObrasCellLayout,
+  loadLibroObrasCellLayout,
+  normalizeLibroObrasCellLayout,
+  saveLibroObrasCellLayout,
   buildDetailedPartidaDescription,
   buildLibroObrasAutoFillFromPartidas,
   buildLibroObrasDocxFilename,
@@ -257,6 +264,7 @@ interface SheetPreviewProps {
   record: LibroObrasRecord;
   watermarkUrl: string;
   watermarksConfig: LibroObrasWatermarksConfig;
+  cellLayout?: LibroObrasCellLayoutConfig;
   compactScale?: boolean;
   onFolioChange?: (newFolio: string) => void;
 }
@@ -270,6 +278,7 @@ function LibroObrasExactSheet({
   record,
   watermarkUrl,
   watermarksConfig,
+  cellLayout,
   compactScale,
   onFolioChange,
 }: SheetPreviewProps) {
@@ -301,10 +310,18 @@ function LibroObrasExactSheet({
 
   const topDateStr = formatLibroDateBox(record.fechaObra);
 
-  const col1Pct = `${(LIBRO_OBRAS_COLUMN_RATIOS.col1 * 100).toFixed(2)}%`;
-  const col2Pct = `${(LIBRO_OBRAS_COLUMN_RATIOS.col2 * 100).toFixed(2)}%`;
-  const col3Pct = `${(LIBRO_OBRAS_COLUMN_RATIOS.col3 * 100).toFixed(2)}%`;
-  const col3HalfPct = `${((LIBRO_OBRAS_COLUMN_RATIOS.col3 * 100) / 2).toFixed(2)}%`;
+  const layoutMetrics = computeLibroObrasCellLayoutMetrics(cellLayout);
+  const col1Pct = `${layoutMetrics.layout.col1Pct.toFixed(1)}%`;
+  const col2Pct = `${layoutMetrics.layout.col2Pct.toFixed(1)}%`;
+  const col3HalfPct = `${(layoutMetrics.col3Pct / 2).toFixed(2)}%`;
+
+  const totalH = layoutMetrics.totalTableHeightMm || LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM;
+  const headerHeightPct = `${((layoutMetrics.layout.headerHeightMm / totalH) * 100).toFixed(2)}%`;
+  const bodyRowHeightPct = `${((layoutMetrics.layout.bodyRowHeightMm / totalH) * 100).toFixed(2)}%`;
+  const resumenHeaderHeightPct = `${((layoutMetrics.layout.resumenHeaderHeightMm / totalH) * 100).toFixed(2)}%`;
+  const resumenBodyHeightPct = `${((layoutMetrics.layout.resumenBodyHeightMm / totalH) * 100).toFixed(2)}%`;
+  const sigRowHeightPct = `${(((layoutMetrics.layout.signatureHeightMm / 2) / totalH) * 100).toFixed(2)}%`;
+  const tableHeightScalePct = Math.round((totalH / LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM) * 100);
 
   const contratistaMeta = [
     record.contratistaNombre.trim(),
@@ -412,12 +429,19 @@ function LibroObrasExactSheet({
       </div>
 
       {/* MAIN TABLE CONTAINER (holds layered watermark cleanly underneath text & rules) */}
-      <div className="relative flex-1 border-[2px] border-[#111827] bg-white">
-        {/* Background Table Layer (Vector Base + Optional Custom CIV & Fundación J.J.A. Images) */}
+      <div
+        className="relative flex-1 border-[2px] border-[#111827] bg-white"
+        style={
+          tableHeightScalePct !== 100
+            ? { minHeight: `${Math.max(55, Math.min(130, tableHeightScalePct))}%` }
+            : undefined
+        }
+      >
+        {/* Background Watermark Layer (transparent logos strictly BEHIND table & text) */}
         {record.mostrarMarcasDeAgua && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-[2%] z-10 h-[81%] w-full overflow-hidden select-none"
+            className="pointer-events-none absolute inset-x-0 top-[2%] z-0 h-[81%] w-full overflow-hidden select-none"
           >
             {(!watermarksConfig.civ.dataUrl ||
               !watermarksConfig.fjja.dataUrl ||
@@ -461,7 +485,7 @@ function LibroObrasExactSheet({
           </div>
         )}
 
-        <table className="relative z-0 h-full w-full table-fixed border-collapse">
+        <table className="relative z-10 h-full w-full table-fixed border-collapse bg-transparent">
           <colgroup>
             <col style={{ width: col1Pct }} />
             <col style={{ width: col2Pct }} />
@@ -469,7 +493,7 @@ function LibroObrasExactSheet({
             <col style={{ width: col3HalfPct }} />
           </colgroup>
           <thead>
-            <tr className="h-[7.2%] bg-white">
+            <tr className="bg-transparent" style={{ height: headerHeightPct }}>
               <th className="border-b-[1.5px] border-r-[1.5px] border-[#111827] px-1 text-center text-[12px] font-bold leading-tight">
                 Movimiento de Personal
               </th>
@@ -487,7 +511,7 @@ function LibroObrasExactSheet({
 
           <tbody className="text-[11px] leading-tight">
             {Array.from({ length: LIBRO_OBRAS_TOTAL_BODY_ROWS }).map((_, i) => {
-              const rowClass = 'h-[4.08%]';
+              const rowClass = '';
 
               // COL 1 cell
               let col1Cell = null;
@@ -505,7 +529,7 @@ function LibroObrasExactSheet({
                 );
               } else if (i === 4) {
                 col1Cell = (
-                  <td className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-white px-1 text-center text-[11px] font-bold">
+                  <td className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[11px] font-bold">
                     Personal de Inspección
                   </td>
                 );
@@ -525,7 +549,7 @@ function LibroObrasExactSheet({
                 col1Cell = (
                   <td
                     rowSpan={2}
-                    className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-white px-1 text-center text-[11px] font-bold leading-snug"
+                    className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[11px] font-bold leading-snug"
                   >
                     <div>Movimiento de</div>
                     <div>Maquinaria y Equipo</div>
@@ -596,7 +620,7 @@ function LibroObrasExactSheet({
               } else if (i === 9) {
                 col3Cells = (
                   <>
-                    <td className="border-b border-r border-[#111827] bg-white pl-2 pr-1 text-left text-[10.8px] font-bold">
+                    <td className="border-b border-r border-[#111827] bg-transparent pl-2 pr-1 text-left text-[10.8px] font-bold">
                       Estado del Tiempo:
                     </td>
                     <td className="border-b border-[#111827] px-1.5 text-center text-[11px]">
@@ -607,7 +631,7 @@ function LibroObrasExactSheet({
               } else if (i === 10) {
                 col3Cells = (
                   <>
-                    <td className="border-b border-r border-[#111827] bg-white pl-2 pr-1 text-left text-[10.8px] font-bold">
+                    <td className="border-b border-r border-[#111827] bg-transparent pl-2 pr-1 text-left text-[10.8px] font-bold">
                       Horas Trabajadas:
                     </td>
                     <td className="border-b border-[#111827] px-1.5 text-center text-[11px] tabular-nums">
@@ -618,10 +642,10 @@ function LibroObrasExactSheet({
               } else if (i === 11) {
                 col3Cells = (
                   <>
-                    <td className="border-b border-r border-[#111827] bg-white px-1 text-center text-[10.8px] font-bold">
+                    <td className="border-b border-r border-[#111827] bg-transparent px-1 text-center text-[10.8px] font-bold">
                       Control de Calidad
                     </td>
-                    <td className="border-b border-[#111827] bg-white px-1 text-center text-[10.8px] font-bold">
+                    <td className="border-b border-[#111827] bg-transparent px-1 text-center text-[10.8px] font-bold">
                       Revisado Por:
                     </td>
                   </>
@@ -641,7 +665,7 @@ function LibroObrasExactSheet({
               }
 
               return (
-                <tr key={i} className={rowClass}>
+                <tr key={i} className={rowClass} style={{ height: bodyRowHeightPct }}>
                   {col1Cell}
                   {col2Cell}
                   {col3Cells}
@@ -650,10 +674,10 @@ function LibroObrasExactSheet({
             })}
 
             {/* Row 17: Resumen de Actividades por Partida header + right-hand extra split blank row */}
-            <tr className="h-[3.5%]">
+            <tr style={{ height: resumenHeaderHeightPct }}>
               <td
                 colSpan={2}
-                className="border-b border-r-[1.5px] border-[#111827] bg-white px-2 text-center text-[11px] font-bold"
+                className="border-b border-r-[1.5px] border-[#111827] bg-transparent px-2 text-center text-[11px] font-bold"
               >
                 Resumen de Actividades por Partida
               </td>
@@ -662,7 +686,7 @@ function LibroObrasExactSheet({
             </tr>
 
             {/* Row 18: Resumen body box (renders full text cleanly without ellipsis truncation) */}
-            <tr className="h-[10.8%]">
+            <tr style={{ height: resumenBodyHeightPct }}>
               <td
                 colSpan={2}
                 className={`border-b-[1.6px] border-r-[1.5px] border-[#111827] px-2 py-1 align-top ${
@@ -678,7 +702,7 @@ function LibroObrasExactSheet({
             </tr>
 
             {/* Row 19: Signatures top (Contratista spans both rows on left; Inspector on right) */}
-            <tr className="h-[7.6%]">
+            <tr style={{ height: sigRowHeightPct }}>
               <td
                 colSpan={2}
                 rowSpan={2}
@@ -728,7 +752,7 @@ function LibroObrasExactSheet({
             </tr>
 
             {/* Row 20: Signatures bottom (Residente on right) */}
-            <tr className="h-[7.6%]">
+            <tr style={{ height: sigRowHeightPct }}>
               <td colSpan={2} className="px-2 py-1 align-top">
                 <div className="flex h-full flex-col justify-between">
                   <div className="text-center text-[9.5px] font-bold leading-none">
@@ -913,6 +937,46 @@ export function LibroObrasModuleView() {
   const [isExportingRangeDocx, setIsExportingRangeDocx] = useState(false);
   const [docxRangeStart, setDocxRangeStart] = useState<string>('32');
   const [docxRangeEnd, setDocxRangeEnd] = useState<string>('44');
+  const [cellLayout, setCellLayout] = useState<LibroObrasCellLayoutConfig>(() =>
+    loadLibroObrasCellLayout()
+  );
+  const [layoutPanelOpen, setLayoutPanelOpen] = useState(false);
+  const cellLayoutMetrics = useMemo(
+    () => computeLibroObrasCellLayoutMetrics(cellLayout),
+    [cellLayout]
+  );
+
+  const updateCellLayout = useCallback((patch: Partial<LibroObrasCellLayoutConfig>) => {
+    setCellLayout((prev) => {
+      const next = normalizeLibroObrasCellLayout({ ...prev, ...patch });
+      saveLibroObrasCellLayout(next);
+      return next;
+    });
+  }, []);
+
+  const handleFitCellLayoutToOnePage = useCallback(() => {
+    setCellLayout((prev) => {
+      const m = computeLibroObrasCellLayoutMetrics(prev);
+      if (m.totalTableHeightMm <= LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM) return prev;
+      const factor = LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM / m.totalTableHeightMm;
+      const next = normalizeLibroObrasCellLayout({
+        ...prev,
+        headerHeightMm: prev.headerHeightMm * factor,
+        bodyRowHeightMm: prev.bodyRowHeightMm * factor,
+        resumenHeaderHeightMm: prev.resumenHeaderHeightMm * factor,
+        resumenBodyHeightMm: prev.resumenBodyHeightMm * factor,
+        signatureHeightMm: prev.signatureHeightMm * factor,
+      });
+      saveLibroObrasCellLayout(next);
+      return next;
+    });
+  }, []);
+
+  const handleResetCellLayout = useCallback(() => {
+    const defaults = createDefaultLibroObrasCellLayout();
+    setCellLayout(defaults);
+    saveLibroObrasCellLayout(defaults);
+  }, []);
   const [isExportingDocx, setIsExportingDocx] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
   const [fullScreenOpen, setFullScreenOpen] = useState(false);
@@ -1977,7 +2041,7 @@ export function LibroObrasModuleView() {
   const handleDownloadPdf = async () => {
     setIsExportingPdf(true);
     try {
-      const blob = await buildLibroObrasPdfBlob(record, watermarksConfig);
+      const blob = await buildLibroObrasPdfBlob(record, watermarksConfig, cellLayout);
       const filename = buildLibroObrasPdfFilename(record);
       triggerBlobDownload(blob, filename);
       setFeedback({ type: 'success', text: `PDF descargado: ${filename}` });
@@ -2019,7 +2083,8 @@ export function LibroObrasModuleView() {
         {
           mostrarMarcasDeAgua: record.mostrarMarcasDeAgua,
           opacidadMarcaAgua: record.opacidadMarcaAgua,
-        }
+        },
+        cellLayout
       );
       const filename = `Libro_de_Obras_Paginas_${start}_al_${end}.docx`;
       triggerBlobDownload(blob, filename);
@@ -2040,7 +2105,7 @@ export function LibroObrasModuleView() {
   const handleDownloadDocx = async () => {
     setIsExportingDocx(true);
     try {
-      const blob = await buildLibroObrasDocxBlob(record, watermarksConfig);
+      const blob = await buildLibroObrasDocxBlob(record, watermarksConfig, cellLayout);
       const filename = buildLibroObrasDocxFilename(record);
       triggerBlobDownload(blob, filename);
       setFeedback({ type: 'success', text: `Word descargado: ${filename}` });
@@ -2057,7 +2122,7 @@ export function LibroObrasModuleView() {
   const handleArchivePdf = async () => {
     setIsArchiving(true);
     try {
-      const blob = await buildLibroObrasPdfBlob(record, watermarksConfig);
+      const blob = await buildLibroObrasPdfBlob(record, watermarksConfig, cellLayout);
       const filename = buildLibroObrasPdfFilename(record);
       const folders = loadLocalArchiveFolders();
       const targetFolderId = folders[0]?.id || 'folder_reportes';
@@ -2773,6 +2838,237 @@ export function LibroObrasModuleView() {
                   <span>Word {docxRangeStart || '32'}–{docxRangeEnd || '44'}</span>
                 </button>
               </div>
+            </div>
+
+            {/* Ancho y alto de celdas (sincronizado en vista previa, Word y PDF) */}
+            <div className="mt-3 rounded-md border border-slate-200 bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setLayoutPanelOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-slate-100/80"
+              >
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#0F3D56]" />
+                  <div>
+                    <div className="text-[11px] font-bold text-slate-800">
+                      Ancho y alto de celdas
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      Columnas: {cellLayoutMetrics.layout.col1Pct.toFixed(1)}% · {cellLayoutMetrics.layout.col2Pct.toFixed(1)}% · {cellLayoutMetrics.col3Pct.toFixed(1)}% | Alto total: {cellLayoutMetrics.totalTableHeightMm.toFixed(1)} mm
+                    </div>
+                  </div>
+                </div>
+                <span className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                  {layoutPanelOpen ? 'Ocultar' : 'Ajustar'}
+                </span>
+              </button>
+
+              {layoutPanelOpen && (
+                <div className="border-t border-slate-200 bg-white p-3">
+                  {/* Visual proportional bar of the 3 columns */}
+                  <div className="mb-3">
+                    <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                      <span>Proporción de columnas (100%)</span>
+                      <span>Vista previa · Word · PDF</span>
+                    </div>
+                    <div className="flex h-5 w-full overflow-hidden rounded border border-slate-300 text-[9.5px] font-bold">
+                      <div
+                        className="flex items-center justify-center bg-[#0F3D56] text-white transition-all"
+                        style={{ width: `${cellLayoutMetrics.layout.col1Pct}%` }}
+                      >
+                        {cellLayoutMetrics.layout.col1Pct.toFixed(0)}%
+                      </div>
+                      <div
+                        className="flex items-center justify-center bg-sky-600 text-white transition-all"
+                        style={{ width: `${cellLayoutMetrics.layout.col2Pct}%` }}
+                      >
+                        {cellLayoutMetrics.layout.col2Pct.toFixed(0)}%
+                      </div>
+                      <div
+                        className="flex items-center justify-center bg-slate-200 text-slate-800 transition-all"
+                        style={{ width: `${cellLayoutMetrics.col3Pct}%` }}
+                      >
+                        {cellLayoutMetrics.col3Pct.toFixed(0)}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {/* Column Widths */}
+                    <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-2.5">
+                      <div className="text-[11px] font-bold text-[#0F3D56]">
+                        Ancho de columnas (%)
+                      </div>
+                      {(
+                        [
+                          {
+                            key: 'col1Pct' as const,
+                            label: 'Movimiento de Personal',
+                            min: 16,
+                            max: 45,
+                            step: 0.5,
+                          },
+                          {
+                            key: 'col2Pct' as const,
+                            label: 'Descripción Labor Diaria',
+                            min: 20,
+                            max: 58,
+                            step: 0.5,
+                          },
+                        ] as const
+                      ).map((field) => (
+                        <div key={field.key}>
+                          <div className="mb-0.5 flex items-center justify-between text-[10.5px]">
+                            <span className="font-semibold text-slate-700">{field.label}</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={field.min}
+                                max={field.max}
+                                step={field.step}
+                                value={cellLayoutMetrics.layout[field.key]}
+                                onChange={(e) =>
+                                  updateCellLayout({ [field.key]: Number(e.target.value) })
+                                }
+                                className="w-14 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-[10.5px] font-bold tabular-nums text-slate-900"
+                              />
+                              <span className="text-[10px] text-slate-500">%</span>
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min={field.min}
+                            max={field.max}
+                            step={field.step}
+                            value={cellLayoutMetrics.layout[field.key]}
+                            onChange={(e) =>
+                              updateCellLayout({ [field.key]: Number(e.target.value) })
+                            }
+                            className="w-full accent-[#0F3D56]"
+                          />
+                        </div>
+                      ))}
+                      <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 text-[10.5px]">
+                        <span className="font-semibold text-slate-700">
+                          Observaciones (automático)
+                        </span>
+                        <span className="font-mono font-bold tabular-nums text-slate-900">
+                          {cellLayoutMetrics.col3Pct.toFixed(1)}%
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Row Heights */}
+                    <div className="space-y-2 rounded border border-slate-200 bg-slate-50/70 p-2.5">
+                      <div className="text-[11px] font-bold text-[#0F3D56]">
+                        Alto de filas y celdas (mm)
+                      </div>
+                      {(
+                        [
+                          {
+                            key: 'headerHeightMm' as const,
+                            label: 'Encabezado principal',
+                            min: 6,
+                            max: 20,
+                            step: 0.2,
+                          },
+                          {
+                            key: 'bodyRowHeightMm' as const,
+                            label: 'Filas del cuerpo (×16)',
+                            min: 4.5,
+                            max: 10.5,
+                            step: 0.1,
+                          },
+                          {
+                            key: 'resumenHeaderHeightMm' as const,
+                            label: 'Título Resumen Partida',
+                            min: 4,
+                            max: 12,
+                            step: 0.2,
+                          },
+                          {
+                            key: 'resumenBodyHeightMm' as const,
+                            label: 'Cuerpo Resumen Partida',
+                            min: 10,
+                            max: 40,
+                            step: 0.5,
+                          },
+                          {
+                            key: 'signatureHeightMm' as const,
+                            label: 'Bloque de Firmas',
+                            min: 16,
+                            max: 42,
+                            step: 0.5,
+                          },
+                        ] as const
+                      ).map((field) => (
+                        <div key={field.key}>
+                          <div className="mb-0.5 flex items-center justify-between text-[10.5px]">
+                            <span className="font-semibold text-slate-700">{field.label}</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={field.min}
+                                max={field.max}
+                                step={field.step}
+                                value={cellLayoutMetrics.layout[field.key]}
+                                onChange={(e) =>
+                                  updateCellLayout({ [field.key]: Number(e.target.value) })
+                                }
+                                className="w-14 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right font-mono text-[10.5px] font-bold tabular-nums text-slate-900"
+                              />
+                              <span className="text-[10px] text-slate-500">mm</span>
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min={field.min}
+                            max={field.max}
+                            step={field.step}
+                            value={cellLayoutMetrics.layout[field.key]}
+                            onChange={(e) =>
+                              updateCellLayout({ [field.key]: Number(e.target.value) })
+                            }
+                            className="w-full accent-[#0F3D56]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                    <div
+                      className={`text-[10.5px] font-semibold ${
+                        cellLayoutMetrics.fitsOnePage ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      Alto total: {cellLayoutMetrics.totalTableHeightMm.toFixed(1)} mm ·{' '}
+                      {cellLayoutMetrics.fitsOnePage
+                        ? 'Cabe en 1 página carta horizontal'
+                        : 'Se ajustará automáticamente para caber en 1 página al exportar'}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {!cellLayoutMetrics.fitsOnePage && (
+                        <button
+                          type="button"
+                          onClick={handleFitCellLayoutToOnePage}
+                          className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10.5px] font-semibold text-amber-900 hover:bg-amber-100"
+                        >
+                          <span>Ajustar a 1 página</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleResetCellLayout}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Restablecer</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5">
@@ -3848,6 +4144,7 @@ export function LibroObrasModuleView() {
               record={record}
               watermarkUrl={watermarkUrl}
               watermarksConfig={watermarksConfig}
+              cellLayout={cellLayout}
               compactScale
               onFolioChange={handleFolioChange}
             />
@@ -3925,6 +4222,7 @@ export function LibroObrasModuleView() {
               record={record}
               watermarkUrl={watermarkUrl}
               watermarksConfig={watermarksConfig}
+              cellLayout={cellLayout}
               onFolioChange={handleFolioChange}
             />
           </div>

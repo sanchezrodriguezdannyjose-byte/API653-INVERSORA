@@ -69,9 +69,34 @@ export interface ServerSyncSnapshotResponse {
   versions: Record<string, { version: number; updatedAtIso: string }>;
 }
 
+export interface ServerSharedBatchResponse {
+  ok: boolean;
+  versions: Record<string, { version: number; updatedAtIso: string }>;
+  libroObras?: ServerLibroObrasResponse;
+  stores: Record<string, { exists: boolean; data: unknown | null; version: number; updatedAtIso: string }>;
+}
+
+let serverSyncRateLimitedUntilMs = 0;
+
+function markServerRateLimited(res: Response): void {
+  if (res.status !== 429) return;
+  const retryAfterRaw = res.headers.get('retry-after');
+  const retrySec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+  const waitMs = Number.isFinite(retrySec) && retrySec > 0
+    ? Math.min(180_000, Math.max(30_000, retrySec * 1000))
+    : 60_000;
+  serverSyncRateLimitedUntilMs = Math.max(serverSyncRateLimitedUntilMs, Date.now() + waitMs);
+}
+
+export function isServerSyncRateLimited(): boolean {
+  return Date.now() < serverSyncRateLimitedUntilMs;
+}
+
 export async function fetchServerSyncSnapshot(): Promise<ServerSyncSnapshotResponse | null> {
+  if (isServerSyncRateLimited()) return null;
   try {
     const res = await fetch('/api/shared-sync/snapshot', { cache: 'no-store' });
+    markServerRateLimited(res);
     if (!res.ok) return null;
     return (await res.json()) as ServerSyncSnapshotResponse;
   } catch {
@@ -79,9 +104,29 @@ export async function fetchServerSyncSnapshot(): Promise<ServerSyncSnapshotRespo
   }
 }
 
+export async function fetchServerSharedBatch(
+  keys?: SgmStoreKey[]
+): Promise<ServerSharedBatchResponse | null> {
+  if (isServerSyncRateLimited()) return null;
+  try {
+    const qs =
+      Array.isArray(keys) && keys.length > 0
+        ? `?keys=${encodeURIComponent(keys.join(','))}`
+        : '';
+    const res = await fetch(`/api/shared-sync/batch${qs}`, { cache: 'no-store' });
+    markServerRateLimited(res);
+    if (!res.ok) return null;
+    return (await res.json()) as ServerSharedBatchResponse;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchServerLibroObrasPages(): Promise<ServerLibroObrasResponse | null> {
+  if (isServerSyncRateLimited()) return null;
   try {
     const res = await fetch('/api/shared-sync/libro-obras', { cache: 'no-store' });
+    markServerRateLimited(res);
     if (!res.ok) return null;
     return (await res.json()) as ServerLibroObrasResponse;
   } catch {
@@ -92,12 +137,14 @@ export async function fetchServerLibroObrasPages(): Promise<ServerLibroObrasResp
 export async function pushServerLibroObrasPages(
   pages: LibroObrasRecord[]
 ): Promise<ServerLibroObrasResponse | null> {
+  if (isServerSyncRateLimited()) return null;
   try {
     const res = await fetch('/api/shared-sync/libro-obras', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pages, clientId: SHARED_SYNC_CLIENT_ID }),
     });
+    markServerRateLimited(res);
     if (!res.ok) return null;
     return (await res.json()) as ServerLibroObrasResponse;
   } catch {
@@ -106,11 +153,13 @@ export async function pushServerLibroObrasPages(
 }
 
 export async function deleteServerLibroObrasPage(pageId: string): Promise<boolean> {
+  if (isServerSyncRateLimited()) return false;
   try {
     const res = await fetch(
       `/api/shared-sync/libro-obras/${encodeURIComponent(pageId)}?clientId=${encodeURIComponent(SHARED_SYNC_CLIENT_ID)}`,
       { method: 'DELETE' }
     );
+    markServerRateLimited(res);
     return res.ok;
   } catch {
     return false;
@@ -120,11 +169,12 @@ export async function deleteServerLibroObrasPage(pageId: string): Promise<boolea
 export async function fetchServerSharedStore<T>(
   storeKey: SgmStoreKey
 ): Promise<ServerSharedStoreResponse<T> | null> {
-  if (!SERVER_SHARED_GENERIC_KEYS.has(storeKey)) return null;
+  if (!SERVER_SHARED_GENERIC_KEYS.has(storeKey) || isServerSyncRateLimited()) return null;
   try {
     const res = await fetch(`/api/shared-sync/store/${encodeURIComponent(storeKey)}`, {
       cache: 'no-store',
     });
+    markServerRateLimited(res);
     if (!res.ok) return null;
     return (await res.json()) as ServerSharedStoreResponse<T>;
   } catch {
@@ -136,13 +186,14 @@ export async function pushServerSharedStore(
   storeKey: SgmStoreKey,
   data: unknown
 ): Promise<{ version: number; updatedAtIso: string } | null> {
-  if (!SERVER_SHARED_GENERIC_KEYS.has(storeKey)) return null;
+  if (!SERVER_SHARED_GENERIC_KEYS.has(storeKey) || isServerSyncRateLimited()) return null;
   try {
     const res = await fetch(`/api/shared-sync/store/${encodeURIComponent(storeKey)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ data, clientId: SHARED_SYNC_CLIENT_ID }),
     });
+    markServerRateLimited(res);
     if (!res.ok) return null;
     const json = (await res.json()) as { version?: number; updatedAtIso?: string };
     return {
@@ -198,40 +249,88 @@ export function subscribeServerSyncEvents(params: {
   let closed = false;
   let es: EventSource | null = null;
   let pollTimer: number | null = null;
+  let sseRetryTimer: number | null = null;
+  let sseOpenSince = 0;
+  let consecutiveSseErrors = 0;
+  let sseConnected = false;
+  let lastSnapshotCheckMs = 0;
+  let snapshotInFlight = false;
+  let firstOpenSkipped = false;
   const knownVersions = new Map<string, number>();
   let baselineCaptured = false;
 
-  const checkSnapshotDiff = async () => {
-    if (closed) return;
-    const snap = await fetchServerSyncSnapshot();
-    if (!snap?.ok || !snap.versions) return;
-    params.onConnectionChange?.(true);
-    const changed: SgmStoreKey[] = [];
-    const nextVersions: Record<string, number> = {};
-    Object.entries(snap.versions).forEach(([key, meta]) => {
-      if (!meta || typeof meta.version !== 'number') return;
-      nextVersions[key] = meta.version;
-      const prev = knownVersions.get(key);
-      if (prev === undefined || meta.version > prev) {
-        knownVersions.set(key, meta.version);
-        if (meta.version > 0 && (prev !== undefined || baselineCaptured)) {
-          changed.push(key as SgmStoreKey);
+  const isVisible = () =>
+    typeof document === 'undefined' || document.visibilityState === 'visible';
+
+  const checkSnapshotDiff = async (force = false) => {
+    if (closed || snapshotInFlight || isServerSyncRateLimited()) return;
+    if (!force && !isVisible()) return;
+    const now = Date.now();
+    if (!force && now - lastSnapshotCheckMs < 15_000) return;
+    lastSnapshotCheckMs = now;
+    snapshotInFlight = true;
+    try {
+      const snap = await fetchServerSyncSnapshot();
+      if (!snap?.ok || !snap.versions) return;
+      params.onConnectionChange?.(true);
+      const changed: SgmStoreKey[] = [];
+      const nextVersions: Record<string, number> = {};
+      Object.entries(snap.versions).forEach(([key, meta]) => {
+        if (!meta || typeof meta.version !== 'number') return;
+        nextVersions[key] = meta.version;
+        const prev = knownVersions.get(key);
+        if (prev === undefined || meta.version > prev) {
+          knownVersions.set(key, meta.version);
+          if (meta.version > 0 && (prev !== undefined || baselineCaptured)) {
+            changed.push(key as SgmStoreKey);
+          }
         }
+      });
+      baselineCaptured = true;
+      if (changed.length > 0) {
+        params.onKeysUpdated(changed, nextVersions);
       }
-    });
-    baselineCaptured = true;
-    if (changed.length > 0) {
-      params.onKeysUpdated(changed, nextVersions);
+    } finally {
+      snapshotInFlight = false;
     }
   };
 
+  const closeEventSource = () => {
+    sseConnected = false;
+    if (es) {
+      es.close();
+      es = null;
+    }
+  };
+
+  const scheduleSseReconnect = () => {
+    if (closed || sseRetryTimer !== null) return;
+    // Cool down 5 minutes after consecutive failures so proxies don't get hammered
+    sseRetryTimer = window.setTimeout(() => {
+      sseRetryTimer = null;
+      if (!closed && isVisible() && !isServerSyncRateLimited()) {
+        consecutiveSseErrors = 0;
+        connect();
+      }
+    }, 5 * 60_000);
+  };
+
   const connect = () => {
-    if (closed || typeof EventSource === 'undefined') return;
+    if (closed || typeof EventSource === 'undefined' || isServerSyncRateLimited()) return;
+    closeEventSource();
     try {
       es = new EventSource('/api/shared-sync/events');
       es.onopen = () => {
+        sseConnected = true;
+        sseOpenSince = Date.now();
+        consecutiveSseErrors = 0;
         params.onConnectionChange?.(true);
-        void checkSnapshotDiff();
+        // Skip checking on the very first open since bootstrap() just pulled initial state
+        if (firstOpenSkipped) {
+          void checkSnapshotDiff(false);
+        } else {
+          firstOpenSkipped = true;
+        }
       };
       es.onmessage = (ev) => {
         try {
@@ -269,27 +368,56 @@ export function subscribeServerSyncEvents(params: {
         }
       };
       es.onerror = () => {
+        const stayedOpenMs = sseOpenSince ? Date.now() - sseOpenSince : 0;
+        sseConnected = false;
         params.onConnectionChange?.(false);
+        if (stayedOpenMs > 15_000) {
+          consecutiveSseErrors = 1;
+        } else {
+          consecutiveSseErrors += 1;
+        }
+        // Prevent tight EventSource auto-reconnect storms behind rate-limited proxies
+        if (consecutiveSseErrors >= 2) {
+          closeEventSource();
+          scheduleSseReconnect();
+        }
       };
     } catch {
       params.onConnectionChange?.(false);
+      closeEventSource();
+      scheduleSseReconnect();
     }
   };
 
-  connect();
+  // Defer SSE slightly after initial boot so initial JS/CSS modules finish cleanly
+  const initialConnectTimer = window.setTimeout(() => {
+    if (!closed && isVisible()) {
+      connect();
+    }
+  }, 2500);
 
-  // Gentle fallback check for mobile networks / proxies that drop SSE
+  // Calm visibility-aware fallback polling (45s when SSE down, 90s when SSE healthy)
+  let lastPollRunMs = Date.now();
   pollTimer = window.setInterval(() => {
-    void checkSnapshotDiff();
-  }, 10000);
+    if (!isVisible() || isServerSyncRateLimited()) return;
+    const minInterval = sseConnected ? 90_000 : 45_000;
+    if (Date.now() - lastPollRunMs >= minInterval) {
+      lastPollRunMs = Date.now();
+      void checkSnapshotDiff(false);
+    }
+  }, 15_000);
 
   const handleWake = () => {
-    if (document.visibilityState === 'visible') {
-      void checkSnapshotDiff();
+    if (isVisible()) {
+      void checkSnapshotDiff(false);
     }
   };
   const handleOnline = () => {
-    void checkSnapshotDiff();
+    void checkSnapshotDiff(false);
+    if (!es && sseRetryTimer === null && !isServerSyncRateLimited()) {
+      consecutiveSseErrors = 0;
+      connect();
+    }
   };
   window.addEventListener('focus', handleWake);
   window.addEventListener('online', handleOnline);
@@ -297,7 +425,9 @@ export function subscribeServerSyncEvents(params: {
 
   return () => {
     closed = true;
-    es?.close();
+    window.clearTimeout(initialConnectTimer);
+    if (sseRetryTimer !== null) window.clearTimeout(sseRetryTimer);
+    closeEventSource();
     if (pollTimer !== null) window.clearInterval(pollTimer);
     window.removeEventListener('focus', handleWake);
     window.removeEventListener('online', handleOnline);
