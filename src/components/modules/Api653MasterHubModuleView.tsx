@@ -30,6 +30,7 @@ import {
   Search,
   Sigma,
   X,
+  Zap,
 } from 'lucide-react';
 import { ActivityArchetype, TankId } from '../../data/activitiesData';
 import {
@@ -124,6 +125,7 @@ interface Api653MasterHubModuleViewProps {
   onSelectArchetype: (arch: ActivityArchetype, tank?: TankId) => void;
   onOpenApi653Calculator?: (initialStep?: 1 | 2 | 3 | 4 | 5) => void;
   onOpenDocumentLibrary?: () => void;
+  onOpenTechSuite?: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: HubTab; label: string; count?: string; icon: typeof Compass }> = [
@@ -150,6 +152,7 @@ export function Api653MasterHubModuleView({
   onSelectArchetype,
   onOpenApi653Calculator,
   onOpenDocumentLibrary,
+  onOpenTechSuite,
 }: Api653MasterHubModuleViewProps) {
   const livePartidasCatalog = useLivePartidasCatalog();
   const navItems = useMemo(
@@ -711,6 +714,17 @@ export function Api653MasterHubModuleView({
               <span>Guardados</span>
               <span className="font-mono text-[11px] tabular-nums">{bookmarks.length}</span>
             </button>
+
+            {onOpenTechSuite && (
+              <button
+                type="button"
+                onClick={onOpenTechSuite}
+                className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-teal-300 bg-teal-50 px-3.5 text-xs font-semibold text-teal-900 transition-colors active:scale-[0.98] hover:border-teal-500 hover:bg-teal-100"
+              >
+                <Zap className="h-4 w-4 text-teal-700" />
+                <span>API 651 / Pararrayos / C.2</span>
+              </button>
+            )}
 
             {onOpenDocumentLibrary && (
               <button

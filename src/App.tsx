@@ -43,6 +43,7 @@ import {
   Wrench,
   ClipboardCheck,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   ACTIVITY_ARCHETYPES,
@@ -479,6 +480,11 @@ const Api653MasterHubModuleView = lazy(() =>
     default: m.Api653MasterHubModuleView,
   }))
 );
+const Api651And653TechSuiteView = lazy(() =>
+  import('./components/modules/Api651And653TechSuiteView').then((m) => ({
+    default: m.Api651And653TechSuiteView,
+  }))
+);
 const CalibracionTanquesModuleView = lazy(() =>
   import('./components/modules/CalibracionTanquesModuleView').then((m) => ({
     default: m.CalibracionTanquesModuleView,
@@ -570,6 +576,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'red_contraincendios_t2301',
   'inicio_api653',
   'enciclopedia_api653',
+  'suite_api651_653',
   'calibracion_tanques',
   'valuaciones_t2301',
   'auditoria_tpm',
@@ -2966,6 +2973,17 @@ function AppWorkspace() {
         'Módulo interactivo con buscador global (Ctrl+K): Secciones 1–13, Anexos B–G, 6 calculadoras US/SI, fórmulas, procedimientos, tablas, árbol de fractura frágil, checklists C.1/C.2 y glosario técnico',
     },
     {
+      id: 'suite_api651_653',
+      group: 'ingenieria',
+      title: 'Centro Tecnológico API 651 / 653',
+      subtitle: 'Catódica · Pararrayos · Anexo C.2 · 653',
+      meta: '3 PDFs · SVG en Vivo · Excel/PDF',
+      icon: <Zap className="h-7 w-7" />,
+      windowIcon: <Zap className="h-5 w-5" />,
+      windowSubtitle:
+        'Suite tecnológica interactiva con API 651 (Protección Catódica y criterios CSE), Pararrayos / Puntas Franklin (4 métodos y ESE), Checklist API 653 Anexo C.2 fuera de servicio y Resumen API 653 (4ª Ed., Tablas 4.1–11.1 y árbol Fig. 5.1)',
+    },
+    {
       id: 'calibracion_tanques',
       group: 'ingenieria',
       title: 'Calibración de Tanques',
@@ -4379,6 +4397,22 @@ function AppWorkspace() {
               })
             }
             onOpenDocumentLibrary={() => setActiveModule('centro_documental')}
+            onOpenTechSuite={() => setActiveModule('suite_api651_653')}
+          />
+        )}
+
+        {activeModule === 'suite_api651_653' && (
+          <Api651And653TechSuiteView
+            onOpenApi653MasterHub={() => setActiveModule('enciclopedia_api653')}
+            onOpenApi653Calculator={(initialStep) =>
+              openApi653Calculator({
+                tankId: INSTITUTIONAL_META.tanques[0],
+                initialStep: initialStep ?? 1,
+                sourceLabel: 'Centro Tecnológico API 651 / 653',
+              })
+            }
+            onOpenDocumentLibrary={() => setActiveModule('centro_documental')}
+            onOpenValuaciones={() => setActiveModule('valuaciones_t2301')}
           />
         )}
 

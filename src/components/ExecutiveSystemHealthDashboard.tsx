@@ -59,6 +59,7 @@ export type ExecutiveModuleId =
   | 'cierre_t2307'
   | 'inicio_api653'
   | 'enciclopedia_api653'
+  | 'suite_api651_653'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 
