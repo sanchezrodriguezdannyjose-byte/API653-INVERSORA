@@ -130,26 +130,20 @@ export function TechTankIntroSplash({
       <div aria-hidden="true" className="pointer-events-none absolute bottom-5 left-5 h-7 w-7 border-b-2 border-l-2 border-teal-400/50" />
       <div aria-hidden="true" className="pointer-events-none absolute bottom-5 right-5 h-7 w-7 border-b-2 border-r-2 border-teal-400/50" />
 
-      {/* Skip control (subtle & unobtrusive) */}
-      <button
-        type="button"
-        onClick={finishIntro}
-        className="absolute right-6 top-6 z-10 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-[11px] font-semibold tracking-wide text-slate-300 backdrop-blur-md transition hover:border-sky-400/50 hover:bg-white/10 hover:text-white"
-      >
-        Omitir
-      </button>
-
       {/* Main Centered Showcase */}
       <div className="relative z-10 flex w-full max-w-lg flex-col items-center text-center">
         {/* Brand line */}
-        <div className="mb-3 flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 backdrop-blur-md">
-          <OfficialLogo className="h-7 w-auto sm:h-8" frameClassName="px-1 py-0.5 bg-white/95" />
-          <div className="text-left">
-            <div className="text-[11px] font-bold tracking-wider text-white sm:text-xs">
+        <div className="mb-3 flex flex-col items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-5 py-2.5 text-center backdrop-blur-md">
+          <OfficialLogo className="h-7 w-auto sm:h-8" frameClassName="px-1.5 py-0.5 bg-white/95" />
+          <div className="flex flex-col items-center text-center">
+            <div className="text-xs font-bold tracking-wider text-white sm:text-sm">
               {INSTITUTIONAL_META.empresa}
             </div>
-            <div className="font-mono text-[10px] tracking-[0.14em] text-sky-300/90">
-              SGM API 653 · API 651 · {INSTITUTIONAL_META.rif}
+            <div className="mt-0.5 font-mono text-[10px] font-semibold tracking-[0.16em] text-sky-300/95">
+              {INSTITUTIONAL_META.rif}
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] tracking-[0.14em] text-slate-300/80">
+              SGM API 653 · API 651
             </div>
           </div>
         </div>
