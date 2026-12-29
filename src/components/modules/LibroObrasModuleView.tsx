@@ -297,31 +297,66 @@ function LibroObrasExactSheet({
     }
   };
 
-  const persLines = wrapTextLinesByWidth(record.movimientoPersonal, 34);
-  const inspLines = wrapTextLinesByWidth(record.personalInspeccion, 34);
-  const maqLines = wrapTextLinesByWidth(record.maquinariaEquipo, 34);
-  const laborLines = wrapTextLinesByWidth(record.descripcionLabor, 48);
-  const laborOverflow = laborLines.length > LIBRO_OBRAS_TOTAL_BODY_ROWS;
-  const obsLines = wrapTextLinesByWidth(record.observaciones, 44);
-  const ccLines = wrapTextLinesByWidth(record.controlCalidad, 21);
-  const revLines = wrapTextLinesByWidth(record.revisadoPor, 21);
-  const resumenRawCount = (record.resumenPartida || '').split(/\r?\n/).filter((l) => l.trim()).length;
-  const summaryLines = wrapTextLinesByWidth(record.resumenPartida, resumenRawCount > 4 ? 94 : 86);
-
-  const topDateStr = formatLibroDateBox(record.fechaObra);
-
   const layoutMetrics = computeLibroObrasCellLayoutMetrics(cellLayout);
   const col1Pct = `${layoutMetrics.layout.col1Pct.toFixed(1)}%`;
   const col2Pct = `${layoutMetrics.layout.col2Pct.toFixed(1)}%`;
   const col3HalfPct = `${(layoutMetrics.col3Pct / 2).toFixed(2)}%`;
 
-  const totalH = layoutMetrics.totalTableHeightMm || LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM;
-  const headerHeightPct = `${((layoutMetrics.layout.headerHeightMm / totalH) * 100).toFixed(2)}%`;
-  const bodyRowHeightPct = `${((layoutMetrics.layout.bodyRowHeightMm / totalH) * 100).toFixed(2)}%`;
-  const resumenHeaderHeightPct = `${((layoutMetrics.layout.resumenHeaderHeightMm / totalH) * 100).toFixed(2)}%`;
-  const resumenBodyHeightPct = `${((layoutMetrics.layout.resumenBodyHeightMm / totalH) * 100).toFixed(2)}%`;
-  const sigRowHeightPct = `${(((layoutMetrics.layout.signatureHeightMm / 2) / totalH) * 100).toFixed(2)}%`;
-  const tableHeightScalePct = Math.round((totalH / LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM) * 100);
+  // Exact US Letter Landscape page geometry (matches PDF/Word 1:1)
+  const PAGE_W_MM = 279.4;
+  const PAGE_H_MM = 215.9;
+  const TABLE_LEFT_MM = 16.5;
+  const TABLE_RIGHT_MM = 10.5;
+  const TABLE_TOP_MM = 16.8;
+
+  const rawTotalH = layoutMetrics.totalTableHeightMm || LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM;
+  const vScale = rawTotalH > 195 ? 195 / rawTotalH : 1;
+  const headerH = layoutMetrics.layout.headerHeightMm * vScale;
+  const bodyRowH = layoutMetrics.layout.bodyRowHeightMm * vScale;
+  const resumenHeaderH = layoutMetrics.layout.resumenHeaderHeightMm * vScale;
+  const resumenBodyH = layoutMetrics.layout.resumenBodyHeightMm * vScale;
+  const sigTotalH = layoutMetrics.layout.signatureHeightMm * vScale;
+  const effectiveTableH =
+    headerH +
+    LIBRO_OBRAS_TOTAL_BODY_ROWS * bodyRowH +
+    resumenHeaderH +
+    resumenBodyH +
+    sigTotalH;
+
+  const headerHeightPct = `${((headerH / effectiveTableH) * 100).toFixed(3)}%`;
+  const bodyRowHeightPct = `${((bodyRowH / effectiveTableH) * 100).toFixed(3)}%`;
+  const resumenHeaderHeightPct = `${((resumenHeaderH / effectiveTableH) * 100).toFixed(3)}%`;
+  const resumenBodyHalfHeightPct = `${(((resumenBodyH / 2) / effectiveTableH) * 100).toFixed(3)}%`;
+  const sigRowHeightPct = `${(((sigTotalH / 2) / effectiveTableH) * 100).toFixed(3)}%`;
+
+  const wmTopPct = `${(((headerH * 0.35) / effectiveTableH) * 100).toFixed(2)}%`;
+  const wmHeightPct = `${((Math.max(10, effectiveTableH - sigTotalH + 2) / effectiveTableH) * 100).toFixed(2)}%`;
+
+  // Re-wrap text dynamically when the user changes column widths
+  const col1Wrap = Math.max(18, Math.round(34 * (layoutMetrics.col1Ratio / 0.285)));
+  const col2Wrap = Math.max(24, Math.round(48 * (layoutMetrics.col2Ratio / 0.375)));
+  const col3Wrap = Math.max(20, Math.round(44 * (layoutMetrics.col3Ratio / 0.34)));
+  const col3HalfWrap = Math.max(10, Math.round(21 * (layoutMetrics.col3Ratio / 0.34)));
+  const resumenSpanRatio = (layoutMetrics.col1Ratio + layoutMetrics.col2Ratio) / 0.66;
+
+  const persLines = wrapTextLinesByWidth(record.movimientoPersonal, col1Wrap);
+  const inspLines = wrapTextLinesByWidth(record.personalInspeccion, col1Wrap);
+  const maqLines = wrapTextLinesByWidth(record.maquinariaEquipo, col1Wrap);
+  const laborLines = wrapTextLinesByWidth(record.descripcionLabor, col2Wrap);
+  const laborOverflow = laborLines.length > LIBRO_OBRAS_TOTAL_BODY_ROWS;
+  const obsLines = wrapTextLinesByWidth(record.observaciones, col3Wrap);
+  const ccLines = wrapTextLinesByWidth(record.controlCalidad, col3HalfWrap);
+  const revLines = wrapTextLinesByWidth(record.revisadoPor, col3HalfWrap);
+  const resumenRawCount = (record.resumenPartida || '').split(/\r?\n/).filter((l) => l.trim()).length;
+  const summaryLines = wrapTextLinesByWidth(
+    record.resumenPartida,
+    Math.max(30, Math.round((resumenRawCount > 4 ? 94 : 86) * resumenSpanRatio))
+  );
+  const summarySplitIdx = summaryLines.length > 1 ? Math.ceil(summaryLines.length / 2) : summaryLines.length;
+  const summaryTopLines = summaryLines.slice(0, summarySplitIdx);
+  const summaryBottomLines = summaryLines.slice(summarySplitIdx);
+
+  const topDateStr = formatLibroDateBox(record.fechaObra);
 
   const contratistaMeta = [
     record.contratistaNombre.trim(),
@@ -348,12 +383,10 @@ function LibroObrasExactSheet({
     <article
       style={{
         fontFamily: '"Times New Roman", Times, Georgia, serif',
-        aspectRatio: '11 / 8.5',
+        aspectRatio: `${PAGE_W_MM} / ${PAGE_H_MM}`,
       }}
-      className={`relative mx-auto flex w-full flex-col justify-between bg-white text-[#111827] shadow-md print:m-0 print:max-w-none print:shadow-none ${
-        compactScale
-          ? 'min-w-[780px] max-w-[1040px] pl-10 pr-5 pt-4 pb-3'
-          : 'min-w-[820px] max-w-[1120px] pl-12 pr-6 pt-5 pb-3.5'
+      className={`relative mx-auto w-full overflow-hidden bg-white text-[#111827] shadow-md print:m-0 print:max-w-none print:shadow-none ${
+        compactScale ? 'min-w-[780px] max-w-[1040px]' : 'min-w-[820px] max-w-[1120px]'
       }`}
     >
       {/* Left Vertical Rotated Page Number — Clickable to edit & anchor correlative numbering */}
@@ -406,7 +439,15 @@ function LibroObrasExactSheet({
       )}
 
       {/* TOP HEADER: XVI. CONTROL DIARIO DE OBRA   +   Fecha: [       ] */}
-      <div className="mb-1.5 flex items-end justify-between gap-4">
+      <div
+        className="absolute flex items-end justify-between gap-4"
+        style={{
+          left: `${(TABLE_LEFT_MM / PAGE_W_MM) * 100}%`,
+          right: `${(TABLE_RIGHT_MM / PAGE_W_MM) * 100}%`,
+          top: '2.2%',
+          height: '4.9%',
+        }}
+      >
         <h2 className="text-[17px] font-bold leading-none tracking-[0.02em] text-[#111827]">
           XVI. CONTROL DIARIO DE OBRA
         </h2>
@@ -428,20 +469,25 @@ function LibroObrasExactSheet({
         </div>
       </div>
 
-      {/* MAIN TABLE CONTAINER (holds layered watermark cleanly underneath text & rules) */}
+      {/* MAIN TABLE CONTAINER (exact physical mm geometry matching PDF/Word 1:1) */}
       <div
-        className="relative flex-1 border-[2px] border-[#111827] bg-white"
-        style={
-          tableHeightScalePct !== 100
-            ? { minHeight: `${Math.max(55, Math.min(130, tableHeightScalePct))}%` }
-            : undefined
-        }
+        className="absolute border-[2px] border-[#111827] bg-white"
+        style={{
+          left: `${(TABLE_LEFT_MM / PAGE_W_MM) * 100}%`,
+          right: `${(TABLE_RIGHT_MM / PAGE_W_MM) * 100}%`,
+          top: `${(TABLE_TOP_MM / PAGE_H_MM) * 100}%`,
+          height: `${(effectiveTableH / PAGE_H_MM) * 100}%`,
+        }}
       >
         {/* Background Watermark Layer (transparent logos strictly BEHIND table & text) */}
         {record.mostrarMarcasDeAgua && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-[2%] z-0 h-[81%] w-full overflow-hidden select-none"
+            className="pointer-events-none absolute inset-x-0 z-0 w-full overflow-hidden select-none"
+            style={{
+              top: wmTopPct,
+              height: wmHeightPct,
+            }}
           >
             {(!watermarksConfig.civ.dataUrl ||
               !watermarksConfig.fjja.dataUrl ||
@@ -685,20 +731,32 @@ function LibroObrasExactSheet({
               <td className="border-b border-b-[#6B7280]">&nbsp;</td>
             </tr>
 
-            {/* Row 18: Resumen body box (renders full text cleanly without ellipsis truncation) */}
-            <tr style={{ height: resumenBodyHeightPct }}>
+            {/* Rows 18a & 18b: Resumen body box divided horizontally into two equal rows */}
+            <tr style={{ height: resumenBodyHalfHeightPct }}>
               <td
                 colSpan={2}
-                className={`border-b-[1.6px] border-r-[1.5px] border-[#111827] px-2 py-1 align-top ${
-                  resumenRawCount > 4 ? 'text-[9.6px] leading-[1.18]' : 'text-[10.5px] leading-[1.28]'
+                className={`border-b border-r-[1.5px] border-b-[#6B7280] border-r-[#111827] px-2 py-0.5 align-middle ${
+                  resumenRawCount > 4 ? 'text-[9.2px] leading-[1.15]' : 'text-[10.2px] leading-[1.2]'
                 }`}
               >
                 <div className="whitespace-pre-wrap break-words">
-                  {summaryLines.join('\n') || '\u00A0'}
+                  {summaryTopLines.join('\n') || '\u00A0'}
                 </div>
               </td>
-              <td className="border-b-[1.6px] border-r border-[#111827]">&nbsp;</td>
-              <td className="border-b-[1.6px] border-[#111827]">&nbsp;</td>
+              <td rowSpan={2} className="border-b-[1.6px] border-r border-[#111827]">&nbsp;</td>
+              <td rowSpan={2} className="border-b-[1.6px] border-[#111827]">&nbsp;</td>
+            </tr>
+            <tr style={{ height: resumenBodyHalfHeightPct }}>
+              <td
+                colSpan={2}
+                className={`border-b-[1.6px] border-r-[1.5px] border-[#111827] px-2 py-0.5 align-middle ${
+                  resumenRawCount > 4 ? 'text-[9.2px] leading-[1.15]' : 'text-[10.2px] leading-[1.2]'
+                }`}
+              >
+                <div className="whitespace-pre-wrap break-words">
+                  {summaryBottomLines.join('\n') || '\u00A0'}
+                </div>
+              </td>
             </tr>
 
             {/* Row 19: Signatures top (Contratista spans both rows on left; Inspector on right) */}
@@ -779,6 +837,69 @@ function LibroObrasExactSheet({
         </table>
       </div>
     </article>
+  );
+}
+
+/**
+ * Responsive scaled wrapper that displays the exact physical LibroObrasExactSheet
+ * cleanly inside narrow panels (e.g. mobile phones) with zero horizontal scroll.
+ */
+function ScaledLibroObrasPreview({
+  record,
+  watermarkUrl,
+  watermarksConfig,
+  cellLayout,
+}: {
+  record: LibroObrasRecord;
+  watermarkUrl: string;
+  watermarksConfig: LibroObrasWatermarksConfig;
+  cellLayout: LibroObrasCellLayoutConfig;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState(320);
+  const BASE_W = 860;
+  const BASE_H = Math.round((BASE_W * 215.9) / 279.4);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const next = el.clientWidth;
+      if (next > 40) setContainerWidth(next);
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const scale = Math.min(1, containerWidth / BASE_W);
+  const scaledH = Math.round(BASE_H * scale);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative w-full overflow-hidden rounded border border-slate-300 bg-slate-200/70"
+      style={{ height: `${scaledH}px` }}
+    >
+      <div
+        className="pointer-events-none origin-top-left"
+        style={{
+          width: `${BASE_W}px`,
+          height: `${BASE_H}px`,
+          transform: `scale(${scale})`,
+        }}
+      >
+        <LibroObrasExactSheet
+          record={record}
+          watermarkUrl={watermarkUrl}
+          watermarksConfig={watermarksConfig}
+          cellLayout={cellLayout}
+          compactScale
+        />
+      </div>
+    </div>
   );
 }
 
@@ -2865,6 +2986,22 @@ export function LibroObrasModuleView() {
 
               {layoutPanelOpen && (
                 <div className="border-t border-slate-200 bg-white p-3">
+                  {/* Live real-time scaled sheet preview right next to the controls (works great on phones too) */}
+                  <div className="mb-3">
+                    <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-[#0F3D56]">
+                      <span>Vista previa real en vivo</span>
+                      <span className="font-mono normal-case text-slate-500">
+                        Carta Horizontal · 279.4 × 215.9 mm
+                      </span>
+                    </div>
+                    <ScaledLibroObrasPreview
+                      record={record}
+                      watermarkUrl={watermarkUrl}
+                      watermarksConfig={watermarksConfig}
+                      cellLayout={cellLayout}
+                    />
+                  </div>
+
                   {/* Visual proportional bar of the 3 columns */}
                   <div className="mb-3">
                     <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-slate-500">

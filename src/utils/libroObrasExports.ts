@@ -245,6 +245,11 @@ async function renderLibroObrasPageIntoDoc(
   doc.line(col1X, bodyEndY, col3X, bodyEndY);
   doc.setLineWidth(0.35);
   doc.line(col1X, bodyEndY + resumenHeaderH, col3X, bodyEndY + resumenHeaderH);
+  // Horizontal divider splitting the Resumen de Actividades por Partida body cell into two equal halves
+  doc.setDrawColor(...PDF_RULE_GRAY_RGB);
+  doc.setLineWidth(0.24);
+  doc.line(col1X, bodyEndY + resumenHeaderH + resumenBodyH / 2, col3X, bodyEndY + resumenHeaderH + resumenBodyH / 2);
+  doc.setDrawColor(...PDF_BORDER_DARK_RGB);
 
   // Above signature boxes (full width across all 3 columns)
   doc.setLineWidth(0.55);
@@ -429,20 +434,36 @@ async function renderLibroObrasPageIntoDoc(
   drawRuledLines(record.controlCalidad, col3X, 12, col3HalfW, 4, 8.4);
   drawRuledLines(record.revisadoPor, col3MidX, 12, col3HalfW, 4, 8.4);
 
-  // Resumen de Actividades por Partida body (fits up to 6 wrapped lines cleanly)
+  // Resumen de Actividades por Partida body (split across top and bottom halves)
   if (record.resumenPartida.trim()) {
     const rawCount = record.resumenPartida.split(/\r?\n/).filter((l) => l.trim()).length;
-    const summaryFontSize = rawCount > 4 ? 7.8 : 8.4;
-    const summaryStepMm = rawCount > 4 ? 3.1 : 3.55;
+    const summaryFontSize = rawCount > 4 ? 7.6 : 8.2;
     doc.setFontSize(summaryFontSize);
     const summaryLines = wrapTextForPdf(
       doc,
       record.resumenPartida,
       col1W + col2W - 5,
-      6
+      4
     );
-    summaryLines.forEach((line, idx) => {
-      doc.text(line, col1X + 2.5, bodyEndY + resumenHeaderH + 3.8 + idx * summaryStepMm);
+    const splitIdx = summaryLines.length > 1 ? Math.ceil(summaryLines.length / 2) : summaryLines.length;
+    const topHalfLines = summaryLines.slice(0, splitIdx);
+    const botHalfLines = summaryLines.slice(splitIdx);
+    const halfH = resumenBodyH / 2;
+    const topStartY = bodyEndY + resumenHeaderH;
+    const botStartY = topStartY + halfH;
+    const lineStepMm = Math.min(3.3, Math.max(2.4, (halfH - 1.2) / Math.max(1, topHalfLines.length)));
+    topHalfLines.forEach((line, idx) => {
+      const yPos = topHalfLines.length === 1
+        ? topStartY + halfH * 0.65
+        : topStartY + 2.6 + idx * lineStepMm;
+      doc.text(line, col1X + 2.5, yPos);
+    });
+    const botStepMm = Math.min(3.3, Math.max(2.4, (halfH - 1.2) / Math.max(1, botHalfLines.length)));
+    botHalfLines.forEach((line, idx) => {
+      const yPos = botHalfLines.length === 1
+        ? botStartY + halfH * 0.65
+        : botStartY + 2.6 + idx * botStepMm;
+      doc.text(line, col1X + 2.5, yPos);
     });
   }
 
@@ -1187,39 +1208,72 @@ async function buildLibroObrasDocxSection(
     })
   );
 
-  // Row 18: Resumen body box + Col 3 final blank split row
+  // Rows 18a & 18b: Resumen body box divided horizontally into two equal rows + Col 3 blank split cells
   const resumenRawCount = (record.resumenPartida || '').split(/\r?\n/).filter((l) => l.trim()).length;
+  const resumenWrappedLines = (record.resumenPartida || '').trim()
+    ? wrapTextLinesByWidth(record.resumenPartida, resumenRawCount > 4 ? 94 : 86).slice(0, 6)
+    : [];
+  const resumenSplitIdx =
+    resumenWrappedLines.length > 1
+      ? Math.ceil(resumenWrappedLines.length / 2)
+      : resumenWrappedLines.length;
+  const resumenTopLines = resumenWrappedLines.slice(0, resumenSplitIdx);
+  const resumenBottomLines = resumenWrappedLines.slice(resumenSplitIdx);
+  const resumenHalfHeightTwips = Math.round(resumenBodyHeightTwips / 2);
   rows.push(
     new TableRow({
-      height: { value: resumenBodyHeightTwips, rule: 'exact' },
+      height: { value: resumenHalfHeightTwips, rule: 'exact' },
       children: [
         new TableCell({
           columnSpan: 2,
           width: { size: w1 + w2, type: WidthType.DXA },
-          verticalAlign: VerticalAlign.TOP,
-          margins: { left: 100, right: 80, top: 45, bottom: 30 },
-          borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(6), bottom: darkBorder(10) },
-          children: (record.resumenPartida || '').trim()
-            ? wrapTextLinesByWidth(record.resumenPartida, resumenRawCount > 4 ? 94 : 86)
-                .slice(0, 6)
-                .map((line) =>
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 100, right: 80, top: 20, bottom: 15 },
+          borders: { left: darkBorder(12), right: darkBorder(8), top: darkBorder(6), bottom: thinRule },
+          children:
+            resumenTopLines.length > 0
+              ? resumenTopLines.map((line) =>
                   makeLineParagraph(line, {
-                    size: resumenRawCount > 4 ? 15 : 16,
-                    spaceBefore: 4,
-                    spaceAfter: 4,
+                    size: resumenRawCount > 4 ? 14 : 15,
+                    spaceBefore: 2,
+                    spaceAfter: 2,
                   })
                 )
-            : [makeLineParagraph('', { size: 16 })],
+              : [makeLineParagraph('', { size: 15 })],
         }),
         new TableCell({
+          rowSpan: 2,
           width: { size: w3a, type: WidthType.DXA },
           borders: { left: darkBorder(8), right: darkBorder(6), top: thinRule, bottom: darkBorder(10) },
           children: [makeLineParagraph('', { size: 16 })],
         }),
         new TableCell({
+          rowSpan: 2,
           width: { size: w3b, type: WidthType.DXA },
           borders: { left: darkBorder(6), right: darkBorder(12), top: thinRule, bottom: darkBorder(10) },
           children: [makeLineParagraph('', { size: 16 })],
+        }),
+      ],
+    }),
+    new TableRow({
+      height: { value: resumenBodyHeightTwips - resumenHalfHeightTwips, rule: 'exact' },
+      children: [
+        new TableCell({
+          columnSpan: 2,
+          width: { size: w1 + w2, type: WidthType.DXA },
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { left: 100, right: 80, top: 20, bottom: 15 },
+          borders: { left: darkBorder(12), right: darkBorder(8), top: thinRule, bottom: darkBorder(10) },
+          children:
+            resumenBottomLines.length > 0
+              ? resumenBottomLines.map((line) =>
+                  makeLineParagraph(line, {
+                    size: resumenRawCount > 4 ? 14 : 15,
+                    spaceBefore: 2,
+                    spaceAfter: 2,
+                  })
+                )
+              : [makeLineParagraph('', { size: 15 })],
         }),
       ],
     })
