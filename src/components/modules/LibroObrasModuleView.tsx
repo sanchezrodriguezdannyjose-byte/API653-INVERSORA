@@ -1,5 +1,6 @@
 import {
   ChangeEvent,
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -299,16 +300,25 @@ function LibroObrasExactSheet({
   };
 
   const layoutMetrics = computeLibroObrasCellLayoutMetrics(cellLayout);
-  const col1Pct = `${layoutMetrics.layout.col1Pct.toFixed(1)}%`;
-  const col2Pct = `${layoutMetrics.layout.col2Pct.toFixed(1)}%`;
-  const col3HalfPct = `${(layoutMetrics.col3Pct / 2).toFixed(2)}%`;
+  const col1PctNum = layoutMetrics.layout.col1Pct;
+  const col2PctNum = layoutMetrics.layout.col2Pct;
+  const col3HalfPctNum = layoutMetrics.col3Pct / 2;
 
-  // Exact US Letter Landscape page geometry (matches PDF/Word 1:1)
+  // Exact US Letter Landscape page geometry (matches PDF renderLibroObrasPageIntoDoc 1:1)
   const PAGE_W_MM = 279.4;
   const PAGE_H_MM = 215.9;
   const TABLE_LEFT_MM = 16.5;
   const TABLE_RIGHT_MM = 10.5;
+  const TABLE_W_MM = PAGE_W_MM - TABLE_LEFT_MM - TABLE_RIGHT_MM; // 252.4mm
+  const TITLE_Y_MM = 12.2;
   const TABLE_TOP_MM = 16.8;
+
+  const FECHA_BOX_W_MM = 46;
+  const FECHA_BOX_H_MM = 7.4;
+  const FECHA_SHADOW_DX_MM = 1.4;
+  const FECHA_SHADOW_DY_MM = 1.35;
+  const FECHA_BOX_X_MM = TABLE_LEFT_MM + TABLE_W_MM - FECHA_BOX_W_MM - 1.4;
+  const FECHA_BOX_Y_MM = TITLE_Y_MM - 5.6;
 
   const rawTotalH = layoutMetrics.totalTableHeightMm || LIBRO_OBRAS_DEFAULT_TOTAL_HEIGHT_MM;
   const vScale = rawTotalH > 195 ? 195 / rawTotalH : 1;
@@ -324,14 +334,40 @@ function LibroObrasExactSheet({
     resumenBodyH +
     sigTotalH;
 
-  const headerHeightPct = `${((headerH / effectiveTableH) * 100).toFixed(3)}%`;
-  const bodyRowHeightPct = `${((bodyRowH / effectiveTableH) * 100).toFixed(3)}%`;
-  const resumenHeaderHeightPct = `${((resumenHeaderH / effectiveTableH) * 100).toFixed(3)}%`;
-  const resumenBodyHalfHeightPct = `${(((resumenBodyH / 2) / effectiveTableH) * 100).toFixed(3)}%`;
-  const sigRowHeightPct = `${(((sigTotalH / 2) / effectiveTableH) * 100).toFixed(3)}%`;
+  // Locked CSS Grid tracks in exact percentage of effectiveTableH (cannot stretch or distort)
+  const headerRowPct = `${((headerH / effectiveTableH) * 100).toFixed(4)}%`;
+  const bodyRowPct = `${((bodyRowH / effectiveTableH) * 100).toFixed(4)}%`;
+  const resumenHeaderRowPct = `${((resumenHeaderH / effectiveTableH) * 100).toFixed(4)}%`;
+  const resumenHalfRowPct = `${(((resumenBodyH / 2) / effectiveTableH) * 100).toFixed(4)}%`;
+  const sigHalfRowPct = `${(((sigTotalH / 2) / effectiveTableH) * 100).toFixed(4)}%`;
 
-  const wmTopPct = `${(((headerH * 0.35) / effectiveTableH) * 100).toFixed(2)}%`;
-  const wmHeightPct = `${((Math.max(10, effectiveTableH - sigTotalH + 2) / effectiveTableH) * 100).toFixed(2)}%`;
+  const gridTemplateColumns = `${col1PctNum.toFixed(4)}% ${col2PctNum.toFixed(4)}% ${col3HalfPctNum.toFixed(4)}% ${col3HalfPctNum.toFixed(4)}%`;
+  const gridTemplateRows = [
+    headerRowPct,
+    ...Array.from({ length: LIBRO_OBRAS_TOTAL_BODY_ROWS }, () => bodyRowPct),
+    resumenHeaderRowPct,
+    resumenHalfRowPct,
+    resumenHalfRowPct,
+    sigHalfRowPct,
+    sigHalfRowPct,
+  ].join(' ');
+
+  // Exact PDF watermark rectangle: (tableX + 1, tableY + headerH * 0.35, tableW - 2, tableH - sigTotalH + 2)
+  const wmLeftPct = `${((1 / TABLE_W_MM) * 100).toFixed(4)}%`;
+  const wmRightPct = `${((1 / TABLE_W_MM) * 100).toFixed(4)}%`;
+  const wmTopPct = `${(((headerH * 0.35) / effectiveTableH) * 100).toFixed(4)}%`;
+  const wmHeightPct = `${((Math.max(10, effectiveTableH - sigTotalH + 2) / effectiveTableH) * 100).toFixed(4)}%`;
+  const safeWmOpacity = Math.max(
+    0.08,
+    Math.min(0.6, Number.isFinite(record.opacidadMarcaAgua) ? record.opacidadMarcaAgua : 0.25)
+  );
+  const needsFallbackVectorSvg =
+    !watermarksConfig.civ.dataUrl ||
+    !watermarksConfig.fjja.dataUrl ||
+    watermarksConfig.showCenterStrip;
+
+  const folioTopPct = `${(((TABLE_TOP_MM + effectiveTableH * 0.56) / PAGE_H_MM) * 100).toFixed(3)}%`;
+  const folioLeftPct = `${((8.8 / PAGE_W_MM) * 100).toFixed(3)}%`;
 
   // Re-wrap text dynamically when the user changes column widths
   const col1Wrap = Math.max(18, Math.round(34 * (layoutMetrics.col1Ratio / 0.285)));
@@ -380,6 +416,17 @@ function LibroObrasExactSheet({
     .filter(Boolean)
     .join(' | ');
 
+  const col2FontClass =
+    laborLines.length > 48
+      ? 'text-[5.8px] leading-[1.1]'
+      : laborLines.length > 34
+        ? 'text-[6.8px] leading-[1.15]'
+        : laborLines.length > 26
+          ? 'text-[7.7px] leading-[1.18]'
+          : laborLines.length > 20
+            ? 'text-[8.6px] leading-[1.22]'
+            : 'text-[9.4px] leading-[1.24]';
+
   return (
     <article
       style={{
@@ -392,7 +439,10 @@ function LibroObrasExactSheet({
     >
       {/* Left Vertical Rotated Page Number — Clickable to edit & anchor correlative numbering */}
       {editingFolio && onFolioChange ? (
-        <div className="no-print absolute left-1 top-[53%] z-30 -translate-y-1/2 rounded-md border border-[#0F3D56] bg-white p-1.5 shadow-lg">
+        <div
+          className="no-print absolute z-30 -translate-y-1/2 rounded-md border border-[#0F3D56] bg-white p-1.5 shadow-lg"
+          style={{ left: '0.8%', top: folioTopPct }}
+        >
           <div className="mb-1 text-[9px] font-sans font-bold uppercase tracking-wide text-[#0F3D56]">
             Página N°
           </div>
@@ -422,8 +472,8 @@ function LibroObrasExactSheet({
             setEditingFolio(true);
           }}
           title="Clic para editar el número de página correlativa"
-          className="group absolute left-1 top-[53%] z-20 -translate-y-1/2 cursor-pointer rounded px-1 py-2 text-[15px] font-bold tracking-wider text-[#111827] transition-colors hover:bg-sky-100/90 hover:text-[#0F3D56] print:pointer-events-none print:hover:bg-transparent"
-          style={{ writingMode: 'vertical-rl' }}
+          className="group absolute z-20 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded px-1 py-2 text-[15px] font-bold tracking-wider text-[#111827] transition-colors hover:bg-sky-100/90 hover:text-[#0F3D56] print:pointer-events-none print:hover:bg-transparent"
+          style={{ writingMode: 'vertical-rl', left: folioLeftPct, top: folioTopPct }}
         >
           {(record.folioNumero || '').trim() || '—'}
         </button>
@@ -431,411 +481,501 @@ function LibroObrasExactSheet({
         (record.folioNumero || '').trim() && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-2 top-[53%] -translate-y-1/2 select-none text-[15px] font-bold tracking-wider text-[#111827]"
-            style={{ writingMode: 'vertical-rl' }}
+            className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 select-none text-[15px] font-bold tracking-wider text-[#111827]"
+            style={{ writingMode: 'vertical-rl', left: folioLeftPct, top: folioTopPct }}
           >
             {record.folioNumero}
           </div>
         )
       )}
 
-      {/* TOP HEADER: XVI. CONTROL DIARIO DE OBRA   +   Fecha: [       ] */}
-      <div
-        className="absolute flex items-end justify-between gap-4"
+      {/* TOP HEADER: XVI. CONTROL DIARIO DE OBRA (exact PDF coordinates) */}
+      <h2
+        className="absolute -translate-y-full text-[16.5px] font-bold leading-none tracking-[0.02em] text-[#111827]"
         style={{
-          left: `${(TABLE_LEFT_MM / PAGE_W_MM) * 100}%`,
-          right: `${(TABLE_RIGHT_MM / PAGE_W_MM) * 100}%`,
-          top: '2.2%',
-          height: '4.9%',
+          left: `${((TABLE_LEFT_MM / PAGE_W_MM) * 100).toFixed(3)}%`,
+          top: `${((TITLE_Y_MM / PAGE_H_MM) * 100).toFixed(3)}%`,
         }}
       >
-        <h2 className="text-[17px] font-bold leading-none tracking-[0.02em] text-[#111827]">
-          XVI. CONTROL DIARIO DE OBRA
-        </h2>
-        <div className="flex items-center gap-2">
-          <span className="text-[13px] font-bold leading-none">Fecha:</span>
-          <div className="flex h-[26px] w-[158px] items-center justify-center border-[1.75px] border-[#1f2937] bg-white px-2 text-[13px] tabular-nums tracking-wide shadow-[4px_4px_0_#1f2937]">
-            {topDateStr ? (
-              topDateStr
-            ) : (
-              <div className="flex w-full items-center justify-around text-slate-400">
-                <span className="w-6" />
-                <span>/</span>
-                <span className="w-6" />
-                <span>/</span>
-                <span className="w-8" />
-              </div>
-            )}
+        XVI. CONTROL DIARIO DE OBRA
+      </h2>
+
+      {/* Top Fecha label + solid offset shadow + crisp white box (exact PDF mm geometry) */}
+      <span
+        className="absolute -translate-x-full -translate-y-full text-[12.5px] font-bold leading-none text-[#111827]"
+        style={{
+          left: `${(((FECHA_BOX_X_MM - 3) / PAGE_W_MM) * 100).toFixed(3)}%`,
+          top: `${(((TITLE_Y_MM - 0.3) / PAGE_H_MM) * 100).toFixed(3)}%`,
+        }}
+      >
+        Fecha:
+      </span>
+      <div
+        aria-hidden="true"
+        className="absolute bg-[#1e293b]"
+        style={{
+          left: `${(((FECHA_BOX_X_MM + FECHA_SHADOW_DX_MM) / PAGE_W_MM) * 100).toFixed(3)}%`,
+          top: `${(((FECHA_BOX_Y_MM + FECHA_SHADOW_DY_MM) / PAGE_H_MM) * 100).toFixed(3)}%`,
+          width: `${((FECHA_BOX_W_MM / PAGE_W_MM) * 100).toFixed(3)}%`,
+          height: `${((FECHA_BOX_H_MM / PAGE_H_MM) * 100).toFixed(3)}%`,
+        }}
+      />
+      <div
+        className="absolute flex items-center justify-center border-[1.75px] border-[#1f2937] bg-white text-[12.5px] leading-none tabular-nums tracking-wide text-[#111827]"
+        style={{
+          left: `${((FECHA_BOX_X_MM / PAGE_W_MM) * 100).toFixed(3)}%`,
+          top: `${((FECHA_BOX_Y_MM / PAGE_H_MM) * 100).toFixed(3)}%`,
+          width: `${((FECHA_BOX_W_MM / PAGE_W_MM) * 100).toFixed(3)}%`,
+          height: `${((FECHA_BOX_H_MM / PAGE_H_MM) * 100).toFixed(3)}%`,
+        }}
+      >
+        {topDateStr ? (
+          <span>{topDateStr}</span>
+        ) : (
+          <div className="relative h-full w-full text-[#6b7280]">
+            <span className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: '31%' }}>
+              /
+            </span>
+            <span className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: '61%' }}>
+              /
+            </span>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* MAIN TABLE CONTAINER (exact physical mm geometry matching PDF/Word 1:1) */}
+      {/* MAIN TABLE CONTAINER (exact physical mm geometry matching PDF 1:1) */}
       <div
-        className="absolute border-[2px] border-[#111827] bg-white"
+        className="absolute bg-white"
         style={{
-          left: `${(TABLE_LEFT_MM / PAGE_W_MM) * 100}%`,
-          right: `${(TABLE_RIGHT_MM / PAGE_W_MM) * 100}%`,
-          top: `${(TABLE_TOP_MM / PAGE_H_MM) * 100}%`,
-          height: `${(effectiveTableH / PAGE_H_MM) * 100}%`,
+          left: `${((TABLE_LEFT_MM / PAGE_W_MM) * 100).toFixed(3)}%`,
+          right: `${((TABLE_RIGHT_MM / PAGE_W_MM) * 100).toFixed(3)}%`,
+          top: `${((TABLE_TOP_MM / PAGE_H_MM) * 100).toFixed(3)}%`,
+          height: `${((effectiveTableH / PAGE_H_MM) * 100).toFixed(3)}%`,
         }}
       >
-        {/* Background Watermark Layer (transparent logos strictly BEHIND table & text) */}
+        {/* Background Watermark Layer — unified 1000x680 SVG matching rasterizeLibroObrasWatermarkToPng + doc.addImage 1:1 */}
         {record.mostrarMarcasDeAgua && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 z-0 w-full overflow-hidden select-none"
+            className="pointer-events-none absolute z-0 overflow-hidden select-none"
             style={{
+              left: wmLeftPct,
+              right: wmRightPct,
               top: wmTopPct,
               height: wmHeightPct,
             }}
           >
-            {(!watermarksConfig.civ.dataUrl ||
-              !watermarksConfig.fjja.dataUrl ||
-              watermarksConfig.showCenterStrip) && (
-              <img
-                src={watermarkUrl}
-                alt=""
-                className="absolute inset-0 h-full w-full object-fill mix-blend-multiply"
-              />
-            )}
-
-            {watermarksConfig.civ.dataUrl && (
-              <img
-                src={watermarksConfig.civ.dataUrl}
-                alt=""
-                className="absolute object-contain mix-blend-multiply"
-                style={{
-                  left: `${((262 + (watermarksConfig.civ.offsetX || 0)) / 1000) * 100}%`,
-                  top: `${((340 + (watermarksConfig.civ.offsetY || 0)) / 680) * 100}%`,
-                  width: `${((450 * (watermarksConfig.civ.scale || 1)) / 1000) * 100}%`,
-                  opacity: record.opacidadMarcaAgua,
-                  transform: `translate(-50%, -50%) scale(${watermarksConfig.civ.scaleX ?? 1}, ${watermarksConfig.civ.scaleY ?? 1}) rotate(${watermarksConfig.civ.rotationDeg || 0}deg)`,
-                }}
-              />
-            )}
-
-            {watermarksConfig.fjja.dataUrl && (
-              <img
-                src={watermarksConfig.fjja.dataUrl}
-                alt=""
-                className="absolute object-contain mix-blend-multiply"
-                style={{
-                  left: `${((804 + (watermarksConfig.fjja.offsetX || 0)) / 1000) * 100}%`,
-                  top: `${((340 + (watermarksConfig.fjja.offsetY || 0)) / 680) * 100}%`,
-                  width: `${((450 * (watermarksConfig.fjja.scale || 1)) / 1000) * 100}%`,
-                  opacity: record.opacidadMarcaAgua,
-                  transform: `translate(-50%, -50%) scale(${watermarksConfig.fjja.scaleX ?? 1}, ${watermarksConfig.fjja.scaleY ?? 1}) rotate(${watermarksConfig.fjja.rotationDeg || 0}deg)`,
-                }}
-              />
-            )}
+            <svg
+              viewBox="0 0 1000 680"
+              preserveAspectRatio="none"
+              className="block h-full w-full mix-blend-multiply"
+            >
+              {needsFallbackVectorSvg && (
+                <image
+                  href={watermarkUrl}
+                  x={0}
+                  y={0}
+                  width={1000}
+                  height={680}
+                  preserveAspectRatio="none"
+                />
+              )}
+              {watermarksConfig.civ.dataUrl && (() => {
+                const slot = watermarksConfig.civ;
+                const boxSize = 450 * (slot.scale || 1);
+                const cx = 262 + (slot.offsetX || 0);
+                const cy = 340 + (slot.offsetY || 0);
+                const sx = typeof slot.scaleX === 'number' && Number.isFinite(slot.scaleX) ? slot.scaleX : 1;
+                const sy = typeof slot.scaleY === 'number' && Number.isFinite(slot.scaleY) ? slot.scaleY : 1;
+                const rot = slot.rotationDeg || 0;
+                return (
+                  <g
+                    opacity={safeWmOpacity}
+                    transform={`translate(${cx}, ${cy}) scale(${sx}, ${sy}) rotate(${rot})`}
+                  >
+                    <image
+                      href={slot.dataUrl ?? undefined}
+                      x={-boxSize / 2}
+                      y={-boxSize / 2}
+                      width={boxSize}
+                      height={boxSize}
+                      preserveAspectRatio="xMidYMid meet"
+                    />
+                  </g>
+                );
+              })()}
+              {watermarksConfig.fjja.dataUrl && (() => {
+                const slot = watermarksConfig.fjja;
+                const boxSize = 450 * (slot.scale || 1);
+                const cx = 804 + (slot.offsetX || 0);
+                const cy = 340 + (slot.offsetY || 0);
+                const sx = typeof slot.scaleX === 'number' && Number.isFinite(slot.scaleX) ? slot.scaleX : 1;
+                const sy = typeof slot.scaleY === 'number' && Number.isFinite(slot.scaleY) ? slot.scaleY : 1;
+                const rot = slot.rotationDeg || 0;
+                return (
+                  <g
+                    opacity={safeWmOpacity}
+                    transform={`translate(${cx}, ${cy}) scale(${sx}, ${sy}) rotate(${rot})`}
+                  >
+                    <image
+                      href={slot.dataUrl ?? undefined}
+                      x={-boxSize / 2}
+                      y={-boxSize / 2}
+                      width={boxSize}
+                      height={boxSize}
+                      preserveAspectRatio="xMidYMid meet"
+                    />
+                  </g>
+                );
+              })()}
+            </svg>
           </div>
         )}
 
-        <table className="relative z-10 h-full w-full table-fixed border-collapse bg-transparent">
-          <colgroup>
-            <col style={{ width: col1Pct }} />
-            <col style={{ width: col2Pct }} />
-            <col style={{ width: col3HalfPct }} />
-            <col style={{ width: col3HalfPct }} />
-          </colgroup>
-          <thead>
-            <tr className="bg-transparent" style={{ height: headerHeightPct }}>
-              <th className="border-b-[1.5px] border-r-[1.5px] border-[#111827] px-1 text-center text-[12px] font-bold leading-tight">
-                Movimiento de Personal
-              </th>
-              <th className="border-b-[1.5px] border-r-[1.5px] border-[#111827] px-1 text-center text-[12px] font-bold leading-tight">
-                Descripción de la Labor Diaria
-              </th>
-              <th
-                colSpan={2}
-                className="border-b-[1.5px] border-[#111827] px-1 text-center text-[12px] font-bold leading-tight"
-              >
-                Observaciones
-              </th>
-            </tr>
-          </thead>
+        {/* Locked 4-col × 22-row CSS Grid (exact widths/heights, never expands past user mm values, transparent over watermarks) */}
+        <div
+          className="relative z-10 grid h-full w-full bg-transparent text-[11px] leading-tight"
+          style={{
+            gridTemplateColumns,
+            gridTemplateRows,
+          }}
+        >
+          {/* Row 1: Column Headers */}
+          <div
+            style={{ gridRow: 1, gridColumn: '1 / 2' }}
+            className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b-[1.5px] border-r-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[12px] font-bold leading-tight"
+          >
+            Movimiento de Personal
+          </div>
+          <div
+            style={{ gridRow: 1, gridColumn: '2 / 3' }}
+            className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b-[1.5px] border-r-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[12px] font-bold leading-tight"
+          >
+            Descripción de la Labor Diaria
+          </div>
+          <div
+            style={{ gridRow: 1, gridColumn: '3 / 5' }}
+            className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[12px] font-bold leading-tight"
+          >
+            Observaciones
+          </div>
 
-          <tbody className="text-[11px] leading-tight">
-            {Array.from({ length: LIBRO_OBRAS_TOTAL_BODY_ROWS }).map((_, i) => {
-              const rowClass = '';
+          {/* Rows 2–17 (i = 0..15): Body Rows */}
+          {Array.from({ length: LIBRO_OBRAS_TOTAL_BODY_ROWS }).map((_, i) => {
+            const gRow = i + 2;
 
-              // COL 1 cell
-              let col1Cell = null;
-              if (i < 4) {
-                col1Cell = (
-                  <td
-                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.4px] ${
-                      i === 3 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
-                    }`}
-                  >
-                    <div className="whitespace-pre-wrap break-words leading-tight">
-                      {persLines[i] || '\u00A0'}
-                    </div>
-                  </td>
-                );
-              } else if (i === 4) {
-                col1Cell = (
-                  <td className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[11px] font-bold">
-                    Personal de Inspección
-                  </td>
-                );
-              } else if (i >= 5 && i <= 8) {
-                col1Cell = (
-                  <td
-                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.4px] ${
-                      i === 8 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
-                    }`}
-                  >
-                    <div className="whitespace-pre-wrap break-words leading-tight">
-                      {inspLines[i - 5] || '\u00A0'}
-                    </div>
-                  </td>
-                );
-              } else if (i === 9) {
-                col1Cell = (
-                  <td
-                    rowSpan={2}
-                    className="border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[11px] font-bold leading-snug"
-                  >
-                    <div>Movimiento de</div>
-                    <div>Maquinaria y Equipo</div>
-                  </td>
-                );
-              } else if (i >= 11) {
-                col1Cell = (
-                  <td
-                    className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.3px] ${
-                      i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
-                    }`}
-                  >
-                    <div className="whitespace-pre-wrap break-words leading-tight">
-                      {maqLines[i - 11] || '\u00A0'}
-                    </div>
-                  </td>
-                );
-              }
-
-              // COL 2 cell (uses rowSpan=16 auto-fitted block when unabbreviated text exceeds 16 lines)
-              const col2FontClass =
-                laborLines.length > 48
-                  ? 'text-[5.8px] leading-[1.1]'
-                  : laborLines.length > 34
-                    ? 'text-[6.8px] leading-[1.15]'
-                    : laborLines.length > 26
-                      ? 'text-[7.7px] leading-[1.18]'
-                      : laborLines.length > 20
-                        ? 'text-[8.6px] leading-[1.22]'
-                        : 'text-[9.4px] leading-[1.24]';
-
-              const col2Cell = !laborOverflow ? (
-                <td
-                  className={`border-r-[1.5px] border-[#111827] px-1.5 align-middle text-[10.6px] ${
+            // COL 1
+            let col1Cell = null;
+            if (i < 4) {
+              col1Cell = (
+                <div
+                  key={`c1-${i}`}
+                  style={{ gridRow: gRow, gridColumn: '1 / 2' }}
+                  className={`flex min-h-0 min-w-0 items-center overflow-hidden border-r-[1.5px] border-[#111827] bg-transparent px-1.5 text-[10.4px] ${
+                    i === 3 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
+                  }`}
+                >
+                  <div className="w-full truncate whitespace-pre leading-tight">
+                    {persLines[i] || '\u00A0'}
+                  </div>
+                </div>
+              );
+            } else if (i === 4) {
+              col1Cell = (
+                <div
+                  key={`c1-${i}`}
+                  style={{ gridRow: gRow, gridColumn: '1 / 2' }}
+                  className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[11px] font-bold leading-none"
+                >
+                  <span className="truncate">Personal de Inspección</span>
+                </div>
+              );
+            } else if (i >= 5 && i <= 8) {
+              col1Cell = (
+                <div
+                  key={`c1-${i}`}
+                  style={{ gridRow: gRow, gridColumn: '1 / 2' }}
+                  className={`flex min-h-0 min-w-0 items-center overflow-hidden border-r-[1.5px] border-[#111827] bg-transparent px-1.5 text-[10.4px] ${
+                    i === 8 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
+                  }`}
+                >
+                  <div className="w-full truncate whitespace-pre leading-tight">
+                    {inspLines[i - 5] || '\u00A0'}
+                  </div>
+                </div>
+              );
+            } else if (i === 9) {
+              col1Cell = (
+                <div
+                  key={`c1-${i}`}
+                  style={{ gridRow: `${gRow} / ${gRow + 2}`, gridColumn: '1 / 2' }}
+                  className="flex min-h-0 min-w-0 flex-col items-center justify-center overflow-hidden border-b-[1.2px] border-r-[1.5px] border-[#111827] bg-transparent px-1 text-center text-[11px] font-bold leading-snug"
+                >
+                  <div>Movimiento de</div>
+                  <div>Maquinaria y Equipo</div>
+                </div>
+              );
+            } else if (i >= 11) {
+              col1Cell = (
+                <div
+                  key={`c1-${i}`}
+                  style={{ gridRow: gRow, gridColumn: '1 / 2' }}
+                  className={`flex min-h-0 min-w-0 items-center overflow-hidden border-r-[1.5px] border-[#111827] bg-transparent px-1.5 text-[10.3px] ${
                     i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                   }`}
                 >
-                  <div className="whitespace-pre-wrap break-words leading-tight">
-                    {laborLines[i] || '\u00A0'}
+                  <div className="w-full truncate whitespace-pre leading-tight">
+                    {maqLines[i - 11] || '\u00A0'}
                   </div>
-                </td>
-              ) : i === 0 ? (
-                <td
-                  rowSpan={LIBRO_OBRAS_TOTAL_BODY_ROWS}
-                  className="border-b-[1.6px] border-r-[1.5px] border-[#111827] px-1.5 py-1 align-top"
-                >
-                  <div className={`whitespace-pre-wrap break-words ${col2FontClass}`}>
-                    {record.descripcionLabor}
-                  </div>
-                </td>
-              ) : null;
+                </div>
+              );
+            }
 
-              // COL 3 cell(s)
-              let col3Cells = null;
-              if (i <= 8) {
-                col3Cells = (
-                  <td
-                    colSpan={2}
-                    className={`px-1.5 align-middle text-[10.6px] ${
-                      i === 8 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
+            // COL 2
+            const col2Cell = !laborOverflow ? (
+              <div
+                key={`c2-${i}`}
+                style={{ gridRow: gRow, gridColumn: '2 / 3' }}
+                className={`flex min-h-0 min-w-0 items-center overflow-hidden border-r-[1.5px] border-[#111827] bg-transparent px-1.5 text-[10.6px] ${
+                  i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
+                }`}
+              >
+                <div className="w-full truncate whitespace-pre leading-tight">
+                  {laborLines[i] || '\u00A0'}
+                </div>
+              </div>
+            ) : i === 0 ? (
+              <div
+                key="c2-overflow"
+                style={{ gridRow: '2 / 18', gridColumn: '2 / 3' }}
+                className="min-h-0 min-w-0 overflow-hidden border-b-[1.6px] border-r-[1.5px] border-[#111827] bg-transparent px-1.5 py-1"
+              >
+                <div className={`whitespace-pre-wrap break-words ${col2FontClass}`}>
+                  {record.descripcionLabor}
+                </div>
+              </div>
+            ) : null;
+
+            // COL 3
+            let col3Cells = null;
+            if (i <= 8) {
+              col3Cells = (
+                <div
+                  key={`c3-${i}`}
+                  style={{ gridRow: gRow, gridColumn: '3 / 5' }}
+                  className={`flex min-h-0 min-w-0 items-center overflow-hidden bg-transparent px-1.5 text-[10.6px] ${
+                    i === 8 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
+                  }`}
+                >
+                  <div className="w-full truncate whitespace-pre leading-tight">
+                    {obsLines[i] || '\u00A0'}
+                  </div>
+                </div>
+              );
+            } else if (i === 9) {
+              col3Cells = (
+                <Fragment key={`c3g-${i}`}>
+                  <div
+                    style={{ gridRow: gRow, gridColumn: '3 / 4' }}
+                    className="flex min-h-0 min-w-0 items-center overflow-hidden border-b border-r border-[#111827] bg-transparent pl-2 pr-1 text-left text-[10.5px] font-bold leading-none"
+                  >
+                    <span className="truncate">Estado del Tiempo:</span>
+                  </div>
+                  <div
+                    style={{ gridRow: gRow, gridColumn: '4 / 5' }}
+                    className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b border-[#111827] bg-transparent px-1.5 text-center text-[10.8px] leading-none"
+                  >
+                    <span className="truncate">{record.estadoTiempo.trim() || '\u00A0'}</span>
+                  </div>
+                </Fragment>
+              );
+            } else if (i === 10) {
+              col3Cells = (
+                <Fragment key={`c3g-${i}`}>
+                  <div
+                    style={{ gridRow: gRow, gridColumn: '3 / 4' }}
+                    className="flex min-h-0 min-w-0 items-center overflow-hidden border-b border-r border-[#111827] bg-transparent pl-2 pr-1 text-left text-[10.5px] font-bold leading-none"
+                  >
+                    <span className="truncate">Horas Trabajadas:</span>
+                  </div>
+                  <div
+                    style={{ gridRow: gRow, gridColumn: '4 / 5' }}
+                    className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b border-[#111827] bg-transparent px-1.5 text-center text-[10.8px] tabular-nums leading-none"
+                  >
+                    <span className="truncate">{record.horasTrabajadas.trim() || '\u00A0'}</span>
+                  </div>
+                </Fragment>
+              );
+            } else if (i === 11) {
+              col3Cells = (
+                <Fragment key={`c3g-${i}`}>
+                  <div
+                    style={{ gridRow: gRow, gridColumn: '3 / 4' }}
+                    className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b border-r border-[#111827] bg-transparent px-1 text-center text-[10.5px] font-bold leading-none"
+                  >
+                    <span className="truncate">Control de Calidad</span>
+                  </div>
+                  <div
+                    style={{ gridRow: gRow, gridColumn: '4 / 5' }}
+                    className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b border-[#111827] bg-transparent px-1 text-center text-[10.5px] font-bold leading-none"
+                  >
+                    <span className="truncate">Revisado Por:</span>
+                  </div>
+                </Fragment>
+              );
+            } else {
+              const idx = i - 12;
+              col3Cells = (
+                <Fragment key={`c3g-${i}`}>
+                  <div
+                    style={{ gridRow: gRow, gridColumn: '3 / 4' }}
+                    className={`flex min-h-0 min-w-0 items-center overflow-hidden border-r border-r-[#111827] bg-transparent px-1.5 text-[10.3px] ${
+                      i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                     }`}
                   >
-                    <div className="whitespace-pre-wrap break-words leading-tight">
-                      {obsLines[i] || '\u00A0'}
-                    </div>
-                  </td>
-                );
-              } else if (i === 9) {
-                col3Cells = (
-                  <>
-                    <td className="border-b border-r border-[#111827] bg-transparent pl-2 pr-1 text-left text-[10.8px] font-bold">
-                      Estado del Tiempo:
-                    </td>
-                    <td className="border-b border-[#111827] px-1.5 text-center text-[11px]">
-                      <div className="truncate">{record.estadoTiempo.trim() || '\u00A0'}</div>
-                    </td>
-                  </>
-                );
-              } else if (i === 10) {
-                col3Cells = (
-                  <>
-                    <td className="border-b border-r border-[#111827] bg-transparent pl-2 pr-1 text-left text-[10.8px] font-bold">
-                      Horas Trabajadas:
-                    </td>
-                    <td className="border-b border-[#111827] px-1.5 text-center text-[11px] tabular-nums">
-                      <div className="truncate">{record.horasTrabajadas.trim() || '\u00A0'}</div>
-                    </td>
-                  </>
-                );
-              } else if (i === 11) {
-                col3Cells = (
-                  <>
-                    <td className="border-b border-r border-[#111827] bg-transparent px-1 text-center text-[10.8px] font-bold">
-                      Control de Calidad
-                    </td>
-                    <td className="border-b border-[#111827] bg-transparent px-1 text-center text-[10.8px] font-bold">
-                      Revisado Por:
-                    </td>
-                  </>
-                );
-              } else {
-                const idx = i - 12;
-                col3Cells = (
-                  <>
-                    <td className="border-b border-r border-b-[#6B7280] border-r-[#111827] px-1.5 align-middle text-[10.3px]">
-                      <div className="truncate whitespace-pre">{ccLines[idx] || '\u00A0'}</div>
-                    </td>
-                    <td className="border-b border-b-[#6B7280] px-1.5 align-middle text-[10.3px]">
-                      <div className="truncate whitespace-pre">{revLines[idx] || '\u00A0'}</div>
-                    </td>
-                  </>
-                );
-              }
-
-              return (
-                <tr key={i} className={rowClass} style={{ height: bodyRowHeightPct }}>
-                  {col1Cell}
-                  {col2Cell}
-                  {col3Cells}
-                </tr>
+                    <span className="w-full truncate whitespace-pre leading-none">{ccLines[idx] || '\u00A0'}</span>
+                  </div>
+                  <div
+                    style={{ gridRow: gRow, gridColumn: '4 / 5' }}
+                    className={`flex min-h-0 min-w-0 items-center overflow-hidden bg-transparent px-1.5 text-[10.3px] ${
+                      i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
+                    }`}
+                  >
+                    <span className="w-full truncate whitespace-pre leading-none">{revLines[idx] || '\u00A0'}</span>
+                  </div>
+                </Fragment>
               );
-            })}
+            }
 
-            {/* Row 17: Resumen de Actividades por Partida header + right-hand extra split blank row */}
-            <tr style={{ height: resumenHeaderHeightPct }}>
-              <td
-                colSpan={2}
-                className="border-b border-r-[1.5px] border-[#111827] bg-transparent px-2 text-center text-[11px] font-bold"
-              >
-                Resumen de Actividades por Partida
-              </td>
-              <td className="border-b border-r border-b-[#6B7280] border-r-[#111827]">&nbsp;</td>
-              <td className="border-b border-b-[#6B7280]">&nbsp;</td>
-            </tr>
+            return (
+              <Fragment key={`row-${i}`}>
+                {col1Cell}
+                {col2Cell}
+                {col3Cells}
+              </Fragment>
+            );
+          })}
 
-            {/* Rows 18a & 18b: Resumen body box divided horizontally into two equal rows */}
-            <tr style={{ height: resumenBodyHalfHeightPct }}>
-              <td
-                colSpan={2}
-                className={`border-b border-r-[1.5px] border-b-[#6B7280] border-r-[#111827] px-2 py-0.5 align-middle ${
-                  resumenRawCount > 4 ? 'text-[9.2px] leading-[1.15]' : 'text-[10.2px] leading-[1.2]'
-                }`}
-              >
-                <div className="whitespace-pre-wrap break-words">
-                  {summaryTopLines.join('\n') || '\u00A0'}
-                </div>
-              </td>
-              <td rowSpan={2} className="border-b-[1.6px] border-r border-[#111827]">&nbsp;</td>
-              <td rowSpan={2} className="border-b-[1.6px] border-[#111827]">&nbsp;</td>
-            </tr>
-            <tr style={{ height: resumenBodyHalfHeightPct }}>
-              <td
-                colSpan={2}
-                className={`border-b-[1.6px] border-r-[1.5px] border-[#111827] px-2 py-0.5 align-middle ${
-                  resumenRawCount > 4 ? 'text-[9.2px] leading-[1.15]' : 'text-[10.2px] leading-[1.2]'
-                }`}
-              >
-                <div className="whitespace-pre-wrap break-words">
-                  {summaryBottomLines.join('\n') || '\u00A0'}
-                </div>
-              </td>
-            </tr>
+          {/* Row 18: Resumen de Actividades por Partida header + right-hand extra split blank row */}
+          <div
+            style={{ gridRow: 18, gridColumn: '1 / 3' }}
+            className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b border-r-[1.5px] border-[#111827] bg-transparent px-2 text-center text-[11px] font-bold leading-none"
+          >
+            <span className="truncate">Resumen de Actividades por Partida</span>
+          </div>
+          <div
+            style={{ gridRow: 18, gridColumn: '3 / 4' }}
+            className="min-h-0 min-w-0 border-b border-r border-b-[#6B7280] border-r-[#111827] bg-transparent"
+          />
+          <div
+            style={{ gridRow: 18, gridColumn: '4 / 5' }}
+            className="min-h-0 min-w-0 border-b border-b-[#6B7280] bg-transparent"
+          />
 
-            {/* Row 19: Signatures top (Contratista spans both rows on left; Inspector on right) */}
-            <tr style={{ height: sigRowHeightPct }}>
-              <td
-                colSpan={2}
-                rowSpan={2}
-                className="border-r-[1.5px] border-[#111827] px-2.5 py-1.5 align-top"
-              >
-                <div className="flex h-full flex-col justify-between">
-                  <div className="text-[10px] font-bold leading-none">
-                    Firma del Contratista C.I. Nº
-                  </div>
-                  <div className="my-1 flex flex-1 items-center pl-6">
-                    {record.contratistaFirmaDataUrl && (
-                      <img
-                        src={record.contratistaFirmaDataUrl}
-                        alt="Firma del Contratista"
-                        className="h-11 w-auto max-w-[200px] object-contain mix-blend-multiply"
-                      />
-                    )}
-                  </div>
-                  {contratistaMeta && (
-                    <div className="text-[10.2px] leading-none text-[#111827]">
-                      {contratistaMeta}
-                    </div>
-                  )}
-                </div>
-              </td>
-              <td colSpan={2} className="border-b border-[#111827] px-2 py-1 align-top">
-                <div className="flex h-full flex-col justify-between">
-                  <div className="text-center text-[9.5px] font-bold leading-none">
-                    Firma del Profesional Inspector C.I.V. N°
-                  </div>
-                  <div className="flex flex-1 items-center justify-center">
-                    {record.inspectorFirmaDataUrl && (
-                      <img
-                        src={record.inspectorFirmaDataUrl}
-                        alt="Firma del Profesional Inspector"
-                        className="h-7 w-auto max-w-[160px] object-contain mix-blend-multiply"
-                      />
-                    )}
-                  </div>
-                  {inspectorMeta && (
-                    <div className="truncate text-center text-[9.4px] leading-none">
-                      {inspectorMeta}
-                    </div>
-                  )}
-                </div>
-              </td>
-            </tr>
+          {/* Rows 19 & 20: Resumen body cell split horizontally into two exact equal halves; Col 3 stays merged */}
+          <div
+            style={{ gridRow: 19, gridColumn: '1 / 3' }}
+            className={`flex min-h-0 min-w-0 items-center overflow-hidden border-b border-r-[1.5px] border-b-[#6B7280] border-r-[#111827] bg-transparent px-2 ${
+              resumenRawCount > 4 ? 'text-[9px] leading-[1.1]' : 'text-[9.8px] leading-[1.15]'
+            }`}
+          >
+            <div className="w-full overflow-hidden whitespace-pre-wrap break-words">
+              {summaryTopLines.join('\n') || '\u00A0'}
+            </div>
+          </div>
+          <div
+            style={{ gridRow: 20, gridColumn: '1 / 3' }}
+            className={`flex min-h-0 min-w-0 items-center overflow-hidden border-b-[1.6px] border-r-[1.5px] border-[#111827] bg-transparent px-2 ${
+              resumenRawCount > 4 ? 'text-[9px] leading-[1.1]' : 'text-[9.8px] leading-[1.15]'
+            }`}
+          >
+            <div className="w-full overflow-hidden whitespace-pre-wrap break-words">
+              {summaryBottomLines.join('\n') || '\u00A0'}
+            </div>
+          </div>
+          <div
+            style={{ gridRow: '19 / 21', gridColumn: '3 / 4' }}
+            className="min-h-0 min-w-0 border-b-[1.6px] border-r border-[#111827] bg-transparent"
+          />
+          <div
+            style={{ gridRow: '19 / 21', gridColumn: '4 / 5' }}
+            className="min-h-0 min-w-0 border-b-[1.6px] border-[#111827] bg-transparent"
+          />
 
-            {/* Row 20: Signatures bottom (Residente on right) */}
-            <tr style={{ height: sigRowHeightPct }}>
-              <td colSpan={2} className="px-2 py-1 align-top">
-                <div className="flex h-full flex-col justify-between">
-                  <div className="text-center text-[9.5px] font-bold leading-none">
-                    Firma del Profesional Residente C.I.V. N°
-                  </div>
-                  <div className="flex flex-1 items-center justify-center">
-                    {record.residenteFirmaDataUrl && (
-                      <img
-                        src={record.residenteFirmaDataUrl}
-                        alt="Firma del Profesional Residente"
-                        className="h-7 w-auto max-w-[160px] object-contain mix-blend-multiply"
-                      />
-                    )}
-                  </div>
-                  {residenteMeta && (
-                    <div className="truncate text-center text-[9.4px] leading-none">
-                      {residenteMeta}
-                    </div>
-                  )}
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+          {/* Rows 21 & 22: Signatures (Contratista spans both rows on left; Inspector & Residente stacked on right) */}
+          <div
+            style={{ gridRow: '21 / 23', gridColumn: '1 / 3' }}
+            className="flex min-h-0 min-w-0 flex-col justify-between overflow-hidden border-r-[1.5px] border-[#111827] bg-transparent px-2.5 py-1.5"
+          >
+            <div className="shrink-0 text-[10px] font-bold leading-none">
+              Firma del Contratista C.I. Nº
+            </div>
+            <div className="flex min-h-0 flex-1 items-center pl-6">
+              {record.contratistaFirmaDataUrl && (
+                <img
+                  src={record.contratistaFirmaDataUrl}
+                  alt="Firma del Contratista"
+                  className="max-h-[90%] w-auto max-w-[200px] object-contain mix-blend-multiply"
+                />
+              )}
+            </div>
+            {contratistaMeta && (
+              <div className="shrink-0 truncate text-[10.2px] leading-none text-[#111827]">
+                {contratistaMeta}
+              </div>
+            )}
+          </div>
+          <div
+            style={{ gridRow: 21, gridColumn: '3 / 5' }}
+            className="flex min-h-0 min-w-0 flex-col justify-between overflow-hidden border-b border-[#111827] bg-transparent px-2 py-1"
+          >
+            <div className="shrink-0 text-center text-[9.5px] font-bold leading-none">
+              Firma del Profesional Inspector C.I.V. N°
+            </div>
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              {record.inspectorFirmaDataUrl && (
+                <img
+                  src={record.inspectorFirmaDataUrl}
+                  alt="Firma del Profesional Inspector"
+                  className="max-h-[90%] w-auto max-w-[160px] object-contain mix-blend-multiply"
+                />
+              )}
+            </div>
+            {inspectorMeta && (
+              <div className="shrink-0 truncate text-center text-[9.4px] leading-none">
+                {inspectorMeta}
+              </div>
+            )}
+          </div>
+          <div
+            style={{ gridRow: 22, gridColumn: '3 / 5' }}
+            className="flex min-h-0 min-w-0 flex-col justify-between overflow-hidden bg-transparent px-2 py-1"
+          >
+            <div className="shrink-0 text-center text-[9.5px] font-bold leading-none">
+              Firma del Profesional Residente C.I.V. N°
+            </div>
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              {record.residenteFirmaDataUrl && (
+                <img
+                  src={record.residenteFirmaDataUrl}
+                  alt="Firma del Profesional Residente"
+                  className="max-h-[90%] w-auto max-w-[160px] object-contain mix-blend-multiply"
+                />
+              )}
+            </div>
+            {residenteMeta && (
+              <div className="shrink-0 truncate text-center text-[9.4px] leading-none">
+                {residenteMeta}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Crisp outer border overlay matching PDF doc.rect(..., 'S') without eating interior grid track space */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-20 border-[2px] border-[#111827]"
+        />
       </div>
     </article>
   );
@@ -3321,6 +3461,20 @@ export function LibroObrasModuleView() {
 
               {record.mostrarMarcasDeAgua && (
                 <div className="mt-2.5 flex flex-col gap-2.5 border-t border-slate-200 pt-2.5">
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-[#0F3D56]">
+                      <span>Vista previa real de marcas de agua</span>
+                      <span className="font-mono normal-case text-slate-500">
+                        Posición y proporción exacta PDF
+                      </span>
+                    </div>
+                    <ScaledLibroObrasPreview
+                      record={record}
+                      watermarkUrl={watermarkUrl}
+                      watermarksConfig={watermarksConfig}
+                      cellLayout={cellLayout}
+                    />
+                  </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {(
                       [
