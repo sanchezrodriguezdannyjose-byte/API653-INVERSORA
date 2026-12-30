@@ -25,8 +25,10 @@ import {
   LibroObrasCellLayoutConfig,
   LibroObrasRecord,
   LibroObrasWatermarksConfig,
+  buildCorrelativeDateSequence,
   computeLibroObrasCellLayoutMetrics,
   createBlankLibroObrasRecord,
+  createPage68PhotoSampleFields,
   formatLibroDateBox,
   imageDataUrlToPngBytes,
   loadLibroObrasManuscritoDefault,
@@ -35,10 +37,12 @@ import {
   wrapTextLinesByWidth,
 } from './libroObrasData';
 
+export type LibroObrasRangeContentMode = 'saved' | 'template' | 'blank';
+
 const BORDER_DARK = '111827';
 const BORDER_RULE = '6B7280';
-const HANDWRITTEN_INK_HEX = '1B263B';
-const HANDWRITTEN_INK_CSS = '#1b263b';
+const HANDWRITTEN_INK_HEX = '1E2430';
+const HANDWRITTEN_INK_CSS = '#1e2430';
 const HANDWRITTEN_FONT_FAMILY = '"Kalam", "Caveat", cursive';
 
 const PDF_HEADER_FILL_RGB: [number, number, number] = [255, 255, 255];
@@ -75,16 +79,18 @@ function drawHandwrittenLineIntoPdf(
   options?: {
     align?: 'left' | 'center' | 'right';
     maxWidthMm?: number;
+    tiltDeg?: number;
   }
 ): boolean {
   const clean = text.trimEnd();
   if (!clean || typeof document === 'undefined') return false;
   const pxPerMm = 12;
   const mmPerPt = 0.352778;
-  const fontPx = Math.max(10, fontSizePt * mmPerPt * pxPerMm * 1.12);
-  const padX = Math.ceil(fontPx * 0.25);
-  const ascentPx = Math.ceil(fontPx * 1.05);
-  const descentPx = Math.ceil(fontPx * 0.45);
+  const fontPx = Math.max(10, fontSizePt * mmPerPt * pxPerMm * 1.24);
+  const padX = Math.ceil(fontPx * 0.3);
+  const padY = Math.ceil(fontPx * 0.16);
+  const ascentPx = Math.ceil(fontPx * 1.08) + padY;
+  const descentPx = Math.ceil(fontPx * 0.45) + padY;
   const canvasH = ascentPx + descentPx;
 
   const measureCanvas = document.createElement('canvas');
@@ -105,10 +111,13 @@ function drawHandwrittenLineIntoPdf(
   if (!ctx) return false;
   ctx.clearRect(0, 0, canvasW, canvasH);
   ctx.save();
+  ctx.globalAlpha = 0.92;
   ctx.font = `400 ${fontPx}px ${HANDWRITTEN_FONT_FAMILY}`;
   ctx.fillStyle = HANDWRITTEN_INK_CSS;
   ctx.textBaseline = 'alphabetic';
+  const tiltRad = ((options?.tiltDeg ?? 0) * Math.PI) / 180;
   ctx.translate(padX, ascentPx);
+  if (tiltRad !== 0) ctx.rotate(tiltRad);
   if (scaleX < 1) ctx.scale(scaleX, 1);
   ctx.fillText(clean, 0, 0);
   ctx.restore();
@@ -487,6 +496,15 @@ async function renderLibroObrasPageIntoDoc(
   doc.setFontSize(9.0);
   doc.setTextColor(isHandwritten ? 27 : 15, isHandwritten ? 38 : 23, isHandwritten ? 59 : 42);
 
+  const folioSeed = parseInt((record.folioNumero || '32').replace(/\D/g, ''), 10) || 32;
+  let hwLineCounter = 0;
+  const nextTilt = () => {
+    hwLineCounter += 1;
+    const hash = Math.sin(folioSeed * 12.9898 + hwLineCounter * 78.233) * 43758.5453;
+    const frac = hash - Math.floor(hash);
+    return (frac - 0.5) * 0.65; // subtle ±0.32° organic pen tilt
+  };
+
   const drawContentText = (
     text: string,
     x: number,
@@ -496,7 +514,10 @@ async function renderLibroObrasPageIntoDoc(
   ) => {
     if (!text) return;
     if (isHandwritten) {
-      drawHandwrittenLineIntoPdf(doc, text, x, baselineY + 0.3, fontSize, opts);
+      drawHandwrittenLineIntoPdf(doc, text, x, baselineY + 0.15, fontSize, {
+        ...opts,
+        tiltDeg: nextTilt(),
+      });
     } else {
       doc.setFontSize(fontSize);
       doc.text(text, x, baselineY, {
@@ -518,7 +539,9 @@ async function renderLibroObrasPageIntoDoc(
     const lines = wrapTextForPdf(doc, text, maxWidthMm - 3.6, maxRows);
     lines.forEach((line, idx) => {
       if (!line) return;
-      const baselineY = tableY + headerH + (startRowIdx + idx) * rowH + 5.1;
+      const baselineY = isHandwritten
+        ? tableY + headerH + (startRowIdx + idx + 1) * rowH - 1.35
+        : tableY + headerH + (startRowIdx + idx) * rowH + 5.1;
       drawContentText(line, x + 1.9, baselineY, fontSize, { maxWidthMm: maxWidthMm - 3.2 });
     });
   };
@@ -589,7 +612,7 @@ async function renderLibroObrasPageIntoDoc(
   // Resumen de Actividades por Partida body (split across top and bottom halves)
   if (record.resumenPartida.trim()) {
     const rawCount = record.resumenPartida.split(/\r?\n/).filter((l) => l.trim()).length;
-    const summaryFontSize = rawCount > 4 ? 7.6 : 8.8;
+    const summaryFontSize = rawCount > 4 ? 7.6 : isHandwritten ? 10.2 : 8.8;
     doc.setFontSize(summaryFontSize);
     const summaryLines = wrapTextForPdf(
       doc,
@@ -719,22 +742,131 @@ export async function buildLibroObrasPdfBlob(
   return doc.output('blob');
 }
 
+function resolveRangePageRecord(
+  records: LibroObrasRecord[],
+  pageNum: number,
+  contentMode: LibroObrasRangeContentMode,
+  wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number },
+  overrideDate?: string
+): LibroObrasRecord {
+  const folioStr = String(pageNum);
+  const blankBase = createBlankLibroObrasRecord(folioStr, wmDefaults);
+  if (contentMode === 'blank') {
+    return {
+      ...blankBase,
+      fechaObra: '',
+      fechaFirma: '',
+      estiloManuscrito: false,
+    };
+  }
+
+  const matched = records.find(
+    (r) => (r.folioNumero || '').trim() === folioStr
+  );
+
+  const hasTextContent = (rec?: LibroObrasRecord | null) =>
+    Boolean(
+      rec &&
+        (rec.movimientoPersonal.trim() ||
+          rec.personalInspeccion.trim() ||
+          rec.maquinariaEquipo.trim() ||
+          rec.descripcionLabor.trim() ||
+          rec.observaciones.trim() ||
+          rec.estadoTiempo.trim() ||
+          rec.horasTrabajadas.trim() ||
+          rec.resumenPartida.trim())
+    );
+
+  if (contentMode === 'saved') {
+    if (matched) {
+      return {
+        ...blankBase,
+        ...matched,
+        folioNumero: folioStr,
+        fechaObra: overrideDate || matched.fechaObra || '',
+        mostrarMarcasDeAgua: wmDefaults?.mostrarMarcasDeAgua ?? matched.mostrarMarcasDeAgua,
+        opacidadMarcaAgua: wmDefaults?.opacidadMarcaAgua ?? matched.opacidadMarcaAgua,
+        estiloManuscrito: matched.estiloManuscrito ?? loadLibroObrasManuscritoDefault(),
+      };
+    }
+    return {
+      ...blankBase,
+      fechaObra: overrideDate || '',
+      fechaFirma: '',
+      estiloManuscrito: loadLibroObrasManuscritoDefault(),
+    };
+  }
+
+  // contentMode === 'template': repeat matched/active page content (or exact Image 29 handwritten template)
+  const activeTemplate = records.find((r) => hasTextContent(r));
+  const fallbackPhoto = createPage68PhotoSampleFields();
+  const baseContent: Partial<LibroObrasRecord> = activeTemplate
+    ? {
+        tanqueRef: activeTemplate.tanqueRef,
+        movimientoPersonal: activeTemplate.movimientoPersonal,
+        personalInspeccion: activeTemplate.personalInspeccion,
+        maquinariaEquipo: activeTemplate.maquinariaEquipo,
+        descripcionLabor: activeTemplate.descripcionLabor,
+        observaciones: activeTemplate.observaciones,
+        estadoTiempo: activeTemplate.estadoTiempo,
+        horasTrabajadas: activeTemplate.horasTrabajadas,
+        controlCalidad: activeTemplate.controlCalidad,
+        revisadoPor: activeTemplate.revisadoPor,
+        resumenPartida: activeTemplate.resumenPartida,
+        contratistaNombre: activeTemplate.contratistaNombre,
+        contratistaCi: activeTemplate.contratistaCi,
+        inspectorNombre: activeTemplate.inspectorNombre,
+        inspectorCiv: activeTemplate.inspectorCiv,
+        residenteNombre: activeTemplate.residenteNombre,
+        residenteCiv: activeTemplate.residenteCiv,
+        fechaObra: activeTemplate.fechaObra || '',
+      }
+    : {
+        ...fallbackPhoto,
+        // Keep date box ready with crisp "/" slashes across batch pages 32–44 unless explicitly set
+        fechaObra: '',
+      };
+
+  return {
+    ...blankBase,
+    ...baseContent,
+    folioNumero: folioStr,
+    fechaObra: overrideDate !== undefined ? overrideDate : baseContent.fechaObra || '',
+    fechaFirma: '',
+    mostrarMarcasDeAgua: wmDefaults?.mostrarMarcasDeAgua ?? blankBase.mostrarMarcasDeAgua,
+    opacidadMarcaAgua: wmDefaults?.opacidadMarcaAgua ?? blankBase.opacidadMarcaAgua,
+    estiloManuscrito: true,
+  };
+}
+
 /**
  * Generates a single multi-page Letter Landscape PDF numbered sequentially
  * from `fromPage` through `toPage` (inclusive, e.g. 32 to 44).
- * Every page is exported completely blank (no dates, text, or signatures)
- * with the exact shaded Fecha box and watermark preferences, ready to fill from scratch.
+ * Supports handwritten saved pages (`'saved'`), repeating the handwritten
+ * template matching Image 29 (`'template'`), or blank sheets (`'blank'`),
+ * with optional correlative dates starting from `dateRange.startDate`.
  */
 export async function buildLibroObrasRangePdfBlob(
-  _records: LibroObrasRecord[],
+  records: LibroObrasRecord[],
   fromPage: number,
   toPage: number,
   watermarksConfig?: LibroObrasWatermarksConfig,
   wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number },
-  cellLayout?: LibroObrasCellLayoutConfig
+  cellLayout?: LibroObrasCellLayoutConfig,
+  contentMode: LibroObrasRangeContentMode = 'template',
+  dateRange?: { startDate?: string; skipWeekends?: boolean }
 ): Promise<Blob> {
   const start = Math.max(1, Math.min(Math.round(fromPage), Math.round(toPage)));
   const end = Math.max(start, Math.min(start + 100, Math.round(Math.max(fromPage, toPage))));
+  const totalPages = end - start + 1;
+  const correlativeDates =
+    contentMode !== 'blank' && dateRange?.startDate
+      ? buildCorrelativeDateSequence(
+          dateRange.startDate,
+          totalPages,
+          dateRange.skipWeekends ?? true
+        )
+      : [];
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -748,11 +880,15 @@ export async function buildLibroObrasRangePdfBlob(
     if (pageNum > start) {
       doc.addPage('letter', 'landscape');
     }
-    const pageRecord: LibroObrasRecord = {
-      ...createBlankLibroObrasRecord(String(pageNum), wmDefaults),
-      fechaObra: '',
-      fechaFirma: '',
-    };
+    const pageIdx = pageNum - start;
+    const overrideDate = correlativeDates[pageIdx];
+    const pageRecord = resolveRangePageRecord(
+      records,
+      pageNum,
+      contentMode,
+      wmDefaults,
+      overrideDate
+    );
     await renderLibroObrasPageIntoDoc(doc, pageRecord, watermarksConfig, watermarkCache, cellLayout);
   }
 
@@ -1671,30 +1807,44 @@ export async function buildLibroObrasDocxBlob(
 /**
  * Generates a single multi-page editable Microsoft Word (.docx) document
  * numbered sequentially from `fromPage` through `toPage` (inclusive, e.g. 32 to 44).
- * Every page is exported completely blank (no dates, text, or signatures)
- * with the offset-shaded Fecha box, equalized watermarks, and pure white headers,
- * ready to fill from scratch in Word or print.
+ * Supports handwritten saved pages (`'saved'`), repeating the handwritten
+ * template matching Image 29 (`'template'`), or blank sheets (`'blank'`).
  */
 export async function buildLibroObrasRangeDocxBlob(
-  _records: LibroObrasRecord[],
+  records: LibroObrasRecord[],
   fromPage: number,
   toPage: number,
   watermarksConfig?: LibroObrasWatermarksConfig,
   wmDefaults?: { mostrarMarcasDeAgua?: boolean; opacidadMarcaAgua?: number },
-  cellLayout?: LibroObrasCellLayoutConfig
+  cellLayout?: LibroObrasCellLayoutConfig,
+  contentMode: LibroObrasRangeContentMode = 'template',
+  dateRange?: { startDate?: string; skipWeekends?: boolean }
 ): Promise<Blob> {
   const start = Math.max(1, Math.min(Math.round(fromPage), Math.round(toPage)));
   const end = Math.max(start, Math.min(start + 100, Math.round(Math.max(fromPage, toPage))));
+  const totalPages = end - start + 1;
+  const correlativeDates =
+    contentMode !== 'blank' && dateRange?.startDate
+      ? buildCorrelativeDateSequence(
+          dateRange.startDate,
+          totalPages,
+          dateRange.skipWeekends ?? true
+        )
+      : [];
 
   const watermarkCache = new Map<number, Uint8Array>();
   const sections: ISectionOptions[] = [];
 
   for (let pageNum = start; pageNum <= end; pageNum += 1) {
-    const pageRecord: LibroObrasRecord = {
-      ...createBlankLibroObrasRecord(String(pageNum), wmDefaults),
-      fechaObra: '',
-      fechaFirma: '',
-    };
+    const pageIdx = pageNum - start;
+    const overrideDate = correlativeDates[pageIdx];
+    const pageRecord = resolveRangePageRecord(
+      records,
+      pageNum,
+      contentMode,
+      wmDefaults,
+      overrideDate
+    );
     const section = await buildLibroObrasDocxSection(
       pageRecord,
       watermarksConfig,
@@ -1705,8 +1855,10 @@ export async function buildLibroObrasRangeDocxBlob(
     sections.push(section);
   }
 
+  const labelSuffix =
+    contentMode === 'blank' ? 'En blanco' : 'Manuscrito';
   const doc = new Document({
-    title: `Libro de Obras — Páginas ${start} al ${end} (En blanco)`,
+    title: `Libro de Obras — Páginas ${start} al ${end} (${labelSuffix})`,
     sections,
   });
 

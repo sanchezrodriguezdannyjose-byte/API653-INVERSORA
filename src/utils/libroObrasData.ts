@@ -75,7 +75,7 @@ export function createPage68PhotoSampleFields(): Partial<LibroObrasRecord> {
     tanqueRef: 'T-23-01',
     movimientoPersonal:
       'Ing. Residente, coordinador\nSIHO, chofer de ambulancia,\nPlanificador, Obreros',
-    personalInspeccion: 'Ing Gustavo Fajardo (PDVSA)',
+    personalInspeccion: 'Ing. Gustavo Fajardo (PDVSA)',
     maquinariaEquipo:
       'camion plataforma,\nambulancia, Planta\nelectrica, rotomartillos',
     descripcionLabor:
@@ -433,6 +433,38 @@ export function listBusinessDaysBetween(
   return result;
 }
 
+/**
+ * Generates `count` correlative YYYY-MM-DD dates starting at `startYmd`
+ * (inclusive). When `skipWeekends` is true, Saturdays and Sundays are skipped
+ * (so if `startYmd` falls on a weekend it shifts to the next Monday).
+ */
+export function buildCorrelativeDateSequence(
+  startYmd: string,
+  count: number,
+  skipWeekends = true
+): string[] {
+  const total = Math.max(0, Math.min(200, Math.round(count)));
+  if (total === 0) return [];
+  const raw = (startYmd || '').trim();
+  const seed = skipWeekends ? normalizeToNextBusinessDayYmd(raw).ymd : raw;
+  const startParts = splitIsoDateParts(seed);
+  if (!startParts) return [];
+
+  const dt = new Date(
+    Date.UTC(Number(startParts.year), Number(startParts.month) - 1, Number(startParts.day))
+  );
+  const dates: string[] = [];
+  for (let i = 0; i < total; i += 1) {
+    if (i > 0) {
+      do {
+        dt.setUTCDate(dt.getUTCDate() + 1);
+      } while (skipWeekends && (dt.getUTCDay() === 0 || dt.getUTCDay() === 6));
+    }
+    dates.push(formatUtcDateYmd(dt));
+  }
+  return dates;
+}
+
 export function buildLibroObrasBaseFilename(record: LibroObrasRecord): string {
   const pagina = (record.folioNumero || 'SN').trim().replace(/[^a-zA-Z0-9_-]/g, '');
   const datePart = (record.fechaObra || new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, '');
@@ -768,7 +800,7 @@ export function extractPartidaCodesFromResumen(text: string): string[] {
         pushCode(legacyMatch[1]);
         return;
       }
-      const listMatch = line.match(/^partidas?\s+(.+)$/i);
+      const listMatch = line.match(/^partidas?\s*:?\s+(.+)$/i);
       if (listMatch) {
         listMatch[1]
           .split(/[,;]+/)
@@ -790,6 +822,27 @@ export function formatResumenPartidasNumbersLine(codes: string[]): string {
   if (unique.length === 0) return '';
   if (unique.length === 1) return `Partida ${unique[0]}`;
   return `Partidas ${unique.join(', ')}`;
+}
+
+/**
+ * Replaces the "Partida"/"Partidas" line inside Resumen de Actividades por Partida
+ * strictly with `nextCodes`, while preserving any unrelated custom note lines.
+ */
+export function replaceResumenPartidaCodes(existing: string, nextCodes: string[]): string {
+  const nonPartidaLines: string[] = [];
+  (existing || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .forEach((rawLine) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      if (/^part(?:ida|\.)\s*[0-9]+(?:\.[0-9a-zA-Z]+)*\s*:/i.test(line)) return;
+      if (/^partidas?\s*:?\s+(.+)$/i.test(line)) return;
+      nonPartidaLines.push(line);
+    });
+
+  const codeLine = formatResumenPartidasNumbersLine(nextCodes);
+  return codeLine ? [...nonPartidaLines, codeLine].join('\n') : nonPartidaLines.join('\n');
 }
 
 /**
@@ -820,7 +873,7 @@ export function mergeResumenPartidaText(existing: string, newCodesOrLines: strin
         pushCode(legacyMatch[1]);
         return;
       }
-      const listMatch = line.match(/^partidas?\s+(.+)$/i);
+      const listMatch = line.match(/^partidas?\s*:?\s+(.+)$/i);
       if (listMatch) {
         const beforeColon = listMatch[1].split(':')[0] || '';
         beforeColon.split(/[,;]+/).forEach((tok) => {
@@ -839,7 +892,7 @@ export function mergeResumenPartidaText(existing: string, newCodesOrLines: strin
       pushCode(legacyMatch[1]);
       return;
     }
-    const stripped = clean.replace(/^partidas?\s+/i, '').split(':')[0] || '';
+    const stripped = clean.replace(/^partidas?\s*:?\s+/i, '').split(':')[0] || '';
     stripped
       .split(/[,;]+/)
       .map((t) => t.trim())

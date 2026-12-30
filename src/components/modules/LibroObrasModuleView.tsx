@@ -63,6 +63,7 @@ import {
   LibroObrasWatermarksConfig,
   WatermarkRotationDeg,
   advanceLibroPageNumber,
+  buildCorrelativeDateSequence,
   computeLibroObrasCellLayoutMetrics,
   createDefaultLibroObrasCellLayout,
   loadLibroObrasCellLayout,
@@ -91,6 +92,7 @@ import {
   normalizeFullPartidaDescription,
   normalizeToNextBusinessDayYmd,
   normalizeWatermarkImageFileToPng,
+  replaceResumenPartidaCodes,
   saveLibroObrasFolioAnchor,
   saveLibroObrasManuscritoDefault,
   saveLibroObrasRecords,
@@ -101,6 +103,7 @@ import {
   wrapTextLinesByWidth,
 } from '../../utils/libroObrasData';
 import {
+  LibroObrasRangeContentMode,
   buildLibroObrasDocxBlob,
   buildLibroObrasPdfBlob,
   buildLibroObrasRangeDocxBlob,
@@ -401,7 +404,7 @@ function LibroObrasExactSheet({
   const topDateParts = splitIsoDateParts(record.fechaObra);
   const isHandwritten = record.estiloManuscrito ?? loadLibroObrasManuscritoDefault();
   const handwrittenStyle = isHandwritten
-    ? { fontFamily: '"Kalam", "Caveat", cursive', color: '#1b263b' }
+    ? { fontFamily: '"Kalam", "Caveat", cursive', color: '#1e2430', opacity: 0.92 }
     : undefined;
 
   const contratistaMeta = [
@@ -1295,6 +1298,10 @@ export function LibroObrasModuleView() {
   const [isExportingRangePdf, setIsExportingRangePdf] = useState(false);
   const [docxRangeStart, setDocxRangeStart] = useState<string>('32');
   const [docxRangeEnd, setDocxRangeEnd] = useState<string>('44');
+  const [rangeStartDate, setRangeStartDate] = useState<string>('2026-12-01');
+  const [rangeSkipWeekends, setRangeSkipWeekends] = useState<boolean>(true);
+  const [rangeContentMode, setRangeContentMode] =
+    useState<LibroObrasRangeContentMode>('template');
   const [cellLayout, setCellLayout] = useState<LibroObrasCellLayoutConfig>(() =>
     loadLibroObrasCellLayout()
   );
@@ -1729,23 +1736,110 @@ export function LibroObrasModuleView() {
     });
   }, [selectedChapterFilter, partidaInput, livePartidasCatalog.items]);
 
+  const normalizePartidaEntriesForBook = useCallback(
+    (entries: LibroObrasPartidaEntry[], fechaObra?: string): LibroObrasPartidaEntry[] =>
+      entries.map((entry) => {
+        const match = partidaMap.get(entry.codigo.toLowerCase());
+        const rawDesc = entry.descripcion.trim();
+        const resolvedDesc =
+          rawDesc ||
+          (match
+            ? buildDocumentedPartidaDescription(match)
+            : 'Actividad ejecutada según programación');
+        const reachesToday = Boolean(
+          fechaObra && entry.fechaCulminacion && entry.fechaCulminacion === fechaObra
+        );
+        return {
+          codigo: match?.codigo ?? entry.codigo,
+          descripcion: resolvedDesc,
+          unidad: entry.unidad ?? match?.unidad,
+          ...(typeof entry.faseNumero === 'number' && entry.faseNumero > 0
+            ? { faseNumero: Math.round(entry.faseNumero) }
+            : {}),
+          ...(entry.faseDetalle !== undefined ? { faseDetalle: entry.faseDetalle } : {}),
+          ...(reachesToday
+            ? { culminada: true }
+            : typeof entry.culminada === 'boolean'
+              ? { culminada: entry.culminada }
+              : {}),
+          ...(entry.fechaCulminacion ? { fechaCulminacion: entry.fechaCulminacion } : {}),
+        };
+      }),
+    [partidaMap]
+  );
+
   const syncPartidaEntries = useCallback(
-    (nextEntries: LibroObrasPartidaEntry[]) => {
-      setRecord((prev) => ({
+    (nextEntries: LibroObrasPartidaEntry[], options?: { persistNow?: boolean }) => {
+      const prev = recordRef.current;
+      const normalizedEntries = normalizePartidaEntriesForBook(nextEntries, prev.fechaObra);
+      const nextCodes = normalizedEntries.map((e) => e.codigo);
+      const nextResumen = replaceResumenPartidaCodes(prev.resumenPartida, nextCodes);
+
+      let nextLabor = prev.descripcionLabor;
+      let nextObservaciones = prev.observaciones;
+      let nextHoras = prev.horasTrabajadas;
+      let nextPersonalInsp = prev.personalInspeccion;
+      let nextMovPersonal = prev.movimientoPersonal;
+      let nextMaquinaria = prev.maquinariaEquipo;
+
+      if (normalizedEntries.length > 0) {
+        const filled = buildLibroObrasAutoFillFromPartidas(normalizedEntries);
+        nextLabor = filled.descripcionLabor;
+        // Auto-fill standard metadata only when blank so custom user edits are preserved
+        if (!prev.observaciones.trim()) nextObservaciones = filled.observaciones;
+        if (!prev.horasTrabajadas.trim()) nextHoras = filled.horasTrabajadas;
+        if (!prev.personalInspeccion.trim()) nextPersonalInsp = filled.personalInspeccion;
+        if (!prev.movimientoPersonal.trim()) nextMovPersonal = filled.movimientoPersonal;
+        if (!prev.maquinariaEquipo.trim()) nextMaquinaria = filled.maquinariaEquipo;
+      } else {
+        const trimmedLabor = prev.descripcionLabor.trim();
+        const isAutoLabor =
+          !trimmedLabor ||
+          trimmedLabor.startsWith('Charla de seguridad: Inducción SIHO, Permisos de Trabajo') ||
+          trimmedLabor.startsWith('- Partida ');
+        if (isAutoLabor) {
+          nextLabor = '';
+        }
+      }
+
+      const nextRecord: LibroObrasRecord = {
         ...prev,
-        partidaEntries: nextEntries,
-        selectedPartidas: nextEntries.map((e) => e.codigo),
+        partidaEntries: normalizedEntries,
+        selectedPartidas: nextCodes,
+        resumenPartida: nextResumen,
+        descripcionLabor: nextLabor,
+        observaciones: nextObservaciones,
+        horasTrabajadas: nextHoras,
+        personalInspeccion: nextPersonalInsp,
+        movimientoPersonal: nextMovPersonal,
+        maquinariaEquipo: nextMaquinaria,
         updatedAt: new Date().toISOString(),
-      }));
+      };
+
+      const persistNow = options?.persistNow ?? true;
+      if (persistNow) {
+        const stamped = persistRecordNow(nextRecord);
+        recordRef.current = stamped;
+        skipNextAutoSaveRef.current = true;
+        setRecord(stamped);
+      } else {
+        recordRef.current = nextRecord;
+        setRecord(nextRecord);
+      }
     },
-    []
+    [normalizePartidaEntriesForBook, persistRecordNow]
   );
 
   const handleTogglePartidaItem = (item: (typeof ALL_COMPUTOS_METRICOS_ITEMS)[number]) => {
-    if (activePartidaCodeSet.has(item.codigo.toLowerCase())) {
+    const exists = activePartidaCodeSet.has(item.codigo.toLowerCase());
+    if (exists) {
       syncPartidaEntries(
         activePartidaEntries.filter((e) => e.codigo.toLowerCase() !== item.codigo.toLowerCase())
       );
+      setFeedback({
+        type: 'success',
+        text: `Partida ${item.codigo} retirada y libro actualizado automáticamente.`,
+      });
       return;
     }
     syncPartidaEntries([
@@ -1759,6 +1853,10 @@ export function LibroObrasModuleView() {
         culminada: false,
       },
     ]);
+    setFeedback({
+      type: 'success',
+      text: `Partida ${item.codigo} anexada y actualizada automáticamente en el libro.`,
+    });
   };
 
   const handleAddPartidaCodes = (rawText?: string) => {
@@ -1798,7 +1896,7 @@ export function LibroObrasModuleView() {
       setCustomPartidaDesc('');
       setFeedback({
         type: 'success',
-        text: `Partida(s) agregada(s): ${addedLabels.join(', ')}. Pulsa "Rellenar campos automáticamente" para cargar su descripción detallada con fase en Labor Diaria y solo los números en Resumen.`,
+        text: `Partida(s) anexada(s): ${addedLabels.join(', ')}. El libro, su Resumen y la Labor Diaria se actualizaron automáticamente.`,
       });
     } else {
       setFeedback({
@@ -1810,23 +1908,29 @@ export function LibroObrasModuleView() {
 
   const handleUpdatePartidaEntryPatch = (
     codigo: string,
-    patch: Partial<LibroObrasPartidaEntry>
+    patch: Partial<LibroObrasPartidaEntry>,
+    options?: { persistNow?: boolean }
   ) => {
     syncPartidaEntries(
       activePartidaEntries.map((entry) =>
         entry.codigo.toLowerCase() === codigo.toLowerCase() ? { ...entry, ...patch } : entry
-      )
+      ),
+      options
     );
   };
 
   const handleUpdatePartidaEntryDesc = (codigo: string, descripcion: string) => {
-    handleUpdatePartidaEntryPatch(codigo, { descripcion });
+    handleUpdatePartidaEntryPatch(codigo, { descripcion }, { persistNow: false });
   };
 
   const handleRemovePartidaEntry = (code: string) => {
     syncPartidaEntries(
       activePartidaEntries.filter((e) => e.codigo.toLowerCase() !== code.toLowerCase())
     );
+    setFeedback({
+      type: 'success',
+      text: `Partida ${code} quitada y libro actualizado automáticamente.`,
+    });
   };
 
   const handleUpdatePartidaCulminacionDate = (codigo: string, rawYmd: string) => {
@@ -2413,6 +2517,46 @@ export function LibroObrasModuleView() {
     }
   };
 
+  const handleRangeStartDateChange = (rawYmd: string) => {
+    if (!rawYmd) {
+      setRangeStartDate('');
+      return;
+    }
+    if (rangeSkipWeekends) {
+      const { ymd, shiftedFromWeekend } = normalizeToNextBusinessDayYmd(rawYmd);
+      setRangeStartDate(ymd);
+      if (shiftedFromWeekend) {
+        setFeedback({
+          type: 'success',
+          text: `Sábados y domingos omitidos: fecha de inicio del lote ajustada al lunes ${formatLibroDateBox(ymd).replace(/\s+/g, '')}.`,
+        });
+      }
+      return;
+    }
+    setRangeStartDate(rawYmd);
+  };
+
+  const rangeDatePreview = useMemo(() => {
+    const rawStart = parseInt(docxRangeStart, 10);
+    const rawEnd = parseInt(docxRangeEnd, 10);
+    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawStart < 1 || rawEnd < 1) {
+      return null;
+    }
+    if (!rangeStartDate || rangeContentMode === 'blank') return null;
+    const start = Math.min(rawStart, rawEnd);
+    const end = Math.max(rawStart, rawEnd);
+    const total = Math.min(101, end - start + 1);
+    const dates = buildCorrelativeDateSequence(rangeStartDate, total, rangeSkipWeekends);
+    if (dates.length === 0) return null;
+    return {
+      startPage: start,
+      endPage: start + dates.length - 1,
+      firstDate: dates[0],
+      lastDate: dates[dates.length - 1],
+      count: dates.length,
+    };
+  }, [docxRangeStart, docxRangeEnd, rangeStartDate, rangeSkipWeekends, rangeContentMode]);
+
   const handleDownloadRangeDocx = async (overrideStart?: number, overrideEnd?: number) => {
     const rawStart = overrideStart ?? parseInt(docxRangeStart, 10);
     const rawEnd = overrideEnd ?? parseInt(docxRangeEnd, 10);
@@ -2433,6 +2577,13 @@ export function LibroObrasModuleView() {
         record,
         ...savedRecords.filter((item) => item.id !== record.id),
       ];
+      const dateOptions =
+        rangeContentMode !== 'blank' && rangeStartDate
+          ? { startDate: rangeStartDate, skipWeekends: rangeSkipWeekends }
+          : undefined;
+      const dates = dateOptions
+        ? buildCorrelativeDateSequence(dateOptions.startDate, end - start + 1, dateOptions.skipWeekends)
+        : [];
       const blob = await buildLibroObrasRangeDocxBlob(
         mergedRecords,
         start,
@@ -2442,13 +2593,23 @@ export function LibroObrasModuleView() {
           mostrarMarcasDeAgua: record.mostrarMarcasDeAgua,
           opacidadMarcaAgua: record.opacidadMarcaAgua,
         },
-        cellLayout
+        cellLayout,
+        rangeContentMode,
+        dateOptions
       );
-      const filename = `Libro_de_Obras_Paginas_${start}_al_${end}.docx`;
+      const modeTag = rangeContentMode === 'blank' ? 'En_Blanco' : 'Manuscrito';
+      const filename = `Libro_de_Obras_Paginas_${start}_al_${end}_${modeTag}.docx`;
       triggerBlobDownload(blob, filename);
+      const dateNote =
+        dates.length > 0
+          ? ` (fechas del ${formatLibroDateBox(dates[0]).replace(/\s+/g, '')} al ${formatLibroDateBox(dates[dates.length - 1]).replace(/\s+/g, '')})`
+          : '';
       setFeedback({
         type: 'success',
-        text: `Word en blanco numerado del ${start} al ${end} descargado (${end - start + 1} páginas): ${filename}`,
+        text:
+          rangeContentMode === 'blank'
+            ? `Word en blanco numerado del ${start} al ${end} descargado (${end - start + 1} páginas): ${filename}`
+            : `Word manuscrito numerado del ${start} al ${end} descargado (${end - start + 1} páginas)${dateNote}: ${filename}`,
       });
     } catch (err) {
       setFeedback({
@@ -2480,6 +2641,13 @@ export function LibroObrasModuleView() {
         record,
         ...savedRecords.filter((item) => item.id !== record.id),
       ];
+      const dateOptions =
+        rangeContentMode !== 'blank' && rangeStartDate
+          ? { startDate: rangeStartDate, skipWeekends: rangeSkipWeekends }
+          : undefined;
+      const dates = dateOptions
+        ? buildCorrelativeDateSequence(dateOptions.startDate, end - start + 1, dateOptions.skipWeekends)
+        : [];
       const blob = await buildLibroObrasRangePdfBlob(
         mergedRecords,
         start,
@@ -2489,13 +2657,23 @@ export function LibroObrasModuleView() {
           mostrarMarcasDeAgua: record.mostrarMarcasDeAgua,
           opacidadMarcaAgua: record.opacidadMarcaAgua,
         },
-        cellLayout
+        cellLayout,
+        rangeContentMode,
+        dateOptions
       );
-      const filename = `Libro_de_Obras_Paginas_${start}_al_${end}.pdf`;
+      const modeTag = rangeContentMode === 'blank' ? 'En_Blanco' : 'Manuscrito';
+      const filename = `Libro_de_Obras_Paginas_${start}_al_${end}_${modeTag}.pdf`;
       triggerBlobDownload(blob, filename);
+      const dateNote =
+        dates.length > 0
+          ? ` (fechas del ${formatLibroDateBox(dates[0]).replace(/\s+/g, '')} al ${formatLibroDateBox(dates[dates.length - 1]).replace(/\s+/g, '')})`
+          : '';
       setFeedback({
         type: 'success',
-        text: `PDF en blanco listo para imprimir del ${start} al ${end} descargado (${end - start + 1} páginas): ${filename}`,
+        text:
+          rangeContentMode === 'blank'
+            ? `PDF en blanco listo para imprimir del ${start} al ${end} descargado (${end - start + 1} páginas): ${filename}`
+            : `PDF manuscrito listo para imprimir del ${start} al ${end} descargado (${end - start + 1} páginas)${dateNote}: ${filename}`,
       });
     } catch (err) {
       setFeedback({
@@ -2960,7 +3138,7 @@ export function LibroObrasModuleView() {
             type="button"
             disabled={isExportingRangeDocx}
             onClick={() => void handleDownloadRangeDocx(32, 44)}
-            title="Descargar un solo documento Word (.docx) en blanco numerado de la 32 a la 44 listo para llenar"
+            title="Descargar Word (.docx) numerado de la 32 a la 44 (según modo seleccionado)"
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F3D56] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0c3145] disabled:opacity-60"
           >
             {isExportingRangeDocx ? (
@@ -2975,7 +3153,7 @@ export function LibroObrasModuleView() {
             type="button"
             disabled={isExportingRangePdf}
             onClick={() => void handleDownloadRangePdf(32, 44)}
-            title="Descargar PDF en blanco numerado de la 32 a la 44 listo para imprimir con la estructura y marcas de agua actuales"
+            title="Descargar PDF numerado de la 32 a la 44 listo para imprimir en estilo manuscrito"
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-60"
           >
             {isExportingRangePdf ? (
@@ -3214,17 +3392,72 @@ export function LibroObrasModuleView() {
               </div>
             </div>
 
-            {/* Descarga por rango numerado en Word (.docx) y PDF listo para imprimir (por defecto 32 a 44) */}
-            <div className="mt-3 flex flex-wrap items-end justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-              <div>
-                <div className="text-[11px] font-bold text-slate-800">
-                  Descargar lote numerado en Word (.docx) o PDF para imprimir
+            {/* Descarga por rango numerado en Word (.docx) y PDF listo para imprimir (por defecto 32 a 44 en manuscrito) */}
+            <div className="mt-3 flex flex-col gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-800">
+                    Descargar lote numerado en Word (.docx) o PDF para imprimir
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {rangeContentMode === 'template'
+                      ? 'Genera todas las páginas del rango en manuscrito igual a la hoja actual (o la Img. 29 si está vacía).'
+                      : rangeContentMode === 'saved'
+                        ? 'Usa cada página guardada en manuscrito; los folios sin guardar salen en blanco.'
+                        : 'Páginas totalmente en blanco (sin fecha, texto ni firmas), numeradas con la estructura y marcas de agua actuales.'}
+                  </div>
                 </div>
-                <div className="text-[10px] text-slate-500">
-                  Páginas totalmente en blanco (sin fecha, texto ni firmas), numeradas con la estructura y marcas de agua actuales.
-                </div>
+                <select
+                  value={rangeContentMode}
+                  onChange={(e) => setRangeContentMode(e.target.value as LibroObrasRangeContentMode)}
+                  className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 focus:border-[#0F3D56] focus:outline-none"
+                >
+                  <option value="template">Manuscrito (Img. 29 / actual)</option>
+                  <option value="saved">Manuscrito (págs. guardadas)</option>
+                  <option value="blank">En blanco (para llenar)</option>
+                </select>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              {rangeContentMode !== 'blank' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2.5 py-1.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                      <span>Fecha de inicio</span>
+                      <input
+                        type="date"
+                        value={rangeStartDate}
+                        onChange={(e) => handleRangeStartDateChange(e.target.value)}
+                        className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-900 focus:border-[#0F3D56] focus:outline-none"
+                        title="Fecha inicial correlativa para la primera página del rango (por ejemplo, 01/12/2026)"
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] font-medium text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={rangeSkipWeekends}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setRangeSkipWeekends(next);
+                          if (next && rangeStartDate) {
+                            const { ymd } = normalizeToNextBusinessDayYmd(rangeStartDate);
+                            if (ymd !== rangeStartDate) setRangeStartDate(ymd);
+                          }
+                        }}
+                        className="h-3.5 w-3.5 accent-[#0F3D56]"
+                      />
+                      <span>Omitir sáb. y dom.</span>
+                    </label>
+                  </div>
+                  {rangeDatePreview && (
+                    <span className="text-[10.5px] font-semibold text-[#0F3D56] tabular-nums">
+                      Pág. {rangeDatePreview.startPage}:{' '}
+                      {formatLibroDateBox(rangeDatePreview.firstDate).replace(/\s+/g, '')} → Pág.{' '}
+                      {rangeDatePreview.endPage}:{' '}
+                      {formatLibroDateBox(rangeDatePreview.lastDate).replace(/\s+/g, '')}
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-700">
                   <span>Desde</span>
                   <input
@@ -3264,7 +3497,11 @@ export function LibroObrasModuleView() {
                   type="button"
                   disabled={isExportingRangePdf}
                   onClick={() => void handleDownloadRangePdf()}
-                  title="Descargar PDF numerado en blanco listo para imprimir"
+                  title={
+                    rangeContentMode === 'blank'
+                      ? 'Descargar PDF numerado en blanco listo para imprimir'
+                      : 'Descargar PDF manuscrito numerado con fechas correlativas'
+                  }
                   className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-900 disabled:opacity-60"
                 >
                   {isExportingRangePdf ? (
@@ -4325,10 +4562,14 @@ export function LibroObrasModuleView() {
                           type="text"
                           value={entry.faseDetalle ?? ''}
                           onChange={(e) =>
-                            handleUpdatePartidaEntryPatch(entry.codigo, {
-                              faseDetalle: e.target.value,
-                              faseNumero: currentFase,
-                            })
+                            handleUpdatePartidaEntryPatch(
+                              entry.codigo,
+                              {
+                                faseDetalle: e.target.value,
+                                faseNumero: currentFase,
+                              },
+                              { persistNow: false }
+                            )
                           }
                           placeholder="Desarrollo / actividad de esta fase hoy (opcional)"
                           className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] text-slate-800 placeholder:text-slate-400 focus:border-[#0F3D56] focus:bg-white focus:outline-none"
@@ -4435,7 +4676,7 @@ export function LibroObrasModuleView() {
               )}
 
               <p className="text-[10px] leading-snug text-slate-500">
-                Al pulsar <strong>Rellenar campos automáticamente</strong>: en <strong>Resumen de Actividades por Partida</strong> solo va <em>Partida / Partidas</em> y su número, y en <strong>Descripción de la Labor Diaria</strong> va primero la charla SIHO/permisos seguida de cada partida con su fase y desarrollo del día. Las partidas <strong>En curso</strong> continúan automáticamente hasta su fecha de culminación o hasta marcarse <strong>Culminada</strong>.
+                Cada vez que anexas, seleccionas, editas o quitas una partida con los botones de registro, el libro se actualiza <strong>automáticamente</strong> (solo números en <strong>Resumen de Actividades por Partida</strong> y charla SIHO + descripción con fase en <strong>Descripción de la Labor Diaria</strong>). El botón <strong>Rellenar campos automáticamente</strong> restablece también los demás campos estándar.
               </p>
             </div>
 
