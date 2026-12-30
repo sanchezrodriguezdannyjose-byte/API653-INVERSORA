@@ -76,12 +76,14 @@ import {
   buildPhaseCarryOverAutoFill,
   carryForwardActivePartidaEntries,
   createBlankLibroObrasRecord,
+  createPage68PhotoSampleFields,
   extractPartidaCodesFromResumen,
   formatLibroDateBox,
   getNextLibroPageNumber,
   isLibroObrasPageContentEmpty,
   listBusinessDaysBetween,
   loadLibroObrasFolioAnchor,
+  loadLibroObrasManuscritoDefault,
   loadLibroObrasRecords,
   loadLibroObrasWatermarksConfig,
   loadPermanentWatermarkDefaults,
@@ -90,9 +92,11 @@ import {
   normalizeToNextBusinessDayYmd,
   normalizeWatermarkImageFileToPng,
   saveLibroObrasFolioAnchor,
+  saveLibroObrasManuscritoDefault,
   saveLibroObrasRecords,
   saveLibroObrasWatermarksConfig,
   savePermanentWatermarkDefaults,
+  splitIsoDateParts,
   splitTextIntoLines,
   wrapTextLinesByWidth,
 } from '../../utils/libroObrasData';
@@ -394,6 +398,11 @@ function LibroObrasExactSheet({
   const summaryBottomLines = summaryLines.slice(summarySplitIdx);
 
   const topDateStr = formatLibroDateBox(record.fechaObra);
+  const topDateParts = splitIsoDateParts(record.fechaObra);
+  const isHandwritten = record.estiloManuscrito ?? loadLibroObrasManuscritoDefault();
+  const handwrittenStyle = isHandwritten
+    ? { fontFamily: '"Kalam", "Caveat", cursive', color: '#1b263b' }
+    : undefined;
 
   const contratistaMeta = [
     record.contratistaNombre.trim(),
@@ -529,8 +538,41 @@ function LibroObrasExactSheet({
           height: `${((FECHA_BOX_H_MM / PAGE_H_MM) * 100).toFixed(3)}%`,
         }}
       >
-        {topDateStr ? (
-          <span>{topDateStr}</span>
+        {topDateStr && topDateParts ? (
+          <div className="relative h-full w-full">
+            <span
+              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 text-[#6b7280]"
+              style={{ left: '31%' }}
+            >
+              /
+            </span>
+            <span
+              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 text-[#6b7280]"
+              style={{ left: '61%' }}
+            >
+              /
+            </span>
+            <span
+              className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 ${isHandwritten ? 'text-[13px]' : 'text-[12.5px]'}`}
+              style={{ left: '16%', ...handwrittenStyle }}
+            >
+              {topDateParts.day}
+            </span>
+            <span
+              className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 ${isHandwritten ? 'text-[13px]' : 'text-[12.5px]'}`}
+              style={{ left: '46%', ...handwrittenStyle }}
+            >
+              {topDateParts.month}
+            </span>
+            <span
+              className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 ${isHandwritten ? 'text-[12.5px]' : 'text-[12.5px]'}`}
+              style={{ left: '80%', ...handwrittenStyle }}
+            >
+              {topDateParts.year}
+            </span>
+          </div>
+        ) : topDateStr ? (
+          <span style={handwrittenStyle}>{topDateStr}</span>
         ) : (
           <div className="relative h-full w-full text-[#6b7280]">
             <span className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: '31%' }}>
@@ -675,7 +717,10 @@ function LibroObrasExactSheet({
                     i === 3 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                   }`}
                 >
-                  <div className="w-full truncate whitespace-pre leading-tight">
+                  <div
+                    className={`w-full truncate whitespace-pre leading-tight ${isHandwritten ? 'text-[11px]' : ''}`}
+                    style={handwrittenStyle}
+                  >
                     {persLines[i] || '\u00A0'}
                   </div>
                 </div>
@@ -699,7 +744,10 @@ function LibroObrasExactSheet({
                     i === 8 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                   }`}
                 >
-                  <div className="w-full truncate whitespace-pre leading-tight">
+                  <div
+                    className={`w-full truncate whitespace-pre leading-tight ${isHandwritten ? 'text-[11px]' : ''}`}
+                    style={handwrittenStyle}
+                  >
                     {inspLines[i - 5] || '\u00A0'}
                   </div>
                 </div>
@@ -724,7 +772,10 @@ function LibroObrasExactSheet({
                     i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                   }`}
                 >
-                  <div className="w-full truncate whitespace-pre leading-tight">
+                  <div
+                    className={`w-full truncate whitespace-pre leading-tight ${isHandwritten ? 'text-[10.8px]' : ''}`}
+                    style={handwrittenStyle}
+                  >
                     {maqLines[i - 11] || '\u00A0'}
                   </div>
                 </div>
@@ -740,7 +791,10 @@ function LibroObrasExactSheet({
                   i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                 }`}
               >
-                <div className="w-full truncate whitespace-pre leading-tight">
+                <div
+                  className={`w-full truncate whitespace-pre leading-tight ${isHandwritten ? 'text-[11.2px]' : ''}`}
+                  style={handwrittenStyle}
+                >
                   {laborLines[i] || '\u00A0'}
                 </div>
               </div>
@@ -750,7 +804,10 @@ function LibroObrasExactSheet({
                 style={{ gridRow: '2 / 18', gridColumn: '2 / 3' }}
                 className="min-h-0 min-w-0 overflow-hidden border-b-[1.6px] border-r-[1.5px] border-[#111827] bg-transparent px-1.5 py-1"
               >
-                <div className={`whitespace-pre-wrap break-words ${col2FontClass}`}>
+                <div
+                  className={`whitespace-pre-wrap break-words ${col2FontClass}`}
+                  style={handwrittenStyle}
+                >
                   {record.descripcionLabor}
                 </div>
               </div>
@@ -767,7 +824,10 @@ function LibroObrasExactSheet({
                     i === 8 ? 'border-b-[1.2px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                   }`}
                 >
-                  <div className="w-full truncate whitespace-pre leading-tight">
+                  <div
+                    className={`w-full truncate whitespace-pre leading-tight ${isHandwritten ? 'text-[11.2px]' : ''}`}
+                    style={handwrittenStyle}
+                  >
                     {obsLines[i] || '\u00A0'}
                   </div>
                 </div>
@@ -785,7 +845,12 @@ function LibroObrasExactSheet({
                     style={{ gridRow: gRow, gridColumn: '4 / 5' }}
                     className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b border-[#111827] bg-transparent px-1.5 text-center text-[10.8px] leading-none"
                   >
-                    <span className="truncate">{record.estadoTiempo.trim() || '\u00A0'}</span>
+                    <span
+                      className={`truncate ${isHandwritten ? 'text-[11.5px]' : ''}`}
+                      style={handwrittenStyle}
+                    >
+                      {record.estadoTiempo.trim() || '\u00A0'}
+                    </span>
                   </div>
                 </Fragment>
               );
@@ -802,7 +867,12 @@ function LibroObrasExactSheet({
                     style={{ gridRow: gRow, gridColumn: '4 / 5' }}
                     className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b border-[#111827] bg-transparent px-1.5 text-center text-[10.8px] tabular-nums leading-none"
                   >
-                    <span className="truncate">{record.horasTrabajadas.trim() || '\u00A0'}</span>
+                    <span
+                      className={`truncate ${isHandwritten ? 'text-[11.5px]' : ''}`}
+                      style={handwrittenStyle}
+                    >
+                      {record.horasTrabajadas.trim() || '\u00A0'}
+                    </span>
                   </div>
                 </Fragment>
               );
@@ -833,7 +903,12 @@ function LibroObrasExactSheet({
                       i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                     }`}
                   >
-                    <span className="w-full truncate whitespace-pre leading-none">{ccLines[idx] || '\u00A0'}</span>
+                    <span
+                      className={`w-full truncate whitespace-pre leading-none ${isHandwritten ? 'text-[10.8px]' : ''}`}
+                      style={handwrittenStyle}
+                    >
+                      {ccLines[idx] || '\u00A0'}
+                    </span>
                   </div>
                   <div
                     style={{ gridRow: gRow, gridColumn: '4 / 5' }}
@@ -841,7 +916,12 @@ function LibroObrasExactSheet({
                       i === 15 ? 'border-b-[1.6px] border-b-[#111827]' : 'border-b border-b-[#6B7280]'
                     }`}
                   >
-                    <span className="w-full truncate whitespace-pre leading-none">{revLines[idx] || '\u00A0'}</span>
+                    <span
+                      className={`w-full truncate whitespace-pre leading-none ${isHandwritten ? 'text-[10.8px]' : ''}`}
+                      style={handwrittenStyle}
+                    >
+                      {revLines[idx] || '\u00A0'}
+                    </span>
                   </div>
                 </Fragment>
               );
@@ -879,7 +959,10 @@ function LibroObrasExactSheet({
               resumenRawCount > 4 ? 'text-[9px] leading-[1.1]' : 'text-[9.8px] leading-[1.15]'
             }`}
           >
-            <div className="w-full overflow-hidden whitespace-pre-wrap break-words">
+            <div
+              className={`w-full overflow-hidden whitespace-pre-wrap break-words ${isHandwritten ? 'text-[11px]' : ''}`}
+              style={handwrittenStyle}
+            >
               {summaryTopLines.join('\n') || '\u00A0'}
             </div>
           </div>
@@ -889,7 +972,10 @@ function LibroObrasExactSheet({
               resumenRawCount > 4 ? 'text-[9px] leading-[1.1]' : 'text-[9.8px] leading-[1.15]'
             }`}
           >
-            <div className="w-full overflow-hidden whitespace-pre-wrap break-words">
+            <div
+              className={`w-full overflow-hidden whitespace-pre-wrap break-words ${isHandwritten ? 'text-[11px]' : ''}`}
+              style={handwrittenStyle}
+            >
               {summaryBottomLines.join('\n') || '\u00A0'}
             </div>
           </div>
@@ -920,7 +1006,10 @@ function LibroObrasExactSheet({
               )}
             </div>
             {contratistaMeta && (
-              <div className="shrink-0 truncate text-[10.2px] leading-none text-[#111827]">
+              <div
+                className={`shrink-0 truncate leading-none ${isHandwritten ? 'text-[10.8px]' : 'text-[10.2px] text-[#111827]'}`}
+                style={handwrittenStyle}
+              >
                 {contratistaMeta}
               </div>
             )}
@@ -942,7 +1031,10 @@ function LibroObrasExactSheet({
               )}
             </div>
             {inspectorMeta && (
-              <div className="shrink-0 truncate text-center text-[9.4px] leading-none">
+              <div
+                className={`shrink-0 truncate text-center leading-none ${isHandwritten ? 'text-[10px]' : 'text-[9.4px]'}`}
+                style={handwrittenStyle}
+              >
                 {inspectorMeta}
               </div>
             )}
@@ -964,7 +1056,10 @@ function LibroObrasExactSheet({
               )}
             </div>
             {residenteMeta && (
-              <div className="shrink-0 truncate text-center text-[9.4px] leading-none">
+              <div
+                className={`shrink-0 truncate text-center leading-none ${isHandwritten ? 'text-[10px]' : 'text-[9.4px]'}`}
+                style={handwrittenStyle}
+              >
                 {residenteMeta}
               </div>
             )}
@@ -3427,6 +3522,48 @@ export function LibroObrasModuleView() {
                   </div>
                 </div>
               )}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={record.estiloManuscrito ?? loadLibroObrasManuscritoDefault()}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    saveLibroObrasManuscritoDefault(checked);
+                    updateField('estiloManuscrito', checked);
+                    setFeedback({
+                      type: 'success',
+                      text: checked
+                        ? 'Modo manuscrito (lapicero) activado y guardado como predeterminado para vista previa, PDF y Word.'
+                        : 'Modo manuscrito desactivado. Se usará fuente impresa Times New Roman.',
+                    });
+                  }}
+                  className="rounded border-slate-300 text-[#0F3D56]"
+                />
+                <span>Letra manuscrita (lapicero)</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const sample = createPage68PhotoSampleFields();
+                  setRecord((prev) => ({
+                    ...prev,
+                    ...sample,
+                    updatedAt: new Date().toISOString(),
+                  }));
+                  saveLibroObrasManuscritoDefault(true);
+                  setFeedback({
+                    type: 'success',
+                    text: 'Ejemplo manuscrito cargado (Pág. 68 · 19/11/2026 · Partida 6.10.2).',
+                  });
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F3D56] hover:bg-sky-50"
+              >
+                <PenLine className="h-3 w-3" />
+                <span>Cargar ejemplo Pág. 68</span>
+              </button>
             </div>
 
             <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5">

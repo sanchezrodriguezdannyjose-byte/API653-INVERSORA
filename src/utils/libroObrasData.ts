@@ -37,6 +37,7 @@ export interface LibroObrasRecord {
   residenteFirmaDataUrl: string | null;
   mostrarMarcasDeAgua: boolean;
   opacidadMarcaAgua: number; // 0.1 to 0.55 (default 0.25)
+  estiloManuscrito?: boolean; // handwritten ballpoint ink style for filled-in entries (default true)
   selectedPartidas?: string[];
   partidaEntries?: LibroObrasPartidaEntry[];
   updatedAt: string;
@@ -45,6 +46,48 @@ export interface LibroObrasRecord {
 export const LIBRO_OBRAS_STORAGE_KEY = 'sgm_libro_obras_records_v1';
 export const LIBRO_OBRAS_WATERMARKS_DEFAULT_KEY = 'sgm_libro_obras_watermarks_default_v1';
 export const LIBRO_OBRAS_FOLIO_ANCHOR_KEY = 'sgm_libro_obras_folio_anchor_v1';
+export const LIBRO_OBRAS_MANUSCRITO_STORAGE_KEY = 'sgm_libro_obras_manuscrito_v1';
+
+export function loadLibroObrasManuscritoDefault(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(LIBRO_OBRAS_MANUSCRITO_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function saveLibroObrasManuscritoDefault(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LIBRO_OBRAS_MANUSCRITO_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function createPage68PhotoSampleFields(): Partial<LibroObrasRecord> {
+  return {
+    folioNumero: '68',
+    fechaObra: '2026-11-19',
+    tanqueRef: 'T-23-01',
+    movimientoPersonal:
+      'Ing. Residente, coordinador\nSIHO, chofer de ambulancia,\nPlanificador, Obreros',
+    personalInspeccion: 'Ing Gustavo Fajardo (PDVSA)',
+    maquinariaEquipo:
+      'camion plataforma,\nambulancia, Planta\nelectrica, rotomartillos',
+    descripcionLabor:
+      '-Charla de seguridad: Inducción\nSIHO, Permiso de Trabajo\n\n-Remoción de fibra de vidrio\nexistente en el piso del\nTanque y en las paredes\ninternas a una altura de\n(7m) en toda la periferia\ninterior del Tanque. T23-01',
+    observaciones:
+      'Medición de parámetros\natmosférico con valores\nnormales.',
+    estadoTiempo: 'Soleado',
+    horasTrabajadas: '08 Hors.',
+    resumenPartida: 'Partida: 6.10.2',
+    estiloManuscrito: true,
+  };
+}
 
 export const LIBRO_OBRAS_COLUMN_RATIOS = {
   col1: 0.335, // Movimiento de Personal (33.5%)
@@ -241,6 +284,7 @@ export function createBlankLibroObrasRecord(
       wmDefaults?.mostrarMarcasDeAgua ?? savedDefaults?.mostrarMarcasDeAgua ?? true,
     opacidadMarcaAgua:
       wmDefaults?.opacidadMarcaAgua ?? savedDefaults?.opacidadMarcaAgua ?? 0.25,
+    estiloManuscrito: loadLibroObrasManuscritoDefault(),
     selectedPartidas: [],
     partidaEntries: [],
     updatedAt: new Date().toISOString(),

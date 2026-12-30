@@ -29,16 +29,107 @@ import {
   createBlankLibroObrasRecord,
   formatLibroDateBox,
   imageDataUrlToPngBytes,
+  loadLibroObrasManuscritoDefault,
   rasterizeLibroObrasWatermarkToPng,
+  splitIsoDateParts,
   wrapTextLinesByWidth,
 } from './libroObrasData';
 
 const BORDER_DARK = '111827';
 const BORDER_RULE = '6B7280';
+const HANDWRITTEN_INK_HEX = '1B263B';
+const HANDWRITTEN_INK_CSS = '#1b263b';
+const HANDWRITTEN_FONT_FAMILY = '"Kalam", "Caveat", cursive';
 
 const PDF_HEADER_FILL_RGB: [number, number, number] = [255, 255, 255];
 const PDF_BORDER_DARK_RGB: [number, number, number] = [17, 24, 39];
 const PDF_RULE_GRAY_RGB: [number, number, number] = [107, 114, 128];
+
+let handwrittenFontsReadyPromise: Promise<void> | null = null;
+function ensureHandwrittenFontsReady(): Promise<void> {
+  if (typeof document === 'undefined' || !('fonts' in document)) {
+    return Promise.resolve();
+  }
+  if (!handwrittenFontsReadyPromise) {
+    handwrittenFontsReadyPromise = Promise.all([
+      document.fonts.load('400 24px "Kalam"').catch(() => []),
+      document.fonts.load('500 24px "Caveat"').catch(() => []),
+    ])
+      .then(() => undefined)
+      .catch(() => undefined);
+  }
+  return handwrittenFontsReadyPromise;
+}
+
+/**
+ * Draws a single line of handwritten ballpoint ink text onto a jsPDF page using
+ * an offscreen transparent canvas at ~305 DPI so the real Kalam cursive font
+ * sits crisply over the dual watermarks without any background box.
+ */
+function drawHandwrittenLineIntoPdf(
+  doc: jsPDF,
+  text: string,
+  xMm: number,
+  baselineYMm: number,
+  fontSizePt: number,
+  options?: {
+    align?: 'left' | 'center' | 'right';
+    maxWidthMm?: number;
+  }
+): boolean {
+  const clean = text.trimEnd();
+  if (!clean || typeof document === 'undefined') return false;
+  const pxPerMm = 12;
+  const mmPerPt = 0.352778;
+  const fontPx = Math.max(10, fontSizePt * mmPerPt * pxPerMm * 1.12);
+  const padX = Math.ceil(fontPx * 0.25);
+  const ascentPx = Math.ceil(fontPx * 1.05);
+  const descentPx = Math.ceil(fontPx * 0.45);
+  const canvasH = ascentPx + descentPx;
+
+  const measureCanvas = document.createElement('canvas');
+  const measureCtx = measureCanvas.getContext('2d');
+  if (!measureCtx) return false;
+  measureCtx.font = `400 ${fontPx}px ${HANDWRITTEN_FONT_FAMILY}`;
+  const rawTextW = Math.ceil(measureCtx.measureText(clean).width);
+  if (rawTextW <= 0) return false;
+
+  const maxWPx = options?.maxWidthMm ? options.maxWidthMm * pxPerMm : Infinity;
+  const scaleX = rawTextW > maxWPx ? Math.max(0.55, maxWPx / rawTextW) : 1;
+  const canvasW = Math.ceil(rawTextW * scaleX) + padX * 2;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  ctx.clearRect(0, 0, canvasW, canvasH);
+  ctx.save();
+  ctx.font = `400 ${fontPx}px ${HANDWRITTEN_FONT_FAMILY}`;
+  ctx.fillStyle = HANDWRITTEN_INK_CSS;
+  ctx.textBaseline = 'alphabetic';
+  ctx.translate(padX, ascentPx);
+  if (scaleX < 1) ctx.scale(scaleX, 1);
+  ctx.fillText(clean, 0, 0);
+  ctx.restore();
+
+  const wMm = canvasW / pxPerMm;
+  const hMm = canvasH / pxPerMm;
+  const ascentMm = ascentPx / pxPerMm;
+  const padXMm = padX / pxPerMm;
+  const align = options?.align ?? 'left';
+  const drawX =
+    align === 'center'
+      ? xMm - wMm / 2
+      : align === 'right'
+        ? xMm - wMm + padXMm
+        : xMm - padXMm;
+  const drawY = baselineYMm - ascentMm;
+
+  const dataUrl = canvas.toDataURL('image/png');
+  doc.addImage(dataUrl, 'PNG', drawX, drawY, wMm, hMm);
+  return true;
+}
 
 /** Wraps arbitrary text into lines matching a target width in jsPDF. */
 function wrapTextForPdf(
@@ -179,11 +270,52 @@ async function renderLibroObrasPageIntoDoc(
   doc.setDrawColor(...PDF_BORDER_DARK_RGB);
   doc.setLineWidth(0.55);
   doc.rect(fechaBoxX, fechaBoxY, fechaBoxW, fechaBoxH, 'FD');
+  const isHandwritten = record.estiloManuscrito ?? loadLibroObrasManuscritoDefault();
+  const hasAnyFilledText = Boolean(
+    record.fechaObra.trim() ||
+      record.movimientoPersonal.trim() ||
+      record.personalInspeccion.trim() ||
+      record.maquinariaEquipo.trim() ||
+      record.descripcionLabor.trim() ||
+      record.observaciones.trim() ||
+      record.estadoTiempo.trim() ||
+      record.horasTrabajadas.trim() ||
+      record.controlCalidad.trim() ||
+      record.revisadoPor.trim() ||
+      record.resumenPartida.trim() ||
+      record.contratistaNombre.trim() ||
+      record.inspectorNombre.trim() ||
+      record.residenteNombre.trim()
+  );
+  if (isHandwritten && hasAnyFilledText) {
+    await ensureHandwrittenFontsReady();
+  }
+
   const topDateStr = formatLibroDateBox(record.fechaObra);
+  const topDateParts = splitIsoDateParts(record.fechaObra);
   doc.setFont('times', 'normal');
   doc.setFontSize(10.5);
-  if (topDateStr) {
-    doc.text(topDateStr, fechaBoxX + fechaBoxW / 2, fechaBoxY + 5.1, { align: 'center' });
+  if (topDateStr && topDateParts) {
+    // Always keep the printed "/" slashes crisp in Times New Roman
+    doc.setTextColor(107, 114, 128);
+    doc.text('/', fechaBoxX + fechaBoxW * 0.31, fechaBoxY + 5.0, { align: 'center' });
+    doc.text('/', fechaBoxX + fechaBoxW * 0.61, fechaBoxY + 5.0, { align: 'center' });
+    doc.setTextColor(17, 24, 39);
+    if (isHandwritten) {
+      drawHandwrittenLineIntoPdf(doc, topDateParts.day, fechaBoxX + fechaBoxW * 0.16, fechaBoxY + 5.3, 10.6, { align: 'center' });
+      drawHandwrittenLineIntoPdf(doc, topDateParts.month, fechaBoxX + fechaBoxW * 0.46, fechaBoxY + 5.3, 10.6, { align: 'center' });
+      drawHandwrittenLineIntoPdf(doc, topDateParts.year, fechaBoxX + fechaBoxW * 0.8, fechaBoxY + 5.3, 10.2, { align: 'center' });
+    } else {
+      doc.text(topDateParts.day, fechaBoxX + fechaBoxW * 0.16, fechaBoxY + 5.1, { align: 'center' });
+      doc.text(topDateParts.month, fechaBoxX + fechaBoxW * 0.46, fechaBoxY + 5.1, { align: 'center' });
+      doc.text(topDateParts.year, fechaBoxX + fechaBoxW * 0.8, fechaBoxY + 5.1, { align: 'center' });
+    }
+  } else if (topDateStr) {
+    if (isHandwritten) {
+      drawHandwrittenLineIntoPdf(doc, topDateStr, fechaBoxX + fechaBoxW / 2, fechaBoxY + 5.3, 10.5, { align: 'center', maxWidthMm: fechaBoxW - 3 });
+    } else {
+      doc.text(topDateStr, fechaBoxX + fechaBoxW / 2, fechaBoxY + 5.1, { align: 'center' });
+    }
   } else {
     doc.setTextColor(107, 114, 128);
     doc.text('/', fechaBoxX + fechaBoxW * 0.31, fechaBoxY + 5.0, { align: 'center' });
@@ -349,11 +481,30 @@ async function renderLibroObrasPageIntoDoc(
   );
 
   // ------------------------------------------------------------------
-  // 6. USER-FILLED CONTENT (aligned cleanly onto every ruled row)
+  // 6. USER-FILLED CONTENT (handwritten ballpoint ink when enabled, or Times New Roman)
   // ------------------------------------------------------------------
   doc.setFont('times', 'normal');
   doc.setFontSize(9.0);
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(isHandwritten ? 27 : 15, isHandwritten ? 38 : 23, isHandwritten ? 59 : 42);
+
+  const drawContentText = (
+    text: string,
+    x: number,
+    baselineY: number,
+    fontSize: number,
+    opts?: { align?: 'left' | 'center' | 'right'; maxWidthMm?: number }
+  ) => {
+    if (!text) return;
+    if (isHandwritten) {
+      drawHandwrittenLineIntoPdf(doc, text, x, baselineY + 0.3, fontSize, opts);
+    } else {
+      doc.setFontSize(fontSize);
+      doc.text(text, x, baselineY, {
+        align: opts?.align ?? 'left',
+        maxWidth: opts?.maxWidthMm,
+      });
+    }
+  };
 
   const drawRuledLines = (
     text: string,
@@ -368,7 +519,7 @@ async function renderLibroObrasPageIntoDoc(
     lines.forEach((line, idx) => {
       if (!line) return;
       const baselineY = tableY + headerH + (startRowIdx + idx) * rowH + 5.1;
-      doc.text(line, x + 1.9, baselineY);
+      drawContentText(line, x + 1.9, baselineY, fontSize, { maxWidthMm: maxWidthMm - 3.2 });
     });
   };
 
@@ -401,7 +552,7 @@ async function renderLibroObrasPageIntoDoc(
       laborWrapped.forEach((line, idx) => {
         if (!line) return;
         const baselineY = col2TopY + 1.4 + laborFont * 0.35 + idx * lineStepMm;
-        doc.text(line, col2X + 1.9, baselineY);
+        drawContentText(line, col2X + 1.9, baselineY, laborFont, { maxWidthMm: baseMaxW });
       });
     } else {
       drawRuledLines(record.descripcionLabor, col2X, 0, col2W, LIBRO_OBRAS_TOTAL_BODY_ROWS, laborFont);
@@ -412,21 +563,22 @@ async function renderLibroObrasPageIntoDoc(
   drawRuledLines(record.observaciones, col3X, 0, col3W, 9, 8.6);
 
   // Col 3 Estado del Tiempo / Horas Trabajadas (centered nicely)
-  doc.setFontSize(9.2);
   if (record.estadoTiempo.trim()) {
-    doc.text(
+    drawContentText(
       record.estadoTiempo.trim(),
       col3MidX + col3HalfW / 2,
       tableY + headerH + 9 * rowH + 5.0,
-      { align: 'center', maxWidth: col3HalfW - 3 }
+      9.2,
+      { align: 'center', maxWidthMm: col3HalfW - 3 }
     );
   }
   if (record.horasTrabajadas.trim()) {
-    doc.text(
+    drawContentText(
       record.horasTrabajadas.trim(),
       col3MidX + col3HalfW / 2,
       tableY + headerH + 10 * rowH + 5.0,
-      { align: 'center', maxWidth: col3HalfW - 3 }
+      9.2,
+      { align: 'center', maxWidthMm: col3HalfW - 3 }
     );
   }
 
@@ -437,7 +589,7 @@ async function renderLibroObrasPageIntoDoc(
   // Resumen de Actividades por Partida body (split across top and bottom halves)
   if (record.resumenPartida.trim()) {
     const rawCount = record.resumenPartida.split(/\r?\n/).filter((l) => l.trim()).length;
-    const summaryFontSize = rawCount > 4 ? 7.6 : 8.2;
+    const summaryFontSize = rawCount > 4 ? 7.6 : 8.8;
     doc.setFontSize(summaryFontSize);
     const summaryLines = wrapTextForPdf(
       doc,
@@ -456,14 +608,14 @@ async function renderLibroObrasPageIntoDoc(
       const yPos = topHalfLines.length === 1
         ? topStartY + halfH * 0.65
         : topStartY + 2.6 + idx * lineStepMm;
-      doc.text(line, col1X + 2.5, yPos);
+      drawContentText(line, col1X + 2.5, yPos, summaryFontSize, { maxWidthMm: col1W + col2W - 5 });
     });
     const botStepMm = Math.min(3.3, Math.max(2.4, (halfH - 1.2) / Math.max(1, botHalfLines.length)));
     botHalfLines.forEach((line, idx) => {
       const yPos = botHalfLines.length === 1
         ? botStartY + halfH * 0.65
         : botStartY + 2.6 + idx * botStepMm;
-      doc.text(line, col1X + 2.5, yPos);
+      drawContentText(line, col1X + 2.5, yPos, summaryFontSize, { maxWidthMm: col1W + col2W - 5 });
     });
   }
 
@@ -490,8 +642,9 @@ async function renderLibroObrasPageIntoDoc(
     .filter(Boolean)
     .join('  —  ');
   if (contratistaMeta) {
-    doc.setFontSize(8.4);
-    doc.text(contratistaMeta, col1X + 3.0, tableBottomY - 3.0);
+    drawContentText(contratistaMeta, col1X + 3.0, tableBottomY - 3.0, 8.4, {
+      maxWidthMm: col1W + col2W - 6,
+    });
   }
 
   if (record.inspectorFirmaDataUrl) {
@@ -516,10 +669,9 @@ async function renderLibroObrasPageIntoDoc(
     .filter(Boolean)
     .join('  |  ');
   if (inspectorMeta) {
-    doc.setFontSize(7.6);
-    doc.text(inspectorMeta, col3X + col3W / 2, sigMidY - 1.4, {
+    drawContentText(inspectorMeta, col3X + col3W / 2, sigMidY - 1.4, 7.6, {
       align: 'center',
-      maxWidth: col3W - 4,
+      maxWidthMm: col3W - 4,
     });
   }
 
@@ -545,10 +697,9 @@ async function renderLibroObrasPageIntoDoc(
     .filter(Boolean)
     .join('  |  ');
   if (residenteMeta) {
-    doc.setFontSize(7.6);
-    doc.text(residenteMeta, col3X + col3W / 2, tableBottomY - 1.4, {
+    drawContentText(residenteMeta, col3X + col3W / 2, tableBottomY - 1.4, 7.6, {
       align: 'center',
-      maxWidth: col3W - 4,
+      maxWidthMm: col3W - 4,
     });
   }
 }
@@ -771,13 +922,15 @@ async function buildLibroObrasDocxSection(
     buildSignatureImageRun(record.residenteFirmaDataUrl, 28),
   ]);
 
-  const serifText = (text: string, opts?: { bold?: boolean; size?: number }) =>
+  const isHandwritten = record.estiloManuscrito ?? loadLibroObrasManuscritoDefault();
+
+  const serifText = (text: string, opts?: { bold?: boolean; size?: number; color?: string }) =>
     new TextRun({
       text,
       font: 'Times New Roman',
       bold: opts?.bold ?? false,
       size: opts?.size ?? 18, // 9pt
-      color: BORDER_DARK,
+      color: opts?.color ?? BORDER_DARK,
     });
 
   const makeLineParagraph = (
@@ -796,8 +949,31 @@ async function buildLibroObrasDocxSection(
       children: [serifText(text, { bold: opts?.bold, size: opts?.size ?? 17 })],
     });
 
+  const makeContentParagraph = (
+    text: string,
+    opts?: {
+      size?: number;
+      align?: (typeof AlignmentType)[keyof typeof AlignmentType];
+      spaceBefore?: number;
+      spaceAfter?: number;
+    }
+  ) =>
+    new Paragraph({
+      alignment: opts?.align ?? AlignmentType.LEFT,
+      spacing: { before: opts?.spaceBefore ?? 10, after: opts?.spaceAfter ?? 10, line: 220 },
+      children: [
+        new TextRun({
+          text,
+          font: isHandwritten ? 'Kalam' : 'Times New Roman',
+          size: opts?.size ?? (isHandwritten ? 18 : 17),
+          color: isHandwritten ? HANDWRITTEN_INK_HEX : BORDER_DARK,
+        }),
+      ],
+    });
+
   // Top Header Table (Title left, Fecha: [box] right)
   const topDateStr = formatLibroDateBox(record.fechaObra);
+  const topDateParts = splitIsoDateParts(record.fechaObra);
   const topHeaderTable = new Table({
     width: { size: contentWidthTwips, type: WidthType.DXA },
     layout: TableLayoutType.FIXED,
@@ -843,25 +1019,52 @@ async function buildLibroObrasDocxSection(
             verticalAlign: VerticalAlign.CENTER,
             margins: { top: 40, bottom: 40, left: 80, right: 80 },
             children: [
-              topDateStr
-                ? makeLineParagraph(topDateStr, {
-                    size: 20,
-                    align: AlignmentType.CENTER,
-                    spaceBefore: 0,
-                    spaceAfter: 0,
-                  })
-                : new Paragraph({
+              topDateStr && topDateParts
+                ? new Paragraph({
                     alignment: AlignmentType.CENTER,
                     spacing: { before: 0, after: 0, line: 220 },
                     children: [
                       new TextRun({
-                        text: '      /      /      ',
-                        font: 'Times New Roman',
+                        text: topDateParts.day,
+                        font: isHandwritten ? 'Kalam' : 'Times New Roman',
                         size: 20,
-                        color: '9CA3AF',
+                        color: isHandwritten ? HANDWRITTEN_INK_HEX : BORDER_DARK,
+                      }),
+                      new TextRun({ text: '  /  ', font: 'Times New Roman', size: 20, color: '6B7280' }),
+                      new TextRun({
+                        text: topDateParts.month,
+                        font: isHandwritten ? 'Kalam' : 'Times New Roman',
+                        size: 20,
+                        color: isHandwritten ? HANDWRITTEN_INK_HEX : BORDER_DARK,
+                      }),
+                      new TextRun({ text: '  /  ', font: 'Times New Roman', size: 20, color: '6B7280' }),
+                      new TextRun({
+                        text: topDateParts.year,
+                        font: isHandwritten ? 'Kalam' : 'Times New Roman',
+                        size: 20,
+                        color: isHandwritten ? HANDWRITTEN_INK_HEX : BORDER_DARK,
                       }),
                     ],
-                  }),
+                  })
+                : topDateStr
+                  ? makeContentParagraph(topDateStr, {
+                      size: 20,
+                      align: AlignmentType.CENTER,
+                      spaceBefore: 0,
+                      spaceAfter: 0,
+                    })
+                  : new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { before: 0, after: 0, line: 220 },
+                      children: [
+                        new TextRun({
+                          text: '      /      /      ',
+                          font: 'Times New Roman',
+                          size: 20,
+                          color: '9CA3AF',
+                        }),
+                      ],
+                    }),
             ],
           }),
         ],
@@ -935,7 +1138,7 @@ async function buildLibroObrasDocxSection(
             top: i === 0 ? darkBorder(8) : thinRule,
             bottom: i === 3 ? darkBorder(8) : thinRule,
           },
-          children: [makeLineParagraph(persLines[i] || '', { size: 17 })],
+          children: [makeContentParagraph(persLines[i] || '', { size: isHandwritten ? 18 : 17 })],
         })
       );
     } else if (i === 4) {
@@ -965,7 +1168,7 @@ async function buildLibroObrasDocxSection(
             top: i === 5 ? darkBorder(8) : thinRule,
             bottom: i === 8 ? darkBorder(8) : thinRule,
           },
-          children: [makeLineParagraph(inspLines[i - 5] || '', { size: 17 })],
+          children: [makeContentParagraph(inspLines[i - 5] || '', { size: isHandwritten ? 18 : 17 })],
         })
       );
     } else if (i === 9) {
@@ -1005,7 +1208,7 @@ async function buildLibroObrasDocxSection(
             top: i === 11 ? darkBorder(8) : thinRule,
             bottom: i === 15 ? darkBorder(10) : thinRule,
           },
-          children: [makeLineParagraph(maqLines[i - 11] || '', { size: 17 })],
+          children: [makeContentParagraph(maqLines[i - 11] || '', { size: isHandwritten ? 18 : 17 })],
         })
       );
     }
@@ -1023,7 +1226,7 @@ async function buildLibroObrasDocxSection(
             top: i === 0 ? darkBorder(8) : thinRule,
             bottom: i === 15 ? darkBorder(10) : thinRule,
           },
-          children: [makeLineParagraph(laborLines[i] || '', { size: 17 })],
+          children: [makeContentParagraph(laborLines[i] || '', { size: isHandwritten ? 18 : 17 })],
         })
       );
     } else if (i === 0) {
@@ -1040,7 +1243,7 @@ async function buildLibroObrasDocxSection(
             bottom: darkBorder(10),
           },
           children: laborLines.map((line) =>
-            makeLineParagraph(line, {
+            makeContentParagraph(line, {
               size: laborLines.length > 26 ? 13 : 14,
               spaceBefore: 2,
               spaceAfter: 2,
@@ -1064,7 +1267,7 @@ async function buildLibroObrasDocxSection(
             top: i === 0 ? darkBorder(8) : thinRule,
             bottom: i === 8 ? darkBorder(8) : thinRule,
           },
-          children: [makeLineParagraph(obsLines[i] || '', { size: 17 })],
+          children: [makeContentParagraph(obsLines[i] || '', { size: isHandwritten ? 18 : 17 })],
         })
       );
     } else if (i === 9) {
@@ -1082,8 +1285,8 @@ async function buildLibroObrasDocxSection(
           margins: { left: 60, right: 60, top: 10, bottom: 10 },
           borders: { left: darkBorder(6), right: darkBorder(12), top: darkBorder(8), bottom: darkBorder(6) },
           children: [
-            makeLineParagraph(record.estadoTiempo.trim(), {
-              size: 18,
+            makeContentParagraph(record.estadoTiempo.trim(), {
+              size: isHandwritten ? 19 : 18,
               align: AlignmentType.CENTER,
             }),
           ],
@@ -1104,8 +1307,8 @@ async function buildLibroObrasDocxSection(
           margins: { left: 60, right: 60, top: 10, bottom: 10 },
           borders: { left: darkBorder(6), right: darkBorder(12), top: darkBorder(6), bottom: darkBorder(6) },
           children: [
-            makeLineParagraph(record.horasTrabajadas.trim(), {
-              size: 18,
+            makeContentParagraph(record.horasTrabajadas.trim(), {
+              size: isHandwritten ? 19 : 18,
               align: AlignmentType.CENTER,
             }),
           ],
@@ -1151,7 +1354,7 @@ async function buildLibroObrasDocxSection(
             top: idx === 0 ? darkBorder(6) : thinRule,
             bottom: thinRule,
           },
-          children: [makeLineParagraph(ccLines[idx] || '', { size: 16 })],
+          children: [makeContentParagraph(ccLines[idx] || '', { size: isHandwritten ? 17 : 16 })],
         }),
         new TableCell({
           width: { size: w3b, type: WidthType.DXA },
@@ -1163,7 +1366,7 @@ async function buildLibroObrasDocxSection(
             top: idx === 0 ? darkBorder(6) : thinRule,
             bottom: thinRule,
           },
-          children: [makeLineParagraph(revLines[idx] || '', { size: 16 })],
+          children: [makeContentParagraph(revLines[idx] || '', { size: isHandwritten ? 17 : 16 })],
         })
       );
     }
@@ -1233,13 +1436,13 @@ async function buildLibroObrasDocxSection(
           children:
             resumenTopLines.length > 0
               ? resumenTopLines.map((line) =>
-                  makeLineParagraph(line, {
-                    size: resumenRawCount > 4 ? 14 : 15,
+                  makeContentParagraph(line, {
+                    size: resumenRawCount > 4 ? 15 : 17,
                     spaceBefore: 2,
                     spaceAfter: 2,
                   })
                 )
-              : [makeLineParagraph('', { size: 15 })],
+              : [makeContentParagraph('', { size: 15 })],
         }),
         new TableCell({
           rowSpan: 2,
@@ -1267,13 +1470,13 @@ async function buildLibroObrasDocxSection(
           children:
             resumenBottomLines.length > 0
               ? resumenBottomLines.map((line) =>
-                  makeLineParagraph(line, {
-                    size: resumenRawCount > 4 ? 14 : 15,
+                  makeContentParagraph(line, {
+                    size: resumenRawCount > 4 ? 15 : 17,
                     spaceBefore: 2,
                     spaceAfter: 2,
                   })
                 )
-              : [makeLineParagraph('', { size: 15 })],
+              : [makeContentParagraph('', { size: 15 })],
         }),
       ],
     })
@@ -1303,7 +1506,7 @@ async function buildLibroObrasDocxSection(
     .filter(Boolean)
     .join('  —  ');
   if (contratistaMeta) {
-    contratistaChildren.push(makeLineParagraph(contratistaMeta, { size: 16 }));
+    contratistaChildren.push(makeContentParagraph(contratistaMeta, { size: 16 }));
   }
 
   const inspectorChildren: Paragraph[] = [
@@ -1332,7 +1535,7 @@ async function buildLibroObrasDocxSection(
     .join('  |  ');
   if (inspectorMeta) {
     inspectorChildren.push(
-      makeLineParagraph(inspectorMeta, { size: 15, align: AlignmentType.CENTER })
+      makeContentParagraph(inspectorMeta, { size: 15, align: AlignmentType.CENTER })
     );
   }
 
@@ -1362,7 +1565,7 @@ async function buildLibroObrasDocxSection(
     .join('  |  ');
   if (residenteMeta) {
     residenteChildren.push(
-      makeLineParagraph(residenteMeta, { size: 15, align: AlignmentType.CENTER })
+      makeContentParagraph(residenteMeta, { size: 15, align: AlignmentType.CENTER })
     );
   }
 
