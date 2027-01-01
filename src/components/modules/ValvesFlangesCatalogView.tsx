@@ -25,6 +25,13 @@ import {
   buildConsolidatedBomLines,
 } from '../../data/valvesFlangesCatalogData';
 import { EquipmentBlueprintSvg } from './EquipmentBlueprintSvg';
+import { EquipmentExplodedPartsDiagram } from './EquipmentExplodedPartsDiagram';
+import {
+  FAMILY_PARTS_BREAKDOWN,
+  PARTS_REGISTRY_STORAGE_KEY,
+  PartsRegistryRecord,
+  PartsRegistryStore,
+} from '../../data/equipmentPartsBreakdownData';
 import {
   RequisitionSelectionMap,
   exportSolicitudComprasCsv,
@@ -32,7 +39,7 @@ import {
   exportSolicitudComprasPdf,
 } from '../../utils/valvesFlangesExports';
 
-type ModuleViewTab = 'catalogo' | 'solicitud' | 'referencia';
+type ModuleViewTab = 'catalogo' | 'desglose' | 'solicitud' | 'referencia';
 
 function buildDefaultSelectionMap(): RequisitionSelectionMap {
   const map: RequisitionSelectionMap = {};
@@ -75,23 +82,40 @@ function loadSavedSelectionState(): {
   }
 }
 
+function loadSavedPartsRegistry(): PartsRegistryStore {
+  try {
+    const raw = window.localStorage.getItem(PARTS_REGISTRY_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as PartsRegistryStore;
+  } catch {
+    return {};
+  }
+}
+
 export function ValvesFlangesCatalogView() {
   const [activeTab, setActiveTab] = useState<ModuleViewTab>('catalogo');
   const [chapterFilter, setChapterFilter] = useState<'all' | CatalogChapterCode>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyAlerts, setOnlyAlerts] = useState(false);
   const [selectedItemCode, setSelectedItemCode] = useState<string>('6.6.1');
-  const [detailVisualMode, setDetailVisualMode] = useState<'foto' | 'plano'>('foto');
+  const [detailVisualMode, setDetailVisualMode] = useState<'foto' | 'plano' | 'desglose'>('foto');
   const [detailOpenMobile, setDetailOpenMobile] = useState(false);
   const [imageFailures, setImageFailures] = useState<Record<string, boolean>>({});
   const [toast, setToast] = useState<string | null>(null);
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [partsChapterFilter, setPartsChapterFilter] = useState<'all' | CatalogChapterCode>('all');
+  const [partsSearchQuery, setPartsSearchQuery] = useState('');
 
   const initialState = useMemo(() => loadSavedSelectionState(), []);
   const [selectionMap, setSelectionMap] = useState<RequisitionSelectionMap>(
     initialState.selectionMap
   );
   const [generalNote, setGeneralNote] = useState(initialState.generalNote);
+  const [partsRegistry, setPartsRegistry] = useState<PartsRegistryStore>(() =>
+    loadSavedPartsRegistry()
+  );
 
   useEffect(() => {
     try {
@@ -103,6 +127,17 @@ export function ValvesFlangesCatalogView() {
       // Ignore storage quota issues
     }
   }, [selectionMap, generalNote]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        PARTS_REGISTRY_STORAGE_KEY,
+        JSON.stringify(partsRegistry)
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [partsRegistry]);
 
   useEffect(() => {
     if (!toast) return;
@@ -148,6 +183,70 @@ export function ValvesFlangesCatalogView() {
     []
   );
 
+  const flaggedPartsCount = useMemo(() => {
+    let count = 0;
+    Object.values(partsRegistry).forEach((itemMap) => {
+      Object.values(itemMap).forEach((rec) => {
+        if (rec.status === 'reparar' || rec.status === 'reemplazar') {
+          count += 1;
+        }
+      });
+    });
+    return count;
+  }, [partsRegistry]);
+
+  const registeredPartsCount = useMemo(() => {
+    let count = 0;
+    Object.values(partsRegistry).forEach((itemMap) => {
+      Object.values(itemMap).forEach((rec) => {
+        if (rec.status !== 'pendiente' || rec.nota.trim().length > 0) {
+          count += 1;
+        }
+      });
+    });
+    return count;
+  }, [partsRegistry]);
+
+  const partsFilteredItems = useMemo(() => {
+    const q = partsSearchQuery.trim().toLowerCase();
+    return VALVES_FLANGES_CATALOG.filter((item) => {
+      if (partsChapterFilter !== 'all' && item.capitulo !== partsChapterFilter) return false;
+      if (!q) return true;
+      return `${item.codigo} ${item.nombre} ${item.nps} ${item.clase}`.toLowerCase().includes(q);
+    });
+  }, [partsChapterFilter, partsSearchQuery]);
+
+  const handleUpdatePart = (
+    codigo: string,
+    itemNum: number,
+    patch: Partial<PartsRegistryRecord>
+  ) => {
+    setPartsRegistry((prev) => {
+      const currentItem = prev[codigo] ?? {};
+      const currentPart = currentItem[itemNum] ?? { status: 'pendiente' as const, nota: '' };
+      return {
+        ...prev,
+        [codigo]: {
+          ...currentItem,
+          [itemNum]: {
+            ...currentPart,
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+    });
+  };
+
+  const handleClearItemParts = (codigo: string) => {
+    setPartsRegistry((prev) => {
+      const next = { ...prev };
+      delete next[codigo];
+      return next;
+    });
+    setToast(`Registro de partes de la partida ${codigo} restablecido a pendiente.`);
+  };
+
   const updateItemSelection = (
     codigo: string,
     patch: Partial<{ included: boolean; qty: number; nota: string }>
@@ -175,6 +274,7 @@ export function ValvesFlangesCatalogView() {
         selectionMap,
         bomLines,
         generalNote,
+        partsRegistry,
       });
       setToast(`Excel descargado: ${filename}`);
     } catch {
@@ -191,6 +291,7 @@ export function ValvesFlangesCatalogView() {
         selectionMap,
         bomLines,
         generalNote,
+        partsRegistry,
       });
       setToast(`PDF descargado: ${filename}`);
     } catch {
@@ -305,12 +406,18 @@ export function ValvesFlangesCatalogView() {
             <span className="text-amber-700">
               <strong className="font-semibold">{totalAlertsCount}</strong> puntos a verificar en campo
             </span>
+            <span className="text-slate-300" aria-hidden="true">|</span>
+            <span className={flaggedPartsCount > 0 ? 'text-rose-700' : 'text-slate-600'}>
+              <strong className="font-semibold">{flaggedPartsCount}</strong> partes por reparar/reemplazar
+              {registeredPartsCount > 0 && ` (${registeredPartsCount} reg.)`}
+            </span>
           </div>
 
-          <div className="inline-flex items-center gap-1 self-start rounded-lg bg-slate-100 p-1 sm:self-auto">
+          <div className="inline-flex flex-wrap items-center gap-1 self-start rounded-lg bg-slate-100 p-1 sm:self-auto">
             {(
               [
                 { id: 'catalogo', label: 'Catálogo y Fotos' },
+                { id: 'desglose', label: 'Desglose y Registro' },
                 { id: 'solicitud', label: `Solicitud (${includedCount})` },
                 { id: 'referencia', label: 'Alertas y Tablas ASME' },
               ] as const
@@ -540,9 +647,9 @@ export function ValvesFlangesCatalogView() {
                     </button>
                   </div>
 
-                  {/* Photo vs Dimensional Blueprint Toggle */}
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <div className="inline-flex rounded-md bg-slate-100 p-0.5">
+                  {/* Photo vs Dimensional Blueprint vs Exploded Parts Toggle */}
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex flex-wrap rounded-md bg-slate-100 p-0.5">
                       <button
                         type="button"
                         onClick={() => setDetailVisualMode('foto')}
@@ -566,6 +673,18 @@ export function ValvesFlangesCatalogView() {
                         <Ruler className="h-3 w-3" />
                         <span>Plano acotado</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailVisualMode('desglose')}
+                        className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
+                          detailVisualMode === 'desglose'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Layers className="h-3 w-3" />
+                        <span>Desglose partes</span>
+                      </button>
                     </div>
                     <span className="font-mono text-[11px] text-slate-500 tabular-nums">
                       Cómputo: {selectedItem.cantidadComputo} {selectedItem.unidad}
@@ -576,9 +695,18 @@ export function ValvesFlangesCatalogView() {
                     <div className="mb-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
                       {renderItemMedia(selectedItem, 'aspect-[4/3] w-full')}
                     </div>
-                  ) : (
+                  ) : detailVisualMode === 'plano' ? (
                     <div className="mb-3">
                       <EquipmentBlueprintSvg item={selectedItem} />
+                    </div>
+                  ) : (
+                    <div className="mb-3">
+                      <EquipmentExplodedPartsDiagram
+                        item={selectedItem}
+                        registry={partsRegistry}
+                        onUpdatePart={handleUpdatePart}
+                        compact
+                      />
                     </div>
                   )}
 
@@ -721,6 +849,171 @@ export function ValvesFlangesCatalogView() {
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'desglose' && (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Equipment Selector Rail */}
+            <aside className="lg:col-span-4 xl:col-span-3">
+              <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                <div className="space-y-2.5 border-b border-slate-200 p-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Equipos y partidas ({partsFilteredItems.length})
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Selecciona una partida para ver su desglose numerado y registrar cada componente.
+                    </p>
+                  </div>
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={partsSearchQuery}
+                      onChange={(e) => setPartsSearchQuery(e.target.value)}
+                      placeholder="Filtrar código, NPS, válvula..."
+                      className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 focus:border-[#0F3D56] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1 rounded-md bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setPartsChapterFilter('all')}
+                      className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        partsChapterFilter === 'all'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Todos
+                    </button>
+                    {CATALOG_CHAPTERS.map((ch) => (
+                      <button
+                        key={ch.codigo}
+                        type="button"
+                        onClick={() => setPartsChapterFilter(ch.codigo)}
+                        className={`rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+                          partsChapterFilter === ch.codigo
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {ch.codigo}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="max-h-[640px] divide-y divide-slate-100 overflow-y-auto">
+                  {partsFilteredItems.map((item) => {
+                    const isSelected = item.codigo === selectedItem.codigo;
+                    const breakdownTotal = FAMILY_PARTS_BREAKDOWN[item.familia].partes.length;
+                    const itemMap = partsRegistry[item.codigo] ?? {};
+                    const itemRecords = Object.values(itemMap);
+                    const regCount = itemRecords.filter(
+                      (r) => r.status !== 'pendiente' || r.nota.trim().length > 0
+                    ).length;
+                    const flagCount = itemRecords.filter(
+                      (r) => r.status === 'reparar' || r.status === 'reemplazar'
+                    ).length;
+
+                    return (
+                      <button
+                        key={item.codigo}
+                        type="button"
+                        onClick={() => setSelectedItemCode(item.codigo)}
+                        className={`block w-full px-3 py-2.5 text-left transition-colors ${
+                          isSelected
+                            ? 'bg-sky-50/80 text-slate-900'
+                            : 'hover:bg-slate-50 text-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-mono font-bold text-[#0F3D56] tabular-nums">
+                            {item.codigo}
+                          </span>
+                          <span className="font-mono text-slate-500 tabular-nums">
+                            {item.nps}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 line-clamp-2 text-xs font-semibold leading-snug text-slate-900">
+                          {item.nombre}
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums">
+                          <span>
+                            {regCount}/{breakdownTotal} partes reg.
+                          </span>
+                          {flagCount > 0 && (
+                            <span className="font-semibold text-rose-700">
+                              {flagCount} alerta{flagCount === 1 ? '' : 's'}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                  {partsFilteredItems.length === 0 && (
+                    <div className="px-4 py-8 text-center text-xs text-slate-500">
+                      Sin coincidencias para este filtro.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </aside>
+
+            {/* Full-Width Exploded Parts Diagram & Inspection Registry */}
+            <div className="space-y-4 lg:col-span-8 xl:col-span-9">
+              <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-500">
+                    <span>Partida {selectedItem.codigo}</span>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    <span>Cap. {selectedItem.capitulo}</span>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{selectedItem.nps}</span>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    <span>{selectedItem.clase}</span>
+                  </div>
+                  <h2 className="mt-0.5 text-base font-bold text-slate-900">
+                    {selectedItem.nombre}
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleClearItemParts(selectedItem.codigo)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Limpiar registro</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportPdf}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportingExcel}
+                    onClick={() => void handleExportExcel()}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#0F3D56] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0c3145] disabled:opacity-60"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>Excel</span>
+                  </button>
+                </div>
+              </div>
+
+              <EquipmentExplodedPartsDiagram
+                item={selectedItem}
+                registry={partsRegistry}
+                onUpdatePart={handleUpdatePart}
+              />
             </div>
           </div>
         )}
