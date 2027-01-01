@@ -121,6 +121,8 @@ import {
   resolveApi653LinkForFormat,
   summarizeTankApi653Status,
 } from '../../utils/api653SystemIntegration';
+import { useComputosAlignment } from '../../utils/computosAlignmentEngine';
+import { ComputosScopeAlignmentPanel } from './ComputosScopeAlignmentPanel';
 
 /* ============================================================================
  * 1. PLANNING MODULE VIEW (PLANIFICACIÓN DEL MANTENIMIENTO: EDT + GANTT + SPECS)
@@ -151,6 +153,7 @@ interface PlanningModuleViewProps {
   onApplyOptimizedDailyRoute?: (dateYmd: string, orderedPendingOtCodes: string[]) => void;
   onPopupOpenChange?: (isOpen: boolean) => void;
   suppressPopupEscape?: boolean;
+  onOpenComputosModule?: () => void;
 }
 
 export function PlanningModuleView({
@@ -179,10 +182,13 @@ export function PlanningModuleView({
   onApplyOptimizedDailyRoute,
   onPopupOpenChange,
   suppressPopupEscape = false,
+  onOpenComputosModule,
 }: PlanningModuleViewProps) {
-  const [subTab, setSubTab] = useState<'edt' | 'diario' | 'heatmap'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'edt' | 'diario' | 'heatmap' | 'computos'>(initialSubTab);
+  const [edtChapterFilter, setEdtChapterFilter] = useState<string>('Todos');
   const [plannerDate, setPlannerDate] = useState<string>(todayYmd);
   const [isRouteOptimizerOpen, setIsRouteOptimizerOpen] = useState<boolean>(false);
+  const computosAlignment = useComputosAlignment(archetypes, workOrders, fieldStateMap);
 
   const api653TankSummaries = useMemo(
     () =>
@@ -228,7 +234,10 @@ export function PlanningModuleView({
             · Inicio {isProgramStarted ? 'Activo' : 'Base'}:{' '}
             <strong className="font-mono text-slate-900">{programStartDate}</strong> · Ruta
             Crítica: {INSTITUTIONAL_META.rutaCriticaBaseDias} días/tanque · {archetypes.length}{' '}
-            Actividades · {workOrders.length} OT Programadas
+            Actividades · {workOrders.length} OT Programadas ·{' '}
+            <strong className="font-semibold text-sky-800">
+              {computosAlignment.totalChapters} cap. / {computosAlignment.totalPartidas} partidas
+            </strong>
           </p>
         </div>
 
@@ -314,6 +323,18 @@ export function PlanningModuleView({
             >
               <Flame className="h-3.5 w-3.5" />
               Mapa de Calor
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('computos')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-3 py-1.5 text-xs font-semibold transition-colors tabular-nums ${
+                subTab === 'computos'
+                  ? 'bg-sky-700 text-white'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              Alcance Cómputos ({computosAlignment.totalPartidas})
             </button>
           </div>
         </div>
@@ -438,8 +459,29 @@ export function PlanningModuleView({
       {subTab === 'edt' ? (
         <EdtView
           archetypes={archetypes}
+          chapterFilter={edtChapterFilter}
+          onChangeChapterFilter={setEdtChapterFilter}
           onSelectArchetype={onSelectArchetype}
           onOpenApi653Calculator={onOpenApi653Calculator}
+        />
+      ) : subTab === 'computos' ? (
+        <ComputosScopeAlignmentPanel
+          context="planificacion"
+          chapterRows={computosAlignment.chapterRows}
+          totalPartidas={computosAlignment.totalPartidas}
+          basePartidasCount={computosAlignment.basePartidasCount}
+          newPartidasCount={computosAlignment.newPartidasCount}
+          totalArchetypes={archetypes.length}
+          coveredArchetypesCount={computosAlignment.coveredArchetypesCount}
+          totalWorkOrders={workOrders.length}
+          totalHh={workOrders.reduce((acc, w) => acc + w.hh, 0)}
+          activeChapterFilter={edtChapterFilter}
+          onApplyChapterFilter={(chap) => {
+            setEdtChapterFilter(chap);
+            if (chap !== 'Todos') setSubTab('edt');
+          }}
+          onSelectArchetype={onSelectArchetype}
+          onOpenComputosModule={onOpenComputosModule}
         />
       ) : subTab === 'heatmap' ? (
         <PlanningHeatmapView

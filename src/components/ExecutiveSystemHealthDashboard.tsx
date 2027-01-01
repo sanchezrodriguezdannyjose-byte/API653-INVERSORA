@@ -49,7 +49,6 @@ export type ExecutiveModuleId =
   | 'siaho'
   | 'charlas_siho'
   | 'kanban_critico'
-  | 'archivador_registro'
   | 'gestion_procura'
   | 'historial_correctivo'
   | 'testigos_valuacion'

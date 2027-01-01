@@ -131,6 +131,8 @@ import { resetComputosPricingToZero } from '../../data/computosMetricosData';
 import { OfficialLogo } from '../OfficialLogo';
 import { useProcuraCloud } from '../../context/ProcuraCloudContext';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
+import { useComputosAlignment } from '../../utils/computosAlignmentEngine';
+import { ComputosScopeAlignmentPanel } from './ComputosScopeAlignmentPanel';
 
 /* ============================================================================
  * 1. TANKS MODULE VIEW
@@ -403,6 +405,7 @@ interface MaintenanceProgramModuleViewProps {
   onDeleteCustomActivity?: (code: string) => void;
   onOpenApi653Calculator?: (target?: Api653CalculatorContextTarget) => void;
   onOpenCorrectiveHistory?: () => void;
+  onOpenComputosModule?: () => void;
 }
 
 export function MaintenanceProgramModuleView({
@@ -415,10 +418,14 @@ export function MaintenanceProgramModuleView({
   onDeleteCustomActivity,
   onOpenApi653Calculator,
   onOpenCorrectiveHistory,
+  onOpenComputosModule,
 }: MaintenanceProgramModuleViewProps) {
   const [selectedModality, setSelectedModality] = useState<Modality>('Preventivo');
   const [systemFilter, setSystemFilter] = useState<'Todos' | MmSystemCode>('Todos');
+  const [chapterFilter, setChapterFilter] = useState<string>('Todos');
+  const [showComputosMatrix, setShowComputosMatrix] = useState<boolean>(false);
   const [query, setQuery] = useState<string>('');
+  const computosAlignment = useComputosAlignment(archetypes, workOrders, fieldStateMap);
 
   const api653Recs = useMemo(
     () =>
@@ -456,6 +463,10 @@ export function MaintenanceProgramModuleView({
         mmFrequencyCode: a.mmFrequencyCode,
       });
       if (systemFilter !== 'Todos' && mm.mmSystemGroup !== systemFilter) return false;
+      const compSummary = computosAlignment.getArchetypeSummary(a.code, a.phaseId);
+      if (chapterFilter !== 'Todos' && !compSummary.chapterCodes.includes(chapterFilter)) {
+        return false;
+      }
       if (!q) return true;
       return (
         a.code.toLowerCase().includes(q) ||
@@ -463,12 +474,14 @@ export function MaintenanceProgramModuleView({
         a.name.toLowerCase().includes(q) ||
         a.norma.toLowerCase().includes(q) ||
         a.formatoNormativo.toLowerCase().includes(q) ||
+        compSummary.chapterCodes.some((c) => `cap. ${c}`.includes(q) || c.includes(q)) ||
+        compSummary.samplePartidaCodes.some((p) => p.toLowerCase().includes(q)) ||
         mm.mmProgramCodes.some((c) => c.toLowerCase().includes(q)) ||
         mm.mmSopSection.toLowerCase().includes(q) ||
         mm.mmSystemGroup.toLowerCase().includes(q)
       );
     });
-  }, [archetypes, selectedModality, systemFilter, query]);
+  }, [archetypes, selectedModality, systemFilter, chapterFilter, computosAlignment, query]);
 
   return (
     <div className="min-w-0 space-y-5">
@@ -506,6 +519,75 @@ export function MaintenanceProgramModuleView({
           );
         })}
       </div>
+
+      {/* Live Alignment Strip with Cómputos Métricos (6.1–6.20) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 tabular-nums">
+          <span className="font-bold text-slate-900">Alcance Cómputos Métricos:</span>
+          <span>
+            <strong className="font-semibold text-slate-900">{computosAlignment.totalChapters}</strong> capítulos (6.1–6.20)
+          </span>
+          <span className="text-slate-300" aria-hidden="true">|</span>
+          <span>
+            <strong className="font-semibold text-slate-900">{computosAlignment.totalPartidas}</strong> partidas documentadas
+            {computosAlignment.newPartidasCount > 0 && ` (+${computosAlignment.newPartidasCount} nuevas EETT)`}
+          </span>
+          <span className="text-slate-300" aria-hidden="true">|</span>
+          <span>
+            <strong className="font-semibold text-slate-900">
+              {computosAlignment.coveredArchetypesCount}/{archetypes.length}
+            </strong>{' '}
+            actividades vinculadas
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {chapterFilter !== 'Todos' && (
+            <button
+              type="button"
+              onClick={() => setChapterFilter('Todos')}
+              className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Quitar filtro Cap. {chapterFilter}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowComputosMatrix((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+              showComputosMatrix
+                ? 'bg-slate-900 text-white hover:bg-slate-800'
+                : 'border border-slate-300 bg-white text-slate-800 hover:border-sky-600 hover:text-sky-700'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>{showComputosMatrix ? 'Ocultar matriz 6.1–6.20' : 'Matriz Cómputos (6.1–6.20)'}</span>
+          </button>
+        </div>
+      </div>
+
+      {showComputosMatrix && (
+        <ComputosScopeAlignmentPanel
+          context="programa"
+          chapterRows={computosAlignment.chapterRows}
+          totalPartidas={computosAlignment.totalPartidas}
+          basePartidasCount={computosAlignment.basePartidasCount}
+          newPartidasCount={computosAlignment.newPartidasCount}
+          totalArchetypes={archetypes.length}
+          coveredArchetypesCount={computosAlignment.coveredArchetypesCount}
+          totalWorkOrders={workOrders.length}
+          totalHh={workOrders.reduce((acc, w) => acc + w.hh, 0)}
+          activeChapterFilter={chapterFilter}
+          onApplyChapterFilter={(chap) => {
+            setChapterFilter(chap);
+            if (chap !== 'Todos') {
+              const row = computosAlignment.chapterRows.find((r) => r.codigo === chap);
+              if (row) setSelectedModality(row.modality);
+            }
+          }}
+          onSelectArchetype={onSelectArchetype}
+          onOpenComputosModule={onOpenComputosModule}
+        />
+      )}
 
       {/* API 653 Program Alerts Banner */}
       {api653Recs.length > 0 && (
@@ -584,6 +666,20 @@ export function MaintenanceProgramModuleView({
               ))}
             </select>
 
+            <select
+              value={chapterFilter}
+              onChange={(e) => setChapterFilter(e.target.value)}
+              aria-label="Filtrar programa por capítulo de Cómputos Métricos"
+              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 sm:w-auto"
+            >
+              <option value="Todos">Todos Capítulos (6.1–6.20)</option>
+              {computosAlignment.chapters.map((ch) => (
+                <option key={ch.codigo} value={ch.codigo}>
+                  Cap. {ch.codigo} ({ch.items.length} part.)
+                </option>
+              ))}
+            </select>
+
             {onOpenCorrectiveHistory && (
               <button
                 type="button"
@@ -658,6 +754,21 @@ export function MaintenanceProgramModuleView({
                         return (
                           <div className="mt-0.5 font-mono text-[10px] font-semibold text-indigo-800">
                             {mm.mmSystemGroup} · {mm.mmProgramCodes.join('/')} · {mm.mmSopSection} ({mm.mmFrequencyCode})
+                          </div>
+                        );
+                      })()}
+                      {(() => {
+                        const comp = computosAlignment.getArchetypeSummary(arch.code, arch.phaseId);
+                        if (comp.chapterCodes.length === 0) return null;
+                        return (
+                          <div
+                            className={`mt-0.5 font-mono text-[10px] tabular-nums ${
+                              comp.newPartidasCount > 0 ? 'font-bold text-amber-800' : 'font-medium text-sky-800'
+                            }`}
+                            title={comp.samplePartidaCodes.length > 0 ? `Ej. partidas: ${comp.samplePartidaCodes.join(', ')}` : undefined}
+                          >
+                            {comp.label}
+                            {comp.newPartidasCount > 0 && ` (+${comp.newPartidasCount} nueva${comp.newPartidasCount === 1 ? '' : 's'})`}
                           </div>
                         );
                       })()}

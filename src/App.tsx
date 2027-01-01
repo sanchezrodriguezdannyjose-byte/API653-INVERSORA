@@ -19,7 +19,6 @@ import {
   Database,
   FileText,
   Flame,
-  FolderOpen,
   GitCompare,
   HardDrive,
   History,
@@ -381,11 +380,6 @@ const SiahoDailyTalksModuleView = lazy(() =>
     default: m.SiahoDailyTalksModuleView,
   }))
 );
-const GlobalArchiverModuleView = lazy(() =>
-  import('./components/modules/GlobalArchiverModuleView').then((m) => ({
-    default: m.GlobalArchiverModuleView,
-  }))
-);
 const DocumentLibraryModuleView = lazy(() =>
   import('./components/modules/DocumentLibraryModuleView').then((m) => ({
     default: m.DocumentLibraryModuleView,
@@ -556,7 +550,6 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'siaho',
   'charlas_siho',
   'kanban_critico',
-  'archivador_registro',
   'centro_documental',
   'gestion_procura',
   'historial_correctivo',
@@ -3055,17 +3048,6 @@ function AppWorkspace() {
         'Generador automático diario de charlas de 5 minutos pre-tarea alineadas con Normativa PDVSA SIHO y Estándar API 653 / API 2015',
     },
     {
-      id: 'archivador_registro',
-      group: 'ingenieria',
-      title: 'Registro API 653',
-      subtitle: 'Archivador Global · Nube',
-      meta: 'Carpetas · Docs · Media',
-      icon: <FolderOpen className="h-7 w-7" />,
-      windowIcon: <FolderOpen className="h-5 w-5" />,
-      windowSubtitle:
-        'Archivador global API 653 y del sistema SGM: carpetas personalizables, planos, fotos, videos y sincronización en tiempo real en la nube',
-    },
-    {
       id: 'centro_documental',
       group: 'ingenieria',
       title: 'Centro Documental PDF y Word',
@@ -3995,6 +3977,7 @@ function AppWorkspace() {
               setCorrectiveReportsInitialTab('correctivo');
               setActiveModule('historial_correctivo');
             }}
+            onOpenComputosModule={() => setActiveModule('mantenimiento_correctivo_pdf')}
           />
         )}
 
@@ -4057,6 +4040,7 @@ function AppWorkspace() {
             onApplyOptimizedDailyRoute={handleApplyOptimizedDailyRoute}
             onPopupOpenChange={setInnerPopupOpen}
             suppressPopupEscape={isAnyModalOpen}
+            onOpenComputosModule={() => setActiveModule('mantenimiento_correctivo_pdf')}
           />
         )}
 
@@ -4070,6 +4054,7 @@ function AppWorkspace() {
             tankApi653Evaluations={tankApi653Evaluations}
             onOpenApi653Calculator={openApi653Calculator}
             onSelectWorkOrder={handleOpenWorkOrder}
+            onOpenComputosModule={() => setActiveModule('mantenimiento_correctivo_pdf')}
           />
         )}
 
@@ -4388,22 +4373,6 @@ function AppWorkspace() {
             onSelectWorkOrder={(wo) => handleOpenWorkOrder(wo)}
             onToggleNeedsReview={handleToggleNeedsReview}
             onOpenQaReportPdf={(otCode) => openDevicePrint('qa_completion', { otCode })}
-          />
-        )}
-
-        {activeModule === 'archivador_registro' && (
-          <GlobalArchiverModuleView
-            workOrders={allWorkOrders}
-            archetypes={allArchetypes}
-            fieldStateMap={fieldStateMap}
-            programStartDate={programStartState.startDate}
-            programEpoch={programEpoch}
-            qaReports={qaReports}
-            tankApi653Evaluations={tankApi653Evaluations}
-            siahoIncidents={siahoIncidents}
-            siahoUnsafeActs={siahoUnsafeActs}
-            siahoEppInspections={siahoEppInspections}
-            onPopupOpenChange={setInnerPopupOpen}
           />
         )}
 

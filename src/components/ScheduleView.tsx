@@ -54,6 +54,8 @@ import {
   summarizeTankApi653Status,
 } from '../utils/api653SystemIntegration';
 import { OfficialLogo } from './OfficialLogo';
+import { useComputosAlignment } from '../utils/computosAlignmentEngine';
+import { ComputosScopeAlignmentPanel } from './modules/ComputosScopeAlignmentPanel';
 
 interface ScheduleViewProps {
   fieldStateMap: FieldStateMap;
@@ -64,9 +66,10 @@ interface ScheduleViewProps {
   tankApi653Evaluations?: TankApi653EvaluationsMap;
   onOpenApi653Calculator?: (target: Api653CalculatorContextTarget) => void;
   onSelectWorkOrder: (wo: WorkOrder, options?: { fullView?: boolean }) => void;
+  onOpenComputosModule?: () => void;
 }
 
-type ScheduleSubView = 'tabla' | 'gantt' | 'anual_mm001' | 'contenido_completo';
+type ScheduleSubView = 'tabla' | 'gantt' | 'anual_mm001' | 'alcance_computos' | 'contenido_completo';
 
 const BASE_CAMPAIGN_DAYS = INSTITUTIONAL_META.totalCampanaDias;
 
@@ -79,6 +82,7 @@ export function ScheduleView({
   tankApi653Evaluations,
   onOpenApi653Calculator,
   onSelectWorkOrder,
+  onOpenComputosModule,
 }: ScheduleViewProps) {
   const [subView, setSubView] = useState<ScheduleSubView>('tabla');
   const [tankFilter, setTankFilter] = useState<'Todos' | TankId>('Todos');
@@ -87,7 +91,9 @@ export function ScheduleView({
   const [statusFilter, setStatusFilter] = useState<'Todos' | OrderStatus>('Todos');
   const [systemFilter, setSystemFilter] = useState<'Todos' | MmSystemCode>('Todos');
   const [mmProgramFilter, setMmProgramFilter] = useState<'Todos' | MmProgramCode>('Todos');
+  const [chapterFilter, setChapterFilter] = useState<string>('Todos');
   const [query, setQuery] = useState<string>('');
+  const computosAlignment = useComputosAlignment(archetypes, workOrders, fieldStateMap);
   const [fullContentScope, setFullContentScope] = useState<'total' | 'individual'>('total');
   const [totalSourceMode, setTotalSourceMode] = useState<'todas' | 'filtradas'>('filtradas');
   const [showAllFullCards, setShowAllFullCards] = useState<boolean>(false);
@@ -138,6 +144,11 @@ export function ScheduleView({
         return false;
       }
 
+      const compSummary = computosAlignment.getArchetypeSummary(wo.archetypeCode, wo.phaseId);
+      if (chapterFilter !== 'Todos' && !compSummary.chapterCodes.includes(chapterFilter)) {
+        return false;
+      }
+
       const status = getOrderStatus(fieldStateMap[wo.otCode]);
       if (statusFilter !== 'Todos' && status !== statusFilter) return false;
 
@@ -149,6 +160,8 @@ export function ScheduleView({
         wo.norma.toLowerCase().includes(q) ||
         wo.edt.toLowerCase().includes(q) ||
         wo.tank.toLowerCase().includes(q) ||
+        compSummary.chapterCodes.some((c) => `cap. ${c}`.includes(q) || c.includes(q)) ||
+        compSummary.samplePartidaCodes.some((p) => p.toLowerCase().includes(q)) ||
         mm.mmProgramCodes.some((c) => c.toLowerCase().includes(q)) ||
         mm.mmSopSection.toLowerCase().includes(q) ||
         mm.mmSystemGroup.toLowerCase().includes(q)
@@ -162,6 +175,8 @@ export function ScheduleView({
     statusFilter,
     systemFilter,
     mmProgramFilter,
+    chapterFilter,
+    computosAlignment,
     query,
     fieldStateMap,
   ]);
@@ -256,6 +271,10 @@ export function ScheduleView({
                 {workOrders.length} OT · Carga filtrada:{' '}
                 <span className="font-bold text-sky-700">
                   {totalFilteredHh.toLocaleString('es-VE')} HH
+                </span>{' '}
+                · Alineado a{' '}
+                <span className="font-semibold text-sky-800">
+                  {computosAlignment.totalChapters} cap. / {computosAlignment.totalPartidas} partidas
                 </span>
               </p>
             </div>
@@ -298,6 +317,18 @@ export function ScheduleView({
               >
                 <CalendarDays className="h-3.5 w-3.5" />
                 Programa Anual M1–M12 (MM-001)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubView('alcance_computos')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-3 py-1 text-xs font-semibold transition-colors tabular-nums ${
+                  subView === 'alcance_computos'
+                    ? 'bg-sky-700 text-white'
+                    : 'text-slate-700 hover:text-slate-900'
+                }`}
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                Alcance Cómputos ({computosAlignment.totalPartidas})
               </button>
               <button
                 type="button"
@@ -378,6 +409,20 @@ export function ScheduleView({
             {(Object.keys(MM001_SYSTEM_LABELS) as MmSystemCode[]).map((sys) => (
               <option key={sys} value={sys}>
                 {sys}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={chapterFilter}
+            onChange={(e) => setChapterFilter(e.target.value)}
+            aria-label="Filtrar OT por capítulo de Cómputos Métricos"
+            className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-sky-600 focus:outline-none"
+          >
+            <option value="Todos">Cap. Cómputos (6.1–6.20)</option>
+            {computosAlignment.chapters.map((ch) => (
+              <option key={ch.codigo} value={ch.codigo}>
+                Cap. {ch.codigo} ({ch.items.length} part.)
               </option>
             ))}
           </select>
@@ -477,6 +522,24 @@ export function ScheduleView({
                       </td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">
                         <div>{wo.name}</div>
+                        {(() => {
+                          const comp = computosAlignment.getArchetypeSummary(
+                            wo.archetypeCode,
+                            wo.phaseId
+                          );
+                          if (comp.chapterCodes.length === 0) return null;
+                          return (
+                            <div
+                              className={`mt-0.5 font-mono text-[10px] tabular-nums ${
+                                comp.newPartidasCount > 0 ? 'font-bold text-amber-800' : 'font-medium text-sky-800'
+                              }`}
+                              title={comp.samplePartidaCodes.length > 0 ? `Ej. partidas: ${comp.samplePartidaCodes.join(', ')}` : undefined}
+                            >
+                              {comp.label}
+                              {comp.newPartidasCount > 0 && ` (+${comp.newPartidasCount} nueva${comp.newPartidasCount === 1 ? '' : 's'})`}
+                            </div>
+                          );
+                        })()}
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] font-semibold text-indigo-800">
                           <span>
                             {mm.mmProgramCodes.join(' / ')} · {mm.mmSopSection} · {mm.mmFrequencyCode}
@@ -1379,6 +1442,30 @@ export function ScheduleView({
           </section>
         );
       })()}
+
+      {subView === 'alcance_computos' && (
+        <ComputosScopeAlignmentPanel
+          context="ordenes"
+          chapterRows={computosAlignment.chapterRows}
+          totalPartidas={computosAlignment.totalPartidas}
+          basePartidasCount={computosAlignment.basePartidasCount}
+          newPartidasCount={computosAlignment.newPartidasCount}
+          totalArchetypes={archetypes.length}
+          coveredArchetypesCount={computosAlignment.coveredArchetypesCount}
+          totalWorkOrders={workOrders.length}
+          totalHh={workOrders.reduce((acc, w) => acc + w.hh, 0)}
+          activeChapterFilter={chapterFilter}
+          onApplyChapterFilter={(chap) => {
+            setChapterFilter(chap);
+            if (chap !== 'Todos') setSubView('tabla');
+          }}
+          onSelectArchetype={(arch) => {
+            const matchingWo = workOrders.find((w) => w.archetypeCode === arch.code);
+            if (matchingWo) onSelectWorkOrder(matchingWo);
+          }}
+          onOpenComputosModule={onOpenComputosModule}
+        />
+      )}
     </div>
   );
 }

@@ -15,19 +15,31 @@ import {
   Api653CalculatorContextTarget,
   resolveApi653LinkForArchetype,
 } from '../utils/api653SystemIntegration';
+import { useComputosAlignment } from '../utils/computosAlignmentEngine';
 
 interface EdtViewProps {
   archetypes?: ActivityArchetype[];
+  chapterFilter?: string;
+  onChangeChapterFilter?: (chapterCode: string) => void;
   onSelectArchetype: (arch: ActivityArchetype, tank?: TankId) => void;
   onOpenApi653Calculator?: (target: Api653CalculatorContextTarget) => void;
 }
 
 export function EdtView({
   archetypes = ACTIVITY_ARCHETYPES,
+  chapterFilter: externalChapterFilter,
+  onChangeChapterFilter,
   onSelectArchetype,
   onOpenApi653Calculator,
 }: EdtViewProps) {
   const [activeSpecIndex, setActiveSpecIndex] = useState<number>(0);
+  const [internalChapterFilter, setInternalChapterFilter] = useState<string>('Todos');
+  const chapterFilter = externalChapterFilter ?? internalChapterFilter;
+  const setChapterFilter = (next: string) => {
+    setInternalChapterFilter(next);
+    onChangeChapterFilter?.(next);
+  };
+  const computosAlignment = useComputosAlignment(archetypes, WORK_ORDERS);
 
   const totalDirectas = CONSOLIDATED_HH_ROWS.reduce((s, r) => s + r.hhDirectas, 0);
   const totalPermObra = CONSOLIDATED_HH_ROWS.reduce((s, r) => s + r.hhPermObra, 0);
@@ -52,12 +64,30 @@ export function EdtView({
               <span className="font-semibold text-slate-900">
                 {INSTITUTIONAL_META.planificador}
               </span>{' '}
-              · Fases I–VI (EDT 1.1–6.3) y Rutinas En Servicio / CBM · Ruta Crítica Base:{' '}
+              · Fases I–VI (EDT 1.1–6.3) alineadas a{' '}
+              <span className="font-semibold text-slate-900 tabular-nums">
+                {computosAlignment.totalChapters} cap. / {computosAlignment.totalPartidas} partidas
+              </span>{' '}
+              · Ruta Crítica Base:{' '}
               <span className="font-semibold text-slate-900 tabular-nums">
                 {INSTITUTIONAL_META.rutaCriticaBaseDias} días/tanque
-              </span>{' '}
-              · Haga clic en cualquier actividad para abrir su orden técnica
+              </span>
             </p>
+          </div>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <select
+              value={chapterFilter}
+              onChange={(e) => setChapterFilter(e.target.value)}
+              aria-label="Filtrar EDT por capítulo de Cómputos Métricos"
+              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-sky-600 focus:outline-none"
+            >
+              <option value="Todos">Todos Capítulos (6.1–6.20)</option>
+              {computosAlignment.chapters.map((ch) => (
+                <option key={ch.codigo} value={ch.codigo}>
+                  Cap. {ch.codigo} ({ch.items.length} part.)
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -77,9 +107,14 @@ export function EdtView({
             </thead>
             <tbody className="divide-y divide-slate-200">
               {PHASE_GROUPS.map((phase) => {
-                const phaseActivities = archetypes.filter(
-                  (a) => a.phaseId === phase.id
-                );
+                const phaseActivities = archetypes.filter((a) => {
+                  if (a.phaseId !== phase.id) return false;
+                  if (chapterFilter === 'Todos') return true;
+                  return computosAlignment
+                    .getArchetypeChapters(a.code, a.phaseId)
+                    .includes(chapterFilter);
+                });
+                if (chapterFilter !== 'Todos' && phaseActivities.length === 0) return null;
                 const phaseHhSum = phaseActivities.reduce((acc, a) => acc + a.hh, 0);
 
                 return (
@@ -139,6 +174,21 @@ export function EdtView({
                             return (
                               <div className="mt-0.5 font-mono text-[10px] font-semibold text-indigo-800">
                                 {mm.mmSystemGroup} · {mm.mmProgramCodes.join('/')} · {mm.mmSopSection} ({mm.mmFrequencyCode})
+                              </div>
+                            );
+                          })()}
+                          {(() => {
+                            const comp = computosAlignment.getArchetypeSummary(arch.code, arch.phaseId);
+                            if (comp.chapterCodes.length === 0) return null;
+                            return (
+                              <div
+                                className={`mt-0.5 font-mono text-[10px] tabular-nums ${
+                                  comp.newPartidasCount > 0 ? 'font-bold text-amber-800' : 'font-medium text-sky-800'
+                                }`}
+                                title={comp.samplePartidaCodes.length > 0 ? `Ej. partidas: ${comp.samplePartidaCodes.join(', ')}` : undefined}
+                              >
+                                {comp.label}
+                                {comp.newPartidasCount > 0 && ` (+${comp.newPartidasCount} nueva${comp.newPartidasCount === 1 ? '' : 's'})`}
                               </div>
                             );
                           })()}
