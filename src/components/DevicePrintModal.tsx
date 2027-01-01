@@ -4,12 +4,14 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  Mail,
   Printer,
   Share2,
   Smartphone,
   X,
 } from 'lucide-react';
 import { tryNativeWindowPrint } from '../utils/mobilePrint';
+import { openEmailDocumentModal } from '../utils/emailDocumentRegistry';
 import { DesignerCredit } from './DesignerCredit';
 
 interface DevicePrintModalProps {
@@ -356,6 +358,32 @@ export function DevicePrintModal({
                 </div>
               </a>
             )}
+
+            <button
+              type="button"
+              onClick={() =>
+                openEmailDocumentModal({
+                  subject: `${title} — ${documentName}.pdf`,
+                  message: `Adjunto se envía el documento "${subtitle}" (${documentName}.pdf) generado desde SGM API 653.`,
+                  preselectedDoc: {
+                    filename: `${documentName}.pdf`,
+                    blob: artifacts.pdfFile,
+                    mimeType: 'application/pdf',
+                  },
+                })
+              }
+              className="flex w-full items-center gap-3 rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-3 text-left text-sky-950 transition-colors hover:border-sky-600 hover:bg-sky-100"
+            >
+              <Mail className="h-5 w-5 shrink-0 text-sky-700" />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold">
+                  Enviar por Correo Electrónico ({documentName}.pdf)
+                </div>
+                <div className="mt-0.5 text-[11px] text-sky-800">
+                  Envía este PDF directamente al email que ingrese
+                </div>
+              </div>
+            </button>
 
             <button
               type="button"

@@ -1,7 +1,13 @@
-import { ReactNode, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { ReactNode, useEffect, useState } from 'react';
+import { Mail, X } from 'lucide-react';
 import { DesignerCredit } from './DesignerCredit';
 import { OfficialLogo } from './OfficialLogo';
+import {
+  getCapturedEmailDocuments,
+  openEmailDocumentModal,
+  setActiveEmailModuleTitle,
+  subscribeCapturedDocsUpdated,
+} from '../utils/emailDocumentRegistry';
 
 interface ModuleWindowProps {
   isOpen: boolean;
@@ -24,6 +30,22 @@ export function ModuleWindow({
   children,
   headerActions,
 }: ModuleWindowProps) {
+  const [capturedCount, setCapturedCount] = useState<number>(() =>
+    getCapturedEmailDocuments().length
+  );
+
+  useEffect(() => {
+    const syncCount = () => setCapturedCount(getCapturedEmailDocuments().length);
+    syncCount();
+    return subscribeCapturedDocsUpdated(syncCount);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && title) {
+      setActiveEmailModuleTitle(title);
+    }
+  }, [isOpen, title]);
+
   useEffect(() => {
     if (!isOpen || isChildModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -63,6 +85,22 @@ export function ModuleWindow({
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {headerActions}
+
+            <button
+              type="button"
+              onClick={() => openEmailDocumentModal({ moduleTitle: title })}
+              title="Enviar documentos generados por correo electrónico"
+              aria-label="Enviar documentos por Email"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-sky-300 bg-sky-50 px-2.5 text-xs font-bold text-sky-900 transition-colors hover:border-sky-500 hover:bg-sky-100 sm:h-9 sm:px-3"
+            >
+              <Mail className="h-3.5 w-3.5 shrink-0 text-sky-700 sm:h-4 sm:w-4" />
+              <span className="hidden sm:inline">Email</span>
+              {capturedCount > 0 && (
+                <span className="rounded bg-sky-700 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                  {capturedCount}
+                </span>
+              )}
+            </button>
 
             <div className="hidden sm:block">
               <OfficialLogo

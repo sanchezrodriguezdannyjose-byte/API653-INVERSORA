@@ -77,6 +77,7 @@ import {
 } from './types/personnel';
 import type { PdfDocTab } from './components/PdfDocsModal';
 import { ModuleWindow } from './components/ModuleWindow';
+import { EmailCapturedToast, EmailDocumentModal } from './components/EmailDocumentModal';
 import { OfficialLogo } from './components/OfficialLogo';
 import { TechTankIntroSplash } from './components/TechTankIntroSplash';
 import type { QuickNavModuleItem } from './components/ExecutiveSystemHealthDashboard';
@@ -4685,6 +4686,10 @@ function AppWorkspace() {
 
       {/* Offline Connectivity Banner */}
       <OfflineIndicator />
+
+      {/* Global Document Email Dispatch Modal & Captured-File Toast */}
+      <EmailCapturedToast />
+      <EmailDocumentModal />
     </div>
   );
 }

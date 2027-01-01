@@ -7,6 +7,7 @@ import path from 'path';
 import { promisify } from 'util';
 import zlib from 'zlib';
 import express, { type Request, type Response } from 'express';
+import nodemailer from 'nodemailer';
 import { WebSocketServer, WebSocket } from 'ws';
 
 const execFileAsync = promisify(execFile);
@@ -5635,6 +5636,449 @@ async function startServer(): Promise<void> {
         ok: false,
         code: 'NETWORK_ERROR',
         error: `No se pudo obtener el clima de Guatire: ${msg}`,
+      });
+    }
+  });
+
+  // =========================================================================
+  // Direct Document Email Dispatch (/api/email/status & /api/email/send-document)
+  // Supports Resend REST API (RESEND_API_KEY) or SMTP (SMTP_HOST/USER/PASS)
+  // =========================================================================
+  const emailAttemptsByIp = new Map<string, { count: number; resetAtMs: number }>();
+  const EMAIL_RATE_LIMIT_MAX = 20;
+  const EMAIL_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+  const EMAIL_MAX_RECIPIENTS = 10;
+  const EMAIL_MAX_ATTACHMENTS = 3;
+  const EMAIL_MAX_TOTAL_BYTES = 15 * 1024 * 1024; // 15 MB decoded
+  const EMAIL_ADDR_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+  const BASE64_RE = /^[A-Za-z0-9+/=\s]+$/;
+
+  function checkEmailRateLimit(ip: string): boolean {
+    const now = Date.now();
+    const existing = emailAttemptsByIp.get(ip);
+    if (!existing || existing.resetAtMs <= now) {
+      emailAttemptsByIp.set(ip, { count: 1, resetAtMs: now + EMAIL_RATE_LIMIT_WINDOW_MS });
+      return true;
+    }
+    if (existing.count >= EMAIL_RATE_LIMIT_MAX) {
+      return false;
+    }
+    existing.count += 1;
+    return true;
+  }
+
+  function isValidEmailAddress(raw: string): boolean {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 254) return false;
+    if (/[\r\n<>]/.test(trimmed)) return false;
+    return EMAIL_ADDR_RE.test(trimmed);
+  }
+
+  function sanitizeHeaderText(raw: string, maxLen: number): string {
+    return raw.replace(/[\r\n\0\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, maxLen);
+  }
+
+  function sanitizeAttachmentName(raw: string): string {
+    const base = raw
+      .replace(/[\r\n\0]/g, '')
+      .replace(/[\\/]+/g, '_')
+      .replace(/\.\.+/g, '.')
+      .replace(/["'<>|:*?]/g, '_')
+      .trim()
+      .slice(0, 140);
+    return base || 'documento_sgm_api653.bin';
+  }
+
+  function escapeEmailHtml(raw: string): string {
+    return raw
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function isAllowedEmailOrigin(req: Request): boolean {
+    const requestedWith = String(req.headers['x-requested-with'] || '').trim();
+    if (requestedWith === 'XMLHttpRequest') return true;
+    const origin = String(req.headers.origin || '').trim();
+    if (!origin) return true;
+    const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim();
+    if (!forwardedHost) return true;
+    try {
+      const originHost = new URL(origin).host;
+      return originHost === forwardedHost;
+    } catch {
+      return false;
+    }
+  }
+
+  type EmailProviderKind = 'resend' | 'smtp' | 'none';
+
+  function getEmailProviderConfig(): {
+    configured: boolean;
+    provider: EmailProviderKind;
+    fromAddress: string;
+  } {
+    const resendKey = (process.env.RESEND_API_KEY || '').trim();
+    const envFrom = sanitizeHeaderText(process.env.EMAIL_FROM || '', 180);
+    if (resendKey) {
+      return {
+        configured: true,
+        provider: 'resend',
+        fromAddress: envFrom || 'SGM API 653 <onboarding@resend.dev>',
+      };
+    }
+
+    const smtpHost = (process.env.SMTP_HOST || '').trim();
+    const smtpUser = (process.env.SMTP_USER || '').trim();
+    const smtpPass = (process.env.SMTP_PASS || '').trim();
+    if (smtpHost && smtpUser && smtpPass) {
+      const fallbackFrom = isValidEmailAddress(smtpUser)
+        ? `SGM API 653 <${smtpUser}>`
+        : smtpUser;
+      return {
+        configured: true,
+        provider: 'smtp',
+        fromAddress: envFrom || fallbackFrom,
+      };
+    }
+
+    return {
+      configured: false,
+      provider: 'none',
+      fromAddress: '',
+    };
+  }
+
+  function buildEmailHtmlBody(params: {
+    subject: string;
+    message: string;
+    moduleTitle: string;
+    attachmentNames: string[];
+  }): string {
+    const messageHtml = escapeEmailHtml(params.message).replace(/\r?\n/g, '<br/>');
+    const attachmentsList = params.attachmentNames.length
+      ? `<div style="margin-top:16px;padding:12px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
+           <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">Documentos adjuntos (${params.attachmentNames.length}):</div>
+           <ul style="margin:0;padding-left:18px;font-size:12px;color:#334155;">
+             ${params.attachmentNames.map((n) => `<li>${escapeEmailHtml(n)}</li>`).join('')}
+           </ul>
+         </div>`
+      : '';
+    return `<!doctype html>
+<html lang="es">
+  <body style="margin:0;padding:24px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+    <div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;">
+      <div style="background:#0f172a;color:#ffffff;padding:16px 20px;border-bottom:3px solid #0284c7;">
+        <div style="font-size:11px;letter-spacing:0.06em;text-transform:uppercase;color:#93c5fd;font-weight:700;">SGM API 653 · Planta Guatire</div>
+        <div style="font-size:16px;font-weight:700;margin-top:4px;">${escapeEmailHtml(params.subject)}</div>
+      </div>
+      <div style="padding:20px;font-size:13px;line-height:1.55;color:#1e293b;">
+        <p style="margin:0 0 12px 0;font-size:12px;color:#475569;"><strong>Módulo de origen:</strong> ${escapeEmailHtml(params.moduleTitle || 'Sistema SGM API 653')}</p>
+        <div>${messageHtml || 'Adjunto se remite el documento generado desde el sistema SGM API 653.'}</div>
+        ${attachmentsList}
+      </div>
+      <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:12px 20px;font-size:11px;color:#64748b;">
+        Enviado desde Inversora La Experta B.G., C.A. · Sistema de Gestión de Mantenimiento API 653.
+      </div>
+    </div>
+  </body>
+</html>`;
+  }
+
+  app.get('/api/email/status', (_req: Request, res: Response) => {
+    const status = getEmailProviderConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      ok: true,
+      configured: status.configured,
+      provider: status.provider,
+      fromAddress: status.configured ? status.fromAddress : undefined,
+      maxAttachmentMb: 15,
+    });
+  });
+
+  app.post('/api/email/send-document', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (!isAllowedEmailOrigin(req)) {
+      res.status(403).json({
+        ok: false,
+        code: 'FORBIDDEN_ORIGIN',
+        error: 'Solicitud rechazada por validación de origen.',
+      });
+      return;
+    }
+
+    const clientIp = String(
+      (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
+        req.socket.remoteAddress ||
+        'unknown'
+    );
+    if (!checkEmailRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: 'Demasiados envíos en pocos minutos. Intente nuevamente en unos minutos.',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      to?: unknown;
+      subject?: unknown;
+      message?: unknown;
+      moduleTitle?: unknown;
+      attachments?: unknown;
+    };
+
+    const rawToList: string[] = Array.isArray(body.to)
+      ? body.to.map((entry) => String(entry ?? '').trim())
+      : typeof body.to === 'string'
+        ? body.to.split(/[,;\s]+/).map((entry) => entry.trim())
+        : [];
+    const recipients = Array.from(new Set(rawToList.filter(Boolean)));
+
+    if (recipients.length === 0) {
+      res.status(400).json({
+        ok: false,
+        code: 'RECIPIENT_REQUIRED',
+        error: 'Ingrese al menos un correo electrónico destinatario.',
+      });
+      return;
+    }
+    if (recipients.length > EMAIL_MAX_RECIPIENTS) {
+      res.status(400).json({
+        ok: false,
+        code: 'TOO_MANY_RECIPIENTS',
+        error: `Máximo ${EMAIL_MAX_RECIPIENTS} destinatarios por envío.`,
+      });
+      return;
+    }
+    const invalidRecipient = recipients.find((addr) => !isValidEmailAddress(addr));
+    if (invalidRecipient) {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_RECIPIENT',
+        error: `El correo ingresado no es válido: ${sanitizeHeaderText(invalidRecipient, 64)}`,
+      });
+      return;
+    }
+
+    const subject = sanitizeHeaderText(
+      typeof body.subject === 'string' && body.subject.trim()
+        ? body.subject
+        : 'Documento generado — SGM API 653',
+      180
+    );
+    const message =
+      typeof body.message === 'string' ? body.message.replace(/\0/g, '').trim().slice(0, 8000) : '';
+    const moduleTitle = sanitizeHeaderText(
+      typeof body.moduleTitle === 'string' ? body.moduleTitle : 'Sistema SGM API 653',
+      120
+    );
+
+    const rawAttachments = Array.isArray(body.attachments) ? body.attachments : [];
+    if (rawAttachments.length > EMAIL_MAX_ATTACHMENTS) {
+      res.status(400).json({
+        ok: false,
+        code: 'TOO_MANY_ATTACHMENTS',
+        error: `Máximo ${EMAIL_MAX_ATTACHMENTS} archivos adjuntos por envío.`,
+      });
+      return;
+    }
+
+    const parsedAttachments: Array<{
+      filename: string;
+      mimeType: string;
+      contentBuffer: Buffer;
+      contentBase64: string;
+    }> = [];
+    let totalBytes = 0;
+
+    for (const entry of rawAttachments) {
+      if (!entry || typeof entry !== 'object') {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_ATTACHMENT',
+          error: 'Formato de archivo adjunto inválido.',
+        });
+        return;
+      }
+      const att = entry as { filename?: unknown; mimeType?: unknown; contentBase64?: unknown };
+      const filename = sanitizeAttachmentName(
+        typeof att.filename === 'string' ? att.filename : 'documento.bin'
+      );
+      const rawMime =
+        typeof att.mimeType === 'string' && /^[a-z0-9.+\-]+\/[a-z0-9.+\-]+$/i.test(att.mimeType.trim())
+          ? att.mimeType.trim().toLowerCase()
+          : 'application/octet-stream';
+      const rawBase64 =
+        typeof att.contentBase64 === 'string' ? att.contentBase64.replace(/\s+/g, '') : '';
+      if (!rawBase64 || !BASE64_RE.test(rawBase64)) {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_ATTACHMENT_DATA',
+          error: `Contenido inválido en el archivo adjunto: ${filename}`,
+        });
+        return;
+      }
+      const contentBuffer = Buffer.from(rawBase64, 'base64');
+      if (contentBuffer.length === 0) {
+        res.status(400).json({
+          ok: false,
+          code: 'EMPTY_ATTACHMENT',
+          error: `El archivo adjunto está vacío: ${filename}`,
+        });
+        return;
+      }
+      totalBytes += contentBuffer.length;
+      if (totalBytes > EMAIL_MAX_TOTAL_BYTES) {
+        res.status(413).json({
+          ok: false,
+          code: 'ATTACHMENT_TOO_LARGE',
+          error: 'El tamaño total de los adjuntos supera el límite permitido de 15 MB.',
+        });
+        return;
+      }
+      parsedAttachments.push({
+        filename,
+        mimeType: rawMime,
+        contentBuffer,
+        contentBase64: contentBuffer.toString('base64'),
+      });
+    }
+
+    const providerCfg = getEmailProviderConfig();
+    if (!providerCfg.configured) {
+      res.status(503).json({
+        ok: false,
+        configured: false,
+        code: 'EMAIL_NOT_CONFIGURED',
+        error:
+          'El servidor de correo aún no está configurado. Defina RESEND_API_KEY (o SMTP_HOST, SMTP_USER y SMTP_PASS) en los Secrets del entorno para enviar correos directos.',
+      });
+      return;
+    }
+
+    const htmlBody = buildEmailHtmlBody({
+      subject,
+      message,
+      moduleTitle,
+      attachmentNames: parsedAttachments.map((a) => a.filename),
+    });
+    const textBody = [
+      `Módulo: ${moduleTitle}`,
+      '',
+      message || 'Adjunto se remite el documento generado desde el sistema SGM API 653.',
+      ...(parsedAttachments.length
+        ? ['', 'Adjuntos:', ...parsedAttachments.map((a) => `- ${a.filename}`)]
+        : []),
+    ].join('\n');
+
+    try {
+      if (providerCfg.provider === 'resend') {
+        const resendKey = (process.env.RESEND_API_KEY || '').trim();
+        const resendRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: providerCfg.fromAddress,
+            to: recipients,
+            subject,
+            text: textBody,
+            html: htmlBody,
+            attachments: parsedAttachments.map((a) => ({
+              filename: a.filename,
+              content: a.contentBase64,
+            })),
+          }),
+        });
+        const resendBody = (await resendRes.json().catch(() => null)) as {
+          id?: string;
+          message?: string;
+          name?: string;
+        } | null;
+        if (!resendRes.ok) {
+          console.error('Resend API error:', resendRes.status, resendBody?.message || resendBody?.name);
+          res.status(502).json({
+            ok: false,
+            configured: true,
+            code: 'PROVIDER_ERROR',
+            error:
+              resendBody?.message ||
+              `El proveedor de correo rechazó el envío (HTTP ${resendRes.status}).`,
+          });
+          return;
+        }
+        res.status(200).json({
+          ok: true,
+          configured: true,
+          provider: 'resend',
+          messageId: resendBody?.id || '',
+          recipients,
+          attachmentCount: parsedAttachments.length,
+          sentAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      const smtpHost = (process.env.SMTP_HOST || '').trim();
+      const smtpPort = Number(process.env.SMTP_PORT || '587');
+      const smtpSecure =
+        String(process.env.SMTP_SECURE || '').toLowerCase() === 'true' || smtpPort === 465;
+      const smtpUser = (process.env.SMTP_USER || '').trim();
+      const smtpPass = (process.env.SMTP_PASS || '').trim();
+
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: Number.isFinite(smtpPort) && smtpPort > 0 && smtpPort < 65536 ? smtpPort : 587,
+        secure: smtpSecure,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass,
+        },
+        connectionTimeout: 15000,
+        greetingTimeout: 10000,
+        socketTimeout: 25000,
+      });
+
+      const info = await transporter.sendMail({
+        from: providerCfg.fromAddress,
+        to: recipients.join(', '),
+        subject,
+        text: textBody,
+        html: htmlBody,
+        attachments: parsedAttachments.map((a) => ({
+          filename: a.filename,
+          content: a.contentBuffer,
+          contentType: a.mimeType,
+        })),
+      });
+
+      res.status(200).json({
+        ok: true,
+        configured: true,
+        provider: 'smtp',
+        messageId: info.messageId || '',
+        recipients,
+        attachmentCount: parsedAttachments.length,
+        sentAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error de conexión con el servidor de correo.';
+      console.error('Email dispatch failed:', err);
+      res.status(502).json({
+        ok: false,
+        configured: true,
+        code: 'SEND_FAILED',
+        error: `No se pudo enviar el correo: ${msg}`,
       });
     }
   });

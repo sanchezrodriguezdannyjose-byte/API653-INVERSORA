@@ -12,6 +12,7 @@ import {
   FileText,
   FolderOpen,
   Loader2,
+  Mail,
   Maximize2,
   RefreshCw,
   Search,
@@ -33,6 +34,7 @@ import { QaQualityReportRecord, generateQaQualityReportPdfBlob } from '../../uti
 import { TankApi653EvaluationsMap } from '../../utils/api653SystemIntegration';
 import { fetchPdfWithOfflineCache } from '../../utils/offlineCache';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
+import { openEmailDocumentModal } from '../../utils/emailDocumentRegistry';
 import {
   ArchiveFileRecord,
   buildDefaultFolders,
@@ -1557,6 +1559,37 @@ export function DocumentLibraryModuleView({
     }
   };
 
+  const handleEmailItem = async (item: UnifiedDocumentItem, cachedBlob?: Blob | null) => {
+    setBusyDocId(item.id);
+    try {
+      const blob = cachedBlob ?? (await item.loadBlob());
+      const mime =
+        item.format === 'pdf'
+          ? 'application/pdf'
+          : item.format === 'word'
+            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : blob.type || 'application/octet-stream';
+      openEmailDocumentModal({
+        moduleTitle: 'Centro Documental PDF y Word',
+        subject: `${item.code} — ${item.title}`,
+        message: `Adjunto se envía el documento "${item.title}" (${item.filename}), categoría ${item.category}, tanque ${item.tankTag}.`,
+        preselectedDoc: {
+          filename: item.filename,
+          blob,
+          mimeType: mime,
+          moduleTitle: 'Centro Documental PDF y Word',
+        },
+      });
+    } catch (err) {
+      notify(
+        'err',
+        err instanceof Error ? err.message : 'No se pudo preparar el documento para envío.'
+      );
+    } finally {
+      setBusyDocId(null);
+    }
+  };
+
   const handleArchiveItem = async (item: UnifiedDocumentItem, cachedBlob?: Blob | null) => {
     if (item.id.startsWith('arc-')) return;
     setBusyDocId(item.id);
@@ -1878,6 +1911,17 @@ export function DocumentLibraryModuleView({
                     <button
                       type="button"
                       disabled={isBusy}
+                      onClick={() => void handleEmailItem(item)}
+                      title="Enviar por correo electrónico"
+                      className="inline-flex items-center gap-1 rounded border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100 disabled:opacity-50"
+                    >
+                      <Mail className="h-3.5 w-3.5 text-sky-700" />
+                      <span>Email</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
                       onClick={() => void handleShareItem(item)}
                       title="Compartir"
                       className="inline-flex items-center justify-center rounded border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-50"
@@ -1942,6 +1986,14 @@ export function DocumentLibraryModuleView({
                   >
                     <Download className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">Descargar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleEmailItem(previewItem, previewBlob)}
+                    className="inline-flex items-center gap-1 rounded border border-sky-500 bg-sky-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-600"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Email</span>
                   </button>
                   <button
                     type="button"
@@ -2109,6 +2161,14 @@ export function DocumentLibraryModuleView({
                   >
                     <Download className="h-4 w-4" />
                     <span>Descargar Word (.docx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleEmailItem(previewItem, previewBlob)}
+                    className="inline-flex items-center gap-1.5 rounded border border-sky-500 bg-sky-700 px-4 py-2 text-xs font-bold text-white hover:bg-sky-600"
+                  >
+                    <Mail className="h-4 w-4" />
+                    <span>Enviar por Email</span>
                   </button>
                   <button
                     type="button"

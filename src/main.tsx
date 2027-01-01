@@ -3,6 +3,7 @@ import App from './App.tsx';
 import './index.css';
 import {initServiceWorker} from './utils/offlineCache';
 import {warmOfficialLogoAsset} from './utils/officialLogoAsset';
+import {installGeneratedDocCapture} from './utils/emailDocumentRegistry';
 
 (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {
   window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
@@ -16,6 +17,7 @@ console.error = (...args: unknown[]) => {
   }
 };
 
+installGeneratedDocCapture();
 initServiceWorker();
 void warmOfficialLogoAsset();
 
