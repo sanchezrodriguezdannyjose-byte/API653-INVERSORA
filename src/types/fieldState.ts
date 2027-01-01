@@ -688,6 +688,7 @@ export function doesOrderBelongToModuleScope(
     case 'calculo_limpieza':
     case 'avance_fibra':
     case 'tornilleria_torque':
+    case 'catalogo_valvulas_bridas':
     case 'cierre_t2307':
     case 'minuta_t2301':
     case 'comunicado_paralizacion':

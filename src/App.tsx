@@ -451,6 +451,11 @@ const BoltingTorqueModuleView = lazy(() =>
     default: m.BoltingTorqueModuleView,
   }))
 );
+const ValvesFlangesCatalogView = lazy(() =>
+  import('./components/modules/ValvesFlangesCatalogView').then((m) => ({
+    default: m.ValvesFlangesCatalogView,
+  }))
+);
 const CierreT2307ModuleView = lazy(() =>
   import('./components/modules/CierreT2307ModuleView').then((m) => ({
     default: m.CierreT2307ModuleView,
@@ -571,6 +576,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'calculo_limpieza',
   'avance_fibra',
   'tornilleria_torque',
+  'catalogo_valvulas_bridas',
   'cierre_t2307',
   'minuta_t2301',
   'comunicado_paralizacion',
@@ -2908,6 +2914,17 @@ function AppWorkspace() {
         'Base de datos de tornillería, cálculo exacto de torque (ASME PCC-1-2022), secuencia en estrella y protocolo de retorqueo API 650/653',
     },
     {
+      id: 'catalogo_valvulas_bridas',
+      group: 'ingenieria',
+      title: 'Válvulas, Bridas y Compras',
+      subtitle: 'Juntas · Catódico · Disco Ø 8"',
+      meta: '46 Partidas · Fotos y BOM',
+      icon: <Layers className="h-7 w-7" />,
+      windowIcon: <Layers className="h-5 w-5" />,
+      windowSubtitle:
+        'Base técnica visual de capítulos 6.3–6.7 (TK 23-01): fotos, planos acotados, despiece completo y exportación Excel/PDF para solicitud de compras',
+    },
+    {
       id: 'cierre_t2307',
       group: 'ingenieria',
       title: 'Cierre T23-07 (Minuta + Reportaje)',
@@ -4360,6 +4377,10 @@ function AppWorkspace() {
             activeUserName={activeUserProfile?.name ?? INSTITUTIONAL_META.residente}
             todayYmd={todayYmd}
           />
+        )}
+
+        {activeModule === 'catalogo_valvulas_bridas' && (
+          <ValvesFlangesCatalogView />
         )}
 
         {activeModule === 'cierre_t2307' && (
