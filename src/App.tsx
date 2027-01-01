@@ -20,14 +20,11 @@ import {
   FileText,
   Flame,
   FolderOpen,
-  Gauge,
   GitCompare,
   HardDrive,
-  HelpCircle,
   History,
   Kanban,
   Layers,
-  ListChecks,
   LogOut,
   Play,
   Presentation,
@@ -38,7 +35,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   TrendingUp,
-  UserCheck,
   Users,
   Wrench,
   ClipboardCheck,
@@ -81,7 +77,6 @@ import {
   saveRealHhOverrides,
 } from './types/personnel';
 import type { PdfDocTab } from './components/PdfDocsModal';
-import { TankCircularProgress } from './components/TankCircularProgress';
 import { ModuleWindow } from './components/ModuleWindow';
 import { OfficialLogo } from './components/OfficialLogo';
 import { TechTankIntroSplash } from './components/TechTankIntroSplash';
@@ -523,10 +518,8 @@ function ModuleLoadingFallback() {
 
 type ExtraActionTileId =
   | 'iniciar_programa'
-  | 'ejecucion_guiada'
   | 'qr_equipo_ot'
   | 'escanear_qr'
-  | 'ayuda_tutorial'
   | 'calculadora_api653'
   | 'visor_3d_2d'
   | 'pdf_semanal'
@@ -538,10 +531,8 @@ type LaunchTileId = ModuleId | ExtraActionTileId;
 
 const VALID_EXTRA_ACTION_TILE_IDS = new Set<ExtraActionTileId>([
   'iniciar_programa',
-  'ejecucion_guiada',
   'qr_equipo_ot',
   'escanear_qr',
-  'ayuda_tutorial',
   'calculadora_api653',
   'visor_3d_2d',
   'pdf_semanal',
@@ -2645,22 +2636,6 @@ function AppWorkspace() {
         'Panel de Gestión Mayor — Planta Guatire (T-23-01 a T-23-08): KPIs en vivo, estado API 653, ritmo de ejecución y navegación rápida',
     },
     {
-      id: 'usuario_notificaciones',
-      group: 'mando',
-      title: 'Usuario Activo y Alertas',
-      subtitle: activeUserProfile?.name ?? INSTITUTIONAL_META.residente,
-      meta:
-        totalUserUnseenOrders > 0
-          ? `${totalUserUnseenOrders} OT nuevas sin ver`
-          : 'Sin notificaciones pendientes',
-      badgeCount: totalUserUnseenOrders,
-      badgeLabel: `${totalUserUnseenOrders} OT asignadas a ${activeUserProfile?.name ?? 'usuario'} cambiaron de estatus`,
-      icon: <UserCheck className="h-7 w-7" />,
-      windowIcon: <UserCheck className="h-5 w-5" />,
-      windowSubtitle:
-        'Selección de usuario activo en campo y bandeja de notificaciones de órdenes de trabajo actualizadas',
-    },
-    {
       id: 'tanques',
       group: 'operativo',
       title: 'Tanques',
@@ -2786,18 +2761,6 @@ function AppWorkspace() {
       windowIcon: <TrendingUp className="h-5 w-5" />,
       windowSubtitle:
         'Control en campo paso a paso (Niveles I–V), alertas 24h/revisión, firmas I–IV y bitácora',
-    },
-    {
-      id: 'progreso_tanques',
-      group: 'control',
-      title: 'Avance Circular Tanques',
-      subtitle: 'Anillos T-23-01 a T-23-08',
-      meta: `${campaignProgress.completed} Completadas · ${campaignProgress.inProgress} En Curso`,
-      tourId: 'tour-tank-progress',
-      icon: <Gauge className="h-7 w-7" />,
-      windowIcon: <Gauge className="h-5 w-5" />,
-      windowSubtitle:
-        'Anillos de progreso circular y ventanas individuales de cumplimiento por tanque (T-23-01 a T-23-08)',
     },
     {
       id: 'telemetria_horizontes',
@@ -3132,9 +3095,7 @@ function AppWorkspace() {
       const baseBadge = tile.badgeCount ?? 0;
       const isProcurementStockAlert = tile.id === 'gestion_procura' && baseBadge > 0;
       const isSiahoAlert = tile.id === 'siaho' && baseBadge > 0;
-      const isCommandCustomBadge =
-        tile.id === 'usuario_notificaciones' ||
-        tile.id === 'alertas_48h';
+      const isCommandCustomBadge = tile.id === 'alertas_48h';
       const combinedCount = isCommandCustomBadge
         ? baseBadge
         : isProcurementStockAlert || isSiahoAlert
@@ -3215,19 +3176,6 @@ function AppWorkspace() {
       onActivate: () => openSimpleModal('program_start'),
     },
     {
-      id: 'ejecucion_guiada',
-      group: 'mando',
-      title:
-        campaignProgress.completed > 0 || campaignProgress.inProgress > 0
-          ? 'Continuar Actividades'
-          : 'Empezar Actividades',
-      subtitle: 'Ejecución Guiada Paso a Paso',
-      meta: `${campaignProgress.completed} / ${allWorkOrders.length} OT`,
-      icon: <ListChecks className="h-7 w-7" />,
-      windowIcon: <ListChecks className="h-5 w-5" />,
-      onActivate: () => openGuidedExecution(),
-    },
-    {
       id: 'qr_equipo_ot',
       group: 'mando',
       title: 'QR Equipo / OT',
@@ -3301,16 +3249,6 @@ function AppWorkspace() {
       icon: <FileText className="h-7 w-7" />,
       windowIcon: <FileText className="h-5 w-5" />,
       onActivate: () => openSimpleModal('pdf_docs'),
-    },
-    {
-      id: 'ayuda_tutorial',
-      group: 'mando',
-      title: 'Ayuda / Tutorial',
-      subtitle: 'Guía Interactiva del Sistema',
-      meta: 'Flujo Operativo SGM',
-      icon: <HelpCircle className="h-7 w-7" />,
-      windowIcon: <HelpCircle className="h-5 w-5" />,
-      onActivate: () => openSimpleModal('tutorial'),
     },
   ];
 
@@ -4005,90 +3943,6 @@ function AppWorkspace() {
           />
         )}
 
-        {activeModule === 'usuario_notificaciones' && (
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-            <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 sm:text-base">
-                  Usuario Activo y Centro de Notificaciones OT
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Cambie el perfil activo para seguimiento en campo y revise las órdenes con cambios recientes.
-                </p>
-              </div>
-              {totalUserUnseenOrders > 0 && (
-                <button
-                  type="button"
-                  onClick={handleMarkAllModulesSeen}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-100 tabular-nums"
-                >
-                  <BellRing className="h-3.5 w-3.5 text-amber-700" />
-                  <span>Marcar {totalUserUnseenOrders} OT como vistas</span>
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">
-                  Perfil Activo del Sistema
-                </label>
-                <select
-                  aria-label="Seleccionar usuario activo para seguimiento y badges"
-                  value={activeUserId}
-                  onChange={(e) => handleSelectActiveUser(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-sky-600 focus:bg-white focus:outline-none"
-                >
-                  {userDirectory.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} — {u.roleLabel}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-slate-500">
-                  Usuario seleccionado: <strong className="text-slate-800">{activeUserProfile?.name}</strong> ({activeUserProfile?.roleLabel})
-                </p>
-              </div>
-
-              <div className="lg:col-span-2">
-                <div className="mb-2 text-xs font-bold text-slate-700">
-                  Órdenes Asignadas con Actualizaciones ({userModuleUpdatesMap.ordenes_trabajo?.allItems.length ?? 0})
-                </div>
-                {(userModuleUpdatesMap.ordenes_trabajo?.allItems.length ?? 0) === 0 ? (
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
-                    No hay cambios recientes en las órdenes asignadas a {activeUserProfile?.name}.
-                  </div>
-                ) : (
-                  <div className="max-h-72 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200">
-                    {userModuleUpdatesMap.ordenes_trabajo.allItems.map((item) => (
-                      <button
-                        key={item.wo.otCode}
-                        type="button"
-                        onClick={() => handleOpenWorkOrder(item.wo)}
-                        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-sky-50"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-mono font-bold text-sky-800">
-                            {item.wo.otCode} · {item.wo.tank}
-                          </div>
-                          <div className="truncate text-slate-700">{item.wo.name}</div>
-                        </div>
-                        <span
-                          className={`shrink-0 font-mono text-[11px] font-bold ${
-                            item.isUnseen ? 'text-amber-700' : 'text-slate-500'
-                          }`}
-                        >
-                          {item.isUnseen ? 'Nueva' : 'Vista'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
         {activeModule === 'alertas_48h' && (
           <ExpiringOrdersAlertsPanel
             expiring48hAlerts={expiring48hAlerts}
@@ -4100,16 +3954,6 @@ function AppWorkspace() {
             showAllExpiring48h={showAllExpiring48h}
             onToggleShowAll={toggleShowAllExpiring48h}
             onSelectWorkOrder={handleOpenWorkOrder}
-          />
-        )}
-
-        {activeModule === 'progreso_tanques' && (
-          <TankCircularProgress
-            fieldStateMap={fieldStateMap}
-            selectedTank="Todos"
-            workOrders={allWorkOrders}
-            programStartDate={programStartState.startDate}
-            onSelectTank={() => setActiveModule('tanques')}
           />
         )}
 

@@ -37,9 +37,7 @@ import {
 
 export type ModuleId =
   | 'tablero_ejecutivo'
-  | 'usuario_notificaciones'
   | 'alertas_48h'
-  | 'progreso_tanques'
   | 'telemetria_horizontes'
   | 'tanques'
   | 'programa'
@@ -81,9 +79,7 @@ export type ModuleId =
 
 export const VALID_MODULE_IDS = new Set<ModuleId>([
   'tablero_ejecutivo',
-  'usuario_notificaciones',
   'alertas_48h',
-  'progreso_tanques',
   'telemetria_horizontes',
   'tanques',
   'programa',
