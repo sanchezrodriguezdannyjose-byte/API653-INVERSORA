@@ -6,10 +6,12 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  LogOut,
   Mail,
   Paperclip,
   Plus,
   Send,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -25,12 +27,21 @@ import {
   loadRecentEmailRecipients,
   openEmailDocumentModal,
   registerGeneratedDocument,
+  saveRecentEmailRecipients,
   sendDocumentByEmail,
   subscribeCapturedDocsUpdated,
   subscribeGeneratedDocCaptured,
   subscribeOpenEmailModal,
   triggerBlobDownload,
 } from '../utils/emailDocumentRegistry';
+import {
+  GmailConnectionState,
+  connectGmailAccount,
+  disconnectGmailAccount,
+  getGmailConnectionState,
+  sendDocumentViaGmail,
+  subscribeGmailConnection,
+} from '../utils/gmailSender';
 
 const MAX_ATTACHMENTS = 3;
 const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
@@ -39,6 +50,36 @@ function formatTimeShort(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' });
+}
+
+function GoogleLogoIcon() {
+  return (
+    <svg
+      version="1.1"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 48 48"
+      className="h-4 w-4 shrink-0"
+      aria-hidden="true"
+    >
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+      <path fill="none" d="M0 0h48v48H0z" />
+    </svg>
+  );
 }
 
 export function EmailDocumentModal() {
@@ -53,15 +94,22 @@ export function EmailDocumentModal() {
   const [availableDocs, setAvailableDocs] = useState<CapturedEmailDocument[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
 
+  const [gmailState, setGmailState] = useState<GmailConnectionState>(() =>
+    getGmailConnectionState()
+  );
+  const [connectingGmail, setConnectingGmail] = useState(false);
+
   const [serverStatus, setServerStatus] = useState<EmailServerStatus | null>(null);
-  const [loadingStatus, setLoadingStatus] = useState(false);
+  const [confirmingSend, setConfirmingSend] = useState(false);
+  const [pendingRecipients, setPendingRecipients] = useState<string[]>([]);
+
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<{
     recipients: string[];
     sentAt: string;
     attachmentCount: number;
-    provider?: string;
+    channel: string;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -85,8 +133,11 @@ export function EmailDocumentModal() {
     setModuleTitle(resolvedModule);
     setRecentRecipients(loadRecentEmailRecipients());
     setRecipientInput('');
+    setConfirmingSend(false);
+    setPendingRecipients([]);
     setErrorMsg(null);
     setSuccessInfo(null);
+    setGmailState(getGmailConnectionState());
     setSubject(
       payload.subject?.trim() ||
         (firstSelectedDoc
@@ -105,24 +156,30 @@ export function EmailDocumentModal() {
     const unsubDocs = subscribeCapturedDocsUpdated(() => {
       setAvailableDocs(getCapturedEmailDocuments());
     });
+    const unsubGmail = subscribeGmailConnection(() => {
+      setGmailState(getGmailConnectionState());
+    });
     return () => {
       unsubOpen();
       unsubDocs();
+      unsubGmail();
     };
   }, []);
 
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    setLoadingStatus(true);
     void getEmailServerStatus().then((status) => {
       if (!active) return;
       setServerStatus(status);
-      setLoadingStatus(false);
     });
-    const onKeyDown = (e: KeyboardEvent | globalThis.KeyboardEvent) => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape' && !sending) {
-        setIsOpen(false);
+        if (confirmingSend) {
+          setConfirmingSend(false);
+        } else {
+          setIsOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -130,7 +187,7 @@ export function EmailDocumentModal() {
       active = false;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, sending]);
+  }, [isOpen, sending, confirmingSend]);
 
   const selectedDocs = useMemo(
     () =>
@@ -144,6 +201,40 @@ export function EmailDocumentModal() {
     () => selectedDocs.reduce((acc, doc) => acc + doc.sizeBytes, 0),
     [selectedDocs]
   );
+
+  const activeChannel: 'gmail' | 'server' | 'none' = gmailState.connected
+    ? 'gmail'
+    : serverStatus?.configured
+      ? 'server'
+      : 'none';
+
+  const handleConnectGmail = async () => {
+    setErrorMsg(null);
+    setConnectingGmail(true);
+    try {
+      const state = await connectGmailAccount();
+      setGmailState(state);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      if (raw.includes('popup-closed-by-user')) {
+        setErrorMsg('Se cerró la ventana antes de completar la conexión con Gmail.');
+      } else if (raw.includes('popup-blocked')) {
+        setErrorMsg(
+          'El navegador bloqueó la ventana de Google. Permite ventanas emergentes e intenta nuevamente.'
+        );
+      } else {
+        setErrorMsg('No se pudo conectar Gmail. Intenta nuevamente y acepta el permiso de envío.');
+      }
+    } finally {
+      setConnectingGmail(false);
+    }
+  };
+
+  const handleDisconnectGmail = () => {
+    disconnectGmailAccount();
+    setConfirmingSend(false);
+    setErrorMsg(null);
+  };
 
   const addRecipientFromRaw = (raw: string) => {
     const tokens = raw
@@ -215,7 +306,7 @@ export function EmailDocumentModal() {
     setErrorMsg(null);
   };
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleRequestConfirmation = (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessInfo(null);
@@ -247,16 +338,59 @@ export function EmailDocumentModal() {
       setErrorMsg('El tamaño total de los adjuntos supera 15 MB.');
       return;
     }
+    if (activeChannel === 'none') {
+      setErrorMsg('Conecta tu cuenta de Gmail en la parte superior para enviar el correo directo.');
+      return;
+    }
 
+    setPendingRecipients(effectiveRecipients);
+    setConfirmingSend(true);
+  };
+
+  const handleConfirmedSend = async () => {
+    setErrorMsg(null);
+    setSuccessInfo(null);
     setSending(true);
+
+    const targetRecipients = pendingRecipients.length > 0 ? pendingRecipients : recipients;
+    const cleanSubject = subject.trim() || `Documento generado — ${moduleTitle}`;
+
+    if (activeChannel === 'gmail') {
+      const res = await sendDocumentViaGmail({
+        to: targetRecipients,
+        subject: cleanSubject,
+        message: message.trim(),
+        moduleTitle,
+        documents: selectedDocs,
+      });
+      setSending(false);
+      setConfirmingSend(false);
+
+      if (!res.ok) {
+        setErrorMsg(res.error || 'No se pudo enviar el correo con Gmail.');
+        return;
+      }
+
+      saveRecentEmailRecipients(targetRecipients);
+      setRecentRecipients(loadRecentEmailRecipients());
+      setSuccessInfo({
+        recipients: res.recipients ?? targetRecipients,
+        sentAt: res.sentAt ?? new Date().toISOString(),
+        attachmentCount: res.attachmentCount ?? selectedDocs.length,
+        channel: 'Gmail',
+      });
+      return;
+    }
+
     const result = await sendDocumentByEmail({
-      to: effectiveRecipients,
-      subject: subject.trim() || `Documento generado — ${moduleTitle}`,
+      to: targetRecipients,
+      subject: cleanSubject,
       message: message.trim(),
       moduleTitle,
       documents: selectedDocs,
     });
     setSending(false);
+    setConfirmingSend(false);
 
     if (!result.ok) {
       if (result.configured === false) {
@@ -273,10 +407,10 @@ export function EmailDocumentModal() {
 
     setRecentRecipients(loadRecentEmailRecipients());
     setSuccessInfo({
-      recipients: result.recipients ?? effectiveRecipients,
+      recipients: result.recipients ?? targetRecipients,
       sentAt: result.sentAt ?? new Date().toISOString(),
       attachmentCount: result.attachmentCount ?? selectedDocs.length,
-      provider: result.provider,
+      channel: result.provider ? result.provider.toUpperCase() : 'Servidor',
     });
   };
 
@@ -294,7 +428,6 @@ export function EmailDocumentModal() {
       ...(names ? ['', 'Adjuntar archivo(s) descargado(s):', names] : []),
     ].join('\n');
 
-    // Download selected files first so the user has them ready to attach in their email client
     selectedDocs.forEach((doc) => {
       triggerBlobDownload(doc.blob, doc.filename);
     });
@@ -310,8 +443,6 @@ export function EmailDocumentModal() {
   };
 
   if (!isOpen) return null;
-
-  const isUnconfigured = serverStatus !== null && !serverStatus.configured;
 
   return (
     <div
@@ -353,30 +484,140 @@ export function EmailDocumentModal() {
 
         {/* Body */}
         <form
-          onSubmit={handleSubmit}
+          onSubmit={handleRequestConfirmation}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-            {/* Provider Configuration Notice */}
-            {!loadingStatus && isUnconfigured && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+            {/* Gmail Connection Panel */}
+            {gmailState.connected ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-950">
+                <div className="flex min-w-0 items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+                  <div className="min-w-0">
+                    <p className="font-bold">Envío directo activo con Gmail</p>
+                    {gmailState.email && (
+                      <p className="truncate text-[11px] text-emerald-900">
+                        Cuenta conectada: {gmailState.email}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={connectingGmail || sending}
+                    onClick={handleConnectGmail}
+                    className="rounded border border-emerald-400 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                  >
+                    Cambiar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={handleDisconnectGmail}
+                    aria-label="Desconectar Gmail"
+                    className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    <span>Salir</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5 rounded-lg border border-sky-200 bg-sky-50 p-3.5 text-xs text-slate-800">
+                <div className="space-y-1">
+                  <p className="font-bold text-slate-900">
+                    Conecta Gmail para enviar correos directamente
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-slate-600">
+                    Inicia sesión con tu cuenta de Google para remitir tus PDF, Excel, Word o CSV
+                    desde aquí hacia cualquier correo, con tu autorización en cada envío.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={connectingGmail}
+                    onClick={handleConnectGmail}
+                    className="inline-flex w-full items-center justify-center gap-2.5 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-sm transition-colors hover:bg-slate-50 disabled:opacity-60 sm:w-auto"
+                  >
+                    {connectingGmail ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-sky-700" />
+                    ) : (
+                      <GoogleLogoIcon />
+                    )}
+                    <span>
+                      {connectingGmail ? 'Conectando...' : 'Sign in with Google'}
+                    </span>
+                  </button>
+                  {activeChannel === 'server' && serverStatus?.provider && (
+                    <span className="text-[11px] font-medium text-slate-600">
+                      Alternativa de servidor activa: {serverStatus.provider.toUpperCase()}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Inline Confirmation Step (Required before sending email) */}
+            {confirmingSend && (
+              <div
+                role="alertdialog"
+                aria-label="Confirmar envío de correo"
+                className="space-y-3 rounded-lg border-2 border-sky-600 bg-sky-50 p-3.5 text-xs text-slate-900 shadow-sm"
+              >
                 <div className="flex items-start gap-2">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                  <div className="space-y-1 leading-relaxed">
-                    <p className="font-bold">
-                      Envío directo pendiente de credenciales de correo en el servidor
+                  <Mail className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="font-bold text-sky-950">¿Confirmar envío de este correo?</p>
+                    <p className="text-[11px] text-slate-700">
+                      <strong>Para:</strong> {pendingRecipients.join(', ')}
                     </p>
-                    <p className="text-[11px] text-amber-900">
-                      Configure <span className="font-mono font-semibold">RESEND_API_KEY</span>{' '}
-                      (recomendado) o{' '}
-                      <span className="font-mono font-semibold">
-                        SMTP_HOST, SMTP_USER y SMTP_PASS
-                      </span>{' '}
-                      en los Secrets del entorno. Mientras tanto puede usar{' '}
-                      <strong>Abrir en mi correo</strong> para enviarlo de inmediato con copia
-                      descargada.
+                    {activeChannel === 'gmail' && gmailState.email && (
+                      <p className="text-[11px] text-slate-700">
+                        <strong>Desde Gmail:</strong> {gmailState.email}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-700">
+                      <strong>Asunto:</strong> {subject.trim() || `Documento generado — ${moduleTitle}`}
+                    </p>
+                    <p className="text-[11px] text-slate-700">
+                      <strong>Adjuntos ({selectedDocs.length}):</strong>{' '}
+                      {selectedDocs.length > 0
+                        ? selectedDocs
+                            .map((d) => `${d.filename} (${formatEmailFileSize(d.sizeBytes)})`)
+                            .join(', ')
+                        : 'Sin archivos adjuntos (se enviará solo el mensaje)'}
                     </p>
                   </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => setConfirmingSend(false)}
+                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => void handleConfirmedSend()}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-60"
+                  >
+                    {sending ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Enviando...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="h-3.5 w-3.5" />
+                        <span>Confirmar y Enviar</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
             )}
@@ -391,8 +632,7 @@ export function EmailDocumentModal() {
                     </p>
                     <p className="text-[11px] text-emerald-900">
                       Destinatario(s): {successInfo.recipients.join(', ')} ·{' '}
-                      {successInfo.attachmentCount} adjunto(s)
-                      {successInfo.provider ? ` · Vía ${successInfo.provider.toUpperCase()}` : ''}
+                      {successInfo.attachmentCount} adjunto(s) · Vía {successInfo.channel}
                     </p>
                   </div>
                 </div>
@@ -640,21 +880,14 @@ export function EmailDocumentModal() {
 
           {/* Footer Actions */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleBuildMailtoFallback}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>Abrir en mi correo</span>
-              </button>
-              {serverStatus?.configured && (
-                <span className="text-[10px] font-semibold text-emerald-700">
-                  Canal activo: {serverStatus.provider.toUpperCase()}
-                </span>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={handleBuildMailtoFallback}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>Abrir en mi correo</span>
+            </button>
 
             <div className="flex items-center gap-2">
               <button
@@ -667,20 +900,11 @@ export function EmailDocumentModal() {
               </button>
               <button
                 type="submit"
-                disabled={sending}
+                disabled={sending || confirmingSend}
                 className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-4 py-2 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-60"
               >
-                {sending ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Enviando...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="h-3.5 w-3.5" />
-                    <span>Enviar Ahora</span>
-                  </>
-                )}
+                <Send className="h-3.5 w-3.5" />
+                <span>Enviar Ahora</span>
               </button>
             </div>
           </div>

@@ -5716,15 +5716,40 @@ async function startServer(): Promise<void> {
   }
 
   type EmailProviderKind = 'resend' | 'smtp' | 'none';
+  let invalidResendKeyHash: string | null = null;
+
+  function normalizeResendApiKey(raw: string): string {
+    return raw
+      .trim()
+      .replace(/^["']+|["']+$/g, '')
+      .replace(/^Bearer\s+/i, '')
+      .trim();
+  }
+
+  function hashSecretValue(value: string): string {
+    return crypto.createHash('sha256').update(value).digest('hex');
+  }
+
+  function isUsableResendKey(key: string): boolean {
+    if (!key) return false;
+    if (/^(MY_RESEND|YOUR_RESEND|RESEND_API_KEY|re_x+|changeme|placeholder)/i.test(key)) {
+      return false;
+    }
+    if (key.length < 10) return false;
+    if (invalidResendKeyHash && hashSecretValue(key) === invalidResendKeyHash) {
+      return false;
+    }
+    return true;
+  }
 
   function getEmailProviderConfig(): {
     configured: boolean;
     provider: EmailProviderKind;
     fromAddress: string;
   } {
-    const resendKey = (process.env.RESEND_API_KEY || '').trim();
+    const resendKey = normalizeResendApiKey(process.env.RESEND_API_KEY || '');
     const envFrom = sanitizeHeaderText(process.env.EMAIL_FROM || '', 180);
-    if (resendKey) {
+    if (isUsableResendKey(resendKey)) {
       return {
         configured: true,
         provider: 'resend',
@@ -5981,7 +6006,7 @@ async function startServer(): Promise<void> {
 
     try {
       if (providerCfg.provider === 'resend') {
-        const resendKey = (process.env.RESEND_API_KEY || '').trim();
+        const resendKey = normalizeResendApiKey(process.env.RESEND_API_KEY || '');
         const resendRes = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
@@ -6006,7 +6031,26 @@ async function startServer(): Promise<void> {
           name?: string;
         } | null;
         if (!resendRes.ok) {
-          console.error('Resend API error:', resendRes.status, resendBody?.message || resendBody?.name);
+          if (resendRes.status === 401 || resendRes.status === 403) {
+            invalidResendKeyHash = hashSecretValue(resendKey);
+            console.warn(
+              'Resend API key rejected (HTTP %d): falling back to Gmail/SMTP.',
+              resendRes.status
+            );
+            res.status(503).json({
+              ok: false,
+              configured: false,
+              code: 'INVALID_RESEND_KEY',
+              error:
+                'La clave RESEND_API_KEY configurada en el servidor no es válida. Conecta tu cuenta de Gmail con "Sign in with Google" arriba para enviar de inmediato, o actualiza RESEND_API_KEY en Secrets.',
+            });
+            return;
+          }
+          console.warn(
+            'Resend API rejected request:',
+            resendRes.status,
+            resendBody?.message || resendBody?.name
+          );
           res.status(502).json({
             ok: false,
             configured: true,

@@ -41,10 +41,13 @@ function createFirestoreInstance() {
   }
 }
 
+export const GMAIL_SEND_SCOPES = ['https://www.googleapis.com/auth/gmail.send'] as const;
+
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+GMAIL_SEND_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 
 export enum OperationType {
   CREATE = 'create',
