@@ -77,7 +77,8 @@ import {
 } from './types/personnel';
 import type { PdfDocTab } from './components/PdfDocsModal';
 import { ModuleWindow } from './components/ModuleWindow';
-import { EmailCapturedToast, EmailDocumentModal } from './components/EmailDocumentModal';
+import { EmailCapturedToast, LazyEmailModalHost } from './components/EmailCapturedToast';
+import { setEmailWorkspaceContextProvider } from './utils/emailDocumentRegistry';
 import { OfficialLogo } from './components/OfficialLogo';
 import { TechTankIntroSplash } from './components/TechTankIntroSplash';
 import type { QuickNavModuleItem } from './components/ExecutiveSystemHealthDashboard';
@@ -1137,6 +1138,26 @@ function AppWorkspace() {
     allArchetypes.forEach((a) => map.set(a.code, a));
     return map;
   }, [allArchetypes]);
+
+  useEffect(() => {
+    setEmailWorkspaceContextProvider(() => ({
+      workOrders: allWorkOrders,
+      archetypes: allArchetypes,
+      fieldStateMap: fieldStateMap as unknown as Record<string, unknown>,
+      programStartDate: programStartState.startDate,
+      qaReports,
+      roster: personnelRoster,
+      tankApi653Evaluations: tankApi653Evaluations as unknown as Record<string, unknown>,
+    }));
+  }, [
+    allWorkOrders,
+    allArchetypes,
+    fieldStateMap,
+    programStartState.startDate,
+    qaReports,
+    personnelRoster,
+    tankApi653Evaluations,
+  ]);
 
   const campaignProgress = useMemo(() => {
     let completed = 0;
@@ -4687,9 +4708,9 @@ function AppWorkspace() {
       {/* Offline Connectivity Banner */}
       <OfflineIndicator />
 
-      {/* Global Document Email Dispatch Modal & Captured-File Toast */}
+      {/* Global Document Email Dispatch Modal (Lazy) & Captured-File Toast */}
       <EmailCapturedToast />
-      <EmailDocumentModal />
+      <LazyEmailModalHost />
     </div>
   );
 }

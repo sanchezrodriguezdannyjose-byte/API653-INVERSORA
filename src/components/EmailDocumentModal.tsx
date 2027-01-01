@@ -5,11 +5,13 @@ import {
   Download,
   ExternalLink,
   FileText,
+  FolderOpen,
   Loader2,
   LogOut,
   Mail,
   Paperclip,
   Plus,
+  Search,
   Send,
   ShieldCheck,
   Trash2,
@@ -25,12 +27,10 @@ import {
   getEmailServerStatus,
   isValidEmail,
   loadRecentEmailRecipients,
-  openEmailDocumentModal,
   registerGeneratedDocument,
   saveRecentEmailRecipients,
   sendDocumentByEmail,
   subscribeCapturedDocsUpdated,
-  subscribeGeneratedDocCaptured,
   subscribeOpenEmailModal,
   triggerBlobDownload,
 } from '../utils/emailDocumentRegistry';
@@ -42,6 +42,13 @@ import {
   sendDocumentViaGmail,
   subscribeGmailConnection,
 } from '../utils/gmailSender';
+import {
+  ModuleGeneratedDocDescriptor,
+  findDefaultDocForModule,
+  getMimeForModuleDoc,
+  getModuleGeneratedDocsCatalogAsync,
+  matchCatalogDocsForModule,
+} from '../utils/moduleGeneratedDocsCatalog';
 
 const MAX_ATTACHMENTS = 3;
 const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
@@ -82,17 +89,37 @@ function GoogleLogoIcon() {
   );
 }
 
-export function EmailDocumentModal() {
+const FORMAT_BADGE_CLASSES: Record<ModuleGeneratedDocDescriptor['format'], string> = {
+  pdf: 'border-rose-200 bg-rose-50 text-rose-700',
+  docx: 'border-blue-200 bg-blue-50 text-blue-800',
+  xlsx: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  csv: 'border-amber-200 bg-amber-50 text-amber-800',
+};
+
+export interface EmailDocumentModalProps {
+  initialPayload?: EmailOpenModalPayload | null;
+}
+
+export function EmailDocumentModal({ initialPayload }: EmailDocumentModalProps = {}) {
   const [isOpen, setIsOpen] = useState(false);
   const [moduleTitle, setModuleTitle] = useState('');
   const [recipientInput, setRecipientInput] = useState('');
   const [recipients, setRecipients] = useState<string[]>([]);
   const [recentRecipients, setRecentRecipients] = useState<string[]>([]);
   const [subject, setSubject] = useState('');
+  const [subjectTouched, setSubjectTouched] = useState(false);
   const [message, setMessage] = useState('');
 
   const [availableDocs, setAvailableDocs] = useState<CapturedEmailDocument[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+
+  // Live module-generated documents catalog
+  const [catalogDocs, setCatalogDocs] = useState<ModuleGeneratedDocDescriptor[]>([]);
+  const [catalogScope, setCatalogScope] = useState<'module' | 'all'>('module');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [generatingCatalogId, setGeneratingCatalogId] = useState<string | null>(null);
+  const [autoAttachingLabel, setAutoAttachingLabel] = useState<string | null>(null);
+  const [catalogToDocId, setCatalogToDocId] = useState<Record<string, string>>({});
 
   const [gmailState, setGmailState] = useState<GmailConnectionState>(() =>
     getGmailConnectionState()
@@ -113,21 +140,110 @@ export function EmailDocumentModal() {
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const subjectTouchedRef = useRef(false);
+  subjectTouchedRef.current = subjectTouched;
+  const openSessionIdRef = useRef(0);
+
+  const attachCatalogDoc = async (
+    item: ModuleGeneratedDocDescriptor,
+    options?: { auto?: boolean; sessionId?: number; resolvedModule?: string }
+  ) => {
+    const isAuto = Boolean(options?.auto);
+    const activeSession = options?.sessionId ?? openSessionIdRef.current;
+
+    if (isAuto) {
+      setAutoAttachingLabel(item.filename);
+    } else {
+      setGeneratingCatalogId(item.id);
+    }
+    setErrorMsg(null);
+
+    try {
+      const blob = await item.loadBlob();
+      if (activeSession !== openSessionIdRef.current) return;
+
+      const mimeType = getMimeForModuleDoc(item);
+      const registered = registerGeneratedDocument({
+        filename: item.filename,
+        blob,
+        mimeType,
+        moduleTitle: item.moduleGroup || options?.resolvedModule || moduleTitle,
+        emitToast: false,
+      });
+      if (!registered) {
+        if (!isAuto) {
+          setErrorMsg(
+            `No se pudo adjuntar "${item.filename}" (verifique que no esté vacío ni supere 15 MB).`
+          );
+        }
+        return;
+      }
+
+      setCatalogToDocId((prev) => ({ ...prev, [item.id]: registered.id }));
+      setAvailableDocs(getCapturedEmailDocuments());
+      setSelectedDocIds((prev) => {
+        if (prev.includes(registered.id)) return prev;
+        if (prev.length >= MAX_ATTACHMENTS) {
+          if (!isAuto) {
+            setErrorMsg(`Máximo ${MAX_ATTACHMENTS} documentos adjuntos por envío.`);
+          }
+          return prev;
+        }
+        return [registered.id, ...prev];
+      });
+
+      if (!subjectTouchedRef.current) {
+        const modLabel = options?.resolvedModule || moduleTitle || item.moduleGroup;
+        setSubject(`${modLabel} — ${item.filename}`);
+      }
+    } catch (err) {
+      if (activeSession !== openSessionIdRef.current) return;
+      if (!isAuto) {
+        setErrorMsg(
+          err instanceof Error
+            ? `No se pudo generar "${item.filename}": ${err.message}`
+            : `No se pudo generar "${item.filename}".`
+        );
+      }
+    } finally {
+      if (activeSession === openSessionIdRef.current) {
+        if (isAuto) setAutoAttachingLabel(null);
+        else setGeneratingCatalogId(null);
+      }
+    }
+  };
 
   const openWithPayload = (payload: EmailOpenModalPayload) => {
+    openSessionIdRef.current += 1;
+    const sessionId = openSessionIdRef.current;
+
     const docs = getCapturedEmailDocuments();
     const resolvedModule = payload.moduleTitle?.trim() || getActiveEmailModuleTitle();
     const preIds = (payload.preselectedDocIds ?? []).filter((id) =>
       docs.some((d) => d.id === id)
     );
+
+    const matchingSessionDoc = docs.find(
+      (d) =>
+        d.moduleTitle.toLowerCase() === resolvedModule.toLowerCase()
+    );
+
     const defaultSelected =
       preIds.length > 0
         ? preIds.slice(0, MAX_ATTACHMENTS)
-        : docs.length > 0
-          ? [docs[0].id]
+        : matchingSessionDoc
+          ? [matchingSessionDoc.id]
           : [];
 
     const firstSelectedDoc = docs.find((d) => d.id === defaultSelected[0]);
+
+    setCatalogDocs([]);
+    setCatalogScope('module');
+    setCatalogSearch('');
+    setCatalogToDocId({});
+    setGeneratingCatalogId(null);
+    setAutoAttachingLabel(null);
+
     setAvailableDocs(docs);
     setSelectedDocIds(defaultSelected);
     setModuleTitle(resolvedModule);
@@ -138,6 +254,9 @@ export function EmailDocumentModal() {
     setErrorMsg(null);
     setSuccessInfo(null);
     setGmailState(getGmailConnectionState());
+
+    const hasCustomSubject = Boolean(payload.subject?.trim());
+    setSubjectTouched(hasCustomSubject);
     setSubject(
       payload.subject?.trim() ||
         (firstSelectedDoc
@@ -149,7 +268,37 @@ export function EmailDocumentModal() {
         `Adjunto se envía el documento generado desde el módulo "${resolvedModule}" del Sistema de Gestión de Mantenimiento API 653 (Planta Guatire).`
     );
     setIsOpen(true);
+
+    // Load catalog lazily and auto-generate & attach this module's primary document
+    void getModuleGeneratedDocsCatalogAsync()
+      .then((liveCatalog) => {
+        if (sessionId !== openSessionIdRef.current) return;
+        const matchedForModule = matchCatalogDocsForModule(liveCatalog, resolvedModule);
+        setCatalogDocs(liveCatalog);
+        setCatalogScope(matchedForModule.length > 0 ? 'module' : 'all');
+
+        if (defaultSelected.length === 0) {
+          const defaultCatalogDoc = findDefaultDocForModule(liveCatalog, resolvedModule);
+          if (defaultCatalogDoc) {
+            void attachCatalogDoc(defaultCatalogDoc, {
+              auto: true,
+              sessionId,
+              resolvedModule,
+            });
+          }
+        }
+      })
+      .catch(() => {
+        // Keep modal usable with session/local file attachment even if catalog fails
+      });
   };
+
+  useEffect(() => {
+    if (initialPayload) {
+      openWithPayload(initialPayload);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const unsubOpen = subscribeOpenEmailModal(openWithPayload);
@@ -201,6 +350,69 @@ export function EmailDocumentModal() {
     () => selectedDocs.reduce((acc, doc) => acc + doc.sizeBytes, 0),
     [selectedDocs]
   );
+
+  const moduleMatchedCatalog = useMemo(
+    () => matchCatalogDocsForModule(catalogDocs, moduleTitle),
+    [catalogDocs, moduleTitle]
+  );
+
+  const visibleCatalogDocs = useMemo(() => {
+    const base =
+      catalogScope === 'module' && moduleMatchedCatalog.length > 0
+        ? moduleMatchedCatalog
+        : catalogDocs;
+    const q = catalogSearch.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((doc) =>
+      `${doc.title} ${doc.code} ${doc.filename} ${doc.moduleGroup} ${doc.format}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [catalogDocs, catalogScope, moduleMatchedCatalog, catalogSearch]);
+
+  const isCatalogDocAttached = (item: ModuleGeneratedDocDescriptor): boolean => {
+    const mappedId = catalogToDocId[item.id];
+    if (mappedId && selectedDocIds.includes(mappedId)) return true;
+    return selectedDocs.some((d) => d.filename === item.filename);
+  };
+
+  const handleToggleCatalogDoc = (item: ModuleGeneratedDocDescriptor) => {
+    if (generatingCatalogId) return;
+    const mappedId = catalogToDocId[item.id];
+    const matchingSelected = selectedDocs.find(
+      (d) => d.id === mappedId || d.filename === item.filename
+    );
+    if (matchingSelected) {
+      setSelectedDocIds((prev) => prev.filter((id) => id !== matchingSelected.id));
+      return;
+    }
+
+    // Reuse already captured doc with exact filename if present
+    const existingCaptured = availableDocs.find(
+      (d) => d.id === mappedId || d.filename === item.filename
+    );
+    if (existingCaptured) {
+      if (selectedDocIds.length >= MAX_ATTACHMENTS) {
+        setErrorMsg(`Máximo ${MAX_ATTACHMENTS} documentos adjuntos por envío.`);
+        return;
+      }
+      setErrorMsg(null);
+      setSelectedDocIds((prev) =>
+        prev.includes(existingCaptured.id) ? prev : [...prev, existingCaptured.id]
+      );
+      if (!subjectTouched && selectedDocIds.length === 0) {
+        setSubject(`${moduleTitle || item.moduleGroup} — ${existingCaptured.filename}`);
+      }
+      return;
+    }
+
+    if (selectedDocIds.length >= MAX_ATTACHMENTS) {
+      setErrorMsg(`Máximo ${MAX_ATTACHMENTS} documentos adjuntos por envío.`);
+      return;
+    }
+
+    void attachCatalogDoc(item, { auto: false });
+  };
 
   const activeChannel: 'gmail' | 'server' | 'none' = gmailState.connected
     ? 'gmail'
@@ -559,7 +771,7 @@ export function EmailDocumentModal() {
               </div>
             )}
 
-            {/* Inline Confirmation Step (Required before sending email) */}
+            {/* Inline Confirmation Step */}
             {confirmingSend && (
               <div
                 role="alertdialog"
@@ -579,7 +791,8 @@ export function EmailDocumentModal() {
                       </p>
                     )}
                     <p className="text-[11px] text-slate-700">
-                      <strong>Asunto:</strong> {subject.trim() || `Documento generado — ${moduleTitle}`}
+                      <strong>Asunto:</strong>{' '}
+                      {subject.trim() || `Documento generado — ${moduleTitle}`}
                     </p>
                     <p className="text-[11px] text-slate-700">
                       <strong>Adjuntos ({selectedDocs.length}):</strong>{' '}
@@ -737,7 +950,10 @@ export function EmailDocumentModal() {
                 type="text"
                 maxLength={180}
                 value={subject}
-                onChange={(e) => setSubject(e.target.value)}
+                onChange={(e) => {
+                  setSubjectTouched(true);
+                  setSubject(e.target.value);
+                }}
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
               />
             </div>
@@ -760,7 +976,7 @@ export function EmailDocumentModal() {
             </div>
 
             {/* Attachments */}
-            <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                   <Paperclip className="h-3.5 w-3.5 text-sky-700" />
@@ -791,6 +1007,15 @@ export function EmailDocumentModal() {
                   </button>
                 </div>
               </div>
+
+              {autoAttachingLabel && (
+                <div className="flex items-center gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-700" />
+                  <span className="truncate font-medium">
+                    Generando y adjuntando automáticamente: {autoAttachingLabel}
+                  </span>
+                </div>
+              )}
 
               {selectedDocs.length > 0 ? (
                 <div className="space-y-1.5">
@@ -832,26 +1057,126 @@ export function EmailDocumentModal() {
                     </div>
                   ))}
                 </div>
-              ) : (
-                <p className="rounded border border-dashed border-slate-300 bg-white px-3 py-2.5 text-[11px] text-slate-500">
-                  Primero genere/descargue cualquier PDF, Excel o Word en el módulo para que
-                  aparezca aquí automáticamente, o pulse <strong>Adjuntar archivo</strong> para
-                  elegir uno de su dispositivo.
+              ) : !autoAttachingLabel ? (
+                <p className="rounded border border-dashed border-slate-300 bg-white px-3 py-2 text-[11px] text-slate-500">
+                  Selecciona abajo cualquier documento de los módulos para generarlo y adjuntarlo
+                  automáticamente, o pulsa <strong>Adjuntar archivo</strong> para elegir uno de tu
+                  dispositivo.
                 </p>
-              )}
+              ) : null}
+
+              {/* Selector directo de documentos generados por los módulos */}
+              <div className="space-y-2 border-t border-slate-200 pt-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
+                    <FolderOpen className="h-3.5 w-3.5 text-sky-700" />
+                    <span>Documentos generados por los módulos</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {moduleMatchedCatalog.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setCatalogScope('module')}
+                        className={`rounded border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                          catalogScope === 'module'
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        Este módulo ({moduleMatchedCatalog.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setCatalogScope('all')}
+                      className={`rounded border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                        catalogScope === 'all'
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      Todos ({catalogDocs.length})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Buscar PDF, Excel o Word por nombre, módulo o código..."
+                    className="w-full rounded-md border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-[11px] text-slate-900 focus:border-sky-700 focus:outline-none"
+                  />
+                </div>
+
+                {visibleCatalogDocs.length === 0 ? (
+                  <p className="rounded border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500">
+                    No se encontraron documentos con ese filtro.
+                  </p>
+                ) : (
+                  <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
+                    {visibleCatalogDocs.map((item) => {
+                      const attached = isCatalogDocAttached(item);
+                      const busy = generatingCatalogId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={busy || (Boolean(generatingCatalogId) && !busy)}
+                          onClick={() => handleToggleCatalogDoc(item)}
+                          className={`flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-[11px] transition-colors disabled:opacity-60 ${
+                            attached
+                              ? 'border-sky-500 bg-sky-50 text-sky-950'
+                              : 'border-slate-200 bg-white text-slate-800 hover:border-sky-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex h-4 w-4 shrink-0 items-center justify-center">
+                            {busy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-700" />
+                            ) : (
+                              <input
+                                type="checkbox"
+                                readOnly
+                                checked={attached}
+                                className="pointer-events-none rounded border-slate-300"
+                              />
+                            )}
+                          </div>
+                          <span
+                            className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-black uppercase ${FORMAT_BADGE_CLASSES[item.format]}`}
+                          >
+                            {item.format}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold">{item.title}</p>
+                            <p className="truncate text-[10px] text-slate-500">
+                              {item.code} · {item.moduleGroup}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-bold text-sky-700">
+                            {busy ? 'Generando...' : attached ? 'Adjunto' : '+ Adjuntar'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               {availableDocs.length > 0 && (
-                <div className="space-y-1 pt-1">
+                <div className="space-y-1 border-t border-slate-200 pt-2">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                    Documentos generados en esta sesión ({availableDocs.length})
+                    Ya generados en esta sesión ({availableDocs.length})
                   </p>
-                  <div className="max-h-32 space-y-1 overflow-y-auto pr-1">
+                  <div className="max-h-24 space-y-1 overflow-y-auto pr-1">
                     {availableDocs.map((doc) => {
                       const isSelected = selectedDocIds.includes(doc.id);
                       return (
                         <label
                           key={doc.id}
-                          className={`flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 text-[11px] transition-colors ${
+                          className={`flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1 text-[11px] transition-colors ${
                             isSelected
                               ? 'border-sky-400 bg-sky-50/70 text-sky-950'
                               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -900,7 +1225,7 @@ export function EmailDocumentModal() {
               </button>
               <button
                 type="submit"
-                disabled={sending || confirmingSend}
+                disabled={sending || confirmingSend || Boolean(autoAttachingLabel)}
                 className="inline-flex items-center gap-1.5 rounded-md bg-sky-700 px-4 py-2 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" />
@@ -910,71 +1235,6 @@ export function EmailDocumentModal() {
           </div>
         </form>
       </div>
-    </div>
-  );
-}
-
-export function EmailCapturedToast() {
-  const [recentDoc, setRecentDoc] = useState<CapturedEmailDocument | null>(null);
-
-  useEffect(() => {
-    let dismissTimer: number | null = null;
-    const unsub = subscribeGeneratedDocCaptured((doc) => {
-      setRecentDoc(doc);
-      if (dismissTimer !== null) window.clearTimeout(dismissTimer);
-      dismissTimer = window.setTimeout(() => {
-        setRecentDoc((prev) => (prev && prev.id === doc.id ? null : prev));
-      }, 10000);
-    });
-    return () => {
-      unsub();
-      if (dismissTimer !== null) window.clearTimeout(dismissTimer);
-    };
-  }, []);
-
-  if (!recentDoc) return null;
-
-  return (
-    <div
-      role="status"
-      className="no-print fixed bottom-4 left-4 z-[150] flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-white shadow-xl"
-    >
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-sky-600 text-white">
-        <FileText className="h-4 w-4" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-bold uppercase tracking-wide text-sky-300">
-          Documento listo para enviar
-        </p>
-        <p className="truncate text-xs font-semibold text-white">{recentDoc.filename}</p>
-        <p className="truncate text-[10px] text-slate-300 tabular-nums">
-          {recentDoc.moduleTitle} · {formatEmailFileSize(recentDoc.sizeBytes)}
-        </p>
-      </div>
-      <button
-        type="button"
-        onClick={() => {
-          const doc = recentDoc;
-          setRecentDoc(null);
-          openEmailDocumentModal({
-            moduleTitle: doc.moduleTitle,
-            subject: `${doc.moduleTitle} — ${doc.filename}`,
-            preselectedDocIds: [doc.id],
-          });
-        }}
-        className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-sky-500"
-      >
-        <Mail className="h-3.5 w-3.5" />
-        <span>Email</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => setRecentDoc(null)}
-        aria-label="Cerrar notificación"
-        className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
     </div>
   );
 }

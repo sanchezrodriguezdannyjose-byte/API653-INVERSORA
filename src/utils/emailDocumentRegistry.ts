@@ -58,6 +58,58 @@ let interceptorInstalled = false;
 let activeModuleTitle = 'Sistema SGM API 653';
 const blobRegistry = new Map<string, Blob>();
 const capturedDocs: CapturedEmailDocument[] = [];
+let silentCaptureTarget: {
+  filename: string;
+  blob: Blob;
+  mimeType: string;
+} | null = null;
+let isSilentCapturing = false;
+
+export interface EmailWorkspaceContext {
+  workOrders: unknown[];
+  archetypes: unknown[];
+  fieldStateMap: Record<string, unknown>;
+  programStartDate: string;
+  qaReports: unknown[];
+  roster: unknown[];
+  tankApi653Evaluations: Record<string, unknown>;
+}
+
+let workspaceContextProvider: (() => EmailWorkspaceContext | null) | null = null;
+
+export function setEmailWorkspaceContextProvider(
+  provider: () => EmailWorkspaceContext | null
+): void {
+  workspaceContextProvider = provider;
+}
+
+export function getEmailWorkspaceContext(): EmailWorkspaceContext | null {
+  try {
+    return workspaceContextProvider ? workspaceContextProvider() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function captureExportBlob(
+  runExport: () => void | Promise<void>
+): Promise<{ filename: string; blob: Blob; mimeType: string } | null> {
+  if (typeof window === 'undefined') return null;
+  installGeneratedDocCapture();
+  silentCaptureTarget = null;
+  isSilentCapturing = true;
+  try {
+    await Promise.resolve(runExport());
+    if (!silentCaptureTarget) {
+      // Allow jsPDF FileSaver's setTimeout(..., 0) dispatchEvent to fire while silent mode is active
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
+    }
+    return silentCaptureTarget;
+  } finally {
+    isSilentCapturing = false;
+    silentCaptureTarget = null;
+  }
+}
 
 function createDocId(): string {
   return `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -168,6 +220,33 @@ export function installGeneratedDocCapture(): void {
   const origCreateObjectURL = URL.createObjectURL.bind(URL);
   const origRevokeObjectURL = URL.revokeObjectURL.bind(URL);
   const origAnchorClick = HTMLAnchorElement.prototype.click;
+  const origAnchorDispatchEvent = HTMLAnchorElement.prototype.dispatchEvent;
+
+  const handleAnchorDownloadCapture = (anchor: HTMLAnchorElement): boolean => {
+    try {
+      const downloadName = anchor.getAttribute('download')?.trim() || '';
+      const rawHref = anchor.getAttribute('href') || anchor.href || '';
+      if (downloadName && rawHref.startsWith('blob:')) {
+        const blob = blobRegistry.get(rawHref);
+        if (blob) {
+          const mimeType = blob.type || inferMimeFromFilename(downloadName);
+          if (isSilentCapturing) {
+            silentCaptureTarget = { filename: downloadName, blob, mimeType };
+            return true;
+          }
+          registerGeneratedDocument({
+            filename: downloadName,
+            blob,
+            mimeType,
+            emitToast: true,
+          });
+        }
+      }
+    } catch {
+      // Never block normal downloads
+    }
+    return false;
+  };
 
   URL.createObjectURL = (obj: Blob | MediaSource): string => {
     const url = origCreateObjectURL(obj);
@@ -189,25 +268,20 @@ export function installGeneratedDocCapture(): void {
   };
 
   HTMLAnchorElement.prototype.click = function patchedAnchorClick(this: HTMLAnchorElement): void {
-    try {
-      const downloadName = this.getAttribute('download')?.trim() || '';
-      const rawHref = this.getAttribute('href') || this.href || '';
-      if (downloadName && rawHref.startsWith('blob:')) {
-        const blob = blobRegistry.get(rawHref);
-        if (blob) {
-          // Ignore internal preview/temp image downloads if non-document huge binaries
-          registerGeneratedDocument({
-            filename: downloadName,
-            blob,
-            mimeType: blob.type || inferMimeFromFilename(downloadName),
-            emitToast: true,
-          });
-        }
-      }
-    } catch {
-      // Never block normal downloads
-    }
+    const suppressed = handleAnchorDownloadCapture(this);
+    if (suppressed) return;
     origAnchorClick.call(this);
+  };
+
+  HTMLAnchorElement.prototype.dispatchEvent = function patchedAnchorDispatchEvent(
+    this: HTMLAnchorElement,
+    event: Event
+  ): boolean {
+    if (event.type === 'click') {
+      const suppressed = handleAnchorDownloadCapture(this);
+      if (suppressed) return false;
+    }
+    return origAnchorDispatchEvent.call(this, event);
   };
 }
 
