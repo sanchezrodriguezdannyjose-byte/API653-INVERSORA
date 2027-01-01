@@ -25,6 +25,8 @@ import {
   BarChart3,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   FileSignature,
   Gauge,
@@ -59,6 +61,7 @@ export type ExecutiveModuleId =
   | 'inicio_api653'
   | 'enciclopedia_api653'
   | 'suite_api651_653'
+  | 'wps_pqr_api653'
   | 'auditoria_tpm'
   | 'brochure_corporativo';
 
@@ -633,6 +636,7 @@ export function ExecutiveSystemHealthDashboard({
 }: ExecutiveSystemHealthDashboardProps) {
   const [rhythmSeriesMode, setRhythmSeriesMode] = useState<'critica' | 'global'>('critica');
   const [hoveredDayNum, setHoveredDayNum] = useState<number | null>(null);
+  const [sigWidgetExpanded, setSigWidgetExpanded] = useState<boolean>(true);
 
   const rhythm = useMemo(
     () =>
@@ -674,6 +678,12 @@ export function ExecutiveSystemHealthDashboard({
     let signedSlots = 0;
     let signedTodayCount = 0;
     const signaturesByLevel: Record<SignatureRole, number> = {
+      residente: 0,
+      siaho: 0,
+      qaqc: 0,
+      frente: 0,
+    };
+    const signaturesTodayByLevel: Record<SignatureRole, number> = {
       residente: 0,
       siaho: 0,
       qaqc: 0,
@@ -738,6 +748,7 @@ export function ExecutiveSystemHealthDashboard({
             const stampedAt = st.signatureDetails?.[role]?.signedAt;
             if (stampedAt && stampedAt.slice(0, 10) === todayYmd) {
               signedTodayCount += 1;
+              signaturesTodayByLevel[role] += 1;
             }
           }
         });
@@ -840,6 +851,13 @@ export function ExecutiveSystemHealthDashboard({
       signaturesPct,
       signedTodayCount,
       signaturesByLevel,
+      signaturesTodayByLevel,
+      signaturesPctByLevel: {
+        residente: totalOt > 0 ? round1((signaturesByLevel.residente / totalOt) * 100) : 0,
+        siaho: totalOt > 0 ? round1((signaturesByLevel.siaho / totalOt) * 100) : 0,
+        qaqc: totalOt > 0 ? round1((signaturesByLevel.qaqc / totalOt) * 100) : 0,
+        frente: totalOt > 0 ? round1((signaturesByLevel.frente / totalOt) * 100) : 0,
+      } as Record<SignatureRole, number>,
       perTank,
       campaignEnd,
       currentDay,
@@ -918,8 +936,8 @@ export function ExecutiveSystemHealthDashboard({
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onOpenModule('indicadores')}
-              title={`Avance diario de autorización I–IV · I Residente: ${summary.signaturesByLevel.residente}/${summary.totalOt} · II SIAHO: ${summary.signaturesByLevel.siaho}/${summary.totalOt} · III QA/QC: ${summary.signaturesByLevel.qaqc}/${summary.totalOt} · IV Frente: ${summary.signaturesByLevel.frente}/${summary.totalOt}`}
+              onClick={() => setSigWidgetExpanded((v) => !v)}
+              title={`Mostrar u ocultar indicador flotante de firmas I–IV · I Residente: ${summary.signaturesByLevel.residente}/${summary.totalOt} · II SIAHO: ${summary.signaturesByLevel.siaho}/${summary.totalOt} · III QA/QC: ${summary.signaturesByLevel.qaqc}/${summary.totalOt} · IV Frente: ${summary.signaturesByLevel.frente}/${summary.totalOt}`}
               className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-left transition-colors tabular-nums ${
                 summary.signaturesPct === 100
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:border-emerald-500'
@@ -1971,6 +1989,168 @@ export function ExecutiveSystemHealthDashboard({
           ))}
         </div>
       </div>
+
+      {/* Floating Digital Signatures Breakdown Indicator by Role */}
+      <aside
+        aria-label="Indicador flotante de firmas digitales validadas por rol"
+        className="no-print fixed bottom-4 right-4 z-30 w-[calc(100vw-2rem)] max-w-[332px] overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xl"
+      >
+        <button
+          type="button"
+          onClick={() => setSigWidgetExpanded((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 bg-slate-900 px-3.5 py-2.5 text-left text-white transition-colors hover:bg-slate-800"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <FileSignature className="h-4 w-4 shrink-0 text-sky-400" />
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-bold uppercase tracking-wider">
+                Firmas Digitales por Rol
+              </div>
+              <div className="font-mono text-[10px] text-slate-300 tabular-nums">
+                {summary.signedSlots}/{summary.totalSignSlots} validadas · {summary.signaturesPct}%
+                {summary.signedTodayCount > 0 ? ` (+${summary.signedTodayCount} hoy)` : ''}
+              </div>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                summary.signaturesPct === 100
+                  ? 'bg-emerald-600 text-white'
+                  : summary.signaturesPct > 0
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-700 text-slate-200'
+              }`}
+            >
+              {summary.signaturesPct}%
+            </span>
+            {sigWidgetExpanded ? (
+              <ChevronDown className="h-4 w-4 text-slate-300" />
+            ) : (
+              <ChevronUp className="h-4 w-4 text-slate-300" />
+            )}
+          </div>
+        </button>
+
+        {!sigWidgetExpanded && (
+          <div className="grid grid-cols-4 gap-1 bg-slate-50 px-2.5 py-1.5">
+            {(
+              [
+                { role: 'residente', short: 'I RES', bar: 'bg-indigo-600' },
+                { role: 'siaho', short: 'II SIA', bar: 'bg-emerald-600' },
+                { role: 'qaqc', short: 'III QA', bar: 'bg-sky-600' },
+                { role: 'frente', short: 'IV FRE', bar: 'bg-amber-600' },
+              ] as const
+            ).map((item) => {
+              const pct = summary.signaturesPctByLevel[item.role];
+              return (
+                <div key={item.role} className="space-y-0.5">
+                  <div className="flex items-center justify-between font-mono text-[9.5px] font-bold text-slate-700 tabular-nums">
+                    <span>{item.short}</span>
+                    <span>{Math.round(pct)}%</span>
+                  </div>
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div className={`h-full ${item.bar}`} style={{ width: `${Math.min(100, pct)}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {sigWidgetExpanded && (
+          <div className="space-y-2.5 p-3">
+            {(
+              [
+                {
+                  role: 'residente',
+                  roman: 'I',
+                  title: 'Ing. Residente',
+                  subtitle: 'Dirección API 653',
+                  bar: 'bg-indigo-600',
+                  accent: 'text-indigo-700',
+                },
+                {
+                  role: 'siaho',
+                  roman: 'II',
+                  title: 'Supervisor SIAHO',
+                  subtitle: 'Seguridad y Permisos',
+                  bar: 'bg-emerald-600',
+                  accent: 'text-emerald-700',
+                },
+                {
+                  role: 'qaqc',
+                  roman: 'III',
+                  title: 'Inspector QA/QC',
+                  subtitle: 'Calidad · NDT API 653',
+                  bar: 'bg-sky-600',
+                  accent: 'text-sky-700',
+                },
+                {
+                  role: 'frente',
+                  roman: 'IV',
+                  title: 'Supv. Frente / Mecánico',
+                  subtitle: 'Ejecución en Campo',
+                  bar: 'bg-amber-600',
+                  accent: 'text-amber-700',
+                },
+              ] as const
+            ).map((item) => {
+              const count = summary.signaturesByLevel[item.role];
+              const pct = summary.signaturesPctByLevel[item.role];
+              const todayCount = summary.signaturesTodayByLevel[item.role];
+              const pending = Math.max(0, summary.totalOt - count);
+              return (
+                <div key={item.role} className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className={`font-mono text-[10.5px] font-bold ${item.accent}`}>
+                        Nivel {item.roman}
+                      </span>{' '}
+                      <span className="font-semibold text-slate-900">{item.title}</span>
+                      <span className="block truncate text-[10px] text-slate-500">
+                        {item.subtitle}
+                        {todayCount > 0 ? ` · +${todayCount} hoy` : ''}
+                      </span>
+                    </div>
+                    <div className="shrink-0 text-right font-mono tabular-nums">
+                      <div className={`text-xs font-bold ${item.accent}`}>
+                        {pct.toFixed(1)}%
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {count}/{summary.totalOt} ({pending} pend.)
+                      </div>
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className={`h-full transition-all duration-300 ${item.bar}`}
+                      style={{ width: `${Math.min(100, pct)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2">
+              <button
+                type="button"
+                onClick={() => onOpenModule('indicadores')}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline"
+              >
+                Ver KPIs <ArrowUpRight className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenModule('seguimiento')}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-sky-700 hover:underline"
+              >
+                Auditar OT <ArrowUpRight className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        )}
+      </aside>
     </section>
   );
 }

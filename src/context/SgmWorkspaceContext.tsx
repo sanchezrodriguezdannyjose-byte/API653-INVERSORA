@@ -71,6 +71,7 @@ export type ModuleId =
   | 'inicio_api653'
   | 'enciclopedia_api653'
   | 'suite_api651_653'
+  | 'wps_pqr_api653'
   | 'calibracion_tanques'
   | 'valuaciones_t2301'
   | 'auditoria_tpm'
@@ -112,6 +113,7 @@ export const VALID_MODULE_IDS = new Set<ModuleId>([
   'inicio_api653',
   'enciclopedia_api653',
   'suite_api651_653',
+  'wps_pqr_api653',
   'calibracion_tanques',
   'valuaciones_t2301',
   'auditoria_tpm',

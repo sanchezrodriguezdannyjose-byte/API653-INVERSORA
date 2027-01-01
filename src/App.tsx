@@ -265,6 +265,11 @@ const ExecutiveSystemHealthDashboard = lazy(() =>
     default: m.ExecutiveSystemHealthDashboard,
   }))
 );
+const WpsPqrApi653ModuleView = lazy(() =>
+  import('./components/modules/WpsPqrApi653ModuleView').then((m) => ({
+    default: m.WpsPqrApi653ModuleView,
+  }))
+);
 const ExpiringOrdersAlertsPanel = lazy(() =>
   import('./components/ExpiringOrdersAlertsPanel').then((m) => ({
     default: m.ExpiringOrdersAlertsPanel,
@@ -568,6 +573,7 @@ const CORE_EXECUTIVE_MODULE_IDS = new Set<string>([
   'inicio_api653',
   'enciclopedia_api653',
   'suite_api651_653',
+  'wps_pqr_api653',
   'calibracion_tanques',
   'valuaciones_t2301',
   'auditoria_tpm',
@@ -2958,6 +2964,17 @@ function AppWorkspace() {
         'Suite tecnológica interactiva con API 651 (Protección Catódica y criterios CSE), Pararrayos / Puntas Franklin (4 métodos y ESE), Checklist API 653 Anexo C.2 fuera de servicio y Resumen API 653 (4ª Ed., Tablas 4.1–11.1 y árbol Fig. 5.1)',
     },
     {
+      id: 'wps_pqr_api653',
+      group: 'ingenieria',
+      title: 'Procedimientos WPS / PQR',
+      subtitle: 'API 653 Sec. 7 · ASME IX · WPQ',
+      meta: 'Soldadura · Checklist · PDF/XLSX',
+      icon: <Flame className="h-7 w-7" />,
+      windowIcon: <Flame className="h-5 w-5" />,
+      windowSubtitle:
+        'Registro y control de especificaciones de procedimiento de soldadura (WPS), respaldos PQR, calificación de soldadores (WPQ) y lista de cumplimiento normativo según Sección 7 de API 653 y ASME IX',
+    },
+    {
       id: 'calibracion_tanques',
       group: 'ingenieria',
       title: 'Calibración de Tanques',
@@ -4270,6 +4287,10 @@ function AppWorkspace() {
             onOpenDocumentLibrary={() => setActiveModule('centro_documental')}
             onOpenValuaciones={() => setActiveModule('valuaciones_t2301')}
           />
+        )}
+
+        {activeModule === 'wps_pqr_api653' && (
+          <WpsPqrApi653ModuleView onPopupOpenChange={setInnerPopupOpen} />
         )}
 
         {activeModule === 'calibracion_tanques' && (

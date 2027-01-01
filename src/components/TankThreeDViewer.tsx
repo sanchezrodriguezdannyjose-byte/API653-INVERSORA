@@ -8,6 +8,8 @@ import {
   RotateCw,
   Ruler,
   Scissors,
+  Sparkles,
+  Sun,
 } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -23,11 +25,100 @@ interface TankThreeDViewerProps {
 }
 
 type CameraPresetId = 'iso' | 'front' | 'top' | 'detail';
+type LightingModeId = 'estudio' | 'solar' | 'inspeccion' | 'nocturno';
+
+interface LightingPresetSpec {
+  label: string;
+  bg: string;
+  fog: string;
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  keyColor: string;
+  keyIntensity: number;
+  rimColor: string;
+  rimIntensity: number;
+  accentColor: string;
+  accentIntensity: number;
+  exposure: number;
+}
+
+const LIGHTING_PRESETS: Record<LightingModeId, LightingPresetSpec> = {
+  estudio: {
+    label: 'Estudio',
+    bg: '#0b1322',
+    fog: '#0b1322',
+    hemiSky: '#bae6fd',
+    hemiGround: '#1e293b',
+    hemiIntensity: 0.72,
+    keyColor: '#fff7ed',
+    keyIntensity: 2.05,
+    rimColor: '#38bdf8',
+    rimIntensity: 0.9,
+    accentColor: '#38bdf8',
+    accentIntensity: 1.6,
+    exposure: 1.08,
+  },
+  solar: {
+    label: 'Solar',
+    bg: '#162844',
+    fog: '#1e3a5f',
+    hemiSky: '#e0f2fe',
+    hemiGround: '#475569',
+    hemiIntensity: 1.05,
+    keyColor: '#ffedd5',
+    keyIntensity: 2.75,
+    rimColor: '#7dd3fc',
+    rimIntensity: 0.65,
+    accentColor: '#fbbf24',
+    accentIntensity: 1.9,
+    exposure: 1.18,
+  },
+  inspeccion: {
+    label: 'Inspección',
+    bg: '#0f172a',
+    fog: '#0f172a',
+    hemiSky: '#f8fafc',
+    hemiGround: '#334155',
+    hemiIntensity: 0.95,
+    keyColor: '#f8fafc',
+    keyIntensity: 2.25,
+    rimColor: '#a5f3fc',
+    rimIntensity: 1.25,
+    accentColor: '#22d3ee',
+    accentIntensity: 2.4,
+    exposure: 1.16,
+  },
+  nocturno: {
+    label: 'Nocturno',
+    bg: '#030712',
+    fog: '#030712',
+    hemiSky: '#38bdf8',
+    hemiGround: '#0f172a',
+    hemiIntensity: 0.34,
+    keyColor: '#93c5fd',
+    keyIntensity: 1.1,
+    rimColor: '#f59e0b',
+    rimIntensity: 1.35,
+    accentColor: '#38bdf8',
+    accentIntensity: 3.1,
+    exposure: 1.04,
+  },
+};
+
+const LIGHTING_ORDER: LightingModeId[] = ['estudio', 'solar', 'inspeccion', 'nocturno'];
 
 const _targetVec = new THREE.Vector3();
 const _camGoalPos = new THREE.Vector3();
 const _camGoalTarget = new THREE.Vector3();
 const _dummyObj = new THREE.Object3D();
+const _colBg = new THREE.Color();
+const _colFog = new THREE.Color();
+const _colHemiSky = new THREE.Color();
+const _colHemiGround = new THREE.Color();
+const _colKey = new THREE.Color();
+const _colRim = new THREE.Color();
+const _colAccent = new THREE.Color();
 
 function probeSoftwareWebGL(): boolean {
   if (typeof document === 'undefined') return true;
@@ -250,7 +341,9 @@ export function TankThreeDViewer({
   const [cutawayMode, setCutawayMode] = useState<boolean>(false);
   const [explodedView, setExplodedView] = useState<boolean>(false);
   const [showDimensions, setShowDimensions] = useState<boolean>(true);
-  const [autoRotate, setAutoRotate] = useState<boolean>(false);
+  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+  const [dynamicLighting, setDynamicLighting] = useState<boolean>(true);
+  const [lightingMode, setLightingMode] = useState<LightingModeId>('estudio');
   const [activePreset, setActivePreset] = useState<CameraPresetId>('iso');
   const [hudExpanded, setHudExpanded] = useState<boolean>(true);
   const [webglLost, setWebglLost] = useState<boolean>(false);
@@ -267,7 +360,9 @@ export function TankThreeDViewer({
     cutawayMode: false,
     showDimensions: true,
     explodedView: false,
-    autoRotate: false,
+    autoRotate: true,
+    dynamicLighting: true,
+    lightingMode: 'estudio' as LightingModeId,
     fillPct: 68,
   });
 
@@ -282,9 +377,11 @@ export function TankThreeDViewer({
     uiStateRef.current.explodedView = explodedView;
     uiStateRef.current.showDimensions = showDimensions;
     uiStateRef.current.autoRotate = autoRotate;
+    uiStateRef.current.dynamicLighting = dynamicLighting;
+    uiStateRef.current.lightingMode = lightingMode;
     uiStateRef.current.fillPct = fillPct;
     sceneControllerRef.current?.syncVisibility();
-  }, [cutawayMode, explodedView, showDimensions, autoRotate, fillPct]);
+  }, [cutawayMode, explodedView, showDimensions, autoRotate, dynamicLighting, lightingMode, fillPct]);
 
   // Build Three.js scene whenever the selected tank changes
   useEffect(() => {
@@ -369,9 +466,19 @@ export function TankThreeDViewer({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.85);
+    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.9);
     rimLight.position.set(-R * 2.4, H * 1.6, -R * 2.0);
     scene.add(rimLight);
+
+    // Dynamic orbiting specular accent light for metallic seams, roof & stairs
+    const accentOrbitLight = new THREE.PointLight('#38bdf8', 1.6, maxDim * 6, 1.35);
+    accentOrbitLight.position.set(R * 1.8, H * 0.85, R * 1.4);
+    scene.add(accentOrbitLight);
+
+    // Secondary warm low fill light opposite the sweeping accent
+    const warmBounceLight = new THREE.PointLight('#f59e0b', 0.95, maxDim * 4.5, 1.6);
+    warmBounceLight.position.set(-R * 1.6, H * 0.45, R * 1.2);
+    scene.add(warmBounceLight);
 
     // Ground CAD Grid & Contact Shadow Plane
     const gridRadius = Math.max(24, R * 2.4);
@@ -961,7 +1068,10 @@ export function TankThreeDViewer({
     let cameraTransitionActive = false;
     let currentExplode = 0;
     let currentFluidRatio = uiStateRef.current.fillPct / 100;
+    let currentRotateSpeed = uiStateRef.current.autoRotate && !isSoftwareGl ? 0.72 : 0;
+    let lightPhaseRad = 0.65;
     let lastTimeMs = performance.now();
+    let userDragging = false;
 
     const syncStaticToggles = () => {
       const st = uiStateRef.current;
@@ -972,8 +1082,8 @@ export function TankThreeDViewer({
       meniscusRing.visible = showFluid;
       interiorGroup.visible = st.cutawayMode || st.explodedView;
       dimGroup.visible = st.showDimensions;
-      controls.autoRotate = st.autoRotate && !isSoftwareGl;
-      controls.autoRotateSpeed = 1.1;
+      controls.autoRotate = !isSoftwareGl && currentRotateSpeed > 0.01 && !userDragging;
+      controls.autoRotateSpeed = currentRotateSpeed;
     };
     syncStaticToggles();
 
@@ -1038,10 +1148,104 @@ export function TankThreeDViewer({
           : shellBaseY + H;
         roofGroup.position.y = baseRoofY + sep * (isFloating ? 0.9 : 1.35);
 
+        // Smooth lighting preset interpolation (background, fog, intensities, colors)
+        const presetSpec = LIGHTING_PRESETS[st.lightingMode];
+        const colorLerp = 1 - Math.exp(-4.5 * dt);
+
+        _colBg.set(presetSpec.bg);
+        if (scene.background instanceof THREE.Color) {
+          scene.background.lerp(_colBg, colorLerp);
+        }
+        _colFog.set(presetSpec.fog);
+        if (scene.fog instanceof THREE.FogExp2) {
+          scene.fog.color.lerp(_colFog, colorLerp);
+        }
+        _colHemiSky.set(presetSpec.hemiSky);
+        _colHemiGround.set(presetSpec.hemiGround);
+        hemiLight.color.lerp(_colHemiSky, colorLerp);
+        hemiLight.groundColor.lerp(_colHemiGround, colorLerp);
+        hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, presetSpec.hemiIntensity, 4.5, dt);
+
+        _colKey.set(presetSpec.keyColor);
+        keyLight.color.lerp(_colKey, colorLerp);
+        _colRim.set(presetSpec.rimColor);
+        rimLight.color.lerp(_colRim, colorLerp);
+        rimLight.intensity = THREE.MathUtils.damp(rimLight.intensity, presetSpec.rimIntensity, 4.5, dt);
+
+        _colAccent.set(presetSpec.accentColor);
+        accentOrbitLight.color.lerp(_colAccent, colorLerp);
+        renderer.toneMappingExposure = THREE.MathUtils.damp(
+          renderer.toneMappingExposure,
+          presetSpec.exposure,
+          4.5,
+          dt
+        );
+
+        // Dynamic sweeping specular lighting (active on hardware GPUs)
+        const lightDynamicsActive = st.dynamicLighting && !isSoftwareGl;
+        if (lightDynamicsActive) {
+          lightPhaseRad += dt * 0.48;
+          keyLight.position.set(
+            Math.cos(lightPhaseRad * 0.45 + 0.8) * R * 2.55,
+            H * (2.3 + Math.sin(lightPhaseRad * 0.3) * 0.35),
+            Math.sin(lightPhaseRad * 0.45 + 0.8) * R * 2.25
+          );
+          keyLight.intensity = THREE.MathUtils.damp(
+            keyLight.intensity,
+            presetSpec.keyIntensity * (1 + Math.sin(lightPhaseRad * 0.7) * 0.08),
+            5,
+            dt
+          );
+          accentOrbitLight.position.set(
+            Math.cos(lightPhaseRad) * (R + Math.max(4.5, R * 0.65)),
+            H * (0.68 + Math.sin(lightPhaseRad * 1.4) * 0.24),
+            Math.sin(lightPhaseRad) * (R + Math.max(4.5, R * 0.65))
+          );
+          accentOrbitLight.intensity = THREE.MathUtils.damp(
+            accentOrbitLight.intensity,
+            presetSpec.accentIntensity * (0.85 + Math.sin(lightPhaseRad * 1.7) * 0.25) * Math.max(1, maxDim * 0.14),
+            5,
+            dt
+          );
+          warmBounceLight.position.set(
+            Math.cos(lightPhaseRad + Math.PI) * (R + Math.max(3.8, R * 0.55)),
+            H * (0.38 + Math.cos(lightPhaseRad * 1.1) * 0.16),
+            Math.sin(lightPhaseRad + Math.PI) * (R + Math.max(3.8, R * 0.55))
+          );
+          warmBounceLight.intensity = THREE.MathUtils.damp(
+            warmBounceLight.intensity,
+            (st.lightingMode === 'nocturno' ? 2.4 : 1.0) * Math.max(1, maxDim * 0.1),
+            4.5,
+            dt
+          );
+        } else {
+          keyLight.intensity = THREE.MathUtils.damp(keyLight.intensity, presetSpec.keyIntensity, 4.5, dt);
+          accentOrbitLight.intensity = THREE.MathUtils.damp(
+            accentOrbitLight.intensity,
+            presetSpec.accentIntensity * Math.max(1, maxDim * 0.1),
+            4.5,
+            dt
+          );
+          warmBounceLight.intensity = THREE.MathUtils.damp(warmBounceLight.intensity, 0.75 * Math.max(1, maxDim * 0.08), 4.5, dt);
+        }
+
+        // Smoothly damped auto-rotation ramp (glides smoothly on start/stop/drag)
+        const targetRotateSpeed = st.autoRotate && !isSoftwareGl && !userDragging ? 0.72 : 0;
+        currentRotateSpeed = THREE.MathUtils.damp(currentRotateSpeed, targetRotateSpeed, 3.2, dt);
+        controls.autoRotate = !isSoftwareGl && currentRotateSpeed > 0.01 && !userDragging;
+        controls.autoRotateSpeed = currentRotateSpeed;
+
+        const lightingStillSettling =
+          Math.abs(hemiLight.intensity - presetSpec.hemiIntensity) > 0.01 ||
+          Math.abs(renderer.toneMappingExposure - presetSpec.exposure) > 0.005 ||
+          Math.abs(currentRotateSpeed - targetRotateSpeed) > 0.01;
+
         // Camera preset damping (cancels on user interaction)
         let keepAnimating =
           Math.abs(currentExplode - targetExplode) > 0.003 ||
           Math.abs(currentFluidRatio - targetFluid) > 0.003 ||
+          lightingStillSettling ||
+          lightDynamicsActive ||
           (st.autoRotate && !isSoftwareGl);
 
         if (cameraTransitionActive) {
@@ -1076,11 +1280,17 @@ export function TankThreeDViewer({
 
     const handleControlsStart = () => {
       cameraTransitionActive = false;
+      userDragging = true;
+    };
+    const handleControlsEnd = () => {
+      userDragging = false;
+      requestRender();
     };
     const handleControlsChange = () => {
       requestRender();
     };
     controls.addEventListener('start', handleControlsStart);
+    controls.addEventListener('end', handleControlsEnd);
     controls.addEventListener('change', handleControlsChange);
 
     sceneControllerRef.current = {
@@ -1126,6 +1336,7 @@ export function TankThreeDViewer({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.removeEventListener('start', handleControlsStart);
+      controls.removeEventListener('end', handleControlsEnd);
       controls.removeEventListener('change', handleControlsChange);
       controls.dispose();
       envTarget.dispose();
@@ -1295,12 +1506,44 @@ export function TankThreeDViewer({
                 <span>Cotas</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() =>
+                  setLightingMode((curr) => {
+                    const idx = LIGHTING_ORDER.indexOf(curr);
+                    return LIGHTING_ORDER[(idx + 1) % LIGHTING_ORDER.length];
+                  })
+                }
+                title="Cambiar ambiente de iluminación 3D (Estudio / Solar / Inspección / Nocturno)"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-slate-800/90 px-2 py-1 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 hover:text-white"
+              >
+                <Sun className="h-3 w-3" />
+                <span>{LIGHTING_PRESETS[lightingMode].label}</span>
+              </button>
+
+              {!isSoftGl && (
+                <button
+                  type="button"
+                  onClick={() => setDynamicLighting((v) => !v)}
+                  aria-pressed={dynamicLighting}
+                  title="Activar barrido de iluminación dinámica sobre costuras y techo"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    dynamicLighting
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Luz Din.</span>
+                </button>
+              )}
+
               {!isSoftGl && (
                 <button
                   type="button"
                   onClick={() => setAutoRotate((v) => !v)}
                   aria-pressed={autoRotate}
-                  title="Rotación continua de la cámara"
+                  title="Rotación suave continua de la cámara"
                   className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
                     autoRotate
                       ? 'bg-sky-700 text-white'

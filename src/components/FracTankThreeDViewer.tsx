@@ -8,6 +8,8 @@ import {
   RotateCw,
   Ruler,
   Scissors,
+  Sparkles,
+  Sun,
 } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -27,11 +29,100 @@ interface FracTankThreeDViewerProps {
 }
 
 type FracCameraPresetId = 'iso' | 'side' | 'endA' | 'endB' | 'top';
+type FracLightingModeId = 'estudio' | 'solar' | 'inspeccion' | 'nocturno';
+
+interface FracLightingPreset {
+  label: string;
+  bg: string;
+  fog: string;
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  keyColor: string;
+  keyIntensity: number;
+  rimColor: string;
+  rimIntensity: number;
+  accentColor: string;
+  accentIntensity: number;
+  exposure: number;
+}
+
+const FRAC_LIGHTING_PRESETS: Record<FracLightingModeId, FracLightingPreset> = {
+  estudio: {
+    label: 'Estudio',
+    bg: '#0b1322',
+    fog: '#0b1322',
+    hemiSky: '#f8fafc',
+    hemiGround: '#1e293b',
+    hemiIntensity: 0.72,
+    keyColor: '#fff7ed',
+    keyIntensity: 2.05,
+    rimColor: '#93c5fd',
+    rimIntensity: 0.85,
+    accentColor: '#fbbf24',
+    accentIntensity: 1.5,
+    exposure: 1.08,
+  },
+  solar: {
+    label: 'Solar',
+    bg: '#162844',
+    fog: '#1e3a5f',
+    hemiSky: '#e0f2fe',
+    hemiGround: '#475569',
+    hemiIntensity: 1.02,
+    keyColor: '#ffedd5',
+    keyIntensity: 2.65,
+    rimColor: '#7dd3fc',
+    rimIntensity: 0.65,
+    accentColor: '#fbbf24',
+    accentIntensity: 1.85,
+    exposure: 1.18,
+  },
+  inspeccion: {
+    label: 'Inspección',
+    bg: '#0f172a',
+    fog: '#0f172a',
+    hemiSky: '#f8fafc',
+    hemiGround: '#334155',
+    hemiIntensity: 0.96,
+    keyColor: '#f8fafc',
+    keyIntensity: 2.25,
+    rimColor: '#a5f3fc',
+    rimIntensity: 1.25,
+    accentColor: '#22d3ee',
+    accentIntensity: 2.2,
+    exposure: 1.15,
+  },
+  nocturno: {
+    label: 'Nocturno',
+    bg: '#030712',
+    fog: '#030712',
+    hemiSky: '#38bdf8',
+    hemiGround: '#0f172a',
+    hemiIntensity: 0.34,
+    keyColor: '#93c5fd',
+    keyIntensity: 1.1,
+    rimColor: '#f59e0b',
+    rimIntensity: 1.35,
+    accentColor: '#f59e0b',
+    accentIntensity: 2.8,
+    exposure: 1.05,
+  },
+};
+
+const FRAC_LIGHTING_ORDER: FracLightingModeId[] = ['estudio', 'solar', 'inspeccion', 'nocturno'];
 
 const _targetVec = new THREE.Vector3();
 const _camGoalPos = new THREE.Vector3();
 const _camGoalTarget = new THREE.Vector3();
 const _dummyObj = new THREE.Object3D();
+const _colBg = new THREE.Color();
+const _colFog = new THREE.Color();
+const _colHemiSky = new THREE.Color();
+const _colHemiGround = new THREE.Color();
+const _colKey = new THREE.Color();
+const _colRim = new THREE.Color();
+const _colAccent = new THREE.Color();
 
 function probeSoftwareWebGL(): boolean {
   if (typeof document === 'undefined') return true;
@@ -511,7 +602,9 @@ export function FracTankThreeDViewer({
   const [cutawayMode, setCutawayMode] = useState<boolean>(false);
   const [explodedView, setExplodedView] = useState<boolean>(false);
   const [showDimensions, setShowDimensions] = useState<boolean>(true);
-  const [autoRotate, setAutoRotate] = useState<boolean>(false);
+  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+  const [dynamicLighting, setDynamicLighting] = useState<boolean>(true);
+  const [lightingMode, setLightingMode] = useState<FracLightingModeId>('estudio');
   const [activePreset, setActivePreset] = useState<FracCameraPresetId>('iso');
   const [hudExpanded, setHudExpanded] = useState<boolean>(true);
   const [webglLost, setWebglLost] = useState<boolean>(false);
@@ -528,7 +621,9 @@ export function FracTankThreeDViewer({
     cutawayMode: false,
     showDimensions: true,
     explodedView: false,
-    autoRotate: false,
+    autoRotate: true,
+    dynamicLighting: true,
+    lightingMode: 'estudio' as FracLightingModeId,
     fillPct: 68,
   });
 
@@ -543,9 +638,11 @@ export function FracTankThreeDViewer({
     uiStateRef.current.explodedView = explodedView;
     uiStateRef.current.showDimensions = showDimensions;
     uiStateRef.current.autoRotate = autoRotate;
+    uiStateRef.current.dynamicLighting = dynamicLighting;
+    uiStateRef.current.lightingMode = lightingMode;
     uiStateRef.current.fillPct = fillPct;
     sceneControllerRef.current?.syncVisibility();
-  }, [cutawayMode, explodedView, showDimensions, autoRotate, fillPct]);
+  }, [cutawayMode, explodedView, showDimensions, autoRotate, dynamicLighting, lightingMode, fillPct]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -623,9 +720,17 @@ export function FracTankThreeDViewer({
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#93c5fd', 0.75);
+    const rimLight = new THREE.DirectionalLight('#93c5fd', 0.85);
     rimLight.position.set(-10, 7, -9);
     scene.add(rimLight);
+
+    const accentOrbitLight = new THREE.PointLight('#fbbf24', 1.5, 42, 1.4);
+    accentOrbitLight.position.set(L * 0.72, H * 1.45, W * 2.2);
+    scene.add(accentOrbitLight);
+
+    const coolBounceLight = new THREE.PointLight('#38bdf8', 0.85, 36, 1.5);
+    coolBounceLight.position.set(-L * 0.65, H * 0.9, -W * 2.0);
+    scene.add(coolBounceLight);
 
     let textureReadyRerender: (() => void) | null = null;
     const onLogoTextureReady = () => {
@@ -1333,6 +1438,9 @@ export function FracTankThreeDViewer({
     let cameraTransitionActive = false;
     let currentExplode = 0;
     let currentFluidRatio = uiStateRef.current.fillPct / 100;
+    let currentRotateSpeed = uiStateRef.current.autoRotate && !isSoftwareGl ? 0.68 : 0;
+    let lightPhaseRad = 0.4;
+    let userDragging = false;
     let lastTimeMs = performance.now();
 
     const syncStaticToggles = () => {
@@ -1343,8 +1451,8 @@ export function FracTankThreeDViewer({
       fluidMesh.visible = showFluid;
       meniscusPlane.visible = showFluid;
       dimGroup.visible = st.showDimensions;
-      controls.autoRotate = st.autoRotate && !isSoftwareGl;
-      controls.autoRotateSpeed = 1.05;
+      controls.autoRotate = !isSoftwareGl && currentRotateSpeed > 0.01 && !userDragging;
+      controls.autoRotateSpeed = currentRotateSpeed;
     };
     syncStaticToggles();
 
@@ -1408,9 +1516,95 @@ export function FracTankThreeDViewer({
         fluidMesh.position.y = skidH + 0.05 + sep * 0.45 + usableFluidH * 0.5;
         meniscusPlane.position.y = skidH + 0.05 + sep * 0.45 + usableFluidH + 0.008;
 
+        const presetSpec = FRAC_LIGHTING_PRESETS[st.lightingMode];
+        const colorLerp = 1 - Math.exp(-4.5 * dt);
+
+        _colBg.set(presetSpec.bg);
+        if (scene.background instanceof THREE.Color) {
+          scene.background.lerp(_colBg, colorLerp);
+        }
+        _colFog.set(presetSpec.fog);
+        if (scene.fog instanceof THREE.FogExp2) {
+          scene.fog.color.lerp(_colFog, colorLerp);
+        }
+        _colHemiSky.set(presetSpec.hemiSky);
+        _colHemiGround.set(presetSpec.hemiGround);
+        hemiLight.color.lerp(_colHemiSky, colorLerp);
+        hemiLight.groundColor.lerp(_colHemiGround, colorLerp);
+        hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, presetSpec.hemiIntensity, 4.5, dt);
+
+        _colKey.set(presetSpec.keyColor);
+        keyLight.color.lerp(_colKey, colorLerp);
+        _colRim.set(presetSpec.rimColor);
+        rimLight.color.lerp(_colRim, colorLerp);
+        rimLight.intensity = THREE.MathUtils.damp(rimLight.intensity, presetSpec.rimIntensity, 4.5, dt);
+
+        _colAccent.set(presetSpec.accentColor);
+        accentOrbitLight.color.lerp(_colAccent, colorLerp);
+        renderer.toneMappingExposure = THREE.MathUtils.damp(
+          renderer.toneMappingExposure,
+          presetSpec.exposure,
+          4.5,
+          dt
+        );
+
+        const lightDynamicsActive = st.dynamicLighting && !isSoftwareGl;
+        if (lightDynamicsActive) {
+          lightPhaseRad += dt * 0.45;
+          keyLight.position.set(
+            Math.cos(lightPhaseRad * 0.42 + 0.7) * 14,
+            12 + Math.sin(lightPhaseRad * 0.35) * 2.5,
+            Math.sin(lightPhaseRad * 0.42 + 0.7) * 13
+          );
+          keyLight.intensity = THREE.MathUtils.damp(
+            keyLight.intensity,
+            presetSpec.keyIntensity * (1 + Math.sin(lightPhaseRad * 0.7) * 0.08),
+            5,
+            dt
+          );
+          accentOrbitLight.position.set(
+            Math.cos(lightPhaseRad) * (L * 0.78),
+            H * (1.2 + Math.sin(lightPhaseRad * 1.3) * 0.32),
+            Math.sin(lightPhaseRad) * (W * 2.6)
+          );
+          accentOrbitLight.intensity = THREE.MathUtils.damp(
+            accentOrbitLight.intensity,
+            presetSpec.accentIntensity * (1.6 + Math.sin(lightPhaseRad * 1.5) * 0.35),
+            5,
+            dt
+          );
+          coolBounceLight.position.set(
+            Math.cos(lightPhaseRad + Math.PI) * (L * 0.72),
+            H * 0.85,
+            Math.sin(lightPhaseRad + Math.PI) * (W * 2.4)
+          );
+          coolBounceLight.intensity = THREE.MathUtils.damp(
+            coolBounceLight.intensity,
+            st.lightingMode === 'nocturno' ? 2.4 : 1.0,
+            4.5,
+            dt
+          );
+        } else {
+          keyLight.intensity = THREE.MathUtils.damp(keyLight.intensity, presetSpec.keyIntensity, 4.5, dt);
+          accentOrbitLight.intensity = THREE.MathUtils.damp(accentOrbitLight.intensity, presetSpec.accentIntensity * 1.1, 4.5, dt);
+          coolBounceLight.intensity = THREE.MathUtils.damp(coolBounceLight.intensity, 0.8, 4.5, dt);
+        }
+
+        const targetRotateSpeed = st.autoRotate && !isSoftwareGl && !userDragging ? 0.68 : 0;
+        currentRotateSpeed = THREE.MathUtils.damp(currentRotateSpeed, targetRotateSpeed, 3.2, dt);
+        controls.autoRotate = !isSoftwareGl && currentRotateSpeed > 0.01 && !userDragging;
+        controls.autoRotateSpeed = currentRotateSpeed;
+
+        const lightingStillSettling =
+          Math.abs(hemiLight.intensity - presetSpec.hemiIntensity) > 0.01 ||
+          Math.abs(renderer.toneMappingExposure - presetSpec.exposure) > 0.005 ||
+          Math.abs(currentRotateSpeed - targetRotateSpeed) > 0.01;
+
         let keepAnimating =
           Math.abs(currentExplode - targetExplode) > 0.003 ||
           Math.abs(currentFluidRatio - targetFluid) > 0.003 ||
+          lightingStillSettling ||
+          lightDynamicsActive ||
           (st.autoRotate && !isSoftwareGl);
 
         if (cameraTransitionActive) {
@@ -1447,11 +1641,17 @@ export function FracTankThreeDViewer({
 
     const handleControlsStart = () => {
       cameraTransitionActive = false;
+      userDragging = true;
+    };
+    const handleControlsEnd = () => {
+      userDragging = false;
+      requestRender();
     };
     const handleControlsChange = () => {
       requestRender();
     };
     controls.addEventListener('start', handleControlsStart);
+    controls.addEventListener('end', handleControlsEnd);
     controls.addEventListener('change', handleControlsChange);
 
     sceneControllerRef.current = {
@@ -1496,6 +1696,7 @@ export function FracTankThreeDViewer({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.removeEventListener('start', handleControlsStart);
+      controls.removeEventListener('end', handleControlsEnd);
       controls.removeEventListener('change', handleControlsChange);
       controls.dispose();
       envTarget.dispose();
@@ -1666,12 +1867,44 @@ export function FracTankThreeDViewer({
                 <span>Cotas</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() =>
+                  setLightingMode((curr) => {
+                    const idx = FRAC_LIGHTING_ORDER.indexOf(curr);
+                    return FRAC_LIGHTING_ORDER[(idx + 1) % FRAC_LIGHTING_ORDER.length];
+                  })
+                }
+                title="Cambiar ambiente de iluminación 3D (Estudio / Solar / Inspección / Nocturno)"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-slate-800/90 px-2 py-1 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-slate-700 hover:text-white"
+              >
+                <Sun className="h-3 w-3" />
+                <span>{FRAC_LIGHTING_PRESETS[lightingMode].label}</span>
+              </button>
+
+              {!isSoftGl && (
+                <button
+                  type="button"
+                  onClick={() => setDynamicLighting((v) => !v)}
+                  aria-pressed={dynamicLighting}
+                  title="Activar barrido de iluminación dinámica sobre paños y patín"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    dynamicLighting
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Luz Din.</span>
+                </button>
+              )}
+
               {!isSoftGl && (
                 <button
                   type="button"
                   onClick={() => setAutoRotate((v) => !v)}
                   aria-pressed={autoRotate}
-                  title="Rotación continua de la cámara"
+                  title="Rotación suave continua de la cámara"
                   className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
                     autoRotate
                       ? 'bg-amber-700 text-white'
