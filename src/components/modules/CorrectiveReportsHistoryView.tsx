@@ -35,6 +35,7 @@ import {
   TankId,
   WORK_ORDERS,
   WorkOrder,
+  normalizeAssetMediaUrl,
 } from '../../data/activitiesData';
 import {
   ALL_COMPUTOS_METRICOS_ITEMS,
@@ -57,6 +58,7 @@ import {
   generateCorrectiveReportPdfBlob,
   getResolvedChronologicalRows,
   getResolvedKpiHighlights,
+  getSeedPhotoDataUrl,
   loadCorrectiveReportsHistory,
   saveCorrectiveReportsHistory,
 } from '../../utils/correctiveReportsHistory';
@@ -78,6 +80,96 @@ import { DailyReportsAccessGate } from './DailyReportsAccessGate';
 import { subscribeCloudStoreUpdated } from '../../utils/cloudSyncBus';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+function WitnessPhotoImg({
+  photoId,
+  src,
+  alt,
+  className,
+}: {
+  photoId?: string;
+  src: string;
+  alt: string;
+  className: string;
+}) {
+  const primarySrc = useMemo(() => {
+    const normalized = normalizeAssetMediaUrl(src);
+    if (normalized) return normalized;
+    return getSeedPhotoDataUrl(photoId) || '';
+  }, [photoId, src]);
+
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setAttempt(0);
+    setFailed(false);
+  }, [primarySrc]);
+
+  const activeSrc = useMemo(() => {
+    if (!primarySrc) return '';
+    if (primarySrc.startsWith('data:') || primarySrc.startsWith('blob:')) {
+      return primarySrc;
+    }
+    if (attempt === 0) return primarySrc;
+    const seedSrc = getSeedPhotoDataUrl(photoId);
+    if (attempt === 1 && seedSrc && seedSrc !== primarySrc) {
+      return seedSrc;
+    }
+    const base = seedSrc || primarySrc;
+    const sep = base.includes('?') ? '&' : '?';
+    return `${base}${sep}cb=${attempt}`;
+  }, [attempt, photoId, primarySrc]);
+
+  if (!activeSrc || failed) {
+    return (
+      <div
+        className={`flex flex-col items-center justify-center gap-1.5 border border-dashed border-slate-300 px-3 text-center text-[11px] text-slate-500 ${className}`}
+      >
+        <Camera className="h-5 w-5 text-slate-400" />
+        <span className="line-clamp-2 font-semibold text-slate-600">{alt || 'Foto testigo'}</span>
+        {primarySrc && (
+          <button
+            type="button"
+            onClick={() => {
+              setFailed(false);
+              setAttempt((prev) => prev + 1);
+            }}
+            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-sky-700 hover:bg-sky-50"
+          >
+            Reintentar carga
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={activeSrc}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      className={className}
+      onError={() => {
+        if (primarySrc.startsWith('data:') || primarySrc.startsWith('blob:')) {
+          const seedSrc = getSeedPhotoDataUrl(photoId);
+          if (seedSrc && attempt < 1) {
+            setAttempt(1);
+            return;
+          }
+          setFailed(true);
+          return;
+        }
+        if (attempt < 2) {
+          setAttempt((prev) => prev + 1);
+        } else {
+          setFailed(true);
+        }
+      }}
+    />
+  );
+}
 
 interface CorrectiveReportsHistoryViewProps {
   activeUserName?: string;
@@ -1346,7 +1438,8 @@ export function CorrectiveReportsHistoryView({
                 key={p.id}
                 className="overflow-hidden rounded-md border border-slate-200 bg-white"
               >
-                <img
+                <WitnessPhotoImg
+                  photoId={p.id}
                   src={p.dataUrl}
                   alt={p.title}
                   className="h-24 w-full bg-slate-50 object-contain"
@@ -1893,7 +1986,8 @@ export function CorrectiveReportsHistoryView({
                               className="flex flex-col justify-between border-b border-r border-slate-300 bg-white p-3"
                             >
                               <div>
-                                <img
+                                <WitnessPhotoImg
+                                  photoId={w.id}
                                   src={w.dataUrl}
                                   alt={w.title}
                                   className="h-64 w-full rounded-sm bg-slate-50 object-contain"
@@ -2676,7 +2770,8 @@ export function CorrectiveReportsHistoryView({
                         key={w.id}
                         className="flex gap-2.5 rounded-md border border-slate-200 bg-white p-2.5"
                       >
-                        <img
+                        <WitnessPhotoImg
+                          photoId={w.id}
                           src={w.dataUrl}
                           alt={w.title}
                           className="h-20 w-24 shrink-0 rounded bg-slate-50 object-contain"

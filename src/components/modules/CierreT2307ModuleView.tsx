@@ -22,7 +22,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { INSTITUTIONAL_META, withBaseUrl } from '../../data/activitiesData';
+import { INSTITUTIONAL_META, normalizeAssetMediaUrl } from '../../data/activitiesData';
 import {
   API653_CONCLUSION_SUMMARY,
   CHECKLIST_API653_FOUNDATION,
@@ -150,7 +150,7 @@ function commitmentStatusClass(status: CommitmentStatus): string {
 }
 
 function resolvePhotoSrc(imageUrl: string): string {
-  return imageUrl.startsWith('data:') ? imageUrl : withBaseUrl(imageUrl);
+  return normalizeAssetMediaUrl(imageUrl);
 }
 
 function compressImageFileToJpeg(
@@ -1139,8 +1139,8 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
     );
   };
 
-  const reportageUrl = withBaseUrl(REPORTAJE_VIDEO_META.fileUrl);
-  const reportagePosterUrl = withBaseUrl(REPORTAJE_VIDEO_META.posterUrl);
+  const reportageUrl = normalizeAssetMediaUrl(REPORTAJE_VIDEO_META.fileUrl);
+  const reportagePosterUrl = normalizeAssetMediaUrl(REPORTAJE_VIDEO_META.posterUrl);
   const logoSrc = INSTITUTIONAL_META.officialLogoPath;
 
   const progressRatio = Math.max(0, Math.min(1, currentTime / Math.max(1, videoDuration)));
@@ -2110,7 +2110,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {CIERRE_INTERIOR_CLOSURE_PHOTOS.map((photo) => {
-                const url = withBaseUrl(photo.imageUrl);
+                const url = normalizeAssetMediaUrl(photo.imageUrl);
                 const failed = Boolean(failedImages[photo.id]);
                 return (
                   <button
@@ -2158,7 +2158,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
             <div className="grid grid-cols-1 divide-y divide-slate-300 overflow-hidden rounded border border-slate-300 bg-white md:grid-cols-2 md:divide-x md:divide-y-0">
               {CIERRE_STUD_SPEC_DRAWINGS.map((drawing) => {
-                const url = withBaseUrl(drawing.imageUrl);
+                const url = normalizeAssetMediaUrl(drawing.imageUrl);
                 const failed = Boolean(failedImages[drawing.id]);
                 return (
                   <button
@@ -2737,7 +2737,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                               >
                                 <div className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden border-b border-slate-200 bg-slate-900">
                                   <img
-                                    src={photo.imageUrl}
+                                    src={resolvePhotoSrc(photo.imageUrl)}
                                     alt={photo.title}
                                     className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
                                   />
@@ -2803,7 +2803,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {CIERRE_INTERIOR_CLOSURE_PHOTOS.map((photo) => {
-                const url = withBaseUrl(photo.imageUrl);
+                const url = normalizeAssetMediaUrl(photo.imageUrl);
                 const failed = Boolean(failedImages[photo.id]);
                 return (
                   <button
@@ -3327,7 +3327,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredPhotos.map((photo) => {
-                const url = withBaseUrl(photo.imageUrl);
+                const url = normalizeAssetMediaUrl(photo.imageUrl);
                 const failed = Boolean(failedImages[photo.id]);
                 return (
                   <button
@@ -3589,8 +3589,8 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {ORIGINAL_FIELD_CLIPS.map((clip) => {
-                const clipUrl = withBaseUrl(clip.fileUrl);
-                const posterUrl = withBaseUrl(clip.posterUrl);
+                const clipUrl = normalizeAssetMediaUrl(clip.fileUrl);
+                const posterUrl = normalizeAssetMediaUrl(clip.posterUrl);
                 return (
                   <div
                     key={clip.id}
@@ -3875,7 +3875,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
                     >
                       <div className="flex aspect-[3/4] w-full items-center justify-center bg-slate-900">
                         <img
-                          src={withBaseUrl(photo.imageUrl)}
+                          src={normalizeAssetMediaUrl(photo.imageUrl)}
                           alt={photo.title}
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-contain"
@@ -4031,8 +4031,8 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             </div>
             <div className="flex min-h-0 flex-1 items-center justify-center bg-black p-1 sm:p-4">
               <video
-                src={withBaseUrl(activeClipModal.fileUrl)}
-                poster={withBaseUrl(activeClipModal.posterUrl)}
+                src={normalizeAssetMediaUrl(activeClipModal.fileUrl)}
+                poster={normalizeAssetMediaUrl(activeClipModal.posterUrl)}
                 controls
                 autoPlay
                 playsInline
@@ -4042,7 +4042,7 @@ export function CierreT2307ModuleView({ activeUserName }: CierreT2307ModuleViewP
             <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-3 py-2.5 sm:px-5">
               <p className="truncate text-[11px] text-slate-600">{activeClipModal.originalWaRef}</p>
               <a
-                href={withBaseUrl(activeClipModal.fileUrl)}
+                href={normalizeAssetMediaUrl(activeClipModal.fileUrl)}
                 download={activeClipModal.downloadName}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[#0284C7] px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-600"
               >

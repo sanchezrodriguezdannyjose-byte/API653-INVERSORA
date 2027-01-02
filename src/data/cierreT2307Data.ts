@@ -1,4 +1,4 @@
-import { withExternalMediaUrl } from './activitiesData';
+import { withBaseUrl, withExternalMediaUrl } from './activitiesData';
 
 export type ChecklistStatus = 'Conforme' | 'Pendiente' | 'No conforme' | 'No aplica';
 export type CommitmentStatus = 'Cumplido' | 'En seguimiento' | 'Pendiente';
@@ -291,7 +291,7 @@ export function normalizeSignerName(name: string): string {
 
 export const REPORTAJE_VIDEO_META = {
   fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/reportaje_cierre_t2307_2026-12-17.mp4'),
-  posterUrl: '/assets/aistudio/cierre-t2307/reportaje_poster.jpg',
+  posterUrl: withBaseUrl('assets/aistudio/cierre-t2307/reportaje_poster.jpg'),
   downloadName: 'Reportaje_Cierre_T23-07_2026-12-17.mp4',
   resolution: '1280 × 720 (HD 720p)',
   codec: 'H.264 / AAC Estéreo',
@@ -367,7 +367,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Vista general del drenaje en sumidero (antes)',
     caption:
       'Tubería vertical Ø 6" dentro del sumidero circular del T-23-07 con cinta métrica posicionada desde el fondo previo al ajuste.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_04.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_04.jpg'),
     width: 432,
     height: 960,
   },
@@ -378,7 +378,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Lectura inicial: ~2-1/2" (63,5 mm)',
     caption:
       'Detalle de la cinta métrica INGCO mostrando el borde inferior de la tubería a ~2-1/2" (63,5 mm; lectura ~6,4 cm) del fondo del sumidero, por debajo de la holgura h = 1·D.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_05.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_05.jpg'),
     width: 1280,
     height: 960,
   },
@@ -389,7 +389,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Trazado y corte del tramo inferior en sumidero',
     caption:
       'Técnico con cinta guía perimetral sobre el extremo inferior de la tubería Ø 6" preparando el corte mecánico recto dentro del sumidero circular.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_12.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_12.jpg'),
     width: 607,
     height: 1080,
   },
@@ -400,7 +400,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Anillo metálico retirado (~3-1/2" / 88,9 mm)',
     caption:
       'Segmento anular de tubería de acero al carbono Ø 6" Sch 40 retirado en frío y depositado sobre el brocal del sumidero tras el corte.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_13.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_13.jpg'),
     width: 810,
     height: 1440,
   },
@@ -411,7 +411,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Verificación final exacta: 6,00" (152,4 mm)',
     caption:
       'Cinta métrica INGCO en posición vertical confirmando exactamente 6" (152,4 mm) desde el fondo del sumidero hasta el extremo cortado (h = 1·D).',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_14.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_14.jpg'),
     width: 810,
     height: 1440,
   },
@@ -422,7 +422,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Retorqueo en válvula de drenaje de fondo Ø 6"',
     caption:
       'Personal aplicando torque controlado sobre la válvula esférica bridada Ø 6" en la boquilla identificada como "DRENAJE DE FONDO".',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_08.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_08.jpg'),
     width: 607,
     height: 1080,
   },
@@ -433,7 +433,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Control de paralelismo y alineación de brida Ø 6"',
     caption:
       'Verificación de concentricidad con regla metálica y anillo centrador amarillo de empacadura espirometálica (SWG) en línea exterior.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_07.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_07.jpg'),
     width: 607,
     height: 1080,
   },
@@ -444,7 +444,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Alineación en brida válvula compuerta Ø 6" (06A 14367)',
     caption:
       'Regla metálica sobre la unión bridada de la válvula de compuerta Ø 6" Clase 150 confirmando paralelismo uniforme de caras.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_10.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_10.jpg'),
     width: 607,
     height: 1080,
   },
@@ -455,7 +455,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Manhole N° 1 (42 esp.) — Empacadura CNA nueva',
     caption:
       'Montaje de la tapa del Manhole N° 1 (Ø 30"/36" · 42 espárragos) con empacadura verde de fibra comprimida sin asbesto (CNA) instalada.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_01.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_01.jpg'),
     width: 607,
     height: 1080,
   },
@@ -466,7 +466,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Manhole N° 1 — Instalación de 42 espárragos',
     caption:
       'Enroscado manual de espárragos y tuercas en el Manhole N° 1 previo a la secuencia de torqueo escalonado.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_03.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_03.jpg'),
     width: 607,
     height: 1080,
   },
@@ -477,7 +477,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Manhole N° 2 (Ø 24") abierto previo a inspección',
     caption:
       'Boca de visita N° 2 (Ø 24" · 22 espárragos) abierta y despejada para el recorrido de inspección conjunta con el Ing. Gustavo Fajardo.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_11.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_11.jpg'),
     width: 1080,
     height: 607,
   },
@@ -488,7 +488,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Manhole N° 2 — Empacadura verde CNA y espárrago B7/2H',
     caption:
       'Detalle de asiento uniforme de la empacadura nueva CNA y proyección simétrica de hilos en espárrago ASTM A193 B7 / A194 2H.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_15.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_15.jpg'),
     width: 607,
     height: 1080,
   },
@@ -499,7 +499,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Manhole N° 2 — Cerrado y numerado (1 al 22)',
     caption:
       'Tapa del Manhole N° 2 ensamblada con numeración secuencial cruzada del 1 al 22 lista para el apriete en tres fases y ronda circular.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_17.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_17.jpg'),
     width: 607,
     height: 1080,
   },
@@ -510,7 +510,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Plano técnico — Espárrago Ø 3/4"-10 UNC × 4-1/2" (B7/2H)',
     caption:
       'Especificación del conjunto espárrago ASTM A193 Gr. B7 y 2 tuercas hex. pesadas ASTM A194 Gr. 2H (llave 1-1/4" / 31,75 mm) para Manhole 2 (22 espárragos en campo). Requisición ILE-00308 · Ítem 1 · Proyecto 4600141942. Torques ASME PCC-1 (75% fluencia): 247 lbf-pie (K=0,15), 279 lbf-pie (K=0,17) y 329 lbf-pie (K=0,20).',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/plano_esparrago_3_4_b7_mh2.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/plano_esparrago_3_4_b7_mh2.jpg'),
     width: 1152,
     height: 864,
   },
@@ -521,7 +521,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Plano técnico — Espárrago Ø 16 mm (≈ 5/8"-11 UNC) × 4-1/2"',
     caption:
       'Especificación del conjunto espárrago ASTM A193 Gr. B7 y 2 tuercas hex. pesadas ASTM A194 Gr. 2H (llave 1-1/16" / 27,0 mm) para bridas y manholes (ref. válvulas 2"–4" Cl. 150). Torques recomendados: 136 lbf-pie (K=0,15), 154 lbf-pie (K=0,17) y 181 lbf-pie (K=0,20).',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/plano_esparrago_16mm_5_8_b7.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/plano_esparrago_16mm_5_8_b7.jpg'),
     width: 1152,
     height: 864,
   },
@@ -532,7 +532,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Perímetro interno bajo techo flotante (unión pared–fondo)',
     caption:
       'Inspección interna conjunta previa al cierre junto al Ing. Gustavo Fajardo: zona perimetral bajo el pontón del techo flotante limpia, seca y libre de lodos o residuos.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_18_interior_perimetro.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_18_interior_perimetro.jpg'),
     width: 360,
     height: 640,
   },
@@ -543,7 +543,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Fondo interno reparado con parches API 653 protegidos',
     caption:
       'Vista panorámica del piso del Tanque T-23-07 mostrando los parches solapados de esquinas redondeadas y cordones de soldadura recubiertos con imprimante epóxico gris, completamente limpios y secos.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_21_interior_parches_fondo.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_21_interior_parches_fondo.jpg'),
     width: 360,
     height: 640,
   },
@@ -554,7 +554,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Pata de soporte de techo flotante y placa de desgaste',
     caption:
       'Detalle de apoyo de pata de soporte del techo flotante sobre su placa de desgaste circular junto a parches de fondo pintados en imprimante gris; área despejada y verificada antes del cierre.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_20_interior_pata_techo.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_20_interior_pata_techo.jpg'),
     width: 360,
     height: 640,
   },
@@ -565,7 +565,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Vista del sumidero circular y codo de drenaje Ø 6"',
     caption:
       'Recorrido interno hacia el sumidero de drenaje de fondo mostrando el codo y tubería interna Ø 6", línea interna soportada al fondo, parches de piso y patas del techo flotante en condición conforme.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_22_interior_sumidero_drenaje.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_22_interior_sumidero_drenaje.jpg'),
     width: 360,
     height: 640,
   },
@@ -576,7 +576,7 @@ export const CIERRE_PHOTO_GALLERY: DrainPhotoEvidence[] = [
     title: 'Panorámica longitudinal hacia boca de visita abierta',
     caption:
       'Barrido visual final a lo largo del fondo limpio y seco hacia la tubería interna inclinada y la boca de visita abierta al fondo, confirmando ausencia total de herramientas, trapos u objetos extraños previo al cierre.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_19_interior_fondo_manhole.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_19_interior_fondo_manhole.jpg'),
     width: 360,
     height: 640,
   },
@@ -667,7 +667,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Válvula compuerta MCT 20" Cl. 150 WCB',
     caption:
       'Inspección visual de válvula de compuerta MCT Ø 20" Clase 150 en cuerpo de acero fundido WCB del Tanque T-23-07 (16/12/2026).',
-    imageUrl: '/assets/aistudio/IMG_20261216_155138_737_14cc355e.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/IMG_20261216_155138_737_14cc355e.jpg'),
     width: 432,
     height: 960,
     dateLabel: '16/12/2026',
@@ -680,7 +680,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Válvula compuerta CNV 14" Cl. 150 (sin volante)',
     caption:
       'Válvula de compuerta CNV Ø 14" Clase 150 con operador de engranajes; se registra observación de volante faltante para seguimiento.',
-    imageUrl: '/assets/aistudio/t2307_cnv_150_still.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/t2307_cnv_150_still.jpg'),
     width: 540,
     height: 960,
     dateLabel: '16/12/2026',
@@ -693,7 +693,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Válvula de bola drenaje de fondo Ø 6" (retorqueo)',
     caption:
       'Aplicación de torque controlado sobre bridas de válvula esférica Ø 6" identificada como drenaje de fondo (17/12/2026).',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_08.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_08.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -706,7 +706,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Válvula compuerta MCT Ø 6" Cl. 150 OS&Y',
     caption:
       'Ajuste y verificación de apriete en válvula de compuerta MCT Ø 6" Clase 150 tipo vástago ascendente (OS&Y) del Tanque T-23-07.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_09.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_09.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -719,7 +719,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Brida válvula compuerta Ø 6" (06A 14367 PDVSA)',
     caption:
       'Control de paralelismo y alineación de caras con regla metálica en brida de válvula de compuerta Ø 6" Clase 150 (06A 14367 PDVSA).',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_10.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_10.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -732,7 +732,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Válvula de bola 4" Cl. 150 (drenaje, salida abierta)',
     caption:
       'Inspección visual de válvula esférica de drenaje Ø 4" Clase 150 con salida abierta previa a verificación de cierre y hermeticidad.',
-    imageUrl: '/assets/aistudio/IMG_20261216_155002_523_d55cea6b.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/IMG_20261216_155002_523_d55cea6b.jpg'),
     width: 960,
     height: 432,
     dateLabel: '16/12/2026',
@@ -747,7 +747,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Sello espirometálico SWG (anillo amarillo) Ø 6"',
     caption:
       'Verificación de concentricidad con regla metálica y anillo centrador amarillo de empacadura espirometálica (SWG) en brida Ø 6".',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_06.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_06.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -760,7 +760,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Empacadura nueva CNA verde en Manhole N° 1',
     caption:
       'Asiento de empacadura nueva verde de fibra comprimida sin asbesto (CNA) en el perímetro de sellado del Manhole N° 1.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_01.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_01.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -773,7 +773,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Empacadura CNA verde y proyección B7/2H en MH-2',
     caption:
       'Detalle de empacadura nueva CNA centrada y proyección simétrica de espárrago ASTM A193 B7 / A194 2H en Manhole N° 2.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_15.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_15.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -786,7 +786,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Sello primario techo flotante — zapata y soportes pantográficos',
     caption:
       'Inspección interna del espacio anular (rim space) del techo flotante mostrando la zapata metálica del sello primario, brazos/soportes pantográficos, membrana perimetral y fijaciones apernadas al borde del techo.',
-    imageUrl: '/assets/aistudio/IMG-20261218-WA0115_26a8d5ca.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0115_26a8d5ca.jpg'),
     width: 899,
     height: 1599,
     dateLabel: '18/12/2026',
@@ -799,7 +799,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Sello primario — zapata metálica y clips empernados',
     caption:
       'Vista cercana del espacio anular con la lámina zapata del sello primario apoyada contra la envolvente pintada, láminas de empuje y canales/clips de sujeción con tuercas en la pestaña del techo flotante.',
-    imageUrl: '/assets/aistudio/IMG-20261218-WA0114_daa9dd9b.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0114_daa9dd9b.jpg'),
     width: 899,
     height: 1599,
     dateLabel: '18/12/2026',
@@ -812,7 +812,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Sello secundario elastomérico y pletinas perimetrales',
     caption:
       'Inspección exterior del sello secundario tipo limpiador (wiper) en elastómero negro sujeto con pletinas galvanizadas apernadas sobre láminas protectoras metálicas perimetrales.',
-    imageUrl: '/assets/aistudio/WA_1797603486531_68c9c33e.jpeg',
+    imageUrl: withBaseUrl('assets/aistudio/WA_1797603486531_68c9c33e.jpeg'),
     width: 1280,
     height: 526,
     dateLabel: '18/12/2026',
@@ -827,7 +827,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Cable equipotencial en escalera móvil y techo flotante',
     caption:
       'Vista general de la escalera móvil de acceso al techo flotante con personal en inspección y cable flexible continuo de igualación de potencial (bonding) tendido desde la plataforma superior hacia el techo flotante; se observa además el sello secundario perimetral.',
-    imageUrl: '/assets/aistudio/IMG-20261218-WA0116_92309f2c.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0116_92309f2c.jpg'),
     width: 1200,
     height: 1600,
     dateLabel: '18/12/2026',
@@ -842,7 +842,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Ajuste de terminal de puesta a tierra en soporte soldado',
     caption:
       'Técnico verificando y apretando la conexión apernada del terminal/orejeta del conductor flexible de descarga a tierra (perno y arandela) sobre la pestaña metálica soldada en la estructura de la escalera móvil / techo flotante.',
-    imageUrl: '/assets/aistudio/IMG-20261218-WA0117_9a116f6f.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/IMG-20261218-WA0117_9a116f6f.jpg'),
     width: 899,
     height: 1599,
     dateLabel: '18/12/2026',
@@ -857,7 +857,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Manhole N° 1 abierto (42 perforaciones)',
     caption:
       'Estado previo del Manhole N° 1 de cuerpo circular abierto con 42 perforaciones limpias para montaje de empacadura y tapa (16/12/2026).',
-    imageUrl: '/assets/aistudio/IMG_20261216_155451_885_d2cc622b.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/IMG_20261216_155451_885_d2cc622b.jpg'),
     width: 432,
     height: 960,
     dateLabel: '16/12/2026',
@@ -870,7 +870,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Manhole N° 1 — Montaje de empacadura CNA',
     caption:
       'Presentación de tapa del Manhole N° 1 (42 espárragos) con empacadura nueva verde CNA colocada en la cara de sellado.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_01.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_01.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -883,7 +883,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Manhole N° 1 — 42 espárragos instalados',
     caption:
       'Enroscado de los 42 espárragos y tuercas en el Manhole N° 1 previo a la secuencia de apriete escalonado.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_03.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_03.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -896,7 +896,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Manhole N° 2 (Ø 24") abierto previo a inspección',
     caption:
       'Boca de visita N° 2 (Ø 24" · 22 espárragos) abierta y despejada para el recorrido conjunto con el Ing. Gustavo Fajardo.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_11.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_11.jpg'),
     width: 960,
     height: 540,
     dateLabel: '17/12/2026',
@@ -909,7 +909,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Manhole N° 2 — Montaje y alineación de tapa',
     caption:
       'Posicionamiento y centrado de la tapa del Manhole N° 2 con cuadrilla mecánica de Inversora La Experta B.G., C.A.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_16.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_16.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -922,7 +922,7 @@ export const CHECKLIST_VERIFIED_PHOTOS: ChecklistFieldPhoto[] = [
     title: 'Manhole N° 2 — Cerrado y numerado (1 al 22)',
     caption:
       'Tapa del Manhole N° 2 ensamblada con numeración secuencial cruzada del 1 al 22 para las cuatro rondas de torqueo ASME PCC-1.',
-    imageUrl: '/assets/aistudio/reporte-2026-12-17/foto_17.jpg',
+    imageUrl: withBaseUrl('assets/aistudio/reporte-2026-12-17/foto_17.jpg'),
     width: 540,
     height: 960,
     dateLabel: '17/12/2026',
@@ -1104,7 +1104,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     originalWaRef: 'VID-20261217-WA0232 (HD)',
     durationSec: 7.09,
     fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/clip_01_fase1_30.mp4'),
-    posterUrl: '/assets/aistudio/cierre-t2307/clip_01_poster.jpg',
+    posterUrl: withBaseUrl('assets/aistudio/cierre-t2307/clip_01_poster.jpg'),
     downloadName: 'T23-07_Clip01_Fase1_30pct.mp4',
     description:
       'Primera ronda de apriete en patrón cruzado al 30% sobre los 22 espárragos numerados del Manhole N° 2 (Ø 24").',
@@ -1117,7 +1117,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     originalWaRef: 'VID-20261217-WA0254 (HD · dup. WA0253 omitido)',
     durationSec: 14.08,
     fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/clip_02_fase2_60.mp4'),
-    posterUrl: '/assets/aistudio/cierre-t2307/clip_02_poster.jpg',
+    posterUrl: withBaseUrl('assets/aistudio/cierre-t2307/clip_02_poster.jpg'),
     downloadName: 'T23-07_Clip02_Fase2_60pct.mp4',
     description:
       'Segunda fase cruzada al 60% del torque nominal con torquímetro de disparo calibrado y verificación secuencial entre dos técnicos.',
@@ -1130,7 +1130,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     originalWaRef: 'VID-20261217-WA0261 (HD · dup. WA0260 omitido)',
     durationSec: 6.21,
     fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/clip_03_fase3_100.mp4'),
-    posterUrl: '/assets/aistudio/cierre-t2307/clip_03_poster.jpg',
+    posterUrl: withBaseUrl('assets/aistudio/cierre-t2307/clip_03_poster.jpg'),
     downloadName: 'T23-07_Clip03_Fase3_100pct.mp4',
     description:
       'Tercera fase cruzada alcanzando el 100% del torque nominal con sujeción de contrallave sobre la tapa del Manhole N° 2.',
@@ -1143,7 +1143,7 @@ export const ORIGINAL_FIELD_CLIPS: OriginalFieldClip[] = [
     originalWaRef: 'VID-20261217-WA0265 (HD · dup. WA0264 omitido)',
     durationSec: 12.29,
     fileUrl: withExternalMediaUrl('assets/aistudio/cierre-t2307/clip_04_fase4_circular.mp4'),
-    posterUrl: '/assets/aistudio/cierre-t2307/clip_04_poster.jpg',
+    posterUrl: withBaseUrl('assets/aistudio/cierre-t2307/clip_04_poster.jpg'),
     downloadName: 'T23-07_Clip04_Fase4_Circular_100pct.mp4',
     description:
       'Ronda circular perimetral final al 100% del torque nominal confirmando disparo uniforme y cierre completo de la boca de visita.',

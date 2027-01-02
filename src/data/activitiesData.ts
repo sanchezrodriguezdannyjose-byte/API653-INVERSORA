@@ -173,6 +173,26 @@ export function withBaseUrl(relativePath: string): string {
   return `${normalizedBase}${relativePath.replace(/^\/+/, '')}`;
 }
 
+export function normalizeAssetMediaUrl(rawUrl: string | undefined | null): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    /^https?:\/\//i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  const normalizedSlashes = trimmed.replace(/\\/g, '/');
+  const marker = 'assets/aistudio/';
+  const idx = normalizedSlashes.indexOf(marker);
+  if (idx !== -1) {
+    return withBaseUrl(normalizedSlashes.slice(idx));
+  }
+  return trimmed;
+}
+
 export function withExternalMediaUrl(relativePath: string): string {
   const cleanPath = relativePath.replace(/^\/+/, '');
   const rawExternalBase =

@@ -113,17 +113,27 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp|mjs|ico)$/i,
-              handler: 'CacheFirst',
+              handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'sgm-static-assets-cache',
+                cacheName: 'sgm-static-assets-cache-v2',
                 expiration: {
                   maxEntries: 250,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                   purgeOnQuotaError: true,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
+                plugins: [
+                  {
+                    cacheWillUpdate: async ({ response }: { response: Response }) => {
+                      if (!response || response.status !== 200) return null;
+                      const ct = (response.headers.get('content-type') || '').toLowerCase();
+                      if (ct.includes('text/html')) return null;
+                      return response;
+                    },
+                  },
+                ],
               },
             },
             {

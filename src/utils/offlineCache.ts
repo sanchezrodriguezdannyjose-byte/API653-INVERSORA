@@ -3,7 +3,28 @@ import { INSTITUTIONAL_META, withBaseUrl } from '../data/activitiesData';
 import { OFFICIAL_CORRECTIVE_REPORT_PDF_PATH } from './correctiveReportsHistory';
 
 export const OFFLINE_PDF_CACHE_NAME = 'sgm-pdf-docs-cache';
-export const OFFLINE_ASSETS_CACHE_NAME = 'sgm-static-assets-cache';
+export const OFFLINE_ASSETS_CACHE_NAME = 'sgm-static-assets-cache-v2';
+const LEGACY_ASSETS_CACHE_NAME = 'sgm-static-assets-cache';
+
+async function purgePoisonedImageCache(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    await caches.delete(LEGACY_ASSETS_CACHE_NAME);
+    const cache = await caches.open(OFFLINE_ASSETS_CACHE_NAME);
+    const keys = await cache.keys();
+    for (const req of keys) {
+      if (!/\.(?:png|jpg|jpeg|gif|webp|svg)(?:[?#]|$)/i.test(req.url)) continue;
+      const res = await cache.match(req);
+      if (!res) continue;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status !== 200 || ct.includes('text/html') || (ct && !ct.startsWith('image/'))) {
+        await cache.delete(req);
+      }
+    }
+  } catch {
+    // Ignore cache cleanup errors in restricted contexts
+  }
+}
 
 export const OFFICIAL_PDF_PATHS = [
   INSTITUTIONAL_META.pdfOrdenesPath,
@@ -60,6 +81,8 @@ export function subscribeOfflineState(listener: () => void): () => void {
 export function initServiceWorker(): void {
   if (swInitialized || typeof window === 'undefined') return;
   swInitialized = true;
+
+  void purgePoisonedImageCache();
 
   if (!('serviceWorker' in navigator)) {
     return;

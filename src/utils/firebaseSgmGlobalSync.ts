@@ -20,6 +20,7 @@ import {
   PHASE_GROUPS,
   PhaseId,
   TankId,
+  normalizeAssetMediaUrl,
   normalizeModality,
   normalizeTankId,
 } from '../data/activitiesData';
@@ -1896,7 +1897,8 @@ function shrinkWitnessesForCloud<T extends { dataUrl?: string }>(
 ): T[] {
   if (!Array.isArray(list)) return [];
   return list.slice(0, maxItems).map((item) => {
-    const url = typeof item.dataUrl === 'string' ? item.dataUrl : '';
+    const rawUrl = typeof item.dataUrl === 'string' ? item.dataUrl : '';
+    const url = rawUrl.startsWith('data:') ? rawUrl : normalizeAssetMediaUrl(rawUrl);
     // Keep public asset URLs and reasonably sized inline data URLs (< 120KB each)
     const safeUrl = url.startsWith('data:') && url.length > 140_000 ? '' : url;
     return stripUndefinedDeep({
@@ -1939,12 +1941,19 @@ export function hydrateCorrectiveReportFromDoc(
     raw.payload && typeof raw.payload === 'object'
       ? (raw.payload as Partial<CorrectiveMaintenanceReportRecord>)
       : {};
+  const normalizedPhotos = Array.isArray(payload.photoWitnesses)
+    ? payload.photoWitnesses.map((w) => ({
+        ...w,
+        dataUrl: normalizeAssetMediaUrl(w?.dataUrl),
+      }))
+    : payload.photoWitnesses;
   return {
     ...(payload as CorrectiveMaintenanceReportRecord),
     id: docId,
     code: clampStr(raw.code || payload.code, 64),
     dateYmd: clampStr(raw.dateYmd || payload.dateYmd, 20),
     asset: clampStr(raw.asset || payload.asset, 160),
+    ...(normalizedPhotos !== undefined ? { photoWitnesses: normalizedPhotos } : {}),
   };
 }
 

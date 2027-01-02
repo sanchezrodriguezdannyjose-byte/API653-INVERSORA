@@ -1,6 +1,11 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { INSTITUTIONAL_META, withBaseUrl, withExternalMediaUrl } from '../data/activitiesData';
+import {
+  INSTITUTIONAL_META,
+  normalizeAssetMediaUrl,
+  withBaseUrl,
+  withExternalMediaUrl,
+} from '../data/activitiesData';
 import {
   drawControlledDocHeader,
   formatControlledDateSlash,
@@ -67,15 +72,17 @@ function loadImageElementAsDataUrl(src: string): Promise<string | null> {
 
 export async function resolveImageSourceToDataUrl(src: string): Promise<string | null> {
   if (!src) return null;
-  if (src.startsWith('data:')) {
-    return src.startsWith('data:image/') ? src : null;
+  const normalizedSrc = normalizeAssetMediaUrl(src);
+  if (!normalizedSrc) return null;
+  if (normalizedSrc.startsWith('data:')) {
+    return normalizedSrc.startsWith('data:image/') ? normalizedSrc : null;
   }
-  const cached = imageDataUrlCache.get(src);
+  const cached = imageDataUrlCache.get(normalizedSrc);
   if (cached) return cached;
 
   const tryFetch = async (init?: RequestInit): Promise<string | null> => {
     try {
-      const res = await fetch(src, init);
+      const res = await fetch(normalizedSrc, init);
       if (!res.ok) return null;
       const blob = await res.blob();
       if (!blob.type.startsWith('image/')) return null;
@@ -91,11 +98,11 @@ export async function resolveImageSourceToDataUrl(src: string): Promise<string |
     (await tryFetch({ cache: 'reload', credentials: 'same-origin' }));
 
   if (!dataUrl) {
-    dataUrl = await loadImageElementAsDataUrl(src);
+    dataUrl = await loadImageElementAsDataUrl(normalizedSrc);
   }
 
   if (dataUrl && dataUrl.startsWith('data:image/')) {
-    imageDataUrlCache.set(src, dataUrl);
+    imageDataUrlCache.set(normalizedSrc, dataUrl);
     return dataUrl;
   }
   return null;
@@ -2740,16 +2747,58 @@ export const SEED_CORRECTIVE_REPORTS: CorrectiveMaintenanceReportRecord[] = [
   },
 ];
 
+let cachedSeedPhotoUrlMap: Map<string, string> | null = null;
+
+export function getSeedPhotoDataUrl(photoId: string | undefined | null): string | null {
+  if (!photoId) return null;
+  if (!cachedSeedPhotoUrlMap) {
+    cachedSeedPhotoUrlMap = new Map<string, string>();
+    for (const seed of SEED_CORRECTIVE_REPORTS) {
+      for (const w of seed.photoWitnesses ?? []) {
+        if (w.id && w.dataUrl) {
+          cachedSeedPhotoUrlMap.set(w.id, normalizeAssetMediaUrl(w.dataUrl));
+        }
+      }
+    }
+  }
+  return cachedSeedPhotoUrlMap.get(photoId) ?? null;
+}
+
+function normalizeWitnessList(
+  list: CorrectivePhotoWitness[] | undefined,
+  seedPhotosById?: Map<string, CorrectivePhotoWitness>
+): CorrectivePhotoWitness[] {
+  if (!Array.isArray(list)) return [];
+  return list.map((w) => {
+    const seedPhoto = seedPhotosById?.get(w.id);
+    const normalized = normalizeAssetMediaUrl(w.dataUrl);
+    const seedFallback = seedPhoto?.dataUrl ? normalizeAssetMediaUrl(seedPhoto.dataUrl) : '';
+    const resolvedDataUrl = normalized || seedFallback;
+    if (resolvedDataUrl === w.dataUrl) return w;
+    return {
+      ...w,
+      dataUrl: resolvedDataUrl,
+    };
+  });
+}
+
 function ensureOfficialSeeds(
   records: CorrectiveMaintenanceReportRecord[]
 ): CorrectiveMaintenanceReportRecord[] {
   const byId = new Map<string, CorrectiveMaintenanceReportRecord>();
   records.forEach((rec) => {
     if (rec && typeof rec.id === 'string') {
-      byId.set(rec.id, rec);
+      byId.set(rec.id, {
+        ...rec,
+        photoWitnesses: normalizeWitnessList(rec.photoWitnesses),
+      });
     }
   });
   SEED_CORRECTIVE_REPORTS.forEach((seed) => {
+    const seedPhotos = seed.photoWitnesses ?? [];
+    const seedPhotosById = new Map<string, CorrectivePhotoWitness>(
+      seedPhotos.map((w) => [w.id, w])
+    );
     if (!byId.has(seed.id)) {
       byId.set(seed.id, seed);
     } else {
@@ -2757,10 +2806,9 @@ function ensureOfficialSeeds(
       const shouldUpgradeSeed =
         seed.seedVersion !== undefined && (existing.seedVersion ?? 1) < seed.seedVersion;
       if (shouldUpgradeSeed) {
-        const seedPhotos = seed.photoWitnesses ?? [];
-        const seedPhotoIds = new Set(seedPhotos.map((w) => w.id));
-        const customPhotos = (existing.photoWitnesses ?? []).filter(
-          (w) => !seedPhotoIds.has(w.id)
+        const customPhotos = normalizeWitnessList(
+          (existing.photoWitnesses ?? []).filter((w) => !seedPhotosById.has(w.id)),
+          seedPhotosById
         );
         byId.set(seed.id, {
           ...seed,
@@ -2768,6 +2816,10 @@ function ensureOfficialSeeds(
           isOfficialSeed: true,
         });
       } else {
+        const mergedPhotos =
+          existing.photoWitnesses && existing.photoWitnesses.length > 0
+            ? normalizeWitnessList(existing.photoWitnesses, seedPhotosById)
+            : seedPhotos;
         byId.set(seed.id, {
           ...seed,
           ...existing,
@@ -2777,10 +2829,7 @@ function ensureOfficialSeeds(
           technicalInventory: existing.technicalInventory || seed.technicalInventory,
           includeApprovalSignatures:
             existing.includeApprovalSignatures ?? seed.includeApprovalSignatures,
-          photoWitnesses:
-            existing.photoWitnesses && existing.photoWitnesses.length > 0
-              ? existing.photoWitnesses
-              : seed.photoWitnesses,
+          photoWitnesses: mergedPhotos,
           isOfficialSeed: true,
         });
       }

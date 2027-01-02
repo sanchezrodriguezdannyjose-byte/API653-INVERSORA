@@ -6217,13 +6217,25 @@ self.addEventListener('fetch', (event) => {
     });
 
     app.use((req: Request, res: Response, next) => {
-      if (req.method === 'GET' && req.path.toLowerCase().endsWith('.pdf') && req.path.startsWith('/assets/')) {
-        const publicDir = path.resolve(process.cwd(), 'public');
-        const safeRel = path.posix.normalize(decodeURIComponent(req.path)).replace(/^\/+/, '');
-        const candidate = path.resolve(publicDir, safeRel);
-        if (!candidate.startsWith(publicDir + path.sep) || !fs.existsSync(candidate)) {
-          res.status(404).json({ error: 'PDF_NOT_FOUND' });
-          return;
+      if (req.method === 'GET' && req.path.startsWith('/assets/')) {
+        const lowerPath = req.path.toLowerCase();
+        const isStaticAsset =
+          lowerPath.endsWith('.pdf') ||
+          lowerPath.endsWith('.jpg') ||
+          lowerPath.endsWith('.jpeg') ||
+          lowerPath.endsWith('.png') ||
+          lowerPath.endsWith('.gif') ||
+          lowerPath.endsWith('.webp') ||
+          lowerPath.endsWith('.svg') ||
+          lowerPath.endsWith('.mp4');
+        if (isStaticAsset && lowerPath.startsWith('/assets/aistudio/')) {
+          const publicDir = path.resolve(process.cwd(), 'public');
+          const safeRel = path.posix.normalize(decodeURIComponent(req.path)).replace(/^\/+/, '');
+          const candidate = path.resolve(publicDir, safeRel);
+          if (!candidate.startsWith(publicDir + path.sep) || !fs.existsSync(candidate)) {
+            res.status(404).json({ error: lowerPath.endsWith('.pdf') ? 'PDF_NOT_FOUND' : 'ASSET_NOT_FOUND' });
+            return;
+          }
         }
       }
       next();
@@ -6270,8 +6282,19 @@ self.addEventListener('fetch', (event) => {
       })
     );
     app.get('*', (req: Request, res: Response) => {
-      if (req.path.toLowerCase().endsWith('.pdf') && req.path.startsWith('/assets/')) {
-        res.status(404).json({ error: 'PDF_NOT_FOUND' });
+      const lowerPath = req.path.toLowerCase();
+      if (
+        lowerPath.startsWith('/assets/') &&
+        (lowerPath.endsWith('.pdf') ||
+          lowerPath.endsWith('.jpg') ||
+          lowerPath.endsWith('.jpeg') ||
+          lowerPath.endsWith('.png') ||
+          lowerPath.endsWith('.gif') ||
+          lowerPath.endsWith('.webp') ||
+          lowerPath.endsWith('.svg') ||
+          lowerPath.endsWith('.mp4'))
+      ) {
+        res.status(404).json({ error: lowerPath.endsWith('.pdf') ? 'PDF_NOT_FOUND' : 'ASSET_NOT_FOUND' });
         return;
       }
       res.setHeader('Cache-Control', 'no-cache');
